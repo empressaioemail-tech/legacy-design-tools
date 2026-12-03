@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 
 import { buildEngineGateHeaders, loadEngineApiConfig } from "./engine-client.js";
 import { FEASIBILITY_PACKAGE_ID } from "./feasibility-export.js";
-import { FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID } from "./flood-drainage-export.js";
+import { FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID } from "./flood-drainage-export.js";
 import { verifyFileLink } from "./file-links.js";
 import { SMARTSITE_INSTRUCTIONS } from "./voice.js";
 
@@ -112,6 +112,7 @@ export function createSmartsiteMcpApp(
       kind: "feasibility",
       enginePath: (id: string) => `/v1/property-nodes/${encodeURIComponent(id)}/feasibility-export/download`,
       packageId: FEASIBILITY_PACKAGE_ID,
+      credentialId: undefined as string | undefined,
       filename: (id: string) => `feasibility-${id}.pdf`,
     },
     {
@@ -119,6 +120,7 @@ export function createSmartsiteMcpApp(
       enginePath: (id: string) =>
         `/v1/property-nodes/${encodeURIComponent(id)}/flood-drainage/download?format=${FLOOD_DRAINAGE_FORMAT}`,
       packageId: FLOOD_DRAINAGE_PACKAGE_ID,
+      credentialId: FLOOD_DRAINAGE_CREDENTIAL_ID as string | undefined,
       filename: (id: string) => `flood-and-drainage-${id}.pdf`,
     },
   ] as const;
@@ -139,7 +141,7 @@ export function createSmartsiteMcpApp(
           headers: {
             Authorization: `Bearer ${config.gateToken}`,
             // The link was minted only after the paid gate passed.
-            ...buildEngineGateHeaders({ packageId: route.packageId, callerTier: "public-paid" }),
+            ...buildEngineGateHeaders({ packageId: route.packageId, callerTier: "public-paid", credentialId: route.credentialId }),
           },
         });
         if (!upstream.ok || !upstream.body) {

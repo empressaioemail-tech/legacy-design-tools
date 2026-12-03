@@ -1,5 +1,6 @@
 import { LISTED_TOOLS } from "../src/constants.js";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mintFileLink } from "../src/file-links.js";
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -167,5 +168,86 @@ describe("GET /files/feasibility/:token (fix register B3/C3)", () => {
       if (prev === undefined) delete process.env.SMARTSITE_FILE_LINK_SECRET;
       else process.env.SMARTSITE_FILE_LINK_SECRET = prev;
     }
+  });
+});
+
+describe("GET /files/flood/:token", () => {
+  const authConfig = { issuer: "https://example.authkit.app", audience: "https://mcp.smartsite.cloud/mcp", jwksUrl: "https://example.authkit.app/oauth2/jwks", resourceUrl: "https://mcp.smartsite.cloud/mcp" } as never;
+  const PARCEL = "48021:34137";
+  const saved: Record<string, string | undefined> = {};
+  const KEYS = ["SMARTSITE_FILE_LINK_SECRET", "SMARTSITE_MCP_PUBLIC_URL", "HAUSKA_ENGINE_API_URL", "HAUSKA_ENGINE_API_KEY", "ENGINE_API_URL", "ENGINE_API_GATE_TOKEN"];
+
+  beforeEach(() => {
+    for (const k of KEYS) saved[k] = process.env[k];
+    process.env.SMARTSITE_FILE_LINK_SECRET = "flood-secret";
+    process.env.HAUSKA_ENGINE_API_URL = "https://engine.test";
+    process.env.HAUSKA_ENGINE_API_KEY = "gate-key";
+    delete process.env.ENGINE_API_URL;
+    delete process.env.ENGINE_API_GATE_TOKEN;
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const k of KEYS) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  const tokenOf = (url: string) => url.split("/files/flood/")[1]!;
+
+  it("streams the PDF for a good link, from the flood engine path with the flood credential id", async () => {
+    const link = mintFileLink("flood", PARCEL)!;
+    const seen: { url: string; headers: Record<string, string> }[] = [];
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).startsWith("https://engine.test")) {
+        seen.push({ url: String(input), headers: (init?.headers ?? {}) as Record<string, string> });
+        return new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), { status: 200, headers: { "content-type": "application/pdf", "content-length": "4" } });
+      }
+      return realFetch(input, init);
+    });
+    await withHttpServer(createSmartsiteMcpApp({ authConfig }), async (base) => {
+      const res = await fetch(`${base}/files/flood/${tokenOf(link.url)}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("application/pdf");
+      expect(res.headers.get("content-disposition")).toContain("flood-and-drainage-48021_34137.pdf");
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([0x25, 0x50, 0x44, 0x46]));
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.url).toBe("https://engine.test/v1/property-nodes/48021%3A34137/flood-drainage/download?format=pdf-flood-drainage");
+    expect(seen[0]!.headers["x-hauska-package-id"]).toBe("flood-drainage-report");
+    expect(seen[0]!.headers["x-hauska-gate-credential-id"]).toBe("smartsite-mcp-flood-drainage");
+    expect(seen[0]!.headers.Authorization).toBe("Bearer gate-key");
+  });
+
+  it("an expired link is 410 and never reaches the engine", async () => {
+    const link = mintFileLink("flood", PARCEL, Date.now() - 2 * 60 * 60 * 1000)!;
+    const realFetch = globalThis.fetch;
+    let engineCalls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).startsWith("https://engine.test")) engineCalls += 1;
+      return realFetch(input, init);
+    });
+    await withHttpServer(createSmartsiteMcpApp({ authConfig }), async (base) => {
+      const res = await fetch(`${base}/files/flood/${tokenOf(link.url)}`);
+      expect(res.status).toBe(410);
+    });
+    expect(engineCalls).toBe(0);
+  });
+
+  it("a bad signature is 403", async () => {
+    const link = mintFileLink("flood", PARCEL)!;
+    const [payload] = tokenOf(link.url).split(".");
+    await withHttpServer(createSmartsiteMcpApp({ authConfig }), async (base) => {
+      expect((await fetch(`${base}/files/flood/${payload}.AAAAAAAA`)).status).toBe(403);
+    });
+  });
+
+  it("a feasibility-signed token is refused on the flood route (kinds are not interchangeable)", async () => {
+    const link = mintFileLink("feasibility", PARCEL)!;
+    const token = link.url.split("/files/feasibility/")[1]!;
+    await withHttpServer(createSmartsiteMcpApp({ authConfig }), async (base) => {
+      expect((await fetch(`${base}/files/flood/${token}`)).status).toBe(403);
+    });
   });
 });

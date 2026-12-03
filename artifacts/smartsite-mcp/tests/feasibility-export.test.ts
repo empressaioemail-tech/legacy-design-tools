@@ -537,3 +537,31 @@ describe("feasibility-export (P-119 / OPS-16 A-103, async since P-155)", () => {
     });
   });
 });
+
+describe("feasibility refresh sends the same descriptor the web sends", () => {
+  it("the refresh body carries address, countyName and liveViewUrl, not {}", async () => {
+    const bodies: string[] = [];
+    const base = router({
+      status: (n) => (n === 1 ? { state: "never-requested" } : { state: "ready", completedAt: new Date().toISOString() }),
+      refresh: () => ({ state: "queued", jobRef: "f1", pollAfterMs: 3000 }),
+      download: () => new Response(new Uint8Array([0x25, 0x50]), { status: 200, headers: { "content-type": "application/pdf" } }),
+    });
+    const spy = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/refresh")) bodies.push(String(init?.body));
+      return base(input, init);
+    }) as typeof fetch;
+    await executeFeasibilityExport(
+      {
+        ...ARGS,
+        resolveDescriptor: async () => ({ address: "1305 Fayette St, Bastrop, TX", countyName: "Bastrop", liveViewUrl: "/?parcelNodeId=48021%3A34137" }),
+      },
+      { loadConfig: () => CONFIG, fetchImpl: spy, sleepImpl: async () => {} } as never,
+    );
+    expect(bodies).toHaveLength(1);
+    expect(JSON.parse(bodies[0]!)).toEqual({
+      address: "1305 Fayette St, Bastrop, TX",
+      countyName: "Bastrop",
+      liveViewUrl: "/?parcelNodeId=48021%3A34137",
+    });
+  });
+});

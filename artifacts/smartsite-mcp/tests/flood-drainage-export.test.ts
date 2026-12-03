@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   executeFloodDrainageExport,
@@ -219,7 +219,7 @@ describe("flood-drainage-export (Flood and Drainage, async like the web app's st
     expect(JSON.stringify(body)).not.toMatch(/ECONNREFUSED/);
   });
 
-  it("sends the same gate headers the web app's flood BFF sends: package id, public-paid, bearer", async () => {
+  it("sends the flood package id, public-paid tier, bearer and its own credential id (not feasibility's)", async () => {
     const e = engine({
       status: () => ({ state: "ready", completedAt: new Date().toISOString() }),
       download: () => pdf(),
@@ -230,5 +230,135 @@ describe("flood-drainage-export (Flood and Drainage, async like the web app's st
     expect(h["x-hauska-package-id"]).toBe("flood-drainage-report");
     expect(h["x-hauska-access-tier"]).toBe("public-paid");
     expect(h.Authorization).toBe("Bearer gate-key");
+    expect(h["x-hauska-gate-credential-id"]).toBe("smartsite-mcp-flood-drainage");
+    expect(h["x-hauska-gate-credential-id"]).not.toBe("smartsite-mcp-feasibility");
+  });
+
+  it("a ready job with no completedAt is undated, so it is refreshed, never served as current", async () => {
+    const e = engine({
+      status: (n) => (n === 1 ? { state: "ready" } : { state: "ready", completedAt: new Date().toISOString() }),
+      refresh: () => json({ state: "queued", jobRef: "j4", pollAfterMs: 5000 }, 202),
+      download: () => pdf(),
+    });
+    const r = await executeFloodDrainageExport(ARGS, { ...FAST, fetchImpl: e.fetchImpl });
+    expect(parse(r).status).toBe("ok");
+    expect(e.calls.filter((c) => c.path.endsWith("/refresh"))).toHaveLength(1);
+  });
+
+  it("the refresh body carries address, countyName and liveViewUrl, never {}", async () => {
+    const bodies: string[] = [];
+    const e = engine({
+      status: (n) => (n === 1 ? { state: "never-requested" } : { state: "ready", completedAt: new Date().toISOString() }),
+      refresh: () => json({ state: "queued", jobRef: "j5" }, 202),
+      download: () => pdf(),
+    });
+    const spy = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/refresh")) bodies.push(String(init?.body));
+      return e.fetchImpl(input, init);
+    }) as typeof fetch;
+    await executeFloodDrainageExport(
+      {
+        ...ARGS,
+        resolveDescriptor: async () => ({ address: "1305 Fayette St, Bastrop, TX", countyName: "Bastrop", liveViewUrl: "/?parcelNodeId=48021%3A34137" }),
+      },
+      { ...FAST, fetchImpl: spy },
+    );
+    expect(bodies).toHaveLength(1);
+    expect(JSON.parse(bodies[0]!)).toEqual({
+      address: "1305 Fayette St, Bastrop, TX",
+      countyName: "Bastrop",
+      liveViewUrl: "/?parcelNodeId=48021%3A34137",
+    });
+  });
+
+  it("no descriptor is not invented: the body carries only what was resolved", async () => {
+    const bodies: string[] = [];
+    const e = engine({
+      status: (n) => (n === 1 ? { state: "never-requested" } : { state: "ready", completedAt: new Date().toISOString() }),
+      refresh: () => json({ state: "queued" }, 202),
+      download: () => pdf(),
+    });
+    const spy = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/refresh")) bodies.push(String(init?.body));
+      return e.fetchImpl(input, init);
+    }) as typeof fetch;
+    await executeFloodDrainageExport(
+      { ...ARGS, resolveDescriptor: async () => ({ liveViewUrl: "/?parcelNodeId=48021%3A34137" }) },
+      { ...FAST, fetchImpl: spy },
+    );
+    expect(JSON.parse(bodies[0]!)).toEqual({ liveViewUrl: "/?parcelNodeId=48021%3A34137" });
+  });
+
+  it("parallel calls for one property share one run: a single status read and a single refresh", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const e = engine({
+      status: (n) => (n === 1 ? { state: "never-requested" } : { state: "ready", completedAt: new Date().toISOString() }),
+      refresh: () => json({ state: "queued", jobRef: "j6" }, 202),
+      download: () => pdf(),
+    });
+    const slowFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      await gate;
+      return e.fetchImpl(input, init);
+    }) as typeof fetch;
+    const deps = { loadConfig: () => CONFIG, sleepImpl: async () => {}, fetchImpl: slowFetch };
+    const p1 = executeFloodDrainageExport(ARGS, deps);
+    const p2 = executeFloodDrainageExport(ARGS, deps);
+    const p3 = executeFloodDrainageExport(ARGS, deps);
+    release();
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+    expect(parse(r1).status).toBe("ok");
+    expect(parse(r2).status).toBe("ok");
+    expect(parse(r3).status).toBe("ok");
+    expect(e.calls.filter((c) => c.path.endsWith("/refresh"))).toHaveLength(1);
+    // A different property is not joined.
+    expect(e.calls.every((c) => c.path.includes(encodeURIComponent(PARCEL)))).toBe(true);
+  });
+
+  it("the whole call ends inside 45 s of wall time even when every engine step is slow", async () => {
+    vi.useFakeTimers();
+    try {
+      const startedAt = Date.now();
+      // Every engine call takes 6 s of (fake) time and the job never finishes.
+      const slow = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input));
+        await new Promise((res, rej) => {
+          const t = setTimeout(res, 6_000);
+          init?.signal?.addEventListener("abort", () => {
+            clearTimeout(t);
+            rej(Object.assign(new Error("aborted"), { name: "AbortError" }));
+          });
+        });
+        if (url.pathname.endsWith("/refresh")) return json({ state: "queued", jobRef: "j7", pollAfterMs: 5000 }, 202);
+        return json({ state: "running", jobRef: "j7", pollAfterMs: 5000 });
+      }) as typeof fetch;
+      // First status says never-requested so a refresh happens too.
+      let first = true;
+      const wrapped = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const res = await slow(input, init);
+        if (first && !String(input).endsWith("/refresh")) {
+          first = false;
+          return json({ state: "never-requested" });
+        }
+        return res;
+      }) as typeof fetch;
+      const run = executeFloodDrainageExport(
+        { ...ARGS, parcelNodeId: "48021:99001", resolveDescriptor: async () => ({ liveViewUrl: "/?parcelNodeId=48021%3A99001" }) },
+        { loadConfig: () => CONFIG, fetchImpl: wrapped },
+      );
+      let finishedAt = -1;
+      void run.then(() => {
+        finishedAt = Date.now();
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+      const r = await run;
+      expect(finishedAt).toBeGreaterThan(-1);
+      const elapsed = finishedAt - startedAt;
+      expect(elapsed).toBeLessThanOrEqual(45_000);
+      expect(r.isError).toBe(false);
+      expect(parse(r)).toMatchObject({ status: "in_progress", kind: "flood" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -37,6 +37,7 @@ import {
   type EngineApiConfig,
 } from "./engine-client.js";
 import { mintFileLink } from "./file-links.js";
+import { engineRefreshBody, type DescriptorResolver } from "./export-descriptor.js";
 
 /** Same package id the web app's flood BFF sends, so engine logs line up. */
 export const FLOOD_DRAINAGE_PACKAGE_ID = "flood-drainage-report";
@@ -44,10 +45,21 @@ export const FLOOD_DRAINAGE_FORMAT = "pdf-flood-drainage";
 const TOOL = "export_instrument";
 const KIND = "flood";
 
+/** Own credential id in gate-front logs (not the feasibility one). */
+export const FLOOD_DRAINAGE_CREDENTIAL_ID = "smartsite-mcp-flood-drainage";
 const ACK_TIMEOUT_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 30_000;
-/** Wall time this call spends waiting before it answers "being prepared". Kept well under a host's own tool timeout. */
+/**
+ * Whole-call wall-time ceiling. Every read, refresh, descriptor lookup, sleep
+ * and download is capped at the time left, so the call ends inside this (and
+ * well inside a host's own tool timeout) and answers "being prepared" if it
+ * has not finished.
+ */
+const TOTAL_BUDGET_MS = 40_000;
+/** Part of the total spent waiting for the job before it answers "being prepared". */
 const POLL_BUDGET_MS = 20_000;
+/** Below this much time left a download is not started; the file is fetched on the next call. */
+const MIN_DOWNLOAD_MS = 3_000;
 const POLL_MIN_INTERVAL_MS = 3_000;
 const POLL_MAX_INTERVAL_MS = 8_000;
 /**
@@ -63,6 +75,8 @@ export type FloodDrainageExportArgs = {
   parcelNodeId: string;
   /** Always "public-paid" today: the caller's plan check has already passed. Threaded, never defaulted. */
   callerTier: "public-free" | "public-paid";
+  /** Address, county and live-view link, as the web sends. Called only when a new study is started. */
+  resolveDescriptor?: DescriptorResolver;
 };
 
 export type FloodDrainageExportDeps = {
@@ -72,6 +86,8 @@ export type FloodDrainageExportDeps = {
   pollBudgetMs?: number;
   /** Test-only: no real waiting between polls. */
   sleepImpl?: (ms: number) => Promise<void>;
+  /** Test-only clock. */
+  now?: () => number;
 };
 
 type JobState = "never-requested" | "queued" | "running" | "ready" | "failed";
@@ -150,10 +166,12 @@ function clampPollInterval(pollAfterMs: unknown): number {
   return Math.min(POLL_MAX_INTERVAL_MS, Math.max(POLL_MIN_INTERVAL_MS, ms));
 }
 
+/** A ready study with no usable completion time is undated, so it is never served as current. */
 function isStaleReady(status: StatusRead, now: number): boolean {
-  if (status.state !== "ready" || !status.completedAt) return false;
+  if (status.state !== "ready") return false;
+  if (!status.completedAt) return true;
   const at = Date.parse(status.completedAt);
-  return Number.isFinite(at) && now - at > READY_REUSE_WINDOW_MS;
+  return !Number.isFinite(at) || now - at > READY_REUSE_WINDOW_MS;
 }
 
 async function readStatus(
@@ -161,8 +179,9 @@ async function readStatus(
   headers: Record<string, string>,
   config: EngineApiConfig,
   fetchImpl: typeof fetch,
+  timeoutMs: number,
 ): Promise<{ ok: true; status: StatusRead } | { ok: false; result: ToolResult }> {
-  const t = timeoutSignal(ACK_TIMEOUT_MS);
+  const t = timeoutSignal(timeoutMs);
   let res: Response;
   try {
     res = await fetchImpl(`${config.baseUrl}${path}`, { headers, signal: t.signal });
@@ -204,9 +223,10 @@ async function downloadReady(
   headers: Record<string, string>,
   config: EngineApiConfig,
   fetchImpl: typeof fetch,
+  timeoutMs: number,
   knownCompletedAt?: string,
 ): Promise<ToolResult> {
-  const t = timeoutSignal(DOWNLOAD_TIMEOUT_MS);
+  const t = timeoutSignal(timeoutMs);
   let res: Response;
   try {
     res = await fetchImpl(
@@ -318,16 +338,39 @@ function inProgress(state: unknown, jobRef: string | undefined, pollAfterMs: unk
   });
 }
 
-export async function executeFloodDrainageExport(
+/** One run per property at a time in this process: parallel calls share it instead of starting a second study. */
+const inFlight = new Map<string, Promise<ToolResult>>();
+
+export function executeFloodDrainageExport(
   args: FloodDrainageExportArgs,
   deps: FloodDrainageExportDeps = {},
+): Promise<ToolResult> {
+  const existing = inFlight.get(args.parcelNodeId);
+  if (existing) return existing;
+  const run = runFloodDrainageExport(args, deps).finally(() => {
+    inFlight.delete(args.parcelNodeId);
+  });
+  inFlight.set(args.parcelNodeId, run);
+  return run;
+}
+
+async function runFloodDrainageExport(
+  args: FloodDrainageExportArgs,
+  deps: FloodDrainageExportDeps,
 ): Promise<ToolResult> {
   const loadConfig = deps.loadConfig ?? loadEngineApiConfig;
   const fetchImpl = deps.fetchImpl ?? fetch;
   const sleep = deps.sleepImpl ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const now = deps.now ?? Date.now;
 
   const config = loadConfig();
   if (!config) return floodDrainageNotConfiguredResult();
+
+  const started = now();
+  const hardDeadline = started + TOTAL_BUDGET_MS;
+  const pollDeadline = started + Math.min(deps.pollBudgetMs ?? POLL_BUDGET_MS, TOTAL_BUDGET_MS);
+  const left = () => hardDeadline - now();
+  const slice = (max: number) => Math.min(max, left());
 
   const path = `/v1/property-nodes/${encodeURIComponent(args.parcelNodeId)}/flood-drainage`;
   const headers = {
@@ -335,25 +378,31 @@ export async function executeFloodDrainageExport(
     ...buildEngineGateHeaders({
       packageId: FLOOD_DRAINAGE_PACKAGE_ID,
       callerTier: args.callerTier,
+      credentialId: FLOOD_DRAINAGE_CREDENTIAL_ID,
     }),
   };
 
-  const first = await readStatus(path, headers, config, fetchImpl);
+  let current: StatusRead = { state: "queued" };
+  const first = await readStatus(path, headers, config, fetchImpl, slice(ACK_TIMEOUT_MS));
   if (!first.ok) return first.result;
-  let current = first.status;
+  current = first.status;
 
   if (
     current.state === "never-requested" ||
     current.state === "failed" ||
-    isStaleReady(current, Date.now())
+    isStaleReady(current, now())
   ) {
-    const t = timeoutSignal(ACK_TIMEOUT_MS);
+    // The web sends address, county and live-view link; without them the sheet
+    // prints "PARCEL <id>" and, stored per property, replaces a good sheet.
+    const descriptor = args.resolveDescriptor ? await args.resolveDescriptor(slice(8_000)) : null;
+    if (left() <= 0) return inProgress("queued", undefined, undefined);
+    const t = timeoutSignal(slice(ACK_TIMEOUT_MS));
     let refresh: Response;
     try {
       refresh = await fetchImpl(`${config.baseUrl}${path}/refresh`, {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
-        body: "{}",
+        body: JSON.stringify(engineRefreshBody(descriptor)),
         signal: t.signal,
       });
     } catch (err) {
@@ -378,16 +427,17 @@ export async function executeFloodDrainageExport(
     };
   }
 
-  const deadline = Date.now() + (deps.pollBudgetMs ?? POLL_BUDGET_MS);
-  while (current.state !== "ready" && current.state !== "failed" && Date.now() < deadline) {
-    await sleep(clampPollInterval(current.pollAfterMs));
-    const next = await readStatus(path, headers, config, fetchImpl);
+  while (current.state !== "ready" && current.state !== "failed" && now() < pollDeadline && left() > 0) {
+    await sleep(Math.max(0, Math.min(clampPollInterval(current.pollAfterMs), pollDeadline - now(), left())));
+    if (left() <= 0) break;
+    const next = await readStatus(path, headers, config, fetchImpl, slice(ACK_TIMEOUT_MS));
     if (!next.ok) return next.result;
     current = next.status;
   }
 
   if (current.state === "ready") {
-    return downloadReady(args.parcelNodeId, path, headers, config, fetchImpl, current.completedAt);
+    if (left() < MIN_DOWNLOAD_MS) return inProgress("running", current.jobRef, current.pollAfterMs);
+    return downloadReady(args.parcelNodeId, path, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), current.completedAt);
   }
   if (current.state === "failed") {
     return declared({
