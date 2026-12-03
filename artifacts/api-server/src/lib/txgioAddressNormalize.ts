@@ -256,7 +256,12 @@ export function situsSearchStreetKeys(raw: string): string[] {
   // that ends in a type word ("908 PINE ST", reached after the typed city was
   // stripped) therefore also needs its type-less form, or "908 Pine St Bastrop"
   // finds nothing while "908 Pine St, Bastrop TX" finds the parcel.
-  for (const key of [...keys]) {
+  //
+  // Only when a locality (city, state or ZIP) was typed. Without one, "908 PINE"
+  // is a prefix of "908 PINEHURST DR" and would return a different street as an
+  // exact-looking match; the no-locality query keeps only the keys it typed.
+  const typedLocality = hasPlaceSearchLocality(parsePlaceSearchLocality(raw));
+  for (const key of typedLocality ? [...keys] : []) {
     const tokens = key.split(" ").filter(Boolean);
     if (tokens.length >= 3 && STREET_TYPE_SUFFIXES.has(tokens[tokens.length - 1]!)) {
       const stripped = tokens.slice(0, -1).join(" ");

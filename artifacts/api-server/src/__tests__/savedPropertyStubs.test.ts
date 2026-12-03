@@ -114,4 +114,103 @@ describe("readSavedPropertyStubs", () => {
     expect(out[1]).toBeNull();
     expect(out[0]).not.toBeNull();
   });
+
+  it("never caches a transport-failed read: the next list asks the reader again (S3)", async () => {
+    let down = true;
+    let calls = 0;
+    const read: StubReader = async (id) => {
+      calls++;
+      return down ? { stub: stubOf(id), transportFailed: true } : { stub: stubOf(id) };
+    };
+    const cache = new Map();
+    const first = await readSavedPropertyStubs(rowsOf(2), { needRails: true, read, cache });
+    expect(first.every((s) => s !== null)).toBe(true);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(cache.size).toBe(0);
+    down = false;
+    await readSavedPropertyStubs(rowsOf(2), { needRails: true, read, cache });
+    expect(calls).toBe(4);
+    // and a good read IS cached
+    await readSavedPropertyStubs(rowsOf(2), { needRails: true, read, cache });
+    expect(calls).toBe(4);
+  });
+
+  it("a null answer is cached only briefly (S3)", async () => {
+    let calls = 0;
+    const read: StubReader = async () => {
+      calls++;
+      return null;
+    };
+    const cache = new Map();
+    let clock = 1_000;
+    const opts = { needRails: true, read, cache, now: () => clock } as const;
+    await readSavedPropertyStubs(rowsOf(1), opts);
+    clock += 5_000;
+    await readSavedPropertyStubs(rowsOf(1), opts);
+    expect(calls).toBe(1);
+    clock += 6_000; // past SAVED_STUB_NULL_TTL_MS (10 s) but well inside the 60 s stub TTL
+    await readSavedPropertyStubs(rowsOf(1), opts);
+    expect(calls).toBe(2);
+  });
+
+  it("stops at the whole-list deadline: rows not yet read come back unread (S4)", async () => {
+    const read: StubReader = (id) =>
+      new Promise((resolve) => setTimeout(() => resolve(stubOf(id)), 40));
+    const started = Date.now();
+    const out = await readSavedPropertyStubs(rowsOf(30), {
+      needRails: true,
+      read,
+      cache: new Map(),
+      concurrency: 2,
+      deadlineMs: 1_000,
+      listDeadlineMs: 150,
+    });
+    expect(Date.now() - started).toBeLessThan(600);
+    const answered = out.filter((s) => s !== null).length;
+    expect(answered).toBeGreaterThan(0);
+    expect(answered).toBeLessThan(30);
+  });
+
+  it("the lean list budget is 5 s and the full one 8 s", async () => {
+    const { SAVED_LIST_DEADLINE_LEAN_MS, SAVED_LIST_DEADLINE_FULL_MS } = await import("../lib/savedPropertyStubs");
+    expect(SAVED_LIST_DEADLINE_LEAN_MS).toBe(5_000);
+    expect(SAVED_LIST_DEADLINE_FULL_MS).toBe(8_000);
+  });
+
+  it("a follower joining a slow read is cut off at that read's deadline, not a fresh deadline later (S4)", async () => {
+    const read: StubReader = () => new Promise(() => undefined);
+    const cache = new Map();
+    const opts = { needRails: true, read, cache, deadlineMs: 120, listDeadlineMs: 5_000 } as const;
+    const lead = readSavedPropertyStubs(rowsOf(1), opts);
+    await new Promise((r) => setTimeout(r, 90));
+    const t0 = Date.now();
+    const follower = await readSavedPropertyStubs(rowsOf(1), opts);
+    await lead;
+    expect(follower[0]).toBeNull();
+    // the read started 90 ms ago with a 120 ms deadline: about 30 ms left, never a fresh 120 ms
+    expect(Date.now() - t0).toBeLessThan(90);
+  });
+
+  it("a timed-out read is aborted when the reader takes a signal", async () => {
+    let aborted = false;
+    const read: StubReader = (_id, _probe, signal) =>
+      new Promise(() => {
+        signal?.addEventListener("abort", () => {
+          aborted = true;
+        });
+      });
+    await readSavedPropertyStubs(rowsOf(1), { needRails: true, read, cache: new Map(), deadlineMs: 30 });
+    expect(aborted).toBe(true);
+  });
+
+  it("a bare parcel-number label is not an address (lean mode reads the stub for it)", async () => {
+    const t = instrumented();
+    const rows = [
+      { parcelNodeId: "48021:1", label: "Parcel 27273" },
+      { parcelNodeId: "48021:2", label: "Parcel 48021:27273" },
+      { parcelNodeId: "48021:3", label: "12 Mesquite Trl, Wimberley, TX 78676" },
+    ];
+    await readSavedPropertyStubs(rows, { needRails: false, read: t.read, cache: new Map() });
+    expect(t.calls.sort()).toEqual(["48021:1", "48021:2"]);
+  });
 });

@@ -390,6 +390,17 @@ describe("situsSearchStreetKeys (CAD omits street type)", () => {
   });
 });
 
+describe("situsSearchStreetKeys type-less key needs a typed locality", () => {
+  it('a query with no locality gets no extra type-less key beyond the typed key set', () => {
+    // The keys are exact-match keys; the new tail rule only runs when a city/state/ZIP was parsed.
+    expect(situsSearchStreetKeys("908 Pine St")).toEqual(["908 PINE ST", "908 PINE"]);
+    expect(situsSearchStreetKeys("100 Main St Apt 4")).not.toContain("100 MAIN ST APT");
+  });
+  it('"908 Pine St 78602" (ZIP only) does add it', () => {
+    expect(situsSearchStreetKeys("908 Pine St 78602")).toContain("908 PINE");
+  });
+});
+
 describe("situsSearchStreetKeys with a typed city and no comma (SS-014)", () => {
   it('"908 Pine St Bastrop" reaches the type-less key the store holds', () => {
     // Live 2026-12-03: this typed form answered no-hit while
