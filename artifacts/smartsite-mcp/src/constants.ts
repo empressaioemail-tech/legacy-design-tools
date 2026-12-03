@@ -4,23 +4,23 @@ import { VOCABULARY_RESOURCE_URI } from "./vocabulary.js";
 /** P-437: catalog points models at the vocabulary resource for full rules. */
 export const TOOL_RULES_LINK = VOCABULARY_RESOURCE_URI;
 
-/** WDLL P-91 / P-92 — eight live tools plus five screen/save tools, plus P-106 find_parcels (14), plus P-113 list_purchased_records / read_purchased_record (16), plus P-452 find_nearest_parcels (17). */
+/** The connector's tool catalog. Tools with readiness "blocked" stay in the catalog but are not listed (LISTED_TOOLS). */
 export const SMARTSITE_MCP_TOOLS = [
   {
     name: "find_parcel",
     title: "Look up a property",
     description:
-      SMARTSITE_VOICE_LINE + " " + "Use when the user names an address, a parcel id, a street, or a radius around a place; returns the parcel's zoning, land use, flood and setbacks with a map card. " +
-      "Find one Texas parcel (address, node id, near, or street). Full rules: " +
+      SMARTSITE_VOICE_LINE + " " + "Use when the user names an address, a parcel id, a street, or a radius around a place; returns the property's zoning, land use, flood and setbacks with a map card. " +
+      "Find one Texas property (address, parcel id, near, or street). Full rules: " +
       TOOL_RULES_LINK +
-      ". Resolve one address or parcel node id to candidate parcels from county parcel records in Smart Site's Texas coverage today (coverage widens over time; never assume a fixed county list). Exactly one of query, near, or street is required; giving none or more than one is refused. query: returns hits (up to 10 parcel records, each with parcelNodeId, situs and county) or hits: [] with a missClass. When nothing binds to a parcel but the address itself is known, `located` lists address points (latitude, longitude, county; no parcel id) and missClass is located-unbound; a located row is not a parcel and must never be passed to get_smart_site or add_to_screen. A query mode address that resolves to a state outside coverage (e.g. Phoenix, AZ) comes back as hits: [] with missClass out_of_coverage, plus missClassDisplayText and an agentGuidance sentence naming what is covered today — this is the honest opposite of no-hit: not \"looked and found nothing\", but \"never had coverage to look\". near {query, radiusFt, cap?}: every parcel within radiusFt feet of query (an address or a parcel node id as centre). street {query, cap?, countyFips?}: every parcel on a bare street name (\"everyone on Pine St\"), city/ZIP/countyFips required to bound it. Both near and street return cap, received and truncated on success; truncated true means more parcels matched than cap allowed, the set is not complete, and the caller should narrow the radius or street, or raise cap. An invalid or too-large radius, too many candidates to bound honestly, a street with no locality, or a street query that is actually a house-numbered address comes back as status refused with a reason (radius_invalid, radius_exceeds_max, radius_unbounded, bare_street_unbounded, bare_street_not_a_street) and a reasonDisplayText — a declared refusal, not an error. Use query for a single lookup or to disambiguate one ambiguous screen row, then call get_smart_site on the chosen id. For two or more addresses, or a list the user wants to keep, use create_screen instead. An empty in-coverage result (no-hit) means no match on file, not that the parcel does not exist; an out-of-coverage result means the same about the PLACE, not the parcel.",
+      ". Resolve one address or parcel id to candidate properties from county parcel records, for Texas counties on record (the list of counties grows; never assume a fixed list). Exactly one of query, near, or street is required; giving none or more than one is refused. query: returns hits (up to 10 parcel records, each with parcelNodeId, county and the address) or hits: [] with a missClass. When nothing binds to a parcel but the address itself is known, `located` lists address points (latitude, longitude, county; no parcel id) and missClass is located-unbound; a located row is not a property record and must never be passed to get_smart_site or add_to_screen. A query mode address that resolves to a state outside coverage (e.g. Phoenix, AZ) comes back as hits: [] with missClass out_of_coverage, plus missClassDisplayText and an agentGuidance sentence naming what is covered today. This is different from a no-hit: Smart Site has not covered that place yet, rather than looked and found nothing. near {query, radiusFt, cap?}: every parcel within radiusFt feet of query (an address or a parcel id as centre). street {query, cap?, countyFips?}: every parcel on a bare street name (\"everyone on Pine St\"), city/ZIP/countyFips required to bound it. Both near and street return cap, received and truncated on success; truncated true means more parcels matched than cap allowed, the set is not complete, and the caller should narrow the radius or street, or raise cap. An invalid or too-large radius, too many candidates to bound honestly, a street with no locality, or a street query that is actually a house-numbered address comes back as status refused with a reason (radius_invalid, radius_exceeds_max, radius_unbounded, bare_street_unbounded, bare_street_not_a_street) and a reasonDisplayText — a declared refusal, not an error. Use query for a single lookup or to disambiguate one ambiguous row of a list, then call get_smart_site on the chosen id. For two or more addresses, or a list the user wants to keep, use create_screen instead (Studio and Team). An empty in-coverage result (no-hit) means no match on file, not that the parcel does not exist; an out-of-coverage result means the same about the PLACE, not the parcel.",
     readiness: "live" as const,
   },
   {
     name: "find_parcels",
     title: "Search parcels by criteria",
     description:
-      "PLURAL. Use when the user describes what they want across one county (for example 2+ acres outside the floodplain in Bastrop County). Ask a question ACROSS parcels in one county: \"Bastrop County, two acres or more, outside the floodplain\". Requires countyFips (one of 48021 Bastrop, 48055 Caldwell, 48209 Hays, 48309 McLennan, 48453 Travis, 48491 Williamson) plus a non-empty filters array; a request with no county, or one whose text reads as a single street address, is refused and routed to find_parcel. This is NOT the tool for looking up an address, a bare street, or a radius; that is find_parcel, singular. Filters are {rail, op, value} over rails acreage, landUse, cityLimits, etj, zoningDistrict, flood, specialDistrict, marketValue, landValue, improvementValue, yearBuilt. ops: gte/lte/eq on an ordered rail, eq/in on a categorical one, absent (matches ONLY a positive verified absence, never an unmeasured cell), is_true/is_false on flood's SFHA flag. THE RESULT IS THREE SETS AND ALL THREE ARE ALWAYS PRESENT: matched (the parcels, capped, with truncated true when more matched than cap allowed), excluded (parcels that definitively failed a filter, broken down byRail), and notEvaluated (parcels whose qualification turns on a rail nobody measured on them, broken down byRail). A parcel that fails a measured filter is EXCLUDED even when another rail is unmeasured, because it fails whatever that rail turns out to be. Never report matched alone: notEvaluated is where the caller's own diligence is still owed. byRail counts parcels per rail and a parcel missing two rails increments both, so byRail sums exceed the set count by design. unmeasuredPctByRail carries each filtered rail's unmeasured share of the whole county. projection.builtAt is when the cache was built, projection.stale says whether it is past its budget, and neither is the time of this call. A filter on a rail unmeasured beyond the configured ceiling comes back status refused, reason constraint_rail_unmeasured, carrying the measured percentage; other declared refusals are constraint_bound_missing, constraint_county_out_of_scope, constraint_single_address, constraint_filters_missing, constraint_rail_unknown, constraint_op_unsupported and constraint_projection_missing. A county whose search index is not built yet refuses with constraint_projection_missing; that is a declared absence, not an empty match. A refusal is a declared answer, not an error. Returns no owner data, no listings, no sales, and no ranking: it returns parcels that satisfy stated constraints and says nothing about which is better. Pass the returned parcelNodeId values straight to create_screen as queries to build a screen from the result.",
+      "PLURAL. Use when the user describes what they want across one county (for example 2+ acres outside the floodplain in Bastrop County). Ask a question ACROSS parcels in one county: \"Bastrop County, two acres or more, outside the floodplain\". Requires countyFips (one of 48021 Bastrop, 48055 Caldwell, 48209 Hays, 48309 McLennan, 48453 Travis, 48491 Williamson) plus a non-empty filters array; a request with no county, or one whose text reads as a single street address, is refused and routed to find_parcel. This is NOT the tool for looking up an address, a bare street, or a radius; that is find_parcel, singular. Filters are {rail, op, value} over rails acreage, landUse, cityLimits, etj, zoningDistrict, flood, specialDistrict, marketValue, landValue, improvementValue, yearBuilt. ops: gte/lte/eq on an ordered rail, eq/in on a categorical one, absent (matches ONLY a positive verified absence, never an unmeasured cell), is_true/is_false on flood's SFHA flag. THE RESULT IS THREE SETS AND ALL THREE ARE ALWAYS PRESENT: matched (the parcels, capped, with truncated true when more matched than cap allowed), excluded (parcels that definitively failed a filter, broken down byRail), and notEvaluated (parcels whose qualification turns on a rail nobody measured on them, broken down byRail). A parcel that fails a measured filter is EXCLUDED even when another rail is unmeasured, because it fails whatever that rail turns out to be. Never report matched alone: notEvaluated is where the caller's own diligence is still owed. byRail counts parcels per rail and a parcel missing two rails increments both, so byRail sums exceed the set count by design. unmeasuredPctByRail carries each filtered rail's unmeasured share of the whole county. projection.builtAt is when the cache was built, projection.stale says whether it is past its budget, and neither is the time of this call. A filter on a rail unmeasured beyond the configured ceiling comes back status refused, reason constraint_rail_unmeasured, carrying the measured percentage; other declared refusals are constraint_bound_missing, constraint_county_out_of_scope, constraint_single_address, constraint_filters_missing, constraint_rail_unknown, constraint_op_unsupported and constraint_projection_missing. A county whose search index is not built yet refuses with constraint_projection_missing; that is a declared absence, not an empty match. A refusal is a declared answer, not an error. Returns no owner data, no listings, no sales, and no ranking: it returns parcels that satisfy stated constraints and says nothing about which is better. Pass the returned parcelNodeId values straight to create_screen as queries to build a list from the result.",
     readiness: "live" as const,
   },
   {
@@ -28,7 +28,7 @@ export const SMARTSITE_MCP_TOOLS = [
     title: "Neighbours and nearby parcels",
     description:
       SMARTSITE_VOICE_LINE + " " + "Use when the user asks what is next door, around, or comparable to one property; the card shows them as a grid. " +
-      "SINGULAR SUBJECT, PLURAL NEIGHBORS. Use this for comparables and neighbours; never search the web for parcels. Give parcelNodeId or query (a situs address such as 1305 FAYETTE ST, BASTROP). Returns the N closest other parcels in the same county by boundary distance on Smart Site's parcel map store, each with stub facts (situs label, acreage, zoning, land use, flood) and distanceFt. Default cap 8, max 50. Requires the same entitlement as get_smart_site on the subject parcel (Solo or above, or a 30-day unlock on that parcel). Out-of-scope counties refuse with nearest_county_out_of_scope rather than an empty list. A subject with no geometry in the store refuses with nearest_subject_not_in_store. An address that hits more than one parcel refuses with nearest_subject_ambiguous and the hits. Returns no owner data and no dollar values at any caller tier. Pass returned parcelNodeId values to get_smart_site for a deeper read or create_screen to build a board.",
+      "SINGULAR SUBJECT, PLURAL NEIGHBORS. Use this for comparables and neighbours; never search the web for parcels. Give parcelNodeId or query (an address such as 1305 Fayette St, Bastrop). Returns the N closest other parcels in the same county by boundary distance on the county parcel map, each with summary facts (address, acreage, zoning, land use, flood) and distanceFt. Default cap 8, max 50. Requires the same entitlement as get_smart_site on the subject parcel (Solo or above, or a 30-day unlock on that parcel). Out-of-scope counties refuse with nearest_county_out_of_scope rather than an empty list. A subject with no geometry in the store refuses with nearest_subject_not_in_store. An address that hits more than one parcel refuses with nearest_subject_ambiguous and the hits. Returns no owner data and no dollar values at any caller tier. Pass returned parcelNodeId values to get_smart_site for a deeper read or create_screen to build a list.",
     readiness: "live" as const,
   },
   {
@@ -36,23 +36,23 @@ export const SMARTSITE_MCP_TOOLS = [
     title: "Property details by parcel id",
     description:
       SMARTSITE_VOICE_LINE + " " + "Use for parcel ids you already have, including comparing several at once at depth node (the card shows them side by side as a grid). " +
-      "Read one parcel's on-record Smart Site facts by parcel node id (from find_parcel or a screen row). Any parcel in coverage; it does not need to be saved or on a screen. depth \"stub\" (default for an array): label, node id, smartsite.cloud link, and one of present / absent-verified / unknown / refused / unread for situs, zoning, landUse, flood, drainage, envelope. depth \"node\" (default for one id) is this connector's equivalent of the web app's Brief/Inspect dock -- the same basic property snapshot, not a formal report: onRecord (apn, acreage, county, situs state, CAD-roll market/assessed/land/improvement value), structuralFact (living area, year built), the five brief sections (zoning district and jurisdiction, land use, flood zone, setbacks-envelope, drainage) each with disposition and citations -- setbacks-envelope's data carries real setback distances whenever a ruled table exists for that district, never withheld by depth -- plus cityLimitsFact, utilityServiceFact, overlayDistrictsFact, agValuationFact, schoolDistrictFact, maxImperviousCoverPctFact, buildingFootprintFact (each the same present / absent / refused read the dock's own equivalent row shows), and a draw block (ring in local feet, named edges, overlays) the panel renders. Never contains permitted-use tables, listings, or sales. Owner name and mailing address are included for Studio and Team, and on a single-parcel node read when that caller has an active property unlock on the parcel. Every other caller receives ownerFact as a declared refusal and not the owner record. The buildable-envelope outline is included when a setback table exists; the area figure is withheld until an atom backs it. Requires Solo or above, or a 30-day unlock on that parcel; otherwise returns refused with reason upgrade_required. Array cap 50 at depth stub; depth node: array cap 25, because a larger batch exceeds what the host delivers to the panel; over the cap returns refused with reason parcel_batch_cap. Ids with no record come back in notFound with a reason. bakedAt, asOf and stampedAt are the snapshot's bake time, not the time of this call, and runId names that bake, so the same runId repeats across calls on one parcel. hop1 and subgraph are not implemented.",
+      "Read one property's on-record Smart Site facts by parcel id (from find_parcel or a row of a list). Any property in Texas counties on record; it does not need to be saved or on a list. depth \"stub\" (default for an array) is the short read: label, parcel id, smartsite.cloud link, and for address, zoning, landUse, flood, drainage and envelope one state each: on record, not on record, unknown, refused or not read. depth \"node\" (default for one id) is the full property read, the same facts the web app shows on a property, not a formal report: onRecord (apn, acreage, county, address state, appraisal-roll market, assessed, land and improvement value), structuralFact (living area, year built), the five sections (zoning district and jurisdiction, land use, flood zone, setbacks and buildable area, drainage) each with disposition and citations; the setbacks section carries real setback distances whenever the district's setback table is on record, at every depth, plus cityLimitsFact, utilityServiceFact, overlayDistrictsFact, agValuationFact, schoolDistrictFact, maxImperviousCoverPctFact, buildingFootprintFact (each the same on record / not on record / refused read the web app shows), and a draw block (ring in local feet, named edges, overlays) the panel renders. Never contains permitted-use tables, listings, or sales. Owner name and mailing address are included for Studio and Team, and on a single-parcel node read when that caller has an active property unlock on the parcel. Every other caller receives ownerFact as a declared refusal and not the owner record. The buildable-area outline is included when a setback table is on record; the area figure is not available yet. Requires Solo or above, or a 30-day unlock on that property; otherwise returns refused with reason upgrade_required, which carries the signed-in account, its plan and the link. Array cap 50 at depth stub; depth node: array cap 25, because a larger batch exceeds what the host delivers to the panel; over the cap returns refused with reason parcel_batch_cap. Ids with no record come back in notFound with a reason. bakedAt, asOf and stampedAt are when the record was last updated, not the time of this call, and runId names that update, so the same runId repeats across calls on one property. hop1 and subgraph are not implemented.",
     readiness: "live" as const,
   },
   {
     name: "list_my_properties",
-    title: "My saved properties",
+    title: "Watched properties",
     description:
-      "Use when the user asks what they have saved. " +
-      "List parcels the signed-in user has saved in Smart Site. Input is {}. screenId is refused. Returns saved rows only (id, parcel node id, label, situs, stub rails, CRM status, note, updatedAt). A punctuation-only situs falls back to the node id with situs unknown.",
+      "Use when the user asks which properties they are watching or have saved. " +
+      "List the properties the signed-in user is watching in Smart Site. Input is {}. screenId is refused. Returns watched rows only (id, parcel id, label, address, short facts, status, note, updatedAt). A punctuation-only address falls back to the parcel id with the address not on record.",
     readiness: "live" as const,
   },
   {
     name: "run_report",
-    title: "Property summary",
+    title: "X-ray summary",
     description:
-      "Use only when the user asks for the property intelligence summary of a parcel already looked up. " +
-      "Read the R1 property intelligence report for a parcel from the baked facet snapshot. Returns synchronously; no async job is started.",
+      "Use only when the user asks for the X-ray summary of a property already looked up (the text read, not the PDF). " +
+      "Read the X-ray summary for a property from its stored record. Returns right away; nothing is prepared in the background. For the X-ray as a file, use export_instrument with kind xray.",
     readiness: "live" as const,
   },
   {
@@ -88,11 +88,19 @@ export const SMARTSITE_MCP_TOOLS = [
     blockedReason: "P-242",
   },
   {
+    name: "my_account",
+    title: "My account and plan",
+    description:
+      "Use when the user asks which account or plan they are on, what it includes, when it renews, which properties they have unlocked, or why something was refused. " +
+      "Read-only, no inputs. Returns the signed-in account, its plan (Free, Solo, Studio or Team), the renewal date when there is one, what the plan includes and does not include, the properties unlocked for 30 days, and the AIs connected, plus the link to change plan. Only the caller's own account is ever read.",
+    readiness: "live" as const,
+  },
+  {
     name: "export_instrument",
     title: "Download a PDF",
     description:
-      "Use only when the user asks for a file: the dossier, site plan, terrain export or feasibility study PDF. " +
-      "Export a site plan, terrain model, feasibility study, or property dossier (X-ray) artifact, each a two-hop refresh-then-download call (P-110; feasibility calls hauska-engine-api directly, the other three go through Hauska's MCP export contract). Site plan, terrain, and feasibility study require Studio or Team, or a 30-day unlock on the parcel. The property dossier (X-ray) requires only Solo or above, or a 30-day unlock on the parcel — matching the web app (P-119; a prior Studio-only gate here on the connector was corrected, OPS-16 A-103). `brief` is accepted as a kind for discoverability but always returns status kind_not_available: Hauska's export contract has no brief kind and never has.",
+      "Use only when the user asks for a file: the X-ray, Flood and Drainage, Terrain, Feasibility or Site plan PDF. " +
+      "Export one property's report as a file. kind is one of xray (X-ray), flood (Flood and Drainage), terrain (Terrain), feasibility (Feasibility) or siteplan (Site plan). X-ray and Flood and Drainage need Solo or above, or a 30-day unlock on the property. Terrain, Feasibility and Site plan need Studio or Team, or a 30-day unlock on the property. A refusal names the signed-in account and plan, what is needed, and the link. Flood and Drainage and Feasibility take about a minute to prepare: if the file is still being prepared when the call returns, the result has status in_progress and says it is being prepared; call again with the same parcelNodeId a minute later and the finished file is returned (asking again does not start it over).",
     readiness: "live" as const,
   },
   {
@@ -106,42 +114,42 @@ export const SMARTSITE_MCP_TOOLS = [
   },
   {
     name: "create_screen",
-    title: "Screen a list of addresses",
+    title: "Check a list of addresses",
     description:
       "Use when the user pastes or lists two or more addresses to check together and keep (Studio and Team plans). " +
-      "Create a named intake screen from pasted queries and open the screening board in the MCP App. source must be exactly one of pasted or map-selection (map-selection is for Property Explorer map multi-select handoff). A query that resolves to a parcel already on the screen is reported in degraded.duplicates and not written twice. Resolved rows carry six rail states. Does not write a save. Unresolved rows keep the original query.",
+      "Create a named list from pasted addresses and open it as a board. source must be exactly one of pasted or map-selection (map-selection is for the web app's map multi-select handoff). An address that resolves to a property already on the list is reported in degraded.duplicates and not written twice. Resolved rows carry six checks (zoning, land use, flood, drainage, buildable area, address), each on record, not on record or not read. Does not write a watch. Rows that did not resolve keep the original address.",
     readiness: "live" as const,
   },
   {
     name: "add_to_screen",
-    title: "Add a parcel to a screen",
+    title: "Add a property to a list",
     description:
-      "Use when the user wants one more parcel on an existing screen. " +
-      "Append a parcel node id to an existing screen. source is exactly one of walk, saved, pasted. Idempotent on the same node. A node id with no parcel record is written unresolved with no Open. Does not write a save.",
+      "Use when the user wants one more property on an existing list. " +
+      "Append a parcel id to an existing list. source is exactly one of walk, saved, pasted. Idempotent on the same property. A parcel id with no record is written as not resolved with no Open. Does not write a watch.",
     readiness: "live" as const,
   },
   {
     name: "list_screens",
-    title: "My screens",
+    title: "My lists",
     description:
-      "Use when the user asks for their saved screens or to reopen one. " +
-      "Without screenId, lists the caller's screens (id, name, rowCount, updatedAt) and does not open a board. With screenId, returns that screen's rows, each resolved row carrying its six rail states, and opens the board. To reopen a screen, list first, then call again with the chosen screenId. Soft-deleted screens are omitted. The board reads this screen, not list_my_properties.",
+      "Use when the user asks for their saved lists or to reopen one. " +
+      "Without screenId, returns the caller's lists (id, name, rowCount, updatedAt) and does not open a board. With screenId, returns that list's rows, each resolved row carrying its six checks, and opens the board. To reopen a list, call without screenId first, then call again with the chosen screenId. Deleted lists are omitted. The board reads this list, not list_my_properties.",
     readiness: "live" as const,
   },
   {
     name: "save_property",
-    title: "Save a property",
+    title: "Watch a property",
     description:
-      "Use when the user wants to save or bookmark a parcel, optionally with a status. " +
-      "Upsert a CRM save for a parcel. status must be exactly one of New, Watching, Chasing, Passed (optional on save). Sets crm status and note columns only. Does not write a screen row and does not replace snapshot.",
+      "Use when the user wants to watch, save or bookmark a property, optionally with a status. " +
+      "Add a property to the user's watched properties, or update it. status must be exactly one of New, Watching, Chasing, Passed (optional). Sets status and note only. Does not add a row to a list.",
     readiness: "live" as const,
   },
   {
     name: "set_property_status",
-    title: "Set a saved property's status",
+    title: "Set a watched property's status",
     description:
-      "Use when the user changes the status of a parcel they already saved. " +
-      "Update CRM status on an existing save. status must be exactly one of New, Watching, Chasing, Passed. The parcel must already be saved; use save_property with a status otherwise. Does not touch snapshot or screens.",
+      "Use when the user changes the status of a property they already watch. " +
+      "Update the status of a watched property. status must be exactly one of New, Watching, Chasing, Passed. The property must already be watched; use save_property with a status otherwise. Does not touch lists.",
     readiness: "live" as const,
   },
 ] as const;

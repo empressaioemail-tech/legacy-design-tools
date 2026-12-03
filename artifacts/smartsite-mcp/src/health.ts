@@ -73,7 +73,5 @@ Authorization: OAuth 2.1 + PKCE against the Smart Site account (WorkOS AuthKit).
 
 Tools (${LISTED_TOOLS.length}):
 ${toolLines}
-
-Hauska MCP (mcp.hauska.dev) remains the developer catalog gate. This server is product-owned and lists only Smart Site tools.
 `;
 }

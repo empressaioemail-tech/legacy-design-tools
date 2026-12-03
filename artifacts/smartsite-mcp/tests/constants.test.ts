@@ -2,11 +2,43 @@ import { describe, expect, it } from "vitest";
 
 import { LISTED_TOOLS, SMARTSITE_MCP_TOOLS, SERVER_NAME } from "../src/constants.js";
 import { renderLlmsTxt } from "../src/health.js";
+import { SMARTSITE_INSTRUCTIONS } from "../src/voice.js";
 
 describe("smartsite-mcp constants", () => {
-  it("lists exactly seventeen tools", () => {
-    expect(SMARTSITE_MCP_TOOLS).toHaveLength(17);
-    expect(new Set(SMARTSITE_MCP_TOOLS.map((t) => t.name)).size).toBe(17);
+  it("lists exactly eighteen tools, and the listed ones are exactly these thirteen", () => {
+    expect(SMARTSITE_MCP_TOOLS).toHaveLength(18);
+    expect(new Set(SMARTSITE_MCP_TOOLS.map((t) => t.name)).size).toBe(18);
+    expect(LISTED_TOOLS.map((t) => t.name)).toEqual([
+      "find_parcel",
+      "find_parcels",
+      "find_nearest_parcels",
+      "get_smart_site",
+      "list_my_properties",
+      "run_report",
+      "my_account",
+      "export_instrument",
+      "create_screen",
+      "add_to_screen",
+      "list_screens",
+      "save_property",
+      "set_property_status",
+    ]);
+  });
+
+  it("my_account is a listed, live, read-only account tool", () => {
+    const t = SMARTSITE_MCP_TOOLS.find((x) => x.name === "my_account");
+    expect(t?.readiness).toBe("live");
+    expect(t?.description).toMatch(/which account or plan/);
+    expect(t?.description).toMatch(/Read-only, no inputs/);
+  });
+
+  it("no listed tool title, description or the server instructions carry a retired or banned word", () => {
+    const banned =
+      /dossier|\bP-\d+|OPS-\d+|\bA-\d{2,}|Hauska|Smart Files|nationwide|Claude Sync|\batoms?\b|withheld|unruled|honest absence|Paid access/i;
+    for (const t of LISTED_TOOLS) {
+      expect(`${t.title} ${t.description}`, t.name).not.toMatch(banned);
+    }
+    expect(SMARTSITE_INSTRUCTIONS).not.toMatch(banned);
   });
 
   it("names the server Smart Site", () => {
@@ -42,16 +74,23 @@ describe("smartsite-mcp constants", () => {
     }
   });
 
-  // P-110: export_instrument is live again, rewired to the real two-hop
-  // Hauska contract. "brief" has no upstream counterpart and is refused in
-  // the handler, not at the catalog level (see tools.test.ts).
-  it("export_instrument is live and names the real upstream shape, not brief", () => {
+  // export_instrument lists X-ray, Flood and Drainage, Terrain, Feasibility and
+  // Site plan. The retired names "dossier" and "brief" are accepted by the
+  // handler but never appear in the catalog (Words C6; tools.test.ts).
+  it("export_instrument is live, lists the five kinds by their customer names, and never names the retired kinds", () => {
     const exportInstrument = SMARTSITE_MCP_TOOLS.find(
       (t) => t.name === "export_instrument",
     );
     expect(exportInstrument?.readiness).toBe("live");
     expect((exportInstrument as { blockedReason?: string }).blockedReason).toBeUndefined();
-    expect(exportInstrument?.description).toContain("kind_not_available");
+    for (const kind of ["xray", "flood", "terrain", "feasibility", "siteplan"]) {
+      expect(exportInstrument?.description).toContain(kind);
+    }
+    for (const name of ["X-ray", "Flood and Drainage", "Terrain", "Feasibility", "Site plan"]) {
+      expect(exportInstrument?.description).toContain(name);
+    }
+    expect(exportInstrument?.description).not.toMatch(/dossier|brief|kind_not_available/i);
+    expect(exportInstrument?.description).toContain("in_progress");
     expect(exportInstrument?.description).not.toMatch(/\/tools\/export_instrument/);
   });
 
@@ -70,7 +109,7 @@ describe("smartsite-mcp constants", () => {
     expect(getSmartSite?.description).toContain("Owner name and mailing address are included for Studio and Team");
     expect(getSmartSite?.description).toContain("declared refusal");
     expect(getSmartSite?.description).not.toMatch(/does not carry at any depth/);
-    expect(getSmartSite?.description).toContain("area figure is withheld");
+    expect(getSmartSite?.description).toContain("area figure is not available yet");
     const findParcel = SMARTSITE_MCP_TOOLS.find((t) => t.name === "find_parcel");
     expect(findParcel?.description).toContain("missClass");
     expect(findParcel?.description).toMatch(/not that the parcel does not exist/);
