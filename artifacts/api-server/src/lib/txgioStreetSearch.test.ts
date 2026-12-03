@@ -323,3 +323,17 @@ describe("ZIP-to-county ruling (operator, 2026-10-07): the Census ZCTA relations
     expect(result.hits).toEqual([]);
   });
 });
+
+describe("streetNamePrefilterToken (street_search_timeout on Bastrop Pine St)", () => {
+  it("picks the street name token, never a direction or street-type word", async () => {
+    const { streetNamePrefilterToken } = await import("./txgioStreetSearch");
+    expect(streetNamePrefilterToken(["PINE ST", "PINE"])).toBe("PINE");
+    expect(streetNamePrefilterToken(["N MAIN ST", "N MAIN"])).toBe("MAIN");
+    expect(streetNamePrefilterToken(["WATER ST", "WATER"])).toBe("WATER");
+  });
+  it("returns null when there is nothing safe to prefilter on", async () => {
+    const { streetNamePrefilterToken } = await import("./txgioStreetSearch");
+    expect(streetNamePrefilterToken(["N ST", "N"])).toBeNull();
+    expect(streetNamePrefilterToken([])).toBeNull();
+  });
+});

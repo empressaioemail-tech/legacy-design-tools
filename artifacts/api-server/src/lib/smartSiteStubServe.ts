@@ -59,7 +59,13 @@ function floodReadToRail(flood: FloodHazardFactRead): RailReadInput {
  * Stub rails carry no gated fact, so the reader is read with no entitlements.
  */
 export type SmartSiteStubRead =
-  | { kind: "stub"; stub: SmartSiteStub; record: OneDoorRecord | null }
+  | {
+      kind: "stub";
+      stub: SmartSiteStub;
+      record: OneDoorRecord | null;
+      /** The reader could not be reached: the stub is the all-unread transport-failed shape, not a read. */
+      transportFailed?: boolean;
+    }
   | { kind: "miss" }
   | { kind: "parcel-not-found" };
 
@@ -122,11 +128,17 @@ export async function readSmartSiteStub(
   const read = await oneDoorReadForRow(parcelNodeId, probe);
   if (read && oneDoorModeOf(read) === "on") {
     if (read.kind === "parcel-not-found") return { kind: "parcel-not-found" };
+    const transportFailed = read.kind !== "record";
     const record =
       read.kind === "record"
         ? read.record
         : transportFailedRecord(parcelNodeId, ONE_DOOR_SURFACE_RAILS);
-    return { kind: "stub", stub: composeOneDoorSmartSiteStub(parcelNodeId, record), record };
+    return {
+      kind: "stub",
+      stub: composeOneDoorSmartSiteStub(parcelNodeId, record),
+      record,
+      ...(transportFailed ? { transportFailed: true } : {}),
+    };
   }
   const stub = await assembleLegacySmartSiteStubBody(parcelNodeId);
   return stub ? { kind: "stub", stub, record: null } : { kind: "miss" };

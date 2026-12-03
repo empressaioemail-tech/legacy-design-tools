@@ -39,6 +39,7 @@ import {
   grantsOwnerCoGatedFields,
 } from "../lib/peEntitlement";
 import { requirePeStudioScreens } from "../lib/peStudioGate";
+import { readSavedPropertyStubs } from "../lib/savedPropertyStubs";
 import { getPeUserEmail, setPeDevRole } from "../lib/peIdentity";
 import { readAiConnections } from "../lib/peAiConnections";
 import { readActiveUnlocks } from "../lib/peUnlocksRead";
@@ -745,21 +746,19 @@ router.get(
         ),
       )
       .orderBy(desc(peSavedProperties.updatedAt));
-    const stubProbe = newStubModeProbe();
-    const stubs = await Promise.all(
-      rows.map(async (row) => {
-        const stub = await assembleStubBody(row.parcelNodeId, stubProbe);
-        return {
-          label: typeof (stub as { label?: unknown } | null)?.label === "string" ? ((stub as { label: string }).label) : null,
-          situs: stub?.situs ?? "unread",
-          zoning: stub?.zoning ?? "unread",
-          landUse: stub?.landUse ?? "unread",
-          flood: stub?.flood ?? "unread",
-          drainage: stub?.drainage ?? "unread",
-          envelope: stub?.envelope ?? "unread",
-        };
-      }),
-    );
+    // `?view=list` is the web app's list: it needs the label, never the rails.
+    // The MCP list_my_properties read (no view param) keeps every row's rails.
+    const leanView = req.query.view === "list";
+    const read = await readSavedPropertyStubs(rows, { needRails: !leanView });
+    const stubs = read.map((stub) => ({
+      label: typeof (stub as { label?: unknown } | null)?.label === "string" ? ((stub as { label: string }).label) : null,
+      situs: stub?.situs ?? "unread",
+      zoning: stub?.zoning ?? "unread",
+      landUse: stub?.landUse ?? "unread",
+      flood: stub?.flood ?? "unread",
+      drainage: stub?.drainage ?? "unread",
+      envelope: stub?.envelope ?? "unread",
+    }));
     res.json(
       rows.map((row, i) => {
         const { label: stubLabel, ...stubRails } = stubs[i]!;
