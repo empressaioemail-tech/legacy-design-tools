@@ -14,6 +14,8 @@ import { db as defaultDb, txgioParcel } from "@workspace/db";
 import { parcelNodeId } from "./parcelNodeId";
 import {
   buildNormalizedStreetSql,
+  DIRECTIONAL_ABBR,
+  STREET_TYPE_ABBR,
   localityFromStoredAddress,
   normalizeStreetLine,
   parsePlaceSearchLocality,
@@ -72,6 +74,34 @@ function spaceBoundedNeedles(variant: string) {
     sql`${normalizedColumnExpr("situs_address")} ILIKE ${"% " + needle + "%"}`,
     sql`${normalizedColumnExpr("situs_address")} ILIKE ${"% " + needle}`,
   ];
+}
+
+/**
+ * A plain token every raw situs of this street must contain, for a cheap
+ * prefilter ahead of the normalised-expression match. The match expression is
+ * a 35-deep regexp_replace chain with leading-wildcard ILIKEs, so on its own it
+ * walks every parcel row of the county evaluating the chain: Bastrop
+ * ("Pine St", countyFips 48021) ran past the 8 s budget and refused
+ * street_search_timeout. The normaliser only rewrites direction and street-type
+ * words and strips periods, so the longest name token that is neither of those
+ * survives verbatim in the raw text. Returns null when no such token exists
+ * (then there is no prefilter, which is the old behaviour).
+ */
+export function streetNamePrefilterToken(variants: ReadonlyArray<string>): string | null {
+  const name = variants[variants.length - 1];
+  if (!name) return null;
+  const reserved = new Set([
+    ...Object.keys(DIRECTIONAL_ABBR),
+    ...Object.values(DIRECTIONAL_ABBR),
+    ...Object.keys(STREET_TYPE_ABBR),
+    ...Object.values(STREET_TYPE_ABBR),
+  ]);
+  let best: string | null = null;
+  for (const token of name.split(" ")) {
+    if (!/^[A-Z0-9]{3,}$/.test(token) || reserved.has(token)) continue;
+    if (best === null || token.length > best.length) best = token;
+  }
+  return best;
 }
 
 /** Street search answers or refuses within this budget (QA 2026-09-29, fix register C2). */
@@ -241,6 +271,13 @@ export async function searchParcelsByBareStreet(input: {
     }
   }
 
+  const prefilterToken = streetNamePrefilterToken(variants);
+  const prefilter = prefilterToken
+    ? [
+        sql`replace(upper(${txgioParcel.situsAddress}), '.', '') like ${"%" + escapeIlikeLiteral(prefilterToken) + "%"}`,
+      ]
+    : [];
+
   const query = database
     .select({
       countyFips: txgioParcel.countyFips,
@@ -250,6 +287,7 @@ export async function searchParcelsByBareStreet(input: {
     .from(txgioParcel)
     .where(
       and(
+        ...prefilter,
         needleClauses.length === 1 ? needleClauses[0]! : or(...needleClauses),
         ...localityFilters,
       ),
