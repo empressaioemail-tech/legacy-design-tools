@@ -1414,7 +1414,7 @@ const S8_DECLARED = {
   screenId: { status: "refused", reason: "screen_id_not_accepted", error: "screen_id_not_accepted" },
   hop1: { status: "not_implemented", reason: "depth_not_implemented", depth: "hop1" },
   cortex: { status: "degraded", reason: "cortex_not_configured", message: "Smart Site MCP cannot reach the workbench backend." },
-  exportDown: { status: "degraded", tool: "export_instrument", reason: "hauska_mcp_unavailable", dependency: "hauska-mcp", message: "Export is temporarily unavailable because Hauska MCP is unreachable.", hauska: { state: "down" } },
+  exportDown: { status: "degraded", tool: "export_instrument", reason: "export_unavailable", dependency: "export-service", message: "PDF export is temporarily unavailable. Everything else still works. Try again in a minute.", exportService: { state: "down" } },
   notReady: { status: "not_ready", tool: "export_instrument", reason: "P-87 export honesty", message: "export_instrument is not available on Smart Site MCP yet." },
   upgrade: { status: "upgrade_required", reason: "deep_report", tier: "free", subscriptionTier: null, message: "Deep report needs Solo or above." },
 };
@@ -1617,7 +1617,7 @@ describe("P-91 v2 board (exported twins)", () => {
     expect(parse(S8_DECLARED.screenId).declared).toEqual({ status: "refused", reason: "screen_id_not_accepted" });
     expect(parse(S8_DECLARED.hop1).declared).toEqual({ status: "not_implemented", reason: "depth_not_implemented", depth: "hop1" });
     expect(parse(S8_DECLARED.cortex).declared).toEqual({ status: "degraded", reason: "cortex_not_configured", message: "Smart Site MCP cannot reach the workbench backend." });
-    expect(parse(S8_DECLARED.exportDown).declared).toEqual({ status: "degraded", reason: "hauska_mcp_unavailable", tool: "export_instrument", message: "Export is temporarily unavailable because Hauska MCP is unreachable." });
+    expect(parse(S8_DECLARED.exportDown).declared).toEqual({ status: "degraded", reason: "export_unavailable", tool: "export_instrument", message: "PDF export is temporarily unavailable. Everything else still works. Try again in a minute." });
     expect(parse(S8_DECLARED.notReady).declared).toEqual({ status: "not_ready", reason: "P-87 export honesty", tool: "export_instrument", message: "export_instrument is not available on Smart Site MCP yet." });
     expect(parse(S8_DECLARED.upgrade).declared).toEqual({ status: "upgrade_required", reason: "deep_report", tier: "free", message: "Deep report needs Solo or above." });
     /* a brief outside upstream_non_json is not shown; junk fields are not carried; a status off the enum is not declared */
@@ -1650,7 +1650,7 @@ describe("P-91 v2 board (exported twins)", () => {
     expect(cortex).toContain(`<b>${NOT_RETURNED}: cortex_not_configured</b>`);
     expect(cortex).toContain("Smart Site MCP cannot reach the workbench backend.");
     const exportDown = line(S8_DECLARED.exportDown);
-    expect(exportDown).toContain(`<b>${NOT_RETURNED}: hauska_mcp_unavailable</b>`);
+    expect(exportDown).toContain(`<b>${NOT_RETURNED}: export_unavailable</b>`);
     expect(exportDown).toContain('<span class="key">tool</span> <span class="reason">export_instrument</span>');
     expect(line(S8_DECLARED.notReady)).toContain(`<b>export_instrument ${NOT_READY_INFIX}: P-87 export honesty</b>`);
     expect(line({ status: "not_ready", reason: "x" })).toContain(`<b>This tool ${NOT_READY_INFIX}: x</b>`);

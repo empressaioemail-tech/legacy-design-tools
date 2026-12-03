@@ -344,10 +344,13 @@ describe("5. one plan-refusal wording", () => {
       FREE,
     )!;
     const freeText = `You are signed in as sample@example.com on the Free plan. ${NEED_GENERIC} Plans: ${url}`;
-    expect(parcel.reasonDisplayText).toBe(freeText);
+    // A parcel read names what the parcel read needs; the map panel has no
+    // need of its own, so it uses the generic sentence.
+    const parcelText = `You are signed in as sample@example.com on the Free plan. Reading this property needs Solo or above, or a 30-day unlock on this property ($15). Plans: ${url}`;
+    expect(parcel.reasonDisplayText).toBe(parcelText);
     expect(map.reasonDisplayText).toBe(freeText);
     expect(map.mapPanelNote).toBe(freeText);
-    expect((parcel.refused as Array<Record<string, unknown>>)[0]!.reasonDisplayText).toBe(freeText);
+    expect((parcel.refused as Array<Record<string, unknown>>)[0]!.reasonDisplayText).toBe(parcelText);
     expect(screen.reasonDisplayText).toBe(
       `You are signed in as sample@example.com on the Solo plan. Checking a list of addresses needs Studio or Team. Plans: ${url}`,
     );

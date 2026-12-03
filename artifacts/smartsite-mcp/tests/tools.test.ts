@@ -92,7 +92,7 @@ function namesMissingReadOnlyHint(tools: readonly ListedTool[]): string[] {
 
 /** What a free account sees on a plan refusal that carries no sentence of its own. */
 const FREE_REFUSAL_TEXT =
-  "You are signed in as free@example.com on the Free plan. This needs a higher plan, or a 30-day unlock on this property ($15). Plans: https://smartsite.cloud/?plans=1";
+  "You are signed in as free@example.com on the Free plan. Reading this property needs Solo or above, or a 30-day unlock on this property ($15). Plans: https://smartsite.cloud/?plans=1";
 
 const READ_ONLY_BY_NAME: Record<string, boolean> = {
   find_parcel: true,
@@ -211,10 +211,10 @@ describe("smartsite-mcp tool honesty", () => {
     vi.restoreAllMocks();
   });
 
-  // Words C6: "dossier" and "brief" are hidden aliases of "xray", accepted
-  // forever and never listed. Same gate, same path: with no export service
-  // configured an alias reaches the same honest degraded answer as xray.
-  it.each(["xray", "dossier", "brief"] as const)(
+  // Words C6: "dossier" is the one hidden alias of "xray", accepted forever and
+  // never listed. Same gate, same path: with no export service configured it
+  // reaches the same degraded answer as xray. "brief" is NOT an alias.
+  it.each(["xray", "dossier"] as const)(
     "export_instrument kind %s behaves as the X-ray: gate cleared, same degraded not-configured answer",
     async (kind) => {
       const fetchSpy = vi
@@ -243,6 +243,31 @@ describe("smartsite-mcp tool honesty", () => {
       });
     },
   );
+
+  it("export_instrument: tools/list shows the five-kind enum and no retired name", async () => {
+    await withTestClient(async (client) => {
+      const listed = (await client.listTools()).tools.find((t) => t.name === "export_instrument")!;
+      const kind = (listed.inputSchema.properties as Record<string, { enum?: string[] }>).kind!;
+      expect(kind.enum).toEqual(["xray", "flood", "terrain", "feasibility", "siteplan"]);
+      expect(JSON.stringify(listed)).not.toMatch(/dossier|brief/i);
+    });
+  });
+
+  it("export_instrument: brief is not an alias; it fails validation and reaches no service", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      throw new Error("unexpected fetch");
+    });
+    await withTestClient(async (client) => {
+      const result = await client.callTool({
+        name: "export_instrument",
+        arguments: { parcelNodeId: "48021:34137", kind: "brief" },
+      });
+      expect(result.isError).toBe(true);
+      expect((result.content?.[0] as { text: string }).text).toMatch(/xray/);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(mockCortexFetch).not.toHaveBeenCalled();
+    });
+  });
 
   it("export_instrument: an unknown kind is refused by the schema, and the message does not list a retired name", async () => {
     await withTestClient(async (client) => {
@@ -544,9 +569,39 @@ describe("smartsite-mcp tier gates (P-87 item 11)", () => {
       const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
       expect(parsed).toMatchObject({
         status: "upgrade_required",
-        reason: "deep_report",
+        reason: "property_export",
         tier: "free",
       });
+      expect(mockCortexFetch).not.toHaveBeenCalled();
+    });
+  });
+
+  it("run_report (X-ray summary): free with a property unlock on this parcel reads; free without one is refused", async () => {
+    mockAuth = {
+      userId: "user-free",
+      email: "free@example.com",
+      accessTier: "free",
+      subscriptionTier: null,
+      devRole: false,
+    };
+    mockCortexFetch.mockResolvedValue(
+      new Response(JSON.stringify({ runId: "r1", brief: {} }), { status: 200 }),
+    );
+    mockHasPropertyUnlock.mockResolvedValue(true);
+    await withTestClient(async (client) => {
+      const ok = await client.callTool({ name: "run_report", arguments: { parcelNodeId: "48021:34137" } });
+      expect(ok.isError).toBe(false);
+      expect(mockHasPropertyUnlock).toHaveBeenCalledWith("user-free", "48021:34137");
+      expect(mockCortexFetch).toHaveBeenCalled();
+    });
+    mockCortexFetch.mockClear();
+    mockHasPropertyUnlock.mockResolvedValue(false);
+    await withTestClient(async (client) => {
+      const refused = await client.callTool({ name: "run_report", arguments: { parcelNodeId: "48021:34137" } });
+      expect(refused.isError).toBe(true);
+      const parsed = JSON.parse((refused.content?.[0] as { text: string }).text);
+      expect(parsed).toMatchObject({ status: "upgrade_required", reason: "property_export", tier: "free" });
+      expect(parsed.reasonDisplayText).toMatch(/The X-ray summary needs Solo or above, or a 30-day unlock on this property/);
       expect(mockCortexFetch).not.toHaveBeenCalled();
     });
   });
@@ -2348,7 +2403,7 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
     mockAuth = { ...defaultAuth, accessTier: "free", subscriptionTier: null };
     const report = JSON.parse((await callRaw("run_report", { parcelNodeId: "48021:34137" })).text);
     expectDeclared(report);
-    expect(report).toMatchObject({ status: "upgrade_required", reason: "deep_report" });
+    expect(report).toMatchObject({ status: "upgrade_required", reason: "property_export" });
     // P-110: export_instrument is live again and reaches the Studio gate
     // exactly like run_report above (readiness no longer short-circuits it).
     const studio = JSON.parse(
@@ -2594,7 +2649,13 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
 
     const res = await callRaw("export_instrument", { parcelNodeId: "48021:34137", kind: "terrain" });
     expect(res.isError).toBe(false);
-    expect(JSON.parse(res.text)).toEqual({ exportId: "exp-live", base64: "AA==" });
+    expect(JSON.parse(res.text)).toEqual({
+      status: "ok",
+      tool: "export_instrument",
+      kind: "terrain",
+      parcelNodeId: "48021:34137",
+      download: { exportId: "exp-live", base64: "AA==" },
+    });
     expect(call).toBeGreaterThanOrEqual(4);
   });
 });
@@ -2758,11 +2819,78 @@ describe("Flood and Drainage export and my_account through the public MCP surfac
     }
   });
 
-  it("free WITH a property unlock clears the flood gate", async () => {
+  function withEngineEnv<T>(fn: () => Promise<T>): Promise<T> {
+    const prev = { u: process.env.HAUSKA_ENGINE_API_URL, k: process.env.HAUSKA_ENGINE_API_KEY, l: process.env.SMARTSITE_FILE_LINK_SECRET };
+    process.env.HAUSKA_ENGINE_API_URL = "https://engine.test";
+    process.env.HAUSKA_ENGINE_API_KEY = "gate-key";
+    delete process.env.SMARTSITE_FILE_LINK_SECRET;
+    return fn().finally(() => {
+      for (const [k, v] of [["HAUSKA_ENGINE_API_URL", prev.u], ["HAUSKA_ENGINE_API_KEY", prev.k], ["SMARTSITE_FILE_LINK_SECRET", prev.l]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    });
+  }
+
+  it("free WITH a property unlock clears the flood gate and gets the study file (success shape, not only 'not refused')", async () => {
     mockAuth = authOf("free");
     mockHasPropertyUnlock.mockResolvedValue(true);
-    const r = await call("export_instrument", { parcelNodeId: "48021:34137", kind: "flood" });
-    expect(r.body.status).not.toBe("upgrade_required");
+    const paths: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      paths.push(url.pathname);
+      if (url.pathname.endsWith("/download")) {
+        return new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), { status: 200, headers: { "content-type": "application/pdf" } });
+      }
+      return new Response(JSON.stringify({ state: "ready", completedAt: new Date().toISOString() }), { status: 200 });
+    });
+    const r = await withEngineEnv(() => call("export_instrument", { parcelNodeId: "48021:34137", kind: "flood" }));
+    expect(r.isError).toBe(false);
+    expect(r.body).toMatchObject({
+      status: "ok",
+      tool: "export_instrument",
+      kind: "flood",
+      parcelNodeId: "48021:34137",
+      download: { format: "pdf-flood-drainage", contentType: "application/pdf", base64: "JVBERg==", byteCount: 4 },
+    });
+    expect(mockHasPropertyUnlock).toHaveBeenCalledWith("user-free", "48021:34137");
+    expect(paths.some((p) => p.endsWith("/refresh"))).toBe(false);
+  });
+
+  it("a fresh Flood and Drainage study is started with the property's address and county, read as the caller", async () => {
+    mockAuth = authOf("solo");
+    mockCortexFetch.mockImplementation(async () =>
+      new Response(JSON.stringify({ draw: { label: "1305 Fayette St, Bastrop, TX 78602" }, onRecord: { countyName: "Bastrop" } }), { status: 200 }),
+    );
+    const refreshBodies: unknown[] = [];
+    let statusReads = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/refresh")) {
+        refreshBodies.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ state: "queued", jobRef: "j1", pollAfterMs: 3000 }), { status: 202 });
+      }
+      if (url.pathname.endsWith("/download")) {
+        return new Response(new Uint8Array([0x25]), { status: 200, headers: { "content-type": "application/pdf" } });
+      }
+      statusReads += 1;
+      return new Response(JSON.stringify(statusReads === 1 ? { state: "never-requested" } : { state: "ready", completedAt: new Date().toISOString() }), { status: 200 });
+    });
+    const r = await withEngineEnv(() => call("export_instrument", { parcelNodeId: "48021:34137", kind: "flood" }));
+    expect(r.body.status).toBe("ok");
+    expect(refreshBodies).toEqual([
+      { address: "1305 Fayette St, Bastrop, TX 78602", countyName: "Bastrop", liveViewUrl: "/?parcelNodeId=48021%3A34137" },
+    ]);
+    expect((mockCortexFetch.mock.calls[0]![2] as { userId: string }).userId).toBe("user-solo");
+  });
+
+  it("my_account takes no input: an unexpected field is a validation error, not silently dropped", async () => {
+    mockAuth = authOf("solo");
+    await withTestClient(async (client) => {
+      const r = await client.callTool({ name: "my_account", arguments: { userId: "someone-else" } });
+      expect(r.isError).toBe(true);
+      expect(mockCortexFetch).not.toHaveBeenCalled();
+    });
   });
 
   it("my_account answers for the signed-in caller from the auth context, reading the three routes as that user", async () => {

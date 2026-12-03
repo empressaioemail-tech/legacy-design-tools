@@ -26,6 +26,10 @@ export type RefusalAccount = {
   entitlement: SmartsiteEntitlementSnapshot;
 };
 
+/** What a property read needs (get_smart_site's own gate: Solo or above, or a 30-day unlock). */
+const PARCEL_READ_NEED =
+  "Reading this property needs Solo or above, or a 30-day unlock on this property ($15).";
+
 /** Used when a refusal body carries no sentence of its own about what is needed. */
 const GENERIC_NEED = "This needs a higher plan, or a 30-day unlock on this property ($15).";
 
@@ -67,7 +71,9 @@ export function withPlanRefusalWording(
       ? "Checking a list of addresses needs Studio or Team."
       : isGateRefusal && typeof body.message === "string"
         ? body.message
-        : undefined;
+        : isParcelRefusal
+          ? PARCEL_READ_NEED
+          : undefined;
   const sentence = planRefusalSentence(account, need);
   const out: Record<string, unknown> = {
     ...body,

@@ -112,21 +112,41 @@ export async function executeMyAccount(
   const plan = planLabel(caller.entitlement);
   const coverage = planCoverage(caller.entitlement);
 
-  // Renewal: only a live subscription has one. A free account has none to show.
+  // Renewal: only a live subscription has one, and its status decides the words.
+  // active -> renews, or ends when a cancellation is scheduled; trialing -> trial
+  // ends; past_due / unpaid -> payment problem. No live subscription on a paid
+  // account (promo, comped, cancelled) is "not on record", never an invented date.
+  let planLine = `Plan: ${plan}.`;
   let renews: string | null = null;
   let cancelsAtPeriodEnd = false;
-  let renewalRead: "read" | "not_available" | "none" = "none";
+  let subscriptionStatus: string | null = null;
   if (caller.entitlement.subscriptionTier && !caller.entitlement.devRole) {
-    const end =
-      subscription?.hasSubscription === true && typeof subscription.currentPeriodEnd === "string"
-        ? formatAccountDate(subscription.currentPeriodEnd)
-        : null;
-    if (end) {
-      renews = end;
-      cancelsAtPeriodEnd = subscription?.cancelAtPeriodEnd === true;
-      renewalRead = "read";
+    if (subscription === null) {
+      planLine = `Plan: ${plan}. Renewal date: not available yet.`;
+    } else if (subscription.hasSubscription === true && typeof subscription.currentPeriodEnd === "string") {
+      const end = formatAccountDate(subscription.currentPeriodEnd);
+      const status = typeof subscription.status === "string" ? subscription.status : "active";
+      subscriptionStatus = status;
+      cancelsAtPeriodEnd = subscription.cancelAtPeriodEnd === true;
+      if (end === null) {
+        planLine = `Plan: ${plan}. Renewal date: not available yet.`;
+      } else if (status === "past_due" || status === "unpaid") {
+        planLine = `Plan: ${plan}. The last payment did not go through; update billing to keep the plan (period ends ${end}).`;
+      } else if (status === "canceled" || status === "cancelled") {
+        planLine = `Plan: ${plan}, cancelled; it ended ${end}.`;
+      } else if (cancelsAtPeriodEnd) {
+        planLine = `Plan: ${plan}, cancelled and ends ${end}.`;
+      } else if (status === "trialing") {
+        planLine = `Plan: ${plan}, free trial ends ${end}.`;
+        renews = end;
+      } else {
+        planLine = `Plan: ${plan}, renews ${end}.`;
+        renews = end;
+      }
+    } else if (subscription.hasSubscription === false) {
+      planLine = `Plan: ${plan}. Renewal: not on record.`;
     } else {
-      renewalRead = "not_available";
+      planLine = `Plan: ${plan}. Renewal date: not available yet.`;
     }
   }
 
@@ -152,13 +172,7 @@ export async function executeMyAccount(
 
   const who = caller.email && caller.email.includes("@") ? caller.email : "your Smart Site account";
   const lines: string[] = [`You are signed in as ${who}.`];
-  if (renewalRead === "read") {
-    lines.push(`Plan: ${plan}, ${cancelsAtPeriodEnd ? "ends" : "renews"} ${renews}.`);
-  } else if (renewalRead === "not_available") {
-    lines.push(`Plan: ${plan}. Renewal date: not available yet.`);
-  } else {
-    lines.push(`Plan: ${plan}.`);
-  }
+  lines.push(planLine);
   lines.push(`Included: ${coverage.included.join(", ")}.`);
   if (coverage.notIncluded.length) {
     lines.push(`Not included: ${coverage.notIncluded.join(", ")}.`);
@@ -201,6 +215,7 @@ export async function executeMyAccount(
           plan,
           renews,
           cancelsAtPeriodEnd,
+          subscriptionStatus,
           included: coverage.included,
           notIncluded: coverage.notIncluded,
           unlockedProperties: unlockRows === null ? null : unlockedProperties,

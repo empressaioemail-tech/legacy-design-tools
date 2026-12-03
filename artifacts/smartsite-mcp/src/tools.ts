@@ -39,6 +39,7 @@ import {
 } from "./export-instrument.js";
 import { executeFloodDrainageExport } from "./flood-drainage-export.js";
 import { executeMyAccount } from "./my-account.js";
+import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
 import { hasPropertyUnlock } from "./property-unlock.js";
 import {
@@ -186,28 +187,17 @@ const ASK_THE_MAP_STRICT = z
   })
   .strict();
 
-const EXPORT_INSTRUMENT_SCHEMA = z.object({
-  parcelNodeId: z.string().min(1),
-  kind: z.enum(LISTED_EXPORT_KINDS),
-});
-
 /**
  * export_instrument publishes only the listed kinds (xray, flood, terrain,
- * feasibility, siteplan). The retired names "dossier" and "brief" are still
- * accepted, forever, and behave as "xray" (Words C6): this instance keeps the
- * published JSON schema (and so every description and card) free of them and
- * maps them just before validation.
+ * feasibility, siteplan). The retired name "dossier" is still accepted,
+ * forever, and behaves as "xray" (Words C6): the preprocess maps it just
+ * before validation and the published JSON schema keeps the five-kind enum.
+ * Any other unknown kind is refused by the enum.
  */
-function exportInstrumentInputSchema(): typeof EXPORT_INSTRUMENT_SCHEMA {
-  const guarded: typeof EXPORT_INSTRUMENT_SCHEMA = Object.create(EXPORT_INSTRUMENT_SCHEMA);
-  guarded.safeParseAsync = async (data: unknown) => {
-    const rec = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
-    const alias = rec ? normalizeExportKind(rec.kind) : null;
-    const mapped = rec && alias ? { ...rec, kind: alias } : data;
-    return EXPORT_INSTRUMENT_SCHEMA.safeParseAsync(mapped);
-  };
-  return guarded;
-}
+const EXPORT_INSTRUMENT_SCHEMA = z.object({
+  parcelNodeId: z.string().min(1),
+  kind: z.preprocess((v) => (v === "dossier" ? "xray" : v), z.enum(LISTED_EXPORT_KINDS)),
+});
 
 /**
  * Strict at the type: tools/list publishes additionalProperties false and
@@ -785,9 +775,9 @@ function inputSchemaFor(name: SmartsiteToolName) {
     case "ask_the_map":
       return askTheMapInputSchema();
     case "export_instrument":
-      return exportInstrumentInputSchema();
+      return EXPORT_INSTRUMENT_SCHEMA;
     case "my_account":
-      return z.object({}).passthrough();
+      return z.object({}).strict();
     case "get_smart_site":
       return z.object({
         parcelNodeId: z.union([
@@ -1646,8 +1636,13 @@ export function registerTools(server: McpServer): void {
           }
           case "run_report": {
             const { parcelNodeId } = args as { parcelNodeId: string };
+            // The X-ray summary is the X-ray's text read, so it is gated like the
+            // X-ray PDF: Solo or above, or a 30-day unlock on this property.
             if (!canRunDeepReport(entitlement)) {
-              return upgradeRequiredResult(refuseDeepReport(entitlement, "The X-ray summary"));
+              const unlocked = await hasPropertyUnlock(auth.userId, parcelNodeId);
+              if (!unlocked) {
+                return upgradeRequiredResult(refusePropertyExport(entitlement, "The X-ray summary"));
+              }
             }
             // P-220: same co-gate as get_smart_site's single-node read --
             // account-wide Studio|Team, or a property unlock on this exact
@@ -1721,9 +1716,13 @@ export function registerTools(server: McpServer): void {
             const { parcelNodeId } = args as { parcelNodeId: string };
             // Retired names (dossier, brief) behave as xray; the schema guard
             // already maps them, this keeps direct callers safe too.
-            const kind: ExportKind =
-              normalizeExportKind((args as { kind?: unknown }).kind) ?? "xray";
+            const parsedKind = normalizeExportKind((args as { kind?: unknown }).kind);
+            // Fails closed: an unknown kind is never treated as the X-ray.
+            if (parsedKind === null) return ensureDeclaredError(upstreamExportKindUnknown());
+            const kind: ExportKind = parsedKind;
             const feature = EXPORT_FEATURE_NAMES[kind];
+            const resolveDescriptor = (timeoutMs: number) =>
+              resolveExportDescriptor(parcelNodeId, auth.userId, timeoutMs);
             if (kind === "feasibility") {
               // Studio/Team OR a property unlock; no hauska-mcp-server tool
               // exists to proxy, so this calls the engine directly (see
@@ -1743,6 +1742,7 @@ export function registerTools(server: McpServer): void {
                   parcelNodeId,
                   callerTier: "public-paid",
                   entitlement,
+                  resolveDescriptor,
                 }),
               );
             }
@@ -1758,7 +1758,7 @@ export function registerTools(server: McpServer): void {
               }
               if (kind === "flood") {
                 return ensureDeclaredError(
-                  await executeFloodDrainageExport({ parcelNodeId, callerTier: "public-paid" }),
+                  await executeFloodDrainageExport({ parcelNodeId, callerTier: "public-paid", resolveDescriptor }),
                 );
               }
             } else if (isStudioExportKind(kind)) {

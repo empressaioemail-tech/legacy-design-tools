@@ -88,8 +88,11 @@ describe("export-degraded fixture (P-87 item 17)", () => {
 
     expect(result.isError).toBe(false);
     expect(JSON.parse(result.content[0]!.text)).toEqual({
-      exportId: "exp-1",
-      base64: "AA==",
+      status: "ok",
+      tool: "export_instrument",
+      kind: "xray",
+      parcelNodeId: "48021:34137",
+      download: { exportId: "exp-1", base64: "AA==" },
     });
     expect(calls.map((c) => c.name)).toEqual([
       "refresh_parcel_dossier_export",
@@ -192,13 +195,19 @@ describe("export-degraded fixture (P-87 item 17)", () => {
     );
 
     expect(result.isError).toBe(true);
+    // The upstream body (a key requirement) never reaches the customer.
     expect(JSON.parse(result.content[0]!.text)).toEqual({
-      message: "public-paid X-Hauska-Key required",
+      status: "error",
+      tool: "export_instrument",
+      kind: "terrain",
+      reason: "export_failed",
+      message: "The Terrain export could not be produced just now. Try again in a minute.",
     });
+    expect(result.content[0]!.text).not.toMatch(/Hauska|X-Hauska-Key/i);
     expect(names).toEqual(["refresh_parcel_terrain_export"]);
   });
 
-  it("executeExportInstrument surfaces a thrown transport error as raw undeclared text", async () => {
+  it("executeExportInstrument turns a thrown transport error into the plain declared failure", async () => {
     const result = await executeExportInstrument(
       { parcelNodeId: "48021:34137", kind: "terrain" },
       {
@@ -211,8 +220,70 @@ describe("export-degraded fixture (P-87 item 17)", () => {
     );
 
     expect(result.isError).toBe(true);
-    // Raw text, not a JSON envelope: tools.ts's ensureDeclaredError wraps
-    // this at the case-handler boundary, same as every other proxied tool.
-    expect(result.content[0]!.text).toBe("Hauska MCP HTTP 503: cold start");
+    const parsed = JSON.parse(result.content[0]!.text);
+    expect(parsed).toMatchObject({ status: "error", reason: "export_failed", kind: "terrain" });
+    expect(result.content[0]!.text).not.toMatch(/Hauska|503|cold start|hauska-mcp.test/i);
+  });
+
+  // Customer output of an X-ray never carries the retired name, internal hosts,
+  // upstream ids or fields outside the whitelist.
+  it("an X-ray success carries no dossier word, host name or unlisted field", async () => {
+    const result = await executeExportInstrument(
+      { parcelNodeId: "48021:34137", kind: "xray" },
+      {
+        loadConfig: () => ({ baseUrl: "https://hauska-mcp.test", serviceKey: "k" }),
+        probeHealth: async () => ({ state: "ok", latency_ms: 4, detail: "HTTP 200" }),
+        callTool: async (_config, name) =>
+          name.startsWith("refresh")
+            ? { data: { status: "refreshed" }, isError: false }
+            : {
+                data: {
+                  download: {
+                    exportId: "exp-9",
+                    base64: "AA==",
+                    format: "pdf-dossier",
+                    contentType: "application/pdf",
+                    filename: "dossier-48021-34137.pdf",
+                    internalUrl: "https://pdf-dossier.internal.example/x",
+                    host: "hauska-mcp.test",
+                  },
+                  notes: "built by pdf-dossier on hauska-mcp.test",
+                },
+                isError: false,
+              },
+      },
+    );
+    expect(result.isError).toBe(false);
+    const text = result.content[0]!.text;
+    expect(text).not.toMatch(/dossier|hauska|.internal.|.test/i);
+    const parsed = JSON.parse(text);
+    expect(parsed.download).toEqual({
+      exportId: "exp-9",
+      base64: "AA==",
+      format: "pdf-xray",
+      contentType: "application/pdf",
+    });
+  });
+
+  it("an X-ray upstream failure carries no dossier word, status line or host name", async () => {
+    const result = await executeExportInstrument(
+      { parcelNodeId: "48021:34137", kind: "xray" },
+      {
+        loadConfig: () => ({ baseUrl: "https://hauska-mcp.test", serviceKey: "k" }),
+        probeHealth: async () => ({ state: "ok", latency_ms: 4, detail: "HTTP 200" }),
+        callTool: async () => ({
+          data: { message: "Export service HTTP 500: pdf-dossier at hauska-mcp.test crashed" },
+          isError: true,
+        }),
+      },
+    );
+    expect(result.isError).toBe(true);
+    const text = result.content[0]!.text;
+    expect(text).not.toMatch(/dossier|hauska|HTTP d{3}|.test|crashed/i);
+    expect(JSON.parse(text)).toMatchObject({
+      status: "error",
+      kind: "xray",
+      message: "The X-ray could not be produced just now. Try again in a minute.",
+    });
   });
 });

@@ -110,7 +110,27 @@ describe("my_account", () => {
     const body = parse(
       await executeMyAccount({ userId: "u5", email: "a@example.com", entitlement: SOLO }, { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW }),
     );
-    expect(body.summary).toContain("Plan: Solo, ends Dec 23, 2026.");
+    expect(body.summary).toContain("Plan: Solo, cancelled and ends Dec 23, 2026.");
+  });
+
+  it.each([
+    ["past_due", false, "Plan: Solo. The last payment did not go through; update billing to keep the plan (period ends Dec 23, 2026)."],
+    ["unpaid", false, "Plan: Solo. The last payment did not go through; update billing to keep the plan (period ends Dec 23, 2026)."],
+    ["trialing", false, "Plan: Solo, free trial ends Dec 23, 2026."],
+    ["canceled", false, "Plan: Solo, cancelled; it ended Dec 23, 2026."],
+    ["active", true, "Plan: Solo, cancelled and ends Dec 23, 2026."],
+    ["past_due", true, "Plan: Solo. The last payment did not go through; update billing to keep the plan (period ends Dec 23, 2026)."],
+  ])("subscription status %s (cancelAtPeriodEnd %s) is worded by its status, never always 'renews'", async (status, cancel, line) => {
+    const r = reads({
+      "/subscription": { ok: true, hasSubscription: true, status, currentPeriodEnd: "2026-12-23T15:00:00Z", cancelAtPeriodEnd: cancel },
+      "/entitlement/unlocks": { unlocks: [] },
+      "/ai-connections": { connections: [] },
+    });
+    const body = parse(
+      await executeMyAccount({ userId: "u6", email: "a@example.com", entitlement: SOLO }, { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW }),
+    );
+    expect(body.summary).toContain(line);
+    if (status !== "active" && status !== "trialing") expect(body.summary).not.toMatch(/renews/);
   });
 
   it("formats dates in the Texas calendar and maps client ids to product names", () => {

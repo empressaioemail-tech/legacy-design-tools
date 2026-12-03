@@ -25,12 +25,11 @@ export type ExportKind = (typeof LISTED_EXPORT_KINDS)[number];
 /**
  * Retired names that are accepted forever but never listed in a schema, a
  * description or a card (Words C6). "dossier" is the X-ray's old name and
- * old chats and saved prompts still send it; "brief" was never served and
- * read as the same property report. Both behave exactly like "xray".
+ * old chats and saved prompts still send it; it behaves exactly like "xray".
+ * Nothing else is an alias: any other unknown kind is refused.
  */
 const HIDDEN_KIND_ALIASES: Record<string, ExportKind> = {
   dossier: "xray",
-  brief: "xray",
 };
 
 /** Maps any accepted spelling of a kind to the one it behaves as. Null when unknown. */
@@ -181,13 +180,10 @@ export async function executeExportInstrument(
       refreshArgs,
     );
   } catch (err) {
-    return upstreamThrewResult(err);
+    return upstreamThrewResult(err, args.kind);
   }
   if (refreshed.isError) {
-    return {
-      content: [{ type: "text", text: JSON.stringify(refreshed.data) }],
-      isError: true,
-    };
+    return exportFailedResult(args.kind);
   }
 
   let downloaded: HauskaMcpToolResult;
@@ -198,25 +194,85 @@ export async function executeExportInstrument(
       downloadArgs,
     );
   } catch (err) {
-    return upstreamThrewResult(err);
+    return upstreamThrewResult(err, args.kind);
   }
+  if (downloaded.isError) return exportFailedResult(args.kind);
   return {
-    content: [{ type: "text", text: JSON.stringify(downloaded.data) }],
-    isError: downloaded.isError,
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify(shapeExportSuccess(args.kind, args.parcelNodeId, downloaded.data)),
+      },
+    ],
+    isError: false,
   };
 }
 
-/**
- * Raw, undeclared error text — deliberately not wrapped in a status
- * envelope here. tools.ts's export_instrument case wraps every result in
- * `ensureDeclaredError`, which detects undeclared error text and wraps it
- * (declareUpstreamNonOk("unmeasured", ...)) exactly as it already does for
- * every other proxied tool's thrown errors. Mirrors the pre-P-109 shape.
- */
-function upstreamThrewResult(err: unknown): ToolResult {
-  const message = err instanceof Error ? err.message : String(err);
+const KIND_NAMES: Record<ExportKind, string> = {
+  xray: "X-ray",
+  flood: "Flood and Drainage study",
+  terrain: "Terrain export",
+  feasibility: "Feasibility study",
+  siteplan: "Site plan",
+};
+
+/** A plain, declared failure. Upstream bodies, hosts and status text never reach the customer. */
+export function exportFailedResult(kind: ExportKind): ToolResult {
   return {
-    content: [{ type: "text", text: message }],
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          status: "error",
+          tool: "export_instrument",
+          kind,
+          reason: "export_failed",
+          message: `The ${KIND_NAMES[kind]} could not be produced just now. Try again in a minute.`,
+        }),
+      },
+    ],
     isError: true,
   };
+}
+
+/** Customer words for a stored format name. */
+function customerFormat(format: string): string {
+  return format.replace(/dossier/gi, "xray");
+}
+
+function scrub(value: string): string {
+  return value.replace(/dossier/gi, "xray");
+}
+
+const SCALAR_KEYS = ["base64", "url", "expiresAt", "generatedAt", "exportId", "byteCount"] as const;
+
+/**
+ * Whitelist what an export success returns: the file (base64 or link), its type,
+ * size and time, and nothing else. Unknown upstream fields (hosts, ids, retired
+ * names, internal notes) are dropped, and the retired name is scrubbed from what
+ * is kept.
+ */
+export function shapeExportSuccess(kind: ExportKind, parcelNodeId: string, data: unknown): Record<string, unknown> {
+  const rec = (v: unknown): Record<string, unknown> =>
+    v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  const top = rec(data);
+  const nested = rec(top.download);
+  const pick = (key: string, alt?: string): unknown => nested[key] ?? nested[alt ?? ""] ?? top[key] ?? top[alt ?? ""];
+  const download: Record<string, unknown> = {};
+  for (const key of SCALAR_KEYS) {
+    const snake = key.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase());
+    const v = pick(key, snake);
+    if (typeof v === "string" || typeof v === "number") download[key] = typeof v === "string" ? scrub(v) : v;
+  }
+  const contentType = pick("contentType", "content_type");
+  if (typeof contentType === "string") download.contentType = contentType;
+  const format = pick("format");
+  if (typeof format === "string") download.format = customerFormat(format);
+  return { status: "ok", tool: "export_instrument", kind, parcelNodeId, download };
+}
+
+/** A thrown transport error becomes the same plain declared failure as an upstream error. */
+function upstreamThrewResult(_err: unknown, kind: ExportKind): ToolResult {
+  // The thrown text can carry hosts and status lines; none of it is for the customer.
+  return exportFailedResult(kind);
 }
