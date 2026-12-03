@@ -97,6 +97,13 @@ describe("Smart Site redesign R3: Help prompt follows the word list", () => {
     expect(P).not.toMatch(/saved properties/i);
     expect(P).toMatch(/Connect your AI/);
     expect(P).toMatch(/Works in Claude and Grok|works in Claude and Grok/);
+    // Board wording: the thing you paste is the Connector link.
+    expect(P).toMatch(/Connector link/);
+    expect(P).not.toMatch(/Smart Site address/);
+  });
+
+  it("does not contradict Connect your AI by saying programmatic access is not self-serve", () => {
+    expect(P).not.toMatch(/not self-serve|arranged conversation by conversation|consuming Smart Site programmatically/i);
   });
 
   it("uses the three honesty phrases and no retired ones", () => {
