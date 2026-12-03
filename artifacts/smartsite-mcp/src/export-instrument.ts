@@ -9,21 +9,45 @@ import {
   type HauskaMcpToolResult,
 } from "./hauska-client.js";
 
-export type ExportKind = "brief" | "siteplan" | "terrain" | "dossier";
+/**
+ * The kinds export_instrument lists to a customer, in the word list's names
+ * (Words C3): X-ray, Flood and Drainage, Terrain, Feasibility, Site plan.
+ */
+export const LISTED_EXPORT_KINDS = [
+  "xray",
+  "flood",
+  "terrain",
+  "feasibility",
+  "siteplan",
+] as const;
+export type ExportKind = (typeof LISTED_EXPORT_KINDS)[number];
 
 /**
- * Kinds hauska-mcp-server actually serves. There is no upstream "brief"
- * kind (A-074, confirmed live 2026-09-02) — callers with kind "brief" are
- * refused before this module is ever reached; see tools.ts's
- * export_instrument case and `exportKindNotAvailableResult` below.
+ * Retired names that are accepted forever but never listed in a schema, a
+ * description or a card (Words C6). "dossier" is the X-ray's old name and
+ * old chats and saved prompts still send it; "brief" was never served and
+ * read as the same property report. Both behave exactly like "xray".
  */
-export type UpstreamExportKind = Exclude<ExportKind, "brief">;
+const HIDDEN_KIND_ALIASES: Record<string, ExportKind> = {
+  dossier: "xray",
+  brief: "xray",
+};
+
+/** Maps any accepted spelling of a kind to the one it behaves as. Null when unknown. */
+export function normalizeExportKind(raw: unknown): ExportKind | null {
+  if (typeof raw !== "string") return null;
+  if ((LISTED_EXPORT_KINDS as readonly string[]).includes(raw)) return raw as ExportKind;
+  return HIDDEN_KIND_ALIASES[raw] ?? null;
+}
+
+/** Kinds served by the hauska-mcp-server two-hop contract (the rest call the engine directly). */
+export type UpstreamExportKind = Extract<ExportKind, "siteplan" | "terrain" | "xray">;
 
 /** Maps a connector `kind` to the upstream tool-name segment (snake_case). */
 const UPSTREAM_EXPORT_KIND_SEGMENT: Record<UpstreamExportKind, string> = {
   siteplan: "site_plan",
   terrain: "terrain",
-  dossier: "dossier",
+  xray: "dossier",
 };
 
 /**
@@ -52,7 +76,7 @@ const UPSTREAM_EXPORT_FORMAT: Record<
 > = {
   siteplan: { value: "pdf-site-plan", includeOnDownload: true },
   terrain: { value: "glb", includeOnDownload: true },
-  dossier: { value: "pdf-dossier", includeOnDownload: false },
+  xray: { value: "pdf-dossier", includeOnDownload: false },
 };
 
 export type ExportInstrumentArgs = {
@@ -60,14 +84,14 @@ export type ExportInstrumentArgs = {
   kind: UpstreamExportKind;
 };
 
-/** Canonical export-degraded fixture when Hauska MCP is the proxy and is down. */
+/** Canonical export-degraded fixture when the export service is down. */
 export type ExportHauskaDegradedPayload = {
   status: "degraded";
   tool: "export_instrument";
-  reason: "hauska_mcp_unavailable";
-  dependency: "hauska-mcp";
+  reason: "export_unavailable";
+  dependency: "export-service";
   message: string;
-  hauska: Pick<HauskaDepHealth, "state" | "detail">;
+  exportService: Pick<HauskaDepHealth, "state">;
 };
 
 export function buildExportHauskaDegradedPayload(
@@ -76,14 +100,12 @@ export function buildExportHauskaDegradedPayload(
   return {
     status: "degraded",
     tool: "export_instrument",
-    reason: "hauska_mcp_unavailable",
-    dependency: "hauska-mcp",
+    reason: "export_unavailable",
+    dependency: "export-service",
     message:
-      "Export is temporarily unavailable because Hauska MCP is unreachable. Other Smart Site tools remain available.",
-    hauska: {
-      state: hauska.state,
-      ...(hauska.detail ? { detail: hauska.detail } : {}),
-    },
+      "PDF export is temporarily unavailable. Everything else still works. Try again in a minute.",
+    // The probe's detail names internal hosts and env vars, so it stays out of what a model repeats.
+    exportService: { state: hauska.state },
   };
 }
 
@@ -93,44 +115,6 @@ export function exportHauskaDegradedResult(hauska: HauskaDepHealth): ToolResult 
       {
         type: "text",
         text: JSON.stringify(buildExportHauskaDegradedPayload(hauska)),
-      },
-    ],
-    isError: true,
-  };
-}
-
-/**
- * Declared refusal for kind "brief" — hauska-mcp-server has no upstream
- * brief export tool (no `refresh_parcel_brief_export`); it never existed,
- * this is not an outage. `brief` stays a schema-accepted kind (so a caller
- * gets this explanation instead of a bare validation error) but always
- * routes here, before any config load or network attempt (P-110).
- */
-export type ExportKindNotAvailablePayload = {
-  status: "kind_not_available";
-  tool: "export_instrument";
-  kind: "brief";
-  reason: "no_upstream_brief_export";
-  message: string;
-};
-
-export function buildExportKindNotAvailablePayload(): ExportKindNotAvailablePayload {
-  return {
-    status: "kind_not_available",
-    tool: "export_instrument",
-    kind: "brief",
-    reason: "no_upstream_brief_export",
-    message:
-      "Brief export is not available: Hauska's export contract has no brief kind (site plan, terrain, and dossier only).",
-  };
-}
-
-export function exportKindNotAvailableResult(): ToolResult {
-  return {
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify(buildExportKindNotAvailablePayload()),
       },
     ],
     isError: true,

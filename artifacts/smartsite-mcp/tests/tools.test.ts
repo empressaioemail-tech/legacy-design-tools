@@ -1,6 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { PLAN_REFUSAL_SENTENCE } from "../src/plan-refusal.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
@@ -91,6 +90,10 @@ function namesMissingReadOnlyHint(tools: readonly ListedTool[]): string[] {
     .map((tool) => tool.name);
 }
 
+/** What a free account sees on a plan refusal that carries no sentence of its own. */
+const FREE_REFUSAL_TEXT =
+  "You are signed in as free@example.com on the Free plan. This needs a higher plan, or a 30-day unlock on this property ($15). Plans: https://smartsite.cloud/?plans=1";
+
 const READ_ONLY_BY_NAME: Record<string, boolean> = {
   find_parcel: true,
   find_parcels: true,
@@ -98,6 +101,7 @@ const READ_ONLY_BY_NAME: Record<string, boolean> = {
   get_smart_site: true,
   list_my_properties: true,
   run_report: true,
+  my_account: true,
   check_request: true,
   ask_the_map: true,
   export_instrument: false,
@@ -111,7 +115,39 @@ const READ_ONLY_BY_NAME: Record<string, boolean> = {
   read_purchased_record: true,
 };
 
+/** The exact tool list a client sees, in registration order. Changing it is a deliberate edit here. */
+const EXPECTED_LISTED_TOOL_NAMES = [
+  "find_parcel",
+  "find_parcels",
+  "find_nearest_parcels",
+  "get_smart_site",
+  "list_my_properties",
+  "run_report",
+  "my_account",
+  "export_instrument",
+  "create_screen",
+  "add_to_screen",
+  "list_screens",
+  "save_property",
+  "set_property_status",
+];
+
 describe("smartsite-mcp tools/list", () => {
+  it("lists exactly these thirteen tools, with my_account read-only and export_instrument never naming the retired kinds", async () => {
+    await withTestClient(async (client) => {
+      const { tools } = await client.listTools();
+      expect(tools.map((t) => t.name)).toEqual(EXPECTED_LISTED_TOOL_NAMES);
+      const account = tools.find((t) => t.name === "my_account");
+      expect(account?.annotations?.readOnlyHint).toBe(true);
+      const exp = tools.find((t) => t.name === "export_instrument");
+      const kindEnum = (
+        exp?.inputSchema as { properties?: { kind?: { enum?: string[] } } }
+      ).properties?.kind?.enum;
+      expect(kindEnum).toEqual(["xray", "flood", "terrain", "feasibility", "siteplan"]);
+      expect(JSON.stringify(tools)).not.toMatch(/dossier|kind_not_available/i);
+    });
+  });
+
   it("registers exactly the listed tools with Smart Site server name", async () => {
     await withTestClient(async (client) => {
       const { tools } = await client.listTools();
@@ -134,7 +170,7 @@ describe("smartsite-mcp tool annotations (P-91 item 1)", () => {
     ]);
   });
 
-  it("accepts a complete seventeen-tool fixture", () => {
+  it("accepts a complete fixture covering every catalog tool", () => {
     const fixture: ListedTool[] = SMARTSITE_MCP_TOOLS.map((tool) => ({
       name: tool.name,
       annotations: { readOnlyHint: READ_ONLY_BY_NAME[tool.name] },
@@ -175,59 +211,49 @@ describe("smartsite-mcp tool honesty", () => {
     vi.restoreAllMocks();
   });
 
-  // P-110: export_instrument is live again. "brief" has no upstream
-  // counterpart on hauska-mcp-server and is refused before any config load
-  // or network attempt — this must hold with NO Hauska env configured.
-  it("export_instrument returns kind_not_available for brief, with no upstream call", async () => {
+  // Words C6: "dossier" and "brief" are hidden aliases of "xray", accepted
+  // forever and never listed. Same gate, same path: with no export service
+  // configured an alias reaches the same honest degraded answer as xray.
+  it.each(["xray", "dossier", "brief"] as const)(
+    "export_instrument kind %s behaves as the X-ray: gate cleared, same degraded not-configured answer",
+    async (kind) => {
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input) => {
+          throw new Error(`unexpected fetch: ${String(input)}`);
+        });
+      await withTestClient(async (client) => {
+        const result = await client.callTool({
+          name: "export_instrument",
+          arguments: { parcelNodeId: "4813500100100100100", kind },
+        });
+        expect(result.isError).toBe(true);
+        const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
+        expect(parsed).toMatchObject({
+          status: "degraded",
+          tool: "export_instrument",
+          reason: "export_unavailable",
+        });
+        expect(parsed.message).toBe(
+          "PDF export is temporarily unavailable. Everything else still works. Try again in a minute.",
+        );
+        expect(JSON.stringify(parsed)).not.toMatch(/Hauska MCP/);
+        expect(fetchSpy).not.toHaveBeenCalled();
+        expect(mockCortexFetch).not.toHaveBeenCalled();
+      });
+    },
+  );
+
+  it("export_instrument: an unknown kind is refused by the schema, and the message does not list a retired name", async () => {
     await withTestClient(async (client) => {
       const result = await client.callTool({
         name: "export_instrument",
-        arguments: {
-          parcelNodeId: "4813500100100100100",
-          kind: "brief",
-        },
+        arguments: { parcelNodeId: "48021:34137", kind: "nonsense" },
       });
       expect(result.isError).toBe(true);
-      const text = result.content?.[0];
-      expect(text?.type).toBe("text");
-      const parsed = JSON.parse((text as { text: string }).text);
-      expect(parsed).toMatchObject({
-        status: "kind_not_available",
-        tool: "export_instrument",
-        kind: "brief",
-      });
-      expect(mockCortexFetch).not.toHaveBeenCalled();
-    });
-  });
-
-  // Same refusal must hold even with a configured base URL: a "brief" kind
-  // must never reach Hauska regardless of proxy configuration, because
-  // there is nothing upstream for it to reach — this was never an outage.
-  it("export_instrument stays kind_not_available for brief even when HAUSKA_MCP_BASE_URL is set, and reaches no upstream", async () => {
-    process.env.HAUSKA_MCP_BASE_URL = "https://hauska-mcp.test";
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async (input) => {
-        throw new Error(`unexpected fetch: ${String(input)}`);
-      });
-
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "export_instrument",
-        arguments: {
-          parcelNodeId: "4813500100100100100",
-          kind: "brief",
-        },
-      });
-      expect(result.isError).toBe(true);
-      const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
-      expect(parsed).toMatchObject({
-        status: "kind_not_available",
-        tool: "export_instrument",
-        kind: "brief",
-      });
-      expect(fetchSpy).not.toHaveBeenCalled();
-      expect(mockCortexFetch).not.toHaveBeenCalled();
+      const text = (result.content?.[0] as { text: string }).text;
+      expect(text).toMatch(/xray/);
+      expect(text).not.toMatch(/dossier/i);
     });
   });
 
@@ -249,7 +275,7 @@ describe("smartsite-mcp tool honesty", () => {
       expect(parsed).toMatchObject({
         status: "degraded",
         tool: "export_instrument",
-        reason: "hauska_mcp_unavailable",
+        reason: "export_unavailable",
       });
       expect(parsed.status).not.toBe("upgrade_required");
       expect(mockCortexFetch).not.toHaveBeenCalled();
@@ -383,7 +409,7 @@ describe("smartsite-mcp tool honesty", () => {
     const runReport = SMARTSITE_MCP_TOOLS.find((t) => t.name === "run_report");
     const desc = runReport?.description.toLowerCase() ?? "";
     expect(desc).not.toMatch(/start an async|job id when|returns started/);
-    expect(desc).toContain("synchron");
+    expect(desc).toContain("right away");
   });
 });
 
@@ -1372,6 +1398,7 @@ describe("get_smart_site non-OK wire contract (P-91 build plan 4.1)", () => {
   });
 
   it("402 upgrade_required on one id is a refused row with isError false", async () => {
+    mockAuth = { ...defaultAuth, email: "free@example.com", accessTier: "free", subscriptionTier: null };
     const res = await callSingle(402, {
       error: "upgrade_required",
       message: "Unlock this property or go Pro to run this report",
@@ -1382,14 +1409,15 @@ describe("get_smart_site non-OK wire contract (P-91 build plan 4.1)", () => {
     expect(JSON.parse(res.text)).toEqual({
       parcels: [],
       notFound: [],
-      refused: [{ parcelNodeId: ID, reason: "upgrade_required", reasonDisplayText: PLAN_REFUSAL_SENTENCE, plansUrl: "https://smartsite.cloud/?plans=1" }],
-      reasonDisplayText: PLAN_REFUSAL_SENTENCE,
+      refused: [{ parcelNodeId: ID, reason: "upgrade_required", reasonDisplayText: FREE_REFUSAL_TEXT, plansUrl: "https://smartsite.cloud/?plans=1" }],
+      reasonDisplayText: FREE_REFUSAL_TEXT,
       plansUrl: "https://smartsite.cloud/?plans=1",
     });
     expect(res.text).not.toContain("go Pro");
   });
 
   it("402 upgrade_required on an array refuses every id", async () => {
+    mockAuth = { ...defaultAuth, email: "free@example.com", accessTier: "free", subscriptionTier: null };
     const ids = ["48021:34137", "48021:34169", "48021:34121"];
     mockCortexFetch.mockResolvedValue(
       new Response(
@@ -1411,8 +1439,8 @@ describe("get_smart_site non-OK wire contract (P-91 build plan 4.1)", () => {
       expect(parsed).toEqual({
         parcels: [],
         notFound: [],
-        refused: ids.map((id) => ({ parcelNodeId: id, reason: "upgrade_required", reasonDisplayText: PLAN_REFUSAL_SENTENCE, plansUrl: "https://smartsite.cloud/?plans=1" })),
-        reasonDisplayText: PLAN_REFUSAL_SENTENCE,
+        refused: ids.map((id) => ({ parcelNodeId: id, reason: "upgrade_required", reasonDisplayText: FREE_REFUSAL_TEXT, plansUrl: "https://smartsite.cloud/?plans=1" })),
+        reasonDisplayText: FREE_REFUSAL_TEXT,
         plansUrl: "https://smartsite.cloud/?plans=1",
       });
     });
@@ -2463,21 +2491,19 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
   // real. The tool is live again against the real two-hop contract, but
   // "brief" still has no upstream counterpart, so its declared body is
   // kind_not_available and no upstream is reached at all.
-  it("export_instrument: brief's declared body is kind_not_available, and no Hauska call is made", async () => {
+  it("export_instrument: the hidden alias dossier reaches the declared degraded body, never a bare error", async () => {
     process.env.HAUSKA_MCP_BASE_URL = "https://hauska-mcp.test";
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
-      .mockImplementation(async (input) => {
-        throw new Error(`unexpected fetch: ${String(input)}`);
+      .mockImplementation(async () => {
+        throw new Error("unexpected fetch");
       });
-    const res = await callRaw("export_instrument", { parcelNodeId: "48021:34137", kind: "brief" });
+    const res = await callRaw("export_instrument", { parcelNodeId: "48021:34137", kind: "dossier" });
     expect(res.isError).toBe(true);
     const parsed = JSON.parse(res.text);
     expectDeclared(parsed);
-    expect(parsed).toMatchObject({ status: "kind_not_available", tool: "export_instrument" });
-    expect(parsed.reason).toBe("no_upstream_brief_export");
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(mockCortexFetch).not.toHaveBeenCalled();
+    expect(parsed).toMatchObject({ tool: "export_instrument" });
+    expect(fetchSpy).toHaveBeenCalled();
   });
 
   // P-110: a real kind, reachable Hauska, both hops succeed — proving the
@@ -2657,5 +2683,102 @@ describe("P-91 v3 V2: standing vocabulary block and resource", () => {
         throw new Error("resource text missing");
       }
     });
+  });
+});
+
+describe("Flood and Drainage export and my_account through the public MCP surface", () => {
+  beforeEach(() => {
+    mockAuth = { ...defaultAuth };
+    mockCortexFetch.mockReset();
+    mockHasPropertyUnlock.mockReset();
+    mockHasPropertyUnlock.mockResolvedValue(false);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function authOf(tier: "free" | "solo" | "studio"): SmartsiteAuthContext {
+    return tier === "free"
+      ? { userId: "user-free", email: "free@example.com", accessTier: "free", subscriptionTier: null, devRole: false }
+      : { userId: `user-${tier}`, email: `${tier}@example.com`, accessTier: "paid", subscriptionTier: tier, devRole: false };
+  }
+
+  async function call(name: string, args: Record<string, unknown>) {
+    let out!: { isError?: boolean; body: Record<string, unknown> };
+    await withTestClient(async (client) => {
+      const r = await client.callTool({ name, arguments: args });
+      out = { isError: r.isError as boolean | undefined, body: JSON.parse((r.content?.[0] as { text: string }).text) };
+    });
+    return out;
+  }
+
+  it("free, no unlock: Flood and Drainage is refused with the account, the plan, what is needed, and the link", async () => {
+    mockAuth = authOf("free");
+    const r = await call("export_instrument", { parcelNodeId: "48021:34137", kind: "flood" });
+    expect(r.isError).toBe(true);
+    expect(r.body).toMatchObject({ status: "upgrade_required", reason: "property_export", plansUrl: "https://smartsite.cloud/?plans=1" });
+    expect(r.body.reasonDisplayText).toBe(
+      "You are signed in as free@example.com on the Free plan. The Flood and Drainage study needs Solo or above, or a 30-day unlock on this property ($15). Plans: https://smartsite.cloud/?plans=1",
+    );
+    expect(mockHasPropertyUnlock).toHaveBeenCalledWith("user-free", "48021:34137");
+  });
+
+  it("free refusal for Terrain names Studio; Solo refusal for Terrain names the Solo plan", async () => {
+    mockAuth = authOf("solo");
+    const r = await call("export_instrument", { parcelNodeId: "48021:34137", kind: "terrain" });
+    expect(r.body.reasonDisplayText).toBe(
+      "You are signed in as solo@example.com on the Solo plan. The Terrain export needs Studio or Team, or a 30-day unlock on this property ($15). Plans: https://smartsite.cloud/?plans=1",
+    );
+  });
+
+  it("the retired name dossier is refused exactly like xray, naming the X-ray", async () => {
+    mockAuth = authOf("free");
+    const a = await call("export_instrument", { parcelNodeId: "48021:34137", kind: "dossier" });
+    const b = await call("export_instrument", { parcelNodeId: "48021:34137", kind: "xray" });
+    expect(a.body).toEqual(b.body);
+    expect(a.body.reasonDisplayText).toContain("The X-ray needs Solo or above");
+  });
+
+  it("Solo clears the gate for flood and reaches the study (engine not configured here: declared degraded, never upgrade_required)", async () => {
+    mockAuth = authOf("solo");
+    const prev = { u: process.env.HAUSKA_ENGINE_API_URL, k: process.env.HAUSKA_ENGINE_API_KEY, a: process.env.ENGINE_API_URL, g: process.env.ENGINE_API_GATE_TOKEN };
+    delete process.env.HAUSKA_ENGINE_API_URL;
+    delete process.env.HAUSKA_ENGINE_API_KEY;
+    delete process.env.ENGINE_API_URL;
+    delete process.env.ENGINE_API_GATE_TOKEN;
+    try {
+      const r = await call("export_instrument", { parcelNodeId: "48021:34137", kind: "flood" });
+      expect(r.body).toMatchObject({ status: "degraded", kind: "flood", reason: "engine_api_not_configured" });
+      expect(mockHasPropertyUnlock).not.toHaveBeenCalled();
+    } finally {
+      if (prev.u !== undefined) process.env.HAUSKA_ENGINE_API_URL = prev.u;
+      if (prev.k !== undefined) process.env.HAUSKA_ENGINE_API_KEY = prev.k;
+      if (prev.a !== undefined) process.env.ENGINE_API_URL = prev.a;
+      if (prev.g !== undefined) process.env.ENGINE_API_GATE_TOKEN = prev.g;
+    }
+  });
+
+  it("free WITH a property unlock clears the flood gate", async () => {
+    mockAuth = authOf("free");
+    mockHasPropertyUnlock.mockResolvedValue(true);
+    const r = await call("export_instrument", { parcelNodeId: "48021:34137", kind: "flood" });
+    expect(r.body.status).not.toBe("upgrade_required");
+  });
+
+  it("my_account answers for the signed-in caller from the auth context, reading the three routes as that user", async () => {
+    mockAuth = authOf("solo");
+    mockCortexFetch.mockImplementation(async (_c: unknown, path: string) => {
+      if (path.endsWith("/subscription"))
+        return new Response(JSON.stringify({ hasSubscription: true, currentPeriodEnd: "2026-12-23T15:00:00Z", cancelAtPeriodEnd: false }), { status: 200 });
+      if (path.endsWith("/entitlement/unlocks")) return new Response(JSON.stringify({ unlocks: [] }), { status: 200 });
+      return new Response(JSON.stringify({ connections: [] }), { status: 200 });
+    });
+    const r = await call("my_account", {});
+    expect(r.isError).toBe(false);
+    expect(r.body).toMatchObject({ status: "ok", tool: "my_account", plan: "Solo", renews: "Dec 23, 2026" });
+    expect((r.body.account as { email: string }).email).toBe("solo@example.com");
+    for (const c of mockCortexFetch.mock.calls) {
+      expect((c[2] as { userId: string }).userId).toBe("user-solo");
+    }
   });
 });

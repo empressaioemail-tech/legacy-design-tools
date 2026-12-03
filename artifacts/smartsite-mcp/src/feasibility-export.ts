@@ -294,7 +294,7 @@ function isStaleReadyJob(status: StatusRead, now: number = Date.now()): boolean 
  * refusal in this file keeps its existing `declaredResult` shape. */
 function engineUpgradeRequiredResult(entitlement: SmartsiteEntitlementSnapshot): ToolResult {
   return {
-    content: [{ type: "text", text: JSON.stringify(refuseStudioReport(entitlement)) }],
+    content: [{ type: "text", text: JSON.stringify(refuseStudioReport(entitlement, "The Feasibility study")) }],
     isError: true,
   };
 }

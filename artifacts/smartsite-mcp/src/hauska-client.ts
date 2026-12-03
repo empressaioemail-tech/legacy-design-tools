@@ -168,7 +168,7 @@ export class HauskaMcpToolClient {
     if (sid) this.sessionId = sid;
     if (!res.ok) {
       const errText = await res.text().catch(() => "");
-      throw new Error(`Hauska MCP HTTP ${res.status}: ${errText.slice(0, 300)}`);
+      throw new Error(`Export service HTTP ${res.status}: ${errText.slice(0, 300)}`);
     }
     const contentType = res.headers.get("content-type") ?? "";
     const text = await res.text();
@@ -180,7 +180,7 @@ export class HauskaMcpToolClient {
       const json = JSON.parse(text) as HauskaJsonRpcMessage | HauskaJsonRpcMessage[];
       return Array.isArray(json) ? json : [json];
     } catch {
-      throw new Error(`Hauska MCP non-JSON response: ${text.slice(0, 160)}`);
+      throw new Error(`Export service non-JSON response: ${text.slice(0, 160)}`);
     }
   }
 

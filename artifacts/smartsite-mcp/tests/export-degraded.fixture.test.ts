@@ -16,14 +16,11 @@ export const EXPORT_DEGRADED_FIXTURE = {
   expectedPayload: {
     status: "degraded" as const,
     tool: "export_instrument" as const,
-    reason: "hauska_mcp_unavailable" as const,
-    dependency: "hauska-mcp" as const,
+    reason: "export_unavailable" as const,
+    dependency: "export-service" as const,
     message:
-      "Export is temporarily unavailable because Hauska MCP is unreachable. Other Smart Site tools remain available.",
-    hauska: {
-      state: "down" as const,
-      detail: "ECONNREFUSED",
-    },
+      "PDF export is temporarily unavailable. Everything else still works. Try again in a minute.",
+    exportService: { state: "down" as const },
   },
 };
 
@@ -72,7 +69,7 @@ describe("export-degraded fixture (P-87 item 17)", () => {
   it("executeExportInstrument refreshes then downloads, and returns the download payload", async () => {
     const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
     const result = await executeExportInstrument(
-      { parcelNodeId: "48021:34137", kind: "dossier" },
+      { parcelNodeId: "48021:34137", kind: "xray" },
       {
         loadConfig: () => ({ baseUrl: "https://hauska-mcp.test", serviceKey: "k" }),
         probeHealth: async () => ({ state: "ok", latency_ms: 4, detail: "HTTP 200" }),
