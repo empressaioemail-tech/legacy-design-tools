@@ -32,7 +32,9 @@ import {
 } from "./parcelConstraintProjection";
 
 export const CONSTRAINT_BUILD_TIER1_ADAPTER_KEY = "node-facets:tier1";
-export const CONSTRAINT_BUILD_BATCH = 2_000;
+export const CONSTRAINT_BUILD_BATCH = 1_000;
+/** A rebuild that wrote fewer than this share of the rows already there may not delete the rest. */
+export const CONSTRAINT_BUILD_SHRINK_FLOOR = 0.9;
 
 /** Half-open place_key range for one county: `node:48021:` up to `node:48021;`. */
 export function placeKeyRangeForCounty(countyFips: string): { lo: string; hi: string } {
@@ -154,6 +156,16 @@ export function indexRowFromBake(
 
 /** The slice of the database handle the build needs; a test can fake it. */
 export type ConstraintBuildStore = {
+  /**
+   * Take the per-county build lock (pg_try_advisory_lock on a dedicated connection) or return null
+   * when another build for the county holds it. The lock is released by `release()` and, if the
+   * process dies, by the connection closing.
+   */
+  tryLockCounty(countyFips: string): Promise<{ release(): Promise<void> } | null>;
+  /** Rows now in the index for the county (the shrink guard's baseline). */
+  countExistingRows(countyFips: string): Promise<number>;
+  /** Existing prop ids for the county, keyset-paged (dry run: what a write would remove). */
+  readExistingPropIds(input: { countyFips: string; after: string | null; limit: number }): Promise<string[]>;
   insertLedgerStarted(row: {
     buildRunId: string;
     countyFips: string;
@@ -177,6 +189,7 @@ export type ConstraintBuildStore = {
 
 export type ConstraintBuildResult =
   | { ok: true; buildRunId: string; bakeRowsRead: number; rowsWritten: number; removed: number }
+  | { ok: true; dryRun: true; bakeRowsRead: number; wouldWrite: number; wouldRemove: number }
   | { ok: false; refused: true; reason: string }
   | { ok: false; refused?: false; buildRunId: string; error: string };
 
@@ -185,6 +198,22 @@ export type ConstraintBuildResult =
  * `started` row is written BEFORE any index row, so a build that cannot write
  * its ledger does not run. Superseded rows (parcels the bake no longer has)
  * are removed only after the whole county walked clean.
+ *
+ * Guards:
+ * - One build per county at a time: a per-county advisory lock is taken before the ledger row, and a
+ *   second build for the same county is refused, not queued.
+ * - Shrink guard: if the rebuild wrote fewer than 90% of the rows already in the index, the delete of
+ *   superseded rows is NOT run (the run ends as a recorded refusal) unless `allowShrink` is set. A
+ *   bake that came back short must not wipe a good index.
+ * - Dry run (`dryRun`): reads the bake and the existing index, writes nothing, takes no lock, and
+ *   reports `wouldWrite` (distinct parcels the bake would write) and `wouldRemove` (existing rows a
+ *   write would delete).
+ *
+ * Mixed state on failure: there is no staging table or swap. Rows are upserted batch by batch, so a
+ * build that fails part-way leaves the index holding some parcels from the new build and the rest from
+ * the previous one (never an empty or shorter-than-before index: nothing is deleted until the whole
+ * county has been written). The ledger row ends `failed`; re-running the same command is idempotent
+ * and completes the swap. A search served mid-run sees the old values for parcels not yet rewritten.
  */
 export async function buildConstraintIndexForCounty(input: {
   countyFips: string;
@@ -192,6 +221,8 @@ export async function buildConstraintIndexForCounty(input: {
   store: ConstraintBuildStore;
   now?: () => Date;
   batchSize?: number;
+  dryRun?: boolean;
+  allowShrink?: boolean;
 }): Promise<ConstraintBuildResult> {
   const { countyFips, store } = input;
   const now = input.now ?? (() => new Date());
@@ -202,48 +233,115 @@ export async function buildConstraintIndexForCounty(input: {
       reason: `County ${countyFips} is not one of the v1 constraint-search counties (${CONSTRAINT_SEARCH_COUNTIES.join(", ")}).`,
     };
   }
+  const dryRun = input.dryRun === true;
+  const lock = dryRun ? null : await store.tryLockCounty(countyFips);
+  if (!dryRun && !lock) {
+    return {
+      ok: false,
+      refused: true,
+      reason: `Another constraint-index build for county ${countyFips} is running (its lock is held); this one did not start.`,
+    };
+  }
+  try {
+    return await runBuild({ ...input, now, dryRun });
+  } finally {
+    await lock?.release().catch(() => undefined);
+  }
+}
+
+async function runBuild(input: {
+  countyFips: string;
+  invocation: string;
+  store: ConstraintBuildStore;
+  now: () => Date;
+  batchSize?: number;
+  dryRun: boolean;
+  allowShrink?: boolean;
+}): Promise<ConstraintBuildResult> {
+  const { countyFips, store, dryRun } = input;
   const buildRunId = randomUUID();
-  const startedAt = now();
-  await store.insertLedgerStarted({ buildRunId, countyFips, startedAt, invocation: input.invocation });
+  const startedAt = input.now();
+  const existingBefore = await store.countExistingRows(countyFips);
+  if (!dryRun) {
+    await store.insertLedgerStarted({ buildRunId, countyFips, startedAt, invocation: input.invocation });
+  }
 
   const { lo, hi } = placeKeyRangeForCounty(countyFips);
   const limit = input.batchSize ?? CONSTRAINT_BUILD_BATCH;
   let after: string | null = null;
   let bakeRowsRead = 0;
   let rowsWritten = 0;
+  const seen = new Set<string>();
   let snapshotMax: Date | null = null;
   let propLo: string | null = null;
   let propHi: string | null = null;
+  const refuse = async (reason: string): Promise<ConstraintBuildResult> => {
+    if (!dryRun) {
+      await store.finishLedger({
+        buildRunId, outcome: "refused", refusalReason: reason,
+        bakeRowsRead, rowsWritten, bakeSnapshotMax: snapshotMax, propIdLo: propLo, propIdHi: propHi,
+      });
+    }
+    return { ok: false, refused: true, reason };
+  };
   try {
     for (;;) {
       const batch = await store.readBakeBatch({ lo, hi, after, limit });
       if (batch.length === 0) break;
       bakeRowsRead += batch.length;
       after = batch[batch.length - 1]!.placeKey;
-      const rows: ConstraintIndexColumns[] = [];
+      // One upsert may not name the same (county, prop id) twice, and two place keys can trim to the
+      // same prop id: keep the last in the batch.
+      const byProp = new Map<string, ConstraintIndexColumns>();
       for (const bake of batch) {
         const row = indexRowFromBake(bake, countyFips, { buildRunId, builtAt: startedAt });
         if (!row) continue;
-        rows.push(row);
+        byProp.set(row.propId, row);
+      }
+      const rows = [...byProp.values()];
+      for (const row of rows) {
         if (row.bakeSnapshotAt && (!snapshotMax || row.bakeSnapshotAt > snapshotMax)) {
           snapshotMax = row.bakeSnapshotAt;
         }
         if (propLo === null || row.propId < propLo) propLo = row.propId;
         if (propHi === null || row.propId > propHi) propHi = row.propId;
+        seen.add(row.propId);
       }
-      if (rows.length > 0) {
+      if (rows.length > 0 && !dryRun) {
         await store.upsertRows(rows);
-        rowsWritten += rows.length;
       }
+      rowsWritten = seen.size;
       if (batch.length < limit) break;
     }
     if (rowsWritten === 0) {
-      const reason = `No tier-1 bake rows exist under ${lo}; nothing was written.`;
-      await store.finishLedger({
-        buildRunId, outcome: "refused", refusalReason: reason,
-        bakeRowsRead, rowsWritten, bakeSnapshotMax: snapshotMax, propIdLo: propLo, propIdHi: propHi,
-      });
-      return { ok: false, refused: true, reason };
+      return refuse(
+        bakeRowsRead === 0
+          ? `No tier-1 bake rows exist under ${lo}; nothing was written.`
+          : `Read ${bakeRowsRead} tier-1 bake rows under ${lo}, but none had a usable parcel id; nothing was written.`,
+      );
+    }
+    if (dryRun) {
+      let wouldRemove = 0;
+      let cursor: string | null = null;
+      for (;;) {
+        const ids = await store.readExistingPropIds({ countyFips, after: cursor, limit: 5_000 });
+        if (ids.length === 0) break;
+        for (const id of ids) if (!seen.has(id)) wouldRemove++;
+        cursor = ids[ids.length - 1]!;
+        if (ids.length < 5_000) break;
+      }
+      return { ok: true, dryRun: true, bakeRowsRead, wouldWrite: rowsWritten, wouldRemove };
+    }
+    if (
+      !input.allowShrink &&
+      existingBefore > 0 &&
+      rowsWritten < existingBefore * CONSTRAINT_BUILD_SHRINK_FLOOR
+    ) {
+      return refuse(
+        `This build wrote ${rowsWritten} rows but the index held ${existingBefore} for county ${countyFips} ` +
+          `(under ${Math.round(CONSTRAINT_BUILD_SHRINK_FLOOR * 100)}%); older rows were NOT removed. ` +
+          `Re-run with --allow-shrink if the smaller bake is correct.`,
+      );
     }
     const removed = await store.deleteSupersededRows({ countyFips, buildRunId });
     await store.finishLedger({
@@ -253,12 +351,14 @@ export async function buildConstraintIndexForCounty(input: {
     return { ok: true, buildRunId, bakeRowsRead, rowsWritten, removed };
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
-    await store
-      .finishLedger({
-        buildRunId, outcome: "failed",
-        bakeRowsRead, rowsWritten, bakeSnapshotMax: snapshotMax, propIdLo: propLo, propIdHi: propHi,
-      })
-      .catch(() => undefined);
+    if (!dryRun) {
+      await store
+        .finishLedger({
+          buildRunId, outcome: "failed",
+          bakeRowsRead, rowsWritten, bakeSnapshotMax: snapshotMax, propIdLo: propLo, propIdHi: propHi,
+        })
+        .catch(() => undefined);
+    }
     return { ok: false, buildRunId, error };
   }
 }
@@ -268,7 +368,58 @@ export async function createDrizzleConstraintBuildStore(): Promise<ConstraintBui
   const { db, placeLayerSnapshots, peParcelConstraintIndex, peParcelConstraintIndexBuilds } =
     await import("@workspace/db");
   const { and, eq, gt, gte, lt, ne, asc } = await import("drizzle-orm");
+  const { pool } = await import("@workspace/db");
+  const { count } = await import("drizzle-orm");
   return {
+    async tryLockCounty(countyFips) {
+      // A session-level advisory lock lives on one connection: hold a dedicated pooled client until release.
+      const client = await pool.connect();
+      try {
+        const res = await client.query(
+          "SELECT pg_try_advisory_lock(hashtext($1)) AS locked",
+          [`pe_parcel_constraint_index:${countyFips}`],
+        );
+        if (res.rows[0]?.locked !== true) {
+          client.release();
+          return null;
+        }
+      } catch (err) {
+        client.release();
+        throw err;
+      }
+      return {
+        async release() {
+          try {
+            await client.query("SELECT pg_advisory_unlock(hashtext($1))", [
+              `pe_parcel_constraint_index:${countyFips}`,
+            ]);
+          } finally {
+            client.release();
+          }
+        },
+      };
+    },
+    async countExistingRows(countyFips) {
+      const [row] = await db
+        .select({ n: count() })
+        .from(peParcelConstraintIndex)
+        .where(eq(peParcelConstraintIndex.countyFips, countyFips));
+      return Number(row?.n ?? 0);
+    },
+    async readExistingPropIds({ countyFips, after, limit }) {
+      const rows = await db
+        .select({ propId: peParcelConstraintIndex.propId })
+        .from(peParcelConstraintIndex)
+        .where(
+          and(
+            eq(peParcelConstraintIndex.countyFips, countyFips),
+            after ? gt(peParcelConstraintIndex.propId, after) : sql`true`,
+          ),
+        )
+        .orderBy(asc(peParcelConstraintIndex.propId))
+        .limit(limit);
+      return rows.map((r) => r.propId);
+    },
     async insertLedgerStarted(row) {
       await db.insert(peParcelConstraintIndexBuilds).values({
         buildRunId: row.buildRunId,
