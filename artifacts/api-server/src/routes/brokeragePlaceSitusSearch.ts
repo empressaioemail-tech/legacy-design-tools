@@ -9,6 +9,7 @@
 
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
+import { fetchCoverageFromRetrievalApi } from "../lib/placeCoverageSource";
 import { gtmErrorBody } from "../lib/gtmErrorClass";
 import {
   lookupSitusByParcelNodeId,
@@ -16,6 +17,14 @@ import {
 } from "../lib/txgioAddressResolve";
 
 const PARCEL_NODE_ID_RE = /^\d{5}:[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * The typeahead's coverage check on a miss. The default 6 s budget made a
+ * missed address (no parcel, county not confirmed) take 5+ s to say so, measured
+ * 5.4 s on smartsite.cloud 2026-12-03; the check then answers "indeterminate"
+ * either way. 2.5 s keeps the whole call well under the BFF's 9 s ceiling.
+ */
+export const SITUS_SEARCH_COVERAGE_BUDGET_MS = 2_500;
 
 export const brokeragePlaceSitusSearchRouter: IRouter = Router();
 
@@ -55,6 +64,10 @@ brokeragePlaceSitusSearchRouter.get(
     const result = await searchPlaceByPrefix({
       query,
       limit: parsed.data.limit,
+      coverageSource: {
+        checkCoverage: (input) =>
+          fetchCoverageFromRetrievalApi(input, SITUS_SEARCH_COVERAGE_BUDGET_MS),
+      },
     });
     res.json(
       result.missClass

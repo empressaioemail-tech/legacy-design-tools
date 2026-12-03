@@ -136,11 +136,30 @@ const viaProxy = (extra: Record<string, string> = {}) => ({
 });
 
 describe("anonymous visitor through the browser proxy gets the PUBLIC tier", () => {
-  it("a Max-only layer (fema) is refused with tier_required, packageTier free", async () => {
-    const res = await gis("fema", viaProxy());
+  it("a Max-only layer (ssurgo-soils) is refused with tier_required, packageTier free", async () => {
+    const res = await gis("ssurgo-soils", viaProxy());
     expect(res.status).toBe(403);
     expect(res.body.error).toBe("tier_required");
     expect(res.body.packageTier).toBe("free");
+  });
+
+  it("fema (the flood map layer) is now served to an anonymous proxy caller at packageTier free", async () => {
+    const res = await gis("fema", viaProxy());
+    expect(res.status).toBe(200);
+    expect(res.body.packageTier).toBe("free");
+  });
+
+  it("every other non-public layer is still refused for an anonymous proxy caller", async () => {
+    for (const layer of ["ssurgo-soils", "groundwater", "mud-pid", "edwards-aquifer", "texas-rrc"]) {
+      const res = await gis(layer, viaProxy());
+      expect(res.status, layer).toBe(403);
+      expect(res.body.error, layer).toBe("tier_required");
+    }
+  });
+
+  it("the public set is exactly parcels and fema", async () => {
+    const { BROWSER_PROXY_PUBLIC_GIS_LAYERS } = await import("../routes/brokerageMapData");
+    expect([...BROWSER_PROXY_PUBLIC_GIS_LAYERS].sort()).toEqual(["fema", "parcels"]);
   });
 
   it("the motivated-seller composite (owner mailing / exemptions) is refused", async () => {
@@ -176,20 +195,20 @@ describe("anonymous visitor through the browser proxy gets the PUBLIC tier", () 
   });
 
   it("a rotated proxy key behaves identically (anonymous, public tier)", async () => {
-    const res = await gis("fema", { Authorization: `Bearer ${PROXY_KEY_ROTATED}` });
+    const res = await gis("ssurgo-soils", { Authorization: `Bearer ${PROXY_KEY_ROTATED}` });
     expect(res.status).toBe(403);
     expect(res.body.packageTier).toBe("free");
   });
 
   it("a browser-supplied install id on the Max allowlist does NOT lift a proxy request to Max", async () => {
-    const res = await gis("fema", viaProxy({ "X-Hauska-Install-Id": MAX_INSTALL }));
+    const res = await gis("ssurgo-soils", viaProxy({ "X-Hauska-Install-Id": MAX_INSTALL }));
     expect(res.status).toBe(403);
     expect(res.body.packageTier).toBe("free");
   });
 
   it("an invalid / forged end-user session on a PROXY request runs as anonymous, not as anyone", async () => {
     const res = await gis(
-      "fema",
+      "ssurgo-soils",
       viaProxy({ [END_USER_SESSION_HEADER]: "forged.payload.signature" }),
     );
     expect(res.status).toBe(403);
@@ -199,7 +218,7 @@ describe("anonymous visitor through the browser proxy gets the PUBLIC tier", () 
   it("a proxy key equal to SERVICE_API_KEY still runs as anonymous (default deny wins)", async () => {
     process.env.BROWSER_PROXY_API_KEYS = SERVICE_TOKEN;
     resetKeys();
-    const res = await gis("fema", { Authorization: `Bearer ${SERVICE_TOKEN}` });
+    const res = await gis("ssurgo-soils", { Authorization: `Bearer ${SERVICE_TOKEN}` });
     expect(res.status).toBe(403);
     expect(res.body.packageTier).toBe("free");
   });
@@ -239,13 +258,13 @@ describe("a forged end-user context WITHOUT the proxy's service authentication i
 
 describe("service-key callers (MCP servers, workers, console) are unchanged", () => {
   it("SERVICE_API_KEY still resolves to packageTier max on a Max-only layer", async () => {
-    const res = await gis("fema", { Authorization: `Bearer ${SERVICE_TOKEN}` });
+    const res = await gis("ssurgo-soils", { Authorization: `Bearer ${SERVICE_TOKEN}` });
     expect(res.status).toBe(200);
     expect(res.body.packageTier).toBe("max");
   });
 
   it("SERVICE_API_KEY via X-Hauska-Key is unchanged", async () => {
-    const res = await gis("fema", { "X-Hauska-Key": SERVICE_TOKEN });
+    const res = await gis("ssurgo-soils", { "X-Hauska-Key": SERVICE_TOKEN });
     expect(res.status).toBe(200);
     expect(res.body.packageTier).toBe("max");
   });

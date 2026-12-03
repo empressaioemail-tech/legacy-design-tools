@@ -257,19 +257,23 @@ function reqLog(req: Request): typeof logger {
 }
 
 /**
- * The ONE map-data read the browser proxy serves below Max: the `parcels`
+ * The map-data reads the browser proxy serves below Max: the `fema` flood map
+ * layer (public federal polygons, no gated fields) and the `parcels`
  * gis-layer, which the Property Explorer fact-sheet resolver uses for every
  * visitor to draw the parcel's own ring. Parcel boundaries are public record
  * (the same polygons ship to every visitor in the parcels PMTiles), and every
  * owner co-gated property on them (owner, mailing, exemptions, CAD values)
  * is removed per caller by gateMapDataOwnerFields. Until the proxy carried
  * the real end user, anonymous visitors reached this as Max; this keeps the
- * geometry they already had and nothing else. Every other layer, the
+ * geometry they already had. Every other layer, the
  * composites and the assemble stay Max-only. Scoped to proxy callers only, so
  * no direct-API caller's access changes.
  */
 export const BROWSER_PROXY_PUBLIC_GIS_LAYERS: ReadonlySet<string> = new Set([
   "parcels",
+  // The FEMA flood map layer: the published plan copy says Free covers the map.
+  // Public federal flood-zone polygons carry no owner or CAD fields.
+  "fema",
 ]);
 
 function browserProxyPublicGisLayer(req: Request, layer: string): boolean {
