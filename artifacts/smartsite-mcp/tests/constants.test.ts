@@ -32,13 +32,29 @@ describe("smartsite-mcp constants", () => {
     expect(t?.description).toMatch(/Read-only, no inputs/);
   });
 
-  it("no listed tool title, description or the server instructions carry a retired or banned word", () => {
-    const banned =
-      /dossier|\bP-\d+|OPS-\d+|\bA-\d{2,}|Hauska|Smart Files|nationwide|Claude Sync|\batoms?\b|withheld|unruled|honest absence|Paid access/i;
+  it("no listed tool title, description, the instructions or llms.txt carry a retired, internal or banned word", () => {
+    const banned = new RegExp(
+      [
+        "dossier", "\bP-\d+", "OPS-\d+", "\bA-\d{2,}", "Hauska", "Smart Files", "nationwide",
+        "Claude Sync", "\batoms?\b", "withheld", "unruled", "honest(ly| absence)", "Paid access",
+        "\brails?\b", "parcel node", "\bnode id", "Stripe", "Bearer", "re-baked", "asserted",
+        "refus(ed|al|als|es)",
+      ].join("|"),
+      "i",
+    );
+    // The stable tokens status "refused", depth "stub" and "node", and the filter
+    // field named rail are parameter or enum values callers send; they are the
+    // only places those words may appear, and only as quoted tokens.
+    const strip = (t: string) =>
+      t
+        .replace(/(status refused)/g, "")
+        .replace(/{rail, op, value}, where rail names/g, "{field, op, value}, where field names")
+        .replace(/depth \?"(stub|node)\?"/g, "depth");
     for (const t of LISTED_TOOLS) {
-      expect(`${t.title} ${t.description}`, t.name).not.toMatch(banned);
+      expect(strip(`${t.title} ${t.description}`), t.name).not.toMatch(banned);
     }
-    expect(SMARTSITE_INSTRUCTIONS).not.toMatch(banned);
+    expect(strip(SMARTSITE_INSTRUCTIONS)).not.toMatch(banned);
+    expect(strip(renderLlmsTxt("https://mcp.smartsite.cloud"))).not.toMatch(banned);
   });
 
   it("names the server Smart Site", () => {
@@ -100,14 +116,14 @@ describe("smartsite-mcp constants", () => {
     expect(askTheMap?.description).toContain("not_ready");
     const getSmartSite = SMARTSITE_MCP_TOOLS.find((t) => t.name === "get_smart_site");
     expect(getSmartSite?.description).toContain("upgrade_required");
-    expect(getSmartSite?.description).toContain("Array cap 50");
+    expect(getSmartSite?.description).toContain("capped at 50");
     // H2 (2026-08-30): node bodies average 4,711 chars (largest 5,549); a
     // 50-id node batch is about 235,000, past what the host delivers to the panel.
-    expect(getSmartSite?.description).toContain("array cap 25");
-    expect(getSmartSite?.description).toMatch(/depth node: array cap 25/);
+    expect(getSmartSite?.description).toContain("25 at depth node");
+    expect(getSmartSite?.description).toMatch(/capped at 50 at depth stub and 25 at depth node/);
     expect(getSmartSite?.description).toMatch(/does not need to be saved/);
     expect(getSmartSite?.description).toContain("Owner name and mailing address are included for Studio and Team");
-    expect(getSmartSite?.description).toContain("declared refusal");
+    expect(getSmartSite?.description).toContain("not available");
     expect(getSmartSite?.description).not.toMatch(/does not carry at any depth/);
     expect(getSmartSite?.description).toContain("area figure is not available yet");
     const findParcel = SMARTSITE_MCP_TOOLS.find((t) => t.name === "find_parcel");

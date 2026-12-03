@@ -65,11 +65,11 @@ export function renderLlmsTxt(publicHost = "https://mcp.smartsite.cloud"): strin
 
   return `# Smart Site MCP
 
-Smart Site is the Empressa property intelligence product. This MCP server exposes Smart Site jobs at the caller's Stripe tier.
+Smart Site is the Empressa property intelligence product. This MCP server exposes Smart Site jobs at the caller's plan.
 
 Endpoint: ${publicHost}/mcp
 Protocol: Streamable HTTP (MCP 2025-03-26)
-Authorization: OAuth 2.1 + PKCE against the Smart Site account (WorkOS AuthKit). Bearer-without-OAuth is refused.
+Authorization: OAuth 2.1 + PKCE against the Smart Site account (WorkOS AuthKit). Requests without a signed-in account are not accepted.
 
 Tools (${LISTED_TOOLS.length}):
 ${toolLines}
