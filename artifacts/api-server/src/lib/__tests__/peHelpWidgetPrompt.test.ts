@@ -70,3 +70,43 @@ describe("P-118: Help widget system prompt — pricing facts are exact, not para
     expect(PE_HELP_WIDGET_SYSTEM_PROMPT).toMatch(/name the concrete next step/i);
   });
 });
+
+describe("Smart Site redesign R3: Help prompt follows the word list", () => {
+  const P = PE_HELP_WIDGET_SYSTEM_PROMPT;
+
+  it("says Feasibility is live, with its plan, and no longer says it is not a live path", () => {
+    expect(P).toMatch(/Feasibility is live/);
+    expect(P).not.toMatch(/not live generate paths/i);
+  });
+
+  it("names the five reports exactly as the word list does", () => {
+    expect(P).toMatch(/X-ray[^.]*Flood and Drainage, Terrain, Feasibility and Site plan/);
+    expect(P).not.toMatch(/dossier/i);
+    expect(P).not.toMatch(/Feasibility Study|Flood & Drainage|Property Summary/);
+  });
+
+  it("coverage is Texas counties on record, never nationwide", () => {
+    expect(P).toMatch(/Texas counties on record/);
+    expect(P).not.toMatch(/nationwide/i);
+    expect(P).not.toMatch(/onboarding pipeline/i);
+  });
+
+  it("uses Watching and Connect your AI (Works in Claude and Grok)", () => {
+    expect(P).toMatch(/Watching/);
+    expect(P).toMatch(/Watched properties/);
+    expect(P).not.toMatch(/saved properties/i);
+    expect(P).toMatch(/Connect your AI/);
+    expect(P).toMatch(/Works in Claude and Grok|works in Claude and Grok/);
+  });
+
+  it("uses the three honesty phrases and no retired ones", () => {
+    expect(P).toMatch(/Not on record/);
+    expect(P).toMatch(/Not available yet/);
+    expect(P).toMatch(/Included with Studio/);
+    expect(P).not.toMatch(/not verified here|withheld|honest absence|modelled|being built|coming soon/i);
+  });
+
+  it("carries no P-number, Hauska or Smart Files in assistant-visible text", () => {
+    expect(P).not.toMatch(/\bP-\d+|\bOPS-\d+|Hauska|Smart Files/);
+  });
+});
