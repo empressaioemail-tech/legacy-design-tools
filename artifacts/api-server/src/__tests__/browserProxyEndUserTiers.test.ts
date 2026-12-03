@@ -192,7 +192,7 @@ describe("signed-in visitor through the browser proxy gets THEIR OWN tier", () =
     const res = await request(getApp())
       .post("/api/brokerage/v1/map-data/gis-layer")
       .set(viaProxy(userToken(userId)))
-      .send({ layer: "fema", bbox: BBOX });
+      .send({ layer: "ssurgo-soils", bbox: BBOX });
     expect(res.status).toBe(403);
     expect(res.body.error).toBe("tier_required");
   });
