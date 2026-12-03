@@ -389,3 +389,16 @@ describe("situsSearchStreetKeys (CAD omits street type)", () => {
     expect(keys).toContain("908 PINE");
   });
 });
+
+describe("situsSearchStreetKeys with a typed city and no comma (SS-014)", () => {
+  it('"908 Pine St Bastrop" reaches the type-less key the store holds', () => {
+    // Live 2026-12-03: this typed form answered no-hit while
+    // "908 Pine St, Bastrop TX" found the parcel.
+    expect(situsSearchStreetKeys("908 Pine St Bastrop")).toContain("908 PINE");
+  });
+  it('"908 Pine St Bastrop TX" (state, no ZIP) strips the city and the state', () => {
+    const keys = situsSearchStreetKeys("908 Pine St Bastrop TX");
+    expect(keys).toContain("908 PINE ST");
+    expect(keys).toContain("908 PINE");
+  });
+});

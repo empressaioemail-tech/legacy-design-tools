@@ -252,6 +252,17 @@ export function situsSearchStreetKeys(raw: string): string[] {
   for (const key of situsSearchPrefixVariants(raw)) {
     if (key && !keys.includes(key)) keys.push(key);
   }
+  // The CAD situs often omits the street type ("908 PINE , BASTROP"). A key
+  // that ends in a type word ("908 PINE ST", reached after the typed city was
+  // stripped) therefore also needs its type-less form, or "908 Pine St Bastrop"
+  // finds nothing while "908 Pine St, Bastrop TX" finds the parcel.
+  for (const key of [...keys]) {
+    const tokens = key.split(" ").filter(Boolean);
+    if (tokens.length >= 3 && STREET_TYPE_SUFFIXES.has(tokens[tokens.length - 1]!)) {
+      const stripped = tokens.slice(0, -1).join(" ");
+      if (!keys.includes(stripped)) keys.push(stripped);
+    }
+  }
   return keys;
 }
 
@@ -657,10 +668,20 @@ function emitCityOnlyTailStrippedCandidates(
   raw: string,
   push: (toks: string[]) => void,
 ): void {
-  const city = parseTrailingCityWithoutAnchor(raw)?.city ?? null;
+  const parsedCity = parseTrailingCityWithoutAnchor(raw);
+  const city = parsedCity?.city ?? null;
   if (!city) return;
 
-  const flatTokens = baseStreetTokens(raw.replace(/,/g, " "));
+  let flatTokens = baseStreetTokens(raw.replace(/,/g, " "));
+  // "908 Pine St Bastrop TX" (no ZIP): the parser returns the city and the
+  // state separately; drop the state token so the city is the tail again.
+  if (
+    parsedCity?.state &&
+    flatTokens.length > 2 &&
+    flatTokens[flatTokens.length - 1] === parsedCity.state
+  ) {
+    flatTokens = flatTokens.slice(0, -1);
+  }
   if (flatTokens.length < 2) return;
 
   const cityTokens = city.split(" ").filter(Boolean);
