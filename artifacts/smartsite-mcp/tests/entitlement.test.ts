@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  accountSentence,
+  planCoverage,
+  planLabel,
   canRunDeepReport,
   canRunStudioReport,
   isPropertyExportKind,
@@ -117,8 +120,11 @@ describe("four-tier entitlement matrix (workbench parity)", () => {
     expect(isStudioExportKind("brief")).toBe(false);
   });
 
-  it("property export kinds (paid tier or property unlock, never Studio-only) are dossier alone", () => {
-    expect(isPropertyExportKind("dossier")).toBe(true);
+  it("property export kinds (paid tier or property unlock, never Studio-only) are xray and flood", () => {
+    expect(isPropertyExportKind("xray")).toBe(true);
+    expect(isPropertyExportKind("flood")).toBe(true);
+    // The retired name is normalised before the gate (export-instrument.ts), so it is not a gate key.
+    expect(isPropertyExportKind("dossier")).toBe(false);
     expect(isPropertyExportKind("siteplan")).toBe(false);
     expect(isPropertyExportKind("terrain")).toBe(false);
     expect(isPropertyExportKind("feasibility")).toBe(false);
@@ -133,9 +139,11 @@ describe("export gate refusals carry a distinct reason per gate (P-119, A-103)",
       subscriptionTier: "solo",
       devRole: false,
     });
-    const refusal = refuseStudioReport(solo);
+    const refusal = refuseStudioReport(solo, "The Terrain export");
     expect(refusal.reason).toBe("studio_report");
-    expect(refusal.message).toMatch(/property unlock/i);
+    expect(refusal.message).toBe(
+      "The Terrain export needs Studio or Team, or a 30-day unlock on this property ($15).",
+    );
   });
 
   it("refusePropertyExport names property_export and mentions both alternatives", () => {
@@ -144,10 +152,11 @@ describe("export gate refusals carry a distinct reason per gate (P-119, A-103)",
       subscriptionTier: null,
       devRole: false,
     });
-    const refusal = refusePropertyExport(free);
+    const refusal = refusePropertyExport(free, "The Flood and Drainage study");
     expect(refusal.reason).toBe("property_export");
-    expect(refusal.message).toMatch(/property unlock/i);
-    expect(refusal.message).toMatch(/solo/i);
+    expect(refusal.message).toBe(
+      "The Flood and Drainage study needs Solo or above, or a 30-day unlock on this property ($15).",
+    );
   });
 
   // P-242, A-171 residue: list_purchased_records / read_purchased_record
@@ -166,5 +175,46 @@ describe("export gate refusals carry a distinct reason per gate (P-119, A-103)",
     expect(refusal.message).toMatch(/studio/i);
     expect(refusal.message).not.toMatch(/export/i);
     expect(refusal.message).not.toMatch(/property unlock/i);
+  });
+});
+
+describe("plan names, the account sentence and what each plan includes", () => {
+  const snap = (accessTier: "free" | "paid", subscriptionTier: "solo" | "studio" | "team" | null, devRole = false) =>
+    resolveEntitlementSnapshot({ accessTier, subscriptionTier, devRole });
+
+  it("planLabel reads the one entitlement snapshot: free, legacy-paid reads Solo, Studio, Team, dev role reads Team", () => {
+    expect(planLabel(snap("free", null))).toBe("Free");
+    expect(planLabel(snap("paid", null))).toBe("Solo");
+    expect(planLabel(snap("paid", "solo"))).toBe("Solo");
+    expect(planLabel(snap("paid", "studio"))).toBe("Studio");
+    expect(planLabel(snap("paid", "team"))).toBe("Team");
+    expect(planLabel(snap("free", null, true))).toBe("Team");
+  });
+
+  it("accountSentence names the caller's email and plan, or says 'your Smart Site account' when there is no email", () => {
+    expect(accountSentence("a@example.com", snap("paid", "solo"))).toBe(
+      "You are signed in as a@example.com on the Solo plan.",
+    );
+    expect(accountSentence(null, snap("free", null))).toBe(
+      "You are signed in to your Smart Site account on the Free plan.",
+    );
+    expect(accountSentence("not-an-email", snap("free", null))).toBe(
+      "You are signed in to your Smart Site account on the Free plan.",
+    );
+  });
+
+  it("planCoverage: Free has the base, Solo adds X-ray and Flood and Drainage, Studio and Team have everything", () => {
+    expect(planCoverage(snap("free", null)).included).toEqual(["Map and layers", "Site facts", "Watching"]);
+    const solo = planCoverage(snap("paid", "solo"));
+    expect(solo.included).toContain("X-ray");
+    expect(solo.included).toContain("Flood and Drainage");
+    expect(solo.notIncluded).toEqual(
+      expect.arrayContaining(["Terrain", "Feasibility", "Site plan", "Owner details", "Lists of addresses"]),
+    );
+    for (const tier of ["studio", "team"] as const) {
+      const c = planCoverage(snap("paid", tier));
+      expect(c.notIncluded).toEqual([]);
+      expect(c.included).toEqual(expect.arrayContaining(["Terrain", "Feasibility", "Site plan"]));
+    }
   });
 });
