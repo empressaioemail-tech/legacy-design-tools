@@ -18,9 +18,9 @@ import {
   cardViewFromToolPayload,
 } from "../src/card-contract.js";
 import {
-  PLAN_REFUSAL_SENTENCE,
   applyPlanRefusalWording,
   withPlanRefusalWording,
+  type RefusalAccount,
 } from "../src/plan-refusal.js";
 import { ensureStructuredContent } from "../src/host-tier-result.js";
 import { parcelIdsFromMatched } from "../src/map-tool-wire.js";
@@ -316,39 +316,84 @@ describe("4. card contract names the card the app paints", () => {
 
 describe("5. one plan-refusal wording", () => {
   const url = "https://smartsite.cloud/?plans=1";
-  it("get_smart_site, create_screen and the find_parcel map panel say the same sentence with the same link", () => {
-    const parcel = withPlanRefusalWording({
-      parcels: [],
-      notFound: [],
-      refused: [{ parcelNodeId: "48021:1", reason: "upgrade_required" }],
-    })!;
-    const screen = withPlanRefusalWording({
-      status: "upgrade_required",
-      reason: "studio_screens",
-      message: "Studio or Team is required to build a screen.",
-    })!;
-    const map = withPlanRefusalWording({
-      hits: [],
-      mapPanelReason: "map_upgrade_required",
-      mapPanelNote: "The map panel is not included in this plan for this parcel; a plan upgrade or a 30-day unlock on the parcel opens it.",
-    })!;
-    for (const b of [parcel, screen, map]) {
-      expect(b.reasonDisplayText).toBe(PLAN_REFUSAL_SENTENCE);
-      expect(b.plansUrl).toBe(url);
-    }
-    expect(map.mapPanelNote).toBe(PLAN_REFUSAL_SENTENCE);
-    expect((parcel.refused as Array<Record<string, unknown>>)[0]!.reasonDisplayText).toBe(PLAN_REFUSAL_SENTENCE);
+  const FREE: RefusalAccount = {
+    email: "sample@example.com",
+    entitlement: { tier: "free", subscriptionTier: null, devRole: false },
+  };
+  const SOLO: RefusalAccount = {
+    email: "sample@example.com",
+    entitlement: { tier: "paid", subscriptionTier: "solo", devRole: false },
+  };
+  const NEED_GENERIC = "This needs a higher plan, or a 30-day unlock on this property ($15).";
+
+  it("get_smart_site, create_screen and the find_parcel map panel name the account and plan, what is needed, and the link", () => {
+    const parcel = withPlanRefusalWording(
+      { parcels: [], notFound: [], refused: [{ parcelNodeId: "48021:1", reason: "upgrade_required" }] },
+      FREE,
+    )!;
+    const screen = withPlanRefusalWording(
+      { status: "upgrade_required", reason: "studio_screens", message: "Studio or Team is required to build a screen." },
+      SOLO,
+    )!;
+    const map = withPlanRefusalWording(
+      {
+        hits: [],
+        mapPanelReason: "map_upgrade_required",
+        mapPanelNote: "The map panel is not included in this plan for this parcel; a plan upgrade or a 30-day unlock on the parcel opens it.",
+      },
+      FREE,
+    )!;
+    const freeText = `You are signed in as sample@example.com on the Free plan. ${NEED_GENERIC} Plans: ${url}`;
+    // A parcel read names what the parcel read needs; the map panel has no
+    // need of its own, so it uses the generic sentence.
+    const parcelText = `You are signed in as sample@example.com on the Free plan. Reading this property needs Solo or above, or a 30-day unlock on this property ($15). Plans: ${url}`;
+    expect(parcel.reasonDisplayText).toBe(parcelText);
+    expect(map.reasonDisplayText).toBe(freeText);
+    expect(map.mapPanelNote).toBe(freeText);
+    expect((parcel.refused as Array<Record<string, unknown>>)[0]!.reasonDisplayText).toBe(parcelText);
+    expect(screen.reasonDisplayText).toBe(
+      `You are signed in as sample@example.com on the Solo plan. Checking a list of addresses needs Studio or Team. Plans: ${url}`,
+    );
+    for (const b of [parcel, screen, map]) expect(b.plansUrl).toBe(url);
     expect(screen.message).toBe("Studio or Team is required to build a screen.");
   });
+
+  it("a gate refusal's own message is the need; without an email it says your Smart Site account", () => {
+    const r = withPlanRefusalWording(
+      {
+        status: "upgrade_required",
+        reason: "studio_report",
+        message: "The Terrain export needs Studio or Team, or a 30-day unlock on this property ($15).",
+      },
+      { email: null, entitlement: FREE.entitlement },
+    )!;
+    expect(r.reasonDisplayText).toBe(
+      `You are signed in to your Smart Site account on the Free plan. The Terrain export needs Studio or Team, or a 30-day unlock on this property ($15). Plans: ${url}`,
+    );
+  });
+
+  it("with no auth context at all it still names no one and invents no plan", () => {
+    const r = withPlanRefusalWording({ status: "upgrade_required", reason: "deep_report", message: "This report needs Solo or above." })!;
+    expect(r.reasonDisplayText).toBe(
+      `You are signed in to your Smart Site account. This report needs Solo or above. Plans: ${url}`,
+    );
+  });
+
   it("leaves other bodies alone, and rewrites structuredContent too", () => {
     expect(withPlanRefusalWording({ hits: [] })).toBeNull();
-    const r = applyPlanRefusalWording({
-      content: [{ type: "text", text: JSON.stringify({ status: "upgrade_required" }) }],
-      structuredContent: { status: "upgrade_required" },
-      isError: true,
-    });
-    expect(JSON.parse((r.content[0] as { text: string }).text).plansUrl).toBe(url);
-    expect(r.structuredContent?.reasonDisplayText).toBe(PLAN_REFUSAL_SENTENCE);
+    const r = applyPlanRefusalWording(
+      {
+        content: [{ type: "text", text: JSON.stringify({ status: "upgrade_required" }) }],
+        structuredContent: { status: "upgrade_required" },
+        isError: true,
+      },
+      FREE,
+    );
+    const text = JSON.parse((r.content[0] as { text: string }).text);
+    expect(text.plansUrl).toBe(url);
+    expect(r.structuredContent?.reasonDisplayText).toBe(
+      `You are signed in as sample@example.com on the Free plan. ${NEED_GENERIC} Plans: ${url}`,
+    );
   });
 });
 

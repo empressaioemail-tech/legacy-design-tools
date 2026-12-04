@@ -67,6 +67,8 @@ export function buildEngineGateHeaders(opts: {
   packageId: string;
   requestId?: string;
   callerTier: "public-free" | "public-paid";
+  /** Names this caller in gate-front logs. Each report passes its own. */
+  credentialId?: string;
 }): Record<string, string> {
   const requestId = opts.requestId?.trim() || randomUUID();
   return {
@@ -74,7 +76,7 @@ export function buildEngineGateHeaders(opts: {
     "x-hauska-tenant-id": "public-catalog",
     "x-hauska-package-id": opts.packageId,
     "x-hauska-access-tier": opts.callerTier,
-    "x-hauska-gate-credential-id": "smartsite-mcp-feasibility",
+    "x-hauska-gate-credential-id": opts.credentialId?.trim() || "smartsite-mcp-feasibility",
     "x-hauska-request-id": requestId,
   };
 }

@@ -33,8 +33,13 @@ import {
 import { hostSessionFromAuth, requireAuthContext } from "./request-context.js";
 import {
   executeExportInstrument,
-  exportKindNotAvailableResult,
+  LISTED_EXPORT_KINDS,
+  normalizeExportKind,
+  type ExportKind,
 } from "./export-instrument.js";
+import { executeFloodDrainageExport } from "./flood-drainage-export.js";
+import { executeMyAccount } from "./my-account.js";
+import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
 import { hasPropertyUnlock } from "./property-unlock.js";
 import {
@@ -183,6 +188,18 @@ const ASK_THE_MAP_STRICT = z
   .strict();
 
 /**
+ * export_instrument publishes only the listed kinds (xray, flood, terrain,
+ * feasibility, siteplan). The retired name "dossier" is still accepted,
+ * forever, and behaves as "xray" (Words C6): the preprocess maps it just
+ * before validation and the published JSON schema keeps the five-kind enum.
+ * Any other unknown kind is refused by the enum.
+ */
+const EXPORT_INSTRUMENT_SCHEMA = z.object({
+  parcelNodeId: z.string().min(1),
+  kind: z.preprocess((v) => (v === "dossier" ? "xray" : v), z.enum(LISTED_EXPORT_KINDS)),
+});
+
+/**
  * Strict at the type: tools/list publishes additionalProperties false and
  * the SDK refuses extra keys before the handler runs. The SDK prints every
  * zod issue verbatim, and a strict object's unrecognized_keys issue names
@@ -328,6 +345,33 @@ function degradedResult(reason: string, message: string): ToolResult {
       {
         type: "text",
         text: JSON.stringify({ status: "degraded", reason, message }),
+      },
+    ],
+    isError: true,
+  };
+}
+
+/** Customer names for each export kind, as the word list gives them (Words C3). */
+const EXPORT_FEATURE_NAMES: Record<ExportKind, string> = {
+  xray: "The X-ray",
+  flood: "The Flood and Drainage study",
+  terrain: "The Terrain export",
+  feasibility: "The Feasibility study",
+  siteplan: "The Site plan export",
+};
+
+/** Unreachable while the schema only admits listed kinds; declared rather than silent. */
+function upstreamExportKindUnknown(): ToolResult {
+  return {
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          status: "error",
+          tool: "export_instrument",
+          reason: "export_kind_unknown",
+          message: "That report is not available as a file.",
+        }),
       },
     ],
     isError: true,
@@ -731,10 +775,9 @@ function inputSchemaFor(name: SmartsiteToolName) {
     case "ask_the_map":
       return askTheMapInputSchema();
     case "export_instrument":
-      return z.object({
-        parcelNodeId: z.string().min(1),
-        kind: z.enum(["brief", "siteplan", "terrain", "dossier", "feasibility"]),
-      });
+      return EXPORT_INSTRUMENT_SCHEMA;
+    case "my_account":
+      return z.object({}).strict();
     case "get_smart_site":
       return z.object({
         parcelNodeId: z.union([
@@ -841,7 +884,10 @@ function attachStandingVocabBlock(
     const auth = requireAuthContext();
     const hostSession = hostSessionFromAuth(auth);
     const { skipStandingVocab, ...handled } = await handler(args);
-    const result = applyPlanRefusalWording(handled);
+    const result = applyPlanRefusalWording(handled, {
+      email: auth.email,
+      entitlement: snapshotFromAuth(auth),
+    });
     let shaped = result;
     // The vocabulary block explains result tokens; an error result has none (fix register B4).
     if (!skipStandingVocab && !result.isError) {
@@ -1590,8 +1636,13 @@ export function registerTools(server: McpServer): void {
           }
           case "run_report": {
             const { parcelNodeId } = args as { parcelNodeId: string };
+            // The X-ray summary is the X-ray's text read, so it is gated like the
+            // X-ray PDF: Solo or above, or a 30-day unlock on this property.
             if (!canRunDeepReport(entitlement)) {
-              return upgradeRequiredResult(refuseDeepReport(entitlement));
+              const unlocked = await hasPropertyUnlock(auth.userId, parcelNodeId);
+              if (!unlocked) {
+                return upgradeRequiredResult(refusePropertyExport(entitlement, "The X-ray summary"));
+              }
             }
             // P-220: same co-gate as get_smart_site's single-node read --
             // account-wide Studio|Team, or a property unlock on this exact
@@ -1654,66 +1705,77 @@ export function registerTools(server: McpServer): void {
           // check fails, never a broadened account-level predicate (that
           // shape ΓÇö `tier !== 'paid'` ΓÇö is exactly the over-grant class
           // A-068 found live once already).
+          case "my_account": {
+            return executeMyAccount({
+              userId: auth.userId,
+              email: auth.email,
+              entitlement,
+            });
+          }
           case "export_instrument": {
-            const { parcelNodeId, kind } = args as {
-              parcelNodeId: string;
-              kind: "brief" | "siteplan" | "terrain" | "dossier" | "feasibility";
-            };
-            if (kind === "brief") {
-              return exportKindNotAvailableResult();
-            }
+            const { parcelNodeId } = args as { parcelNodeId: string };
+            // Retired names (dossier, brief) behave as xray; the schema guard
+            // already maps them, this keeps direct callers safe too.
+            const parsedKind = normalizeExportKind((args as { kind?: unknown }).kind);
+            // Fails closed: an unknown kind is never treated as the X-ray.
+            if (parsedKind === null) return ensureDeclaredError(upstreamExportKindUnknown());
+            const kind: ExportKind = parsedKind;
+            const feature = EXPORT_FEATURE_NAMES[kind];
+            const resolveDescriptor = (timeoutMs: number) =>
+              resolveExportDescriptor(parcelNodeId, auth.userId, timeoutMs);
             if (kind === "feasibility") {
-              // Studio/Team OR a property unlock (P-119) ΓÇö same shape as
-              // site plan/terrain below, but there is no hauska-mcp-server
-              // tool to proxy: this calls hauska-engine-api directly (see
+              // Studio/Team OR a property unlock; no hauska-mcp-server tool
+              // exists to proxy, so this calls the engine directly (see
               // feasibility-export.ts).
               if (!canRunStudioReport(entitlement)) {
                 const unlocked = await hasPropertyUnlock(auth.userId, parcelNodeId);
                 if (!unlocked) {
-                  return upgradeRequiredResult(refuseStudioReport(entitlement));
+                  return upgradeRequiredResult(refuseStudioReport(entitlement, feature));
                 }
               }
-              // P152-ENTITLEMENT (OPS-23 wave 4, CP1 approved 2026-09-13):
-              // this line is reached ONLY after the Studio-or-unlock check
-              // above already passed (by subscription OR by unlock ΓÇö either
-              // one), so callerTier is always "public-paid" here. Passed
-              // explicitly, never a hardcoded default inside
-              // buildEngineGateHeaders, so a future call site that skips
-              // the check above sends "public-free" and the engine's own
-              // independent tier check refuses it ΓÇö defense in depth.
-              // `entitlement` is carried too so a refusal from the ENGINE's
-              // own gate (an outcome this local check did not expect,
-              // since it already said yes) surfaces in the same
-              // upgrade_required vocabulary as every other refusal here.
+              // Reached only after the plan check above passed, so the engine
+              // is told "public-paid" explicitly (never defaulted): a future
+              // call site that skips the check sends "public-free" and the
+              // engine's own tier check refuses it.
               return ensureDeclaredError(
                 await executeFeasibilityExport({
                   parcelNodeId,
                   callerTier: "public-paid",
                   entitlement,
+                  resolveDescriptor,
                 }),
               );
             }
             if (isPropertyExportKind(kind)) {
-              // dossier (X-ray): Solo+ OR a property unlock ΓÇö matches the
-              // web app's resolveDossierExportAuth exactly (P-119 row 1).
+              // X-ray and Flood and Drainage: Solo+ OR a property unlock,
+              // matching the web app (resolveDossierExportAuth,
+              // resolveFloodDrainageAuth).
               if (!canRunDeepReport(entitlement)) {
                 const unlocked = await hasPropertyUnlock(auth.userId, parcelNodeId);
                 if (!unlocked) {
-                  return upgradeRequiredResult(refusePropertyExport(entitlement));
+                  return upgradeRequiredResult(refusePropertyExport(entitlement, feature));
                 }
+              }
+              if (kind === "flood") {
+                return ensureDeclaredError(
+                  await executeFloodDrainageExport({ parcelNodeId, callerTier: "public-paid", resolveDescriptor }),
+                );
               }
             } else if (isStudioExportKind(kind)) {
               // siteplan, terrain: Studio/Team OR a property unlock.
               if (!canRunStudioReport(entitlement)) {
                 const unlocked = await hasPropertyUnlock(auth.userId, parcelNodeId);
                 if (!unlocked) {
-                  return upgradeRequiredResult(refuseStudioReport(entitlement));
+                  return upgradeRequiredResult(refuseStudioReport(entitlement, feature));
                 }
               }
             }
-            return ensureDeclaredError(
-              await executeExportInstrument({ parcelNodeId, kind }),
-            );
+            if (kind === "xray" || kind === "siteplan" || kind === "terrain") {
+              return ensureDeclaredError(
+                await executeExportInstrument({ parcelNodeId, kind }),
+              );
+            }
+            return ensureDeclaredError(upstreamExportKindUnknown());
           }
           case "create_screen": {
             const body = args as {

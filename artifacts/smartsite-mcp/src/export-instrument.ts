@@ -9,21 +9,44 @@ import {
   type HauskaMcpToolResult,
 } from "./hauska-client.js";
 
-export type ExportKind = "brief" | "siteplan" | "terrain" | "dossier";
+/**
+ * The kinds export_instrument lists to a customer, in the word list's names
+ * (Words C3): X-ray, Flood and Drainage, Terrain, Feasibility, Site plan.
+ */
+export const LISTED_EXPORT_KINDS = [
+  "xray",
+  "flood",
+  "terrain",
+  "feasibility",
+  "siteplan",
+] as const;
+export type ExportKind = (typeof LISTED_EXPORT_KINDS)[number];
 
 /**
- * Kinds hauska-mcp-server actually serves. There is no upstream "brief"
- * kind (A-074, confirmed live 2026-09-02) — callers with kind "brief" are
- * refused before this module is ever reached; see tools.ts's
- * export_instrument case and `exportKindNotAvailableResult` below.
+ * Retired names that are accepted forever but never listed in a schema, a
+ * description or a card (Words C6). "dossier" is the X-ray's old name and
+ * old chats and saved prompts still send it; it behaves exactly like "xray".
+ * Nothing else is an alias: any other unknown kind is refused.
  */
-export type UpstreamExportKind = Exclude<ExportKind, "brief">;
+const HIDDEN_KIND_ALIASES: Record<string, ExportKind> = {
+  dossier: "xray",
+};
+
+/** Maps any accepted spelling of a kind to the one it behaves as. Null when unknown. */
+export function normalizeExportKind(raw: unknown): ExportKind | null {
+  if (typeof raw !== "string") return null;
+  if ((LISTED_EXPORT_KINDS as readonly string[]).includes(raw)) return raw as ExportKind;
+  return HIDDEN_KIND_ALIASES[raw] ?? null;
+}
+
+/** Kinds served by the hauska-mcp-server two-hop contract (the rest call the engine directly). */
+export type UpstreamExportKind = Extract<ExportKind, "siteplan" | "terrain" | "xray">;
 
 /** Maps a connector `kind` to the upstream tool-name segment (snake_case). */
 const UPSTREAM_EXPORT_KIND_SEGMENT: Record<UpstreamExportKind, string> = {
   siteplan: "site_plan",
   terrain: "terrain",
-  dossier: "dossier",
+  xray: "dossier",
 };
 
 /**
@@ -52,7 +75,7 @@ const UPSTREAM_EXPORT_FORMAT: Record<
 > = {
   siteplan: { value: "pdf-site-plan", includeOnDownload: true },
   terrain: { value: "glb", includeOnDownload: true },
-  dossier: { value: "pdf-dossier", includeOnDownload: false },
+  xray: { value: "pdf-dossier", includeOnDownload: false },
 };
 
 export type ExportInstrumentArgs = {
@@ -60,14 +83,14 @@ export type ExportInstrumentArgs = {
   kind: UpstreamExportKind;
 };
 
-/** Canonical export-degraded fixture when Hauska MCP is the proxy and is down. */
+/** Canonical export-degraded fixture when the export service is down. */
 export type ExportHauskaDegradedPayload = {
   status: "degraded";
   tool: "export_instrument";
-  reason: "hauska_mcp_unavailable";
-  dependency: "hauska-mcp";
+  reason: "export_unavailable";
+  dependency: "export-service";
   message: string;
-  hauska: Pick<HauskaDepHealth, "state" | "detail">;
+  exportService: Pick<HauskaDepHealth, "state">;
 };
 
 export function buildExportHauskaDegradedPayload(
@@ -76,14 +99,12 @@ export function buildExportHauskaDegradedPayload(
   return {
     status: "degraded",
     tool: "export_instrument",
-    reason: "hauska_mcp_unavailable",
-    dependency: "hauska-mcp",
+    reason: "export_unavailable",
+    dependency: "export-service",
     message:
-      "Export is temporarily unavailable because Hauska MCP is unreachable. Other Smart Site tools remain available.",
-    hauska: {
-      state: hauska.state,
-      ...(hauska.detail ? { detail: hauska.detail } : {}),
-    },
+      "PDF export is temporarily unavailable. Everything else still works. Try again in a minute.",
+    // The probe's detail names internal hosts and env vars, so it stays out of what a model repeats.
+    exportService: { state: hauska.state },
   };
 }
 
@@ -93,44 +114,6 @@ export function exportHauskaDegradedResult(hauska: HauskaDepHealth): ToolResult 
       {
         type: "text",
         text: JSON.stringify(buildExportHauskaDegradedPayload(hauska)),
-      },
-    ],
-    isError: true,
-  };
-}
-
-/**
- * Declared refusal for kind "brief" — hauska-mcp-server has no upstream
- * brief export tool (no `refresh_parcel_brief_export`); it never existed,
- * this is not an outage. `brief` stays a schema-accepted kind (so a caller
- * gets this explanation instead of a bare validation error) but always
- * routes here, before any config load or network attempt (P-110).
- */
-export type ExportKindNotAvailablePayload = {
-  status: "kind_not_available";
-  tool: "export_instrument";
-  kind: "brief";
-  reason: "no_upstream_brief_export";
-  message: string;
-};
-
-export function buildExportKindNotAvailablePayload(): ExportKindNotAvailablePayload {
-  return {
-    status: "kind_not_available",
-    tool: "export_instrument",
-    kind: "brief",
-    reason: "no_upstream_brief_export",
-    message:
-      "Brief export is not available: Hauska's export contract has no brief kind (site plan, terrain, and dossier only).",
-  };
-}
-
-export function exportKindNotAvailableResult(): ToolResult {
-  return {
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify(buildExportKindNotAvailablePayload()),
       },
     ],
     isError: true,
@@ -197,13 +180,10 @@ export async function executeExportInstrument(
       refreshArgs,
     );
   } catch (err) {
-    return upstreamThrewResult(err);
+    return upstreamThrewResult(err, args.kind);
   }
   if (refreshed.isError) {
-    return {
-      content: [{ type: "text", text: JSON.stringify(refreshed.data) }],
-      isError: true,
-    };
+    return exportFailedResult(args.kind);
   }
 
   let downloaded: HauskaMcpToolResult;
@@ -214,25 +194,85 @@ export async function executeExportInstrument(
       downloadArgs,
     );
   } catch (err) {
-    return upstreamThrewResult(err);
+    return upstreamThrewResult(err, args.kind);
   }
+  if (downloaded.isError) return exportFailedResult(args.kind);
   return {
-    content: [{ type: "text", text: JSON.stringify(downloaded.data) }],
-    isError: downloaded.isError,
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify(shapeExportSuccess(args.kind, args.parcelNodeId, downloaded.data)),
+      },
+    ],
+    isError: false,
   };
 }
 
-/**
- * Raw, undeclared error text — deliberately not wrapped in a status
- * envelope here. tools.ts's export_instrument case wraps every result in
- * `ensureDeclaredError`, which detects undeclared error text and wraps it
- * (declareUpstreamNonOk("unmeasured", ...)) exactly as it already does for
- * every other proxied tool's thrown errors. Mirrors the pre-P-109 shape.
- */
-function upstreamThrewResult(err: unknown): ToolResult {
-  const message = err instanceof Error ? err.message : String(err);
+const KIND_NAMES: Record<ExportKind, string> = {
+  xray: "X-ray",
+  flood: "Flood and Drainage study",
+  terrain: "Terrain export",
+  feasibility: "Feasibility study",
+  siteplan: "Site plan",
+};
+
+/** A plain, declared failure. Upstream bodies, hosts and status text never reach the customer. */
+export function exportFailedResult(kind: ExportKind): ToolResult {
   return {
-    content: [{ type: "text", text: message }],
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          status: "error",
+          tool: "export_instrument",
+          kind,
+          reason: "export_failed",
+          message: `The ${KIND_NAMES[kind]} could not be produced just now. Try again in a minute.`,
+        }),
+      },
+    ],
     isError: true,
   };
+}
+
+/** Customer words for a stored format name. */
+function customerFormat(format: string): string {
+  return format.replace(/dossier/gi, "xray");
+}
+
+function scrub(value: string): string {
+  return value.replace(/dossier/gi, "xray");
+}
+
+const SCALAR_KEYS = ["base64", "url", "expiresAt", "generatedAt", "exportId", "byteCount"] as const;
+
+/**
+ * Whitelist what an export success returns: the file (base64 or link), its type,
+ * size and time, and nothing else. Unknown upstream fields (hosts, ids, retired
+ * names, internal notes) are dropped, and the retired name is scrubbed from what
+ * is kept.
+ */
+export function shapeExportSuccess(kind: ExportKind, parcelNodeId: string, data: unknown): Record<string, unknown> {
+  const rec = (v: unknown): Record<string, unknown> =>
+    v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  const top = rec(data);
+  const nested = rec(top.download);
+  const pick = (key: string, alt?: string): unknown => nested[key] ?? nested[alt ?? ""] ?? top[key] ?? top[alt ?? ""];
+  const download: Record<string, unknown> = {};
+  for (const key of SCALAR_KEYS) {
+    const snake = key.replace(/[A-Z]/g, (c) => "_" + c.toLowerCase());
+    const v = pick(key, snake);
+    if (typeof v === "string" || typeof v === "number") download[key] = typeof v === "string" ? scrub(v) : v;
+  }
+  const contentType = pick("contentType", "content_type");
+  if (typeof contentType === "string") download.contentType = contentType;
+  const format = pick("format");
+  if (typeof format === "string") download.format = customerFormat(format);
+  return { status: "ok", tool: "export_instrument", kind, parcelNodeId, download };
+}
+
+/** A thrown transport error becomes the same plain declared failure as an upstream error. */
+function upstreamThrewResult(_err: unknown, kind: ExportKind): ToolResult {
+  // The thrown text can carry hosts and status lines; none of it is for the customer.
+  return exportFailedResult(kind);
 }

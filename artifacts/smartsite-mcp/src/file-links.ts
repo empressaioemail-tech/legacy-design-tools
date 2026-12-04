@@ -13,7 +13,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const FILE_LINK_TTL_MS = 15 * 60 * 1000;
-export type FileLinkKind = "feasibility";
+export type FileLinkKind = "feasibility" | "flood";
 
 function secret(): string | null {
   return process.env.SMARTSITE_FILE_LINK_SECRET?.trim() || null;

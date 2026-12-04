@@ -1948,7 +1948,7 @@ const DECLARED_S8 = {
   screenId: { status: "refused", reason: "screen_id_not_accepted", error: "screen_id_not_accepted" },
   hop1: { status: "not_implemented", reason: "depth_not_implemented", depth: "hop1" },
   cortex: { status: "degraded", reason: "cortex_not_configured", message: "Smart Site MCP cannot reach the workbench backend." },
-  exportDown: { status: "degraded", tool: "export_instrument", reason: "hauska_mcp_unavailable", dependency: "hauska-mcp", message: "Export is temporarily unavailable because Hauska MCP is unreachable.", hauska: { state: "down" } },
+  exportDown: { status: "degraded", tool: "export_instrument", reason: "export_unavailable", dependency: "export-service", message: "PDF export is temporarily unavailable. Everything else still works. Try again in a minute.", exportService: { state: "down" } },
   notReady: { status: "not_ready", tool: "export_instrument", reason: "P-87 export honesty", message: "export_instrument is not available on Smart Site MCP yet." },
   upgrade: { status: "upgrade_required", reason: "deep_report", tier: "free", subscriptionTier: null, message: "Deep report needs Solo or above." },
 };
@@ -2247,7 +2247,7 @@ describe("P-91 v2 board (served)", () => {
       ["screenId", DECLARED_S8.screenId, [`${COPY3.refused}: Smart Site could not run this request as asked.`]],
       ["hop1", DECLARED_S8.hop1, [`${COPY3.notImplemented}: hop1`]],
       ["cortex", DECLARED_S8.cortex, [`${COPY3.notReturned}: cortex_not_configured`, "Smart Site MCP cannot reach the workbench backend."]],
-      ["exportDown", DECLARED_S8.exportDown, [`${COPY3.notReturned}: hauska_mcp_unavailable`, "tool export_instrument", "Export is temporarily unavailable because Hauska MCP is unreachable."]],
+      ["exportDown", DECLARED_S8.exportDown, [`${COPY3.notReturned}: export_unavailable`, "tool export_instrument", "PDF export is temporarily unavailable. Everything else still works. Try again in a minute."]],
       ["notReady", DECLARED_S8.notReady, [`export_instrument ${COPY3.notReady}: P-87 export honesty`, "export_instrument is not available on Smart Site MCP yet."]],
       ["upgrade", DECLARED_S8.upgrade, [COPY.refused, "reason deep_report", "tier free", "Deep report needs Solo or above."]],
     ];

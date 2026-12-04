@@ -43,7 +43,7 @@ export function isStudioExportKind(
  * `resolveDossierExportAuth`, `tier !== 'paid' && propertyUnlocked !==
  * true`) and for Flood & Drainage.
  *
- * CORRECTED HERE (OPS-16 A-103, P-119 row 1): `dossier` used to live in
+ * CORRECTED HERE (OPS-16 A-103, P-119 row 1): `xray` used to live in
  * STUDIO_EXPORT_KINDS above, gating X-ray exports to Studio/Team on this
  * connector while the web app has never required more than Solo (A-068
  * measured this as a "recorded, deliberate divergence" at the time; A-074/
@@ -51,8 +51,13 @@ export function isStudioExportKind(
  * the operator's final package table settles it: X-ray is a Solo-tier
  * capability). The web app and the table are ground truth; this was the
  * connector's own bug, not a re-litigation of either.
+ *
+ * `flood` (Flood and Drainage) rides the same line: the web app gates it on
+ * Solo+ or a property unlock (resolveFloodDrainageAuth). The retired kind name
+ * `dossier` is normalised to `xray` at the tool boundary
+ * (export-instrument.ts normalizeExportKind).
  */
-export const PROPERTY_EXPORT_KINDS = ["dossier"] as const;
+export const PROPERTY_EXPORT_KINDS = ["xray", "flood"] as const;
 export type PropertyExportKind = (typeof PROPERTY_EXPORT_KINDS)[number];
 
 export function isPropertyExportKind(
@@ -144,8 +149,42 @@ export type EntitlementGateRefusal = {
 /** Opens the plans dialog in Property Explorer (P-495 ?plans=1). */
 export const SMARTSITE_PLANS_URL = "https://smartsite.cloud/?plans=1";
 
+/** What a customer can buy, in the words the word list approves. */
+export const PROPERTY_UNLOCK_PRICE_LABEL = "$15";
+const UNLOCK_CLAUSE = `a 30-day unlock on this property (${PROPERTY_UNLOCK_PRICE_LABEL})`;
+
+export type SmartsitePlanLabel = "Free" | "Solo" | "Studio" | "Team";
+
+/** The plan name shown to the customer, from the one entitlement snapshot. */
+export function planLabel(snap: SmartsiteEntitlementSnapshot): SmartsitePlanLabel {
+  switch (snap.subscriptionTier) {
+    case "team":
+      return "Team";
+    case "studio":
+      return "Studio";
+    case "solo":
+      return "Solo";
+    default:
+      return "Free";
+  }
+}
+
+/** "You are signed in as a@b.c on the Solo plan." Names no one but the caller. */
+export function accountSentence(
+  email: string | null | undefined,
+  snap: SmartsiteEntitlementSnapshot,
+): string {
+  const who =
+    email && email.includes("@") ? `as ${email}` : "to your Smart Site account";
+  return `You are signed in ${who} on the ${planLabel(snap)} plan.`;
+}
+
+const SOLO_NEED = "Solo or above";
+const STUDIO_NEED = "Studio or Team";
+
 export function refuseDeepReport(
   snap: SmartsiteEntitlementSnapshot,
+  feature = "This report",
 ): EntitlementGateRefusal {
   return {
     status: "upgrade_required",
@@ -153,12 +192,13 @@ export function refuseDeepReport(
     reason: "deep_report",
     tier: snap.tier,
     subscriptionTier: snap.subscriptionTier,
-    message: "Paid access required to run this report.",
+    message: `${feature} needs ${SOLO_NEED}.`,
   };
 }
 
 export function refuseStudioReport(
   snap: SmartsiteEntitlementSnapshot,
+  feature = "This export",
 ): EntitlementGateRefusal {
   return {
     status: "upgrade_required",
@@ -166,17 +206,16 @@ export function refuseStudioReport(
     reason: "studio_report",
     tier: snap.tier,
     subscriptionTier: snap.subscriptionTier,
-    message:
-      "Studio or Team subscription, or a 30-day property unlock on this parcel, is required for this export.",
+    message: `${feature} needs ${STUDIO_NEED}, or ${UNLOCK_CLAUSE}.`,
   };
 }
 
 /**
- * list_purchased_records / read_purchased_record refusal (P-242, A-171
- * residue): reading a previously-purchased, already-extracted record.
- * Neither tool exports anything and neither clears its gate on a property
- * unlock (recordsExtraction.ts checks `canRunStudioReport` alone, with no
- * `hasPropertyUnlock` fallback) — so this message names neither, unlike
+ * list_purchased_records / read_purchased_record refusal: reading a
+ * previously-purchased, already-extracted record. Neither tool exports
+ * anything and neither clears its gate on a property unlock
+ * (recordsExtraction.ts checks `canRunStudioReport` alone, with no
+ * `hasPropertyUnlock` fallback), so this message names no unlock, unlike
  * {@link refuseStudioReport}, which is correct for the export gates that
  * still call it (site plan, terrain, feasibility).
  */
@@ -189,17 +228,18 @@ export function refusePurchasedRecordRead(
     reason: "purchased_record_read",
     tier: snap.tier,
     subscriptionTier: snap.subscriptionTier,
-    message: "Studio or Team subscription is required to read purchased records.",
+    message: `Reading purchased records needs ${STUDIO_NEED}.`,
   };
 }
 
 /**
- * X-ray/dossier export refusal (P-119, A-103): paid tier (Solo+) or a
- * property unlock, neither held. Weaker than {@link refuseStudioReport} —
- * see PROPERTY_EXPORT_KINDS above for why dossier does not share its gate.
+ * X-ray and Flood and Drainage export refusal: paid tier (Solo+) or a
+ * property unlock, neither held. Weaker than {@link refuseStudioReport};
+ * see PROPERTY_EXPORT_KINDS above.
  */
 export function refusePropertyExport(
   snap: SmartsiteEntitlementSnapshot,
+  feature = "This document",
 ): EntitlementGateRefusal {
   return {
     status: "upgrade_required",
@@ -207,7 +247,30 @@ export function refusePropertyExport(
     reason: "property_export",
     tier: snap.tier,
     subscriptionTier: snap.subscriptionTier,
-    message:
-      "Paid access (Solo or above) or a 30-day property unlock is required to export this document.",
+    message: `${feature} needs ${SOLO_NEED}, or ${UNLOCK_CLAUSE}.`,
   };
+}
+
+/** What each plan includes, for my_account. One list, same words as the refusals above. */
+export function planCoverage(snap: SmartsiteEntitlementSnapshot): {
+  included: string[];
+  notIncluded: string[];
+} {
+  const base = ["Map and layers", "Site facts", "Watching"];
+  const solo = ["X-ray", "Flood and Drainage", "AI chat on one property at a time"];
+  const studio = [
+    "Terrain",
+    "Feasibility",
+    "Site plan",
+    "Owner details",
+    "Lists of addresses",
+    "Purchased records",
+  ];
+  if (subscriptionTierGrantsStudio(snap.subscriptionTier)) {
+    return { included: [...base, ...solo, ...studio], notIncluded: [] };
+  }
+  if (snap.tier === "paid") {
+    return { included: [...base, ...solo], notIncluded: studio };
+  }
+  return { included: base, notIncluded: [...solo, ...studio] };
 }

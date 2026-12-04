@@ -68,6 +68,7 @@ import {
 } from "./engine-client.js";
 import { refuseStudioReport, type SmartsiteEntitlementSnapshot } from "./entitlement.js";
 import { mintFileLink } from "./file-links.js";
+import { engineRefreshBody, type DescriptorResolver } from "./export-descriptor.js";
 
 export const FEASIBILITY_PACKAGE_ID = "feasibility-export";
 const FEASIBILITY_TOOL = "export_instrument";
@@ -146,6 +147,8 @@ export type FeasibilityExportArgs = {
    * refusal as the MCP's own refused with upgrade_required" requirement.
    */
   entitlement: SmartsiteEntitlementSnapshot;
+  /** Address, county and live-view link, as the web sends on a feasibility refresh. Called only when a new study is started. */
+  resolveDescriptor?: DescriptorResolver;
 };
 
 export type FeasibilityExportDeps = {
@@ -294,7 +297,7 @@ function isStaleReadyJob(status: StatusRead, now: number = Date.now()): boolean 
  * refusal in this file keeps its existing `declaredResult` shape. */
 function engineUpgradeRequiredResult(entitlement: SmartsiteEntitlementSnapshot): ToolResult {
   return {
-    content: [{ type: "text", text: JSON.stringify(refuseStudioReport(entitlement)) }],
+    content: [{ type: "text", text: JSON.stringify(refuseStudioReport(entitlement, "The Feasibility study")) }],
     isError: true,
   };
 }
@@ -514,12 +517,13 @@ export async function executeFeasibilityExport(
   // fix addresses; see CP1 for the live log trail).
   if (current.state === "never-requested" || current.state === "failed" || isStaleReadyJob(current)) {
     let refreshRes: Response;
+    const descriptor = args.resolveDescriptor ? await args.resolveDescriptor(8_000) : null;
     const t = timeoutSignal(ACK_TIMEOUT_MS);
     try {
       refreshRes = await fetchImpl(`${config.baseUrl}${parcelPath}/refresh`, {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
-        body: "{}",
+        body: JSON.stringify(engineRefreshBody(descriptor)),
         signal: t.signal,
       });
     } catch (err) {
