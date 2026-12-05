@@ -81,6 +81,7 @@ import {
   hasPlaceSearchLocality,
   situsSearchPrefixVariants,
   situsSearchStreetKeys,
+  situsCitySplits,
   texasCountyFipsList,
   isOutOfCoverageStateCode,
   normalizeLocalityToken,
@@ -879,6 +880,60 @@ function normalizedPrefixMatch(
  */
 
 /**
+ * The counties whose search answers use county context (2026-12-05, Burnet Phase 1). Two behaviours are
+ * scoped to them, so no other county's answer moves (operator: Burnet only until Phase 2):
+ *  - a situs row with NO city (TxGIO ", , TX") may match a query city when that county is confirmed to
+ *    hold that city (see {@link countiesConfirmingCity});
+ *  - the comma-less city/street split fallback in {@link searchPlaceByPrefix} hands back only these.
+ * Phase 2 widens this one list after each county's blank-city rate is measured.
+ */
+export const BURNET_SEARCH_CONTEXT_COUNTIES: readonly string[] = Object.freeze(["48053"]);
+
+/**
+ * Which of `countyFips` hold at least one parcel whose own situs names `city` (the `situs_city` column, or
+ * the composed `, CITY,` segment of `situs_address`). One bounded LIMIT 1 read per county, in county
+ * order. A county that does not answer is simply not confirmed (fail closed). This is the "county
+ * context": a blank-city row is accepted for a typed city only in a county that demonstrably contains it.
+ */
+async function countiesConfirmingCity(input: {
+  database: TxgioAddressResolveDb;
+  countyFips: string[];
+  city: string;
+}): Promise<Set<string>> {
+  const confirmed = new Set<string>();
+  const fips = [...new Set(input.countyFips)].sort();
+  const reads = fips.map(async (county) => {
+    try {
+      const rows = (await input.database
+        .select({ countyFips: txgioParcel.countyFips })
+        .from(txgioParcel)
+        .where(
+          and(
+            eq(txgioParcel.countyFips, county),
+            or(
+              sql`upper(${txgioParcel.situsCity}) = ${input.city}`,
+              sql`strpos(upper(${txgioParcel.situsAddress}), ${`, ${input.city},`}) > 0`,
+            ),
+          ),
+        )
+        .limit(1)) as { countyFips: string | null }[];
+      if (rows.length > 0) confirmed.add(county);
+    } catch (err) {
+      if (!isBudgetAbort(err)) throw err;
+    }
+  });
+  await Promise.all(reads);
+  return confirmed;
+}
+
+/** A blank-city row against the query's other fields: only a KNOWN, different ZIP or state excludes it. */
+function blankCityRowMayMatch(stored: PlaceSearchLocality, query: PlaceSearchLocality): boolean {
+  if (query.zip && stored.zip && stored.zip !== query.zip) return false;
+  if (query.state && stored.state && stored.state !== query.state) return false;
+  return true;
+}
+
+/**
  * Exact street-key situs lookup across store counties, optionally filtered by
  * parsed city/state/ZIP. Used when the MCP/FE sends a full address so prefix
  * ILIKE does not return the wrong county's homonym street.
@@ -1021,8 +1076,29 @@ export async function searchSitusByStreetKeys(input: {
   if (!hasPlaceSearchLocality(locality)) {
     return candidates.slice(0, limit).map(strip);
   }
-  const filtered = candidates.filter((c) =>
-    placeSearchLocalityMatches(c.locality, locality),
+  // County context (Burnet, 2026-12-05): a row whose OWN city is blank cannot match a query city by
+  // string, and the filter below would drop it. It is kept when its county is confirmed to hold that
+  // city. Rows with a known, different city are never rescued, and no county outside the street-key
+  // candidates (or outside the context set) is consulted.
+  let confirmed = new Set<string>();
+  if (locality.city) {
+    const blank = candidates.filter(
+      (c) => !c.locality.city && BURNET_SEARCH_CONTEXT_COUNTIES.includes(c.countyFips),
+    );
+    if (blank.length > 0) {
+      confirmed = await countiesConfirmingCity({
+        database,
+        countyFips: blank.map((c) => c.countyFips),
+        city: locality.city,
+      });
+    }
+  }
+  const filtered = candidates.filter(
+    (c) =>
+      placeSearchLocalityMatches(c.locality, locality) ||
+      (!c.locality.city &&
+        confirmed.has(c.countyFips) &&
+        blankCityRowMayMatch(c.locality, locality)),
   );
   return filtered.slice(0, limit).map(strip);
 }
@@ -1611,12 +1687,45 @@ export async function searchPlaceByPrefix(input: {
             onBudget,
           )
         : [];
-  const situsHits = (situsHitsRaw.length > 0 ? situsHitsRaw : prefixHits).map(
-    (h) => ({
-      ...h,
-      source: "parcel-situs" as const,
-    }),
-  );
+  // Burnet (2026-12-05): a comma-less address whose city cannot be told from its street
+  // ("1504 Mountain Dew Horseshoe Bay TX") reads as no locality, or as the wrong split. Only when the
+  // ordinary ladder found nothing, try every street/city split and keep a hit the store itself
+  // confirms (the stored city equals the split's city, or is blank in a confirmed county) in a context
+  // county. A query the ordinary parse anchored (comma, ZIP, or a state with a city) never gets here.
+  let splitHits: SitusSearchHit[] = [];
+  const unanchored = !locality.city || !(locality.state || locality.zip);
+  if (
+    situsHitsRaw.length === 0 &&
+    prefixHits.length === 0 &&
+    !budgetExhausted &&
+    unanchored
+  ) {
+    for (const split of situsCitySplits(input.query)) {
+      // The ordinary parse already tried the split it chose (its city, from the tail).
+      if (locality.city && split.city === locality.city) continue;
+      const found = await runBoundedSitusQuery(
+        remainingMs(),
+        input.database,
+        (database) =>
+          searchSitusByStreetKeys({
+            keys: situsSearchStreetKeys(split.street),
+            limit,
+            locality: { city: split.city, state: split.state, zip: split.zip },
+            database,
+          }),
+        [] as SitusSearchHit[],
+        onBudget,
+      );
+      splitHits = found.filter((h) => BURNET_SEARCH_CONTEXT_COUNTIES.includes(h.countyFips));
+      if (splitHits.length > 0) break;
+    }
+  }
+  const situsHits = (
+    situsHitsRaw.length > 0 ? situsHitsRaw : prefixHits.length > 0 ? prefixHits : splitHits
+  ).map((h) => ({
+    ...h,
+    source: "parcel-situs" as const,
+  }));
 
   const seenLookup = new Set(
     situsHits.map((h) => h.situsAddress.trim().toLowerCase()),

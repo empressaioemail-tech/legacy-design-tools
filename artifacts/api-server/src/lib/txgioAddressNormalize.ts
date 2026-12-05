@@ -547,6 +547,38 @@ export function placeSearchLocalityMatches(
   return true;
 }
 
+/**
+ * Every way a COMMA-LESS typed address can split into a street and a trailing city, for the one case the
+ * ordinary parse cannot decide: a street with no type word ("1504 Mountain Dew Horseshoe Bay TX"). The
+ * heuristic parse takes the last word as the city and refuses a tail that holds the state token, so such
+ * a query reads as "Mountain Dew Horseshoe" + "Bay", or as no locality at all. Here the trailing ZIP and
+ * state are peeled off first, then each one-, two- and three-word tail is offered as the city, with the
+ * words before it (at least a house number and one street word) as the street. A split whose city
+ * starts with a street-type word ("ST BURNET") is not offered. Returns [] for a query with a comma, with
+ * no house number, or with too few words. The caller decides which split is true by what the store holds.
+ */
+export function situsCitySplits(raw: string): { street: string; city: string; state: string | null; zip: string | null }[] {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes(",")) return [];
+  const tokens = trimmed.toUpperCase().replace(/[.]/g, "").replace(/\s+/g, " ").split(" ").filter(Boolean);
+  if (tokens.length < 4 || !/^\d/.test(tokens[0]!)) return [];
+  let zip: string | null = null;
+  if (ZIP_RE.test(tokens[tokens.length - 1]!)) zip = tokens.pop()!;
+  let state: string | null = null;
+  if (tokens.length >= 4 && US_STATE_CODES.has(tokens[tokens.length - 1]!)) state = tokens.pop()!;
+  const out: { street: string; city: string; state: string | null; zip: string | null }[] = [];
+  for (let k = 1; k <= 3; k++) {
+    const head = tokens.slice(0, tokens.length - k);
+    const cityTokens = tokens.slice(tokens.length - k);
+    if (head.length < 2 || cityTokens.length !== k) continue;
+    const first = cityTokens[0]!;
+    if (STREET_TYPE_SUFFIXES.has(STREET_TYPE_ABBR[first] ?? first) || DIRECTIONAL_ABBR[first] !== undefined) continue;
+    if (cityTokens.some((t) => ZIP_RE.test(t))) continue;
+    out.push({ street: head.join(" "), city: cityTokens.join(" "), state, zip });
+  }
+  return out;
+}
+
 export function hasPlaceSearchLocality(query: PlaceSearchLocality): boolean {
   return Boolean(query.city || query.state || query.zip);
 }
