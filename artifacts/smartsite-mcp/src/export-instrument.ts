@@ -223,11 +223,11 @@ export function exportFailedResult(kind: ExportKind): ToolResult {
 
 /** Customer words for a stored format name. */
 function customerFormat(format: string): string {
-  return format.replace(/dossier/gi, "xray");
+  return format.replace(/dossier/gi, "report");
 }
 
 function scrub(value: string): string {
-  return value.replace(/dossier/gi, "xray");
+  return value.replace(/dossier/gi, "report");
 }
 
 const SCALAR_KEYS = ["base64", "url", "expiresAt", "generatedAt", "exportId", "byteCount"] as const;
