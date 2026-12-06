@@ -6,9 +6,15 @@
  *      (one winner per tick across instances; the claim only stamps
  *      `last_polled_at`, the engine reads happen after the lock is released);
  *   2. reads each run's job from the engine and settles it: ready, failed, or
- *      still going. A run past the max age settles as `abandoned`;
- *   3. on failed / abandoned, gives the charge back (the ledger reverses a spend
- *      once, so the client's own fallback reversal and this one cannot both pay);
+ *      still going. A run past the max age settles as `abandoned` only when the
+ *      engine ANSWERED on the last look and said it was still going. A run whose
+ *      reads are failing (engine down, or not configured) is never timed out:
+ *      it keeps being looked at, slowly, until the engine answers. Past the
+ *      unreachable ceiling (24 h) it is closed quietly, with no push and no refund;
+ *   3. gives the charge back ONLY on a failure the engine confirmed (Nick, Dec 6:
+ *      "refund only reports the engine confirms failed"). Abandoned is never
+ *      refunded, because the report may well have finished. The ledger reverses a
+ *      spend once, so the client's own fallback reversal and this one cannot both pay;
  *   4. pushes the result to the owner's devices, once (`notified_at` is claimed
  *      before the send), unless the app already showed it (`seen_at`).
  *
@@ -35,6 +41,8 @@ const SWEEP_LOCK_NAMESPACE = "smartsite_report_runs_sweep";
 export const DEFAULT_REPORT_RUNS_TICK_MS = 10_000;
 /** Past this a run is `abandoned` (engine render deadline 7 min, stall ceiling 10 min). */
 export const DEFAULT_REPORT_RUN_MAX_AGE_MS = 12 * 60 * 1000;
+/** A run the engine never answered for this long is closed quietly: no push, no refund. */
+export const REPORT_RUN_UNREACHABLE_CEILING_MS = 24 * 60 * 60 * 1000;
 /** A settled run waits this long before its push, so a foreground "seen" can cancel it. */
 export const DEFAULT_REPORT_RUN_SEEN_GRACE_MS = 5_000;
 /** A "report ready" push is noise after an hour. */
@@ -206,11 +214,18 @@ export async function sweepReportRuns(opts: SweepReportRunsOptions = {}): Promis
        ORDER BY created_at
        LIMIT ${MAX_RUNS_PER_TICK}`);
     const expire: RunRow[] = [];
+    const closeQuietly: RunRow[] = [];
     const poll: RunRow[] = [];
     for (const r of open.rows) {
       const age = now.getTime() - new Date(r.created_at).getTime();
-      if (age >= maxAgeMs) {
+      // Timed out only on the engine's own word: it answered last time (no failed
+      // reads since) and the run is still open. Never on silence.
+      if (age >= maxAgeMs && r.last_polled_at !== null && r.poll_failures === 0) {
         expire.push(r);
+        continue;
+      }
+      if (age >= REPORT_RUN_UNREACHABLE_CEILING_MS) {
+        closeQuietly.push(r);
         continue;
       }
       const last = r.last_polled_at ? new Date(r.last_polled_at).getTime() : null;
@@ -221,7 +236,7 @@ export async function sweepReportRuns(opts: SweepReportRunsOptions = {}): Promis
         UPDATE smartsite_report_runs SET last_polled_at = ${now.toISOString()}::timestamptz
          WHERE run_id IN (${sql.join(poll.map((r) => sql`${r.run_id}::uuid`), sql`, `)})`);
     }
-    return { expire, poll };
+    return { expire, closeQuietly, poll };
   });
   if (!claim.acquired) return out;
   out.acquired = true;
@@ -241,7 +256,7 @@ export async function sweepReportRuns(opts: SweepReportRunsOptions = {}): Promis
     if (outcome === "ready") out.ready += 1;
     else if (outcome === "failed") out.failed += 1;
     else out.abandoned += 1;
-    if (outcome !== "ready" && run.credit_ref) {
+    if (outcome === "failed" && run.credit_ref) {
       // Reverse once (the ledger finds a second attempt already written). The words
       // "credits returned" are claimed only when the ledger no longer shows this
       // spend as paid, whether this call or the client's fallback reversed it.
@@ -264,6 +279,15 @@ export async function sweepReportRuns(opts: SweepReportRunsOptions = {}): Promis
   };
 
   for (const run of claim.result.expire) await settle(run, "abandoned", "max_age");
+  // Never answered for a day: close it without telling anyone or refunding anything.
+  for (const run of claim.result.closeQuietly) {
+    const won = await db.execute(sql`
+      UPDATE smartsite_report_runs
+         SET state = 'abandoned', error_class = 'engine_unreachable',
+             completed_at = ${now.toISOString()}::timestamptz, notified_at = ${now.toISOString()}::timestamptz
+       WHERE run_id = ${run.run_id}::uuid AND state IN ('queued', 'running')`);
+    if ((won.rowCount ?? 0) > 0) out.abandoned += 1;
+  }
 
   const pollOne = async (run: RunRow): Promise<void> => {
     out.polled += 1;
