@@ -189,7 +189,7 @@ export async function billMonthEnd(
 /**
  * The mid-month charge: owed has reached the safety limit. Call after a spend
  * returns `safetyLimitReached`, or from a sweep. The limit is a catalog value
- * (pending Nick's ruling).
+ * (25,000 credits, confirmed).
  */
 export async function chargeSafetyLimit(
   pool: PoolLike,

@@ -220,7 +220,6 @@ describe("the entitlement body and the gates read the ledger", () => {
     expect(r.status).toBe(200);
     expect(r.body.actions.lookup.credits).toBe(100);
     expect(r.body.actions.feasibility_study.credits).toBe(1000);
-    expect(r.body.safetyLimitPendingNick).toBe(true);
   });
 
   it("the month-end job needs the service key", async () => {

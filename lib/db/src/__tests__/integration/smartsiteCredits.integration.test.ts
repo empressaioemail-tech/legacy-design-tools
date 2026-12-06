@@ -224,6 +224,51 @@ describe.skipIf(!HAS_DB)("smartsite credits ledger", () => {
     });
   });
 
+  describe("a paid report run also opens the 30-day lookup for its parcel", () => {
+    const P = "48021:RPT1";
+    const lookupSpends = async (o: string, parcel: string) =>
+      (await pool.query(`SELECT count(*)::int AS n FROM smartsite_credit_ledger WHERE owner_user_id=$1 AND kind='spend' AND action='lookup' AND parcel_node_id=$2`, [o, parcel])).rows[0].n as number;
+
+    it("a report run opens the lookup and no separate lookup is charged", async () => {
+      await grantFree(pool, { owner, email: "rpt1@example.com", emailVerified: true });
+      const r = await charge(pool, { owner, action: "feasibility_study", parcelNodeId: P, ref: "feasibility_study:" + P + ":run1" });
+      expect(r).toMatchObject({ ok: true, charged: true, credits: 1000 });
+      expect(await isLookupPaid(pool, owner, P)).toBe(true);
+      // the lookup itself is now free, and writes no row of its own
+      expect(await charge(pool, { owner, action: "lookup", parcelNodeId: P, ref: "lookup:" + P + ":x" })).toMatchObject({ ok: true, charged: false, reason: "already_paid" });
+      expect(await lookupSpends(owner, P)).toBe(0);
+      expect((await readState(pool, owner)).balance).toBe(0);
+    });
+
+    it("a report after a paid lookup charges only the report", async () => {
+      await grantFree(pool, { owner, email: "rpt2@example.com", emailVerified: true });
+      await charge(pool, { owner, action: "lookup", parcelNodeId: P, ref: "lookup:" + P + ":a" });
+      const r = await charge(pool, { owner, action: "site_plan", parcelNodeId: P, ref: "site_plan:" + P + ":run1" });
+      expect(r).toMatchObject({ ok: true, charged: true, credits: 700, balanceAfter: 200 });
+      expect(await lookupSpends(owner, P)).toBe(1);
+    });
+
+    it("reversing a failed report takes the lookup it opened away", async () => {
+      await grantFree(pool, { owner, email: "rpt3@example.com", emailVerified: true });
+      const ref = "flood_drainage:" + P + ":run1";
+      await charge(pool, { owner, action: "flood_drainage", parcelNodeId: P, ref });
+      expect(await isLookupPaid(pool, owner, P)).toBe(true);
+      await reverse(pool, { owner, ref });
+      expect(await isLookupPaid(pool, owner, P)).toBe(false);
+      expect((await readState(pool, owner)).balance).toBe(1000);
+    });
+
+    it("reversing a failed report keeps a lookup that was bought on its own", async () => {
+      await grantFree(pool, { owner, email: "rpt4@example.com", emailVerified: true });
+      await charge(pool, { owner, action: "lookup", parcelNodeId: P, ref: "lookup:" + P + ":a" });
+      const ref = "terrain_export:" + P + ":run1";
+      await charge(pool, { owner, action: "terrain_export", parcelNodeId: P, ref });
+      await reverse(pool, { owner, ref });
+      expect(await isLookupPaid(pool, owner, P)).toBe(true);
+      expect((await readState(pool, owner)).balance).toBe(900);
+    });
+  });
+
   describe("proof: a licensed-data lookup is locked during the free $10", () => {
     it("refuses with licensed_locked, writes nothing, opens after the first paid $10", async () => {
       await grantFree(pool, { owner, email: "g@example.com", emailVerified: true });

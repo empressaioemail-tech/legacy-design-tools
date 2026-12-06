@@ -18,10 +18,19 @@ import {
   LOOKUP_WINDOW_DAYS,
   SAFETY_LIMIT_CREDITS,
   MIN_BILL_CREDITS,
+  REPORT_KIND_ACTION,
   creditsFor,
   type CreditActionKey,
 } from "./catalog";
 import { nextBillDate, periodBounds, periodOf } from "./period";
+
+/**
+ * A paid report run also opens the 30-day lookup for its parcel (operator ruling):
+ * a live, unreversed report spend counts as the lookup, so no separate lookup is
+ * charged, and reversing a failed report takes the opened lookup away with it. A
+ * lookup bought on its own is its own row and stays.
+ */
+const LOOKUP_OPENING_ACTIONS_SQL = ["lookup", ...Object.values(REPORT_KIND_ACTION)].map((a) => `'${a}'`).join(", ");
 
 export type Queryable = Pick<pg.Pool, "query">;
 export type PoolLike = Queryable & Pick<pg.Pool, "connect">;
@@ -277,7 +286,7 @@ export async function charge(pool: PoolLike, input: ChargeInput): Promise<Charge
       const since = new Date(now.getTime() - LOOKUP_WINDOW_DAYS * 86_400_000).toISOString();
       const hit = await client.query(
         `SELECT 1 FROM smartsite_credit_ledger s
-          WHERE s.owner_user_id = $1 AND s.kind = 'spend' AND s.action = 'lookup' AND s.parcel_node_id = $2 AND s.created_at > $3
+          WHERE s.owner_user_id = $1 AND s.kind = 'spend' AND s.action IN (${LOOKUP_OPENING_ACTIONS_SQL}) AND s.parcel_node_id = $2 AND s.created_at > $3
             AND NOT EXISTS (SELECT 1 FROM smartsite_credit_ledger r WHERE r.owner_user_id = s.owner_user_id AND r.kind = 'reversal' AND r.ref = s.ref)
           LIMIT 1`,
         [input.owner, input.parcelNodeId, since],
@@ -369,7 +378,7 @@ export async function isLookupPaid(q: Queryable, owner: string, parcelNodeId: st
   const since = new Date(now.getTime() - LOOKUP_WINDOW_DAYS * 86_400_000).toISOString();
   const { rows } = await q.query(
     `SELECT 1 FROM smartsite_credit_ledger s
-      WHERE s.owner_user_id = $1 AND s.kind = 'spend' AND s.action = 'lookup' AND s.parcel_node_id = $2 AND s.created_at > $3
+      WHERE s.owner_user_id = $1 AND s.kind = 'spend' AND s.action IN (${LOOKUP_OPENING_ACTIONS_SQL}) AND s.parcel_node_id = $2 AND s.created_at > $3
         AND NOT EXISTS (SELECT 1 FROM smartsite_credit_ledger r WHERE r.owner_user_id = s.owner_user_id AND r.kind = 'reversal' AND r.ref = s.ref)
       LIMIT 1`,
     [owner, parcelNodeId, since],

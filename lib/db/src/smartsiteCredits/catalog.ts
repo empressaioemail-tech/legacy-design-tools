@@ -27,13 +27,9 @@ export const MIN_BILL_CREDITS = 1000;
 
 /**
  * Safety limit: when the amount owed reaches this mid-month, charge it then
- * instead of waiting for month end. $250.
- *
- * PENDING NICK: the value is not ruled. It is a catalog value so the ruling is
- * a one-line change.
+ * instead of waiting for month end. $250 (confirmed).
  */
 export const SAFETY_LIMIT_CREDITS = 25000;
-export const SAFETY_LIMIT_PENDING_NICK = true;
 
 /** A property lookup is charged once per property per this many days. */
 export const LOOKUP_WINDOW_DAYS = 30;
