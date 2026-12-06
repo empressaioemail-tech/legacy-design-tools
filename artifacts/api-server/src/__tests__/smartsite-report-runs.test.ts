@@ -216,6 +216,29 @@ describe("seen", () => {
   });
 });
 
+describe("seen by report", () => {
+  it("marks the owner's recent runs for that report seen, and nobody else's", async () => {
+    await register({ kind: "flood", parcelNodeId: PARCEL, jobRef: "j1" });
+    await register({ kind: "feasibility", parcelNodeId: PARCEL, jobRef: "j2" });
+    await register({ kind: "flood", parcelNodeId: PARCEL, jobRef: "jb" }, B);
+    const mine = await asUser(
+      request(getApp()).post("/api/property-explorer/v1/report-runs/seen").send({ kind: "flood", parcelNodeId: PARCEL }),
+      A,
+    );
+    expect(mine.body).toEqual({ ok: true, updated: 1 });
+    const rows = await q<{ owner_user_id: string; kind: string; seen_at: Date | null }>(
+      "SELECT owner_user_id, kind, seen_at FROM smartsite_report_runs ORDER BY owner_user_id, kind",
+    );
+    expect(rows.map((r) => [r.owner_user_id, r.kind, r.seen_at !== null])).toEqual([
+      [A, "feasibility", false],
+      [A, "flood", true],
+      [B, "flood", false],
+    ]);
+    const bad = await asUser(request(getApp()).post("/api/property-explorer/v1/report-runs/seen").send({ kind: "x", parcelNodeId: PARCEL }), A);
+    expect(bad.status).toBe(400);
+  });
+});
+
 describe("reading the engine (pure)", () => {
   const feas = { kind: "feasibility" as const, jobRef: "job-1" };
   it("ready, failed, queued/running, never-requested", () => {

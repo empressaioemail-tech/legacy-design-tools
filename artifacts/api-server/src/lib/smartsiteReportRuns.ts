@@ -132,6 +132,23 @@ export async function markReportRunSeen(
   return (r.rowCount ?? 0) > 0;
 }
 
+/**
+ * The app opened this report (kind + parcel) in the foreground: every recent run
+ * of the owner's for it counts as seen, so the app needs no run id. Owner only.
+ */
+export async function markReportRunsSeenFor(
+  owner: string,
+  kind: SmartsiteReportKind,
+  parcelNodeId: string,
+  db: Db = prodDb,
+): Promise<number> {
+  const r = await db.execute(sql`
+    UPDATE smartsite_report_runs SET seen_at = now()
+     WHERE owner_user_id = ${owner} AND kind = ${kind} AND parcel_node_id = ${parcelNodeId}
+       AND seen_at IS NULL AND created_at > now() - interval '1 day'`);
+  return r.rowCount ?? 0;
+}
+
 export type RunOutcome = "ready" | "failed" | "abandoned";
 
 export type PushRun = {
