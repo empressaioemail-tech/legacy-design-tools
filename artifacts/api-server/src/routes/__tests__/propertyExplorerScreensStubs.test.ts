@@ -117,6 +117,27 @@ vi.mock("../../lib/peEntitlement", async (importOriginal) => {
   };
 });
 
+const credits = vi.hoisted(() => ({
+  refuse: null as null | { error: string },
+  charges: [] as Array<Record<string, unknown>>,
+  reversals: [] as string[],
+}));
+vi.mock("../../lib/smartsiteCredits", () => ({
+  chargeOrRefuse: vi.fn(async (res: import("express").Response, input: Record<string, unknown>) => {
+    credits.charges.push(input);
+    if (credits.refuse) {
+      res.status(402).json({ error: credits.refuse.error, message: "m", button: "add_card" });
+      return null;
+    }
+    return { ok: true, charged: true, credits: 10, balanceAfter: 0, owedAfter: 0, safetyLimitReached: false };
+  }),
+  reverseCharge: vi.fn(async (_o: string, ref: string) => {
+    credits.reversals.push(ref);
+    return { reversed: true, credits: 10 };
+  }),
+  creditsBlock: vi.fn(async () => ({})),
+}));
+
 vi.mock("../../lib/peScreenSaveDb", async () => {
   const { MemoryScreenSaveStore } = await import("../../lib/peScreenSaveMemory");
   const store = new MemoryScreenSaveStore();
@@ -462,78 +483,45 @@ describe("GET /property-explorer/v1/screens (bare list) is unchanged", () => {
 });
 
 /**
- * P-101 — the assertion this file used to make in reverse.
- *
- * Before 2026-08-31 this file declared that a paid gate on the screens routes
- * was a defect. The operator ruling split the two halves: BUILDING a screen is
- * the Studio job, READING one is not. These cases are what makes that gate
- * falsifiable — remove `requirePeStudioScreens` from either POST and this
- * block fails. The suite that surrounds it exercises the same routes with a
- * Studio caller, so both directions are covered in one file.
+ * Credits build (Dec 6): building a screen is charged 10 credits per parcel by
+ * the ledger, not gated by a plan; READING one is free. Remove the charge from
+ * either POST and this block fails.
  */
-describe("P-101: building a screen is Studio, reading one is not", () => {
+describe("building a screen is charged per parcel, reading one is free", () => {
   beforeEach(() => {
     resetFakes();
-    entitlementState.snapshot = {
-      ...entitlementState.snapshot,
-      tier: "paid",
-      subscriptionTier: "studio",
-    };
+    credits.refuse = null;
+    credits.charges = [];
+    credits.reversals = [];
   });
 
-  function goFree(): void {
-    entitlementState.snapshot = {
-      ...entitlementState.snapshot,
-      tier: "free",
-      subscriptionTier: null,
-      entitlementSource: null,
-    };
-  }
-
-  it("a free caller is refused on POST /screens with a named reason, and nothing is stored", async () => {
-    goFree();
+  it("out of credit is refused on POST /screens with a named reason, and nothing is stored", async () => {
+    credits.refuse = { error: "add_card" };
     const app = buildApp();
     const res = await request(app)
       .post("/api/property-explorer/v1/screens")
       .send({ name: "walk", queries: [OK], source: "pasted" });
 
     expect(res.status).toBe(402);
-    expect(res.body).toMatchObject({
-      error: "upgrade_required",
-      reason: "studio_screens",
-      tier: "free",
-      subscriptionTier: null,
-    });
-    // The reason is a sentence that names the capability, not a bare code.
-    expect(res.body.message).toMatch(/screen/i);
-    // Refused BEFORE the handler: no resolver call, no row, no screen.
+    expect(res.body).toMatchObject({ error: "add_card", button: "add_card" });
+    // Refused BEFORE the work: no resolver call, no row, no screen.
     expect(fakes.resolver).not.toHaveBeenCalled();
     expect(store.screens).toHaveLength(0);
     expect(store.rows).toHaveLength(0);
   });
 
-  it("a solo caller is refused too — Solo is a paid rung and still not Studio", async () => {
-    entitlementState.snapshot = {
-      ...entitlementState.snapshot,
-      tier: "paid",
-      subscriptionTier: "solo",
-    };
+  it("a built screen is charged one screen_parcel per query", async () => {
     const app = buildApp();
     const res = await request(app)
       .post("/api/property-explorer/v1/screens")
-      .send({ name: "walk", queries: [OK], source: "pasted" });
-
-    expect(res.status).toBe(402);
-    expect(res.body).toMatchObject({
-      error: "upgrade_required",
-      reason: "studio_screens",
-      tier: "paid",
-      subscriptionTier: "solo",
-    });
-    expect(store.screens).toHaveLength(0);
+      .send({ name: "walk", queries: [OK, OK2], source: "pasted" });
+    expect(res.status).toBe(200);
+    expect(credits.charges).toHaveLength(1);
+    expect(credits.charges[0]).toMatchObject({ action: "screen_parcel", quantity: 2 });
+    expect(credits.reversals).toEqual([]);
   });
 
-  it("a free caller is refused on POST /screens/:id/rows", async () => {
+  it("an out-of-credit caller is refused on POST /screens/:id/rows", async () => {
     const app = buildApp();
     const created = await request(app)
       .post("/api/property-explorer/v1/screens")
@@ -542,20 +530,17 @@ describe("P-101: building a screen is Studio, reading one is not", () => {
     const screenId = created.body.screen.id as string;
     const rowsBefore = store.rows.length;
 
-    goFree();
+    credits.refuse = { error: "payment_failed" };
     const res = await request(app)
       .post(`/api/property-explorer/v1/screens/${screenId}/rows`)
       .send({ parcelNodeId: OK2, source: "map" });
 
     expect(res.status).toBe(402);
-    expect(res.body).toMatchObject({
-      error: "upgrade_required",
-      reason: "studio_screens",
-    });
+    expect(res.body).toMatchObject({ error: "payment_failed" });
     expect(store.rows).toHaveLength(rowsBefore);
   });
 
-  it("a free caller is SERVED on both GET routes: empty list, and the screen it cannot add to", async () => {
+  it("an out-of-credit caller is still SERVED on both GET routes", async () => {
     const app = buildApp();
     const created = await request(app)
       .post("/api/property-explorer/v1/screens")
@@ -563,7 +548,7 @@ describe("P-101: building a screen is Studio, reading one is not", () => {
     expect(created.status).toBe(200);
     const screenId = created.body.screen.id as string;
 
-    goFree();
+    credits.refuse = { error: "add_card" };
     const bare = await request(app).get("/api/property-explorer/v1/screens");
     expect(bare.status).toBe(200);
     expect(Array.isArray(bare.body.screens)).toBe(true);
@@ -573,40 +558,5 @@ describe("P-101: building a screen is Studio, reading one is not", () => {
     );
     expect(one.status).toBe(200);
     expect(one.body.screen.id).toBe(screenId);
-  });
-
-  it("a team caller builds screens like a studio caller", async () => {
-    entitlementState.snapshot = {
-      ...entitlementState.snapshot,
-      tier: "paid",
-      subscriptionTier: "team",
-    };
-    const app = buildApp();
-    const res = await request(app)
-      .post("/api/property-explorer/v1/screens")
-      .send({ name: "walk", queries: [OK], source: "pasted" });
-    expect(res.status).toBe(200);
-    expect(res.body.screen.rows).toHaveLength(1);
-  });
-
-  it("the gate fails closed on an unauthenticated caller: 401, never a 402 naming a rung it has no account to hold", async () => {
-    goFree();
-    entitlementState.snapshot = {
-      ...entitlementState.snapshot,
-      authenticated: false,
-      userId: null,
-    };
-    const app = buildApp();
-    const res = await request(app)
-      .post("/api/property-explorer/v1/screens")
-      .send({ name: "walk", queries: [OK], source: "pasted" });
-
-    expect(res.status).toBe(401);
-    expect(res.body).toEqual({ error: "authentication_required" });
-    entitlementState.snapshot = {
-      ...entitlementState.snapshot,
-      authenticated: true,
-      userId: "user-screens-stubs",
-    };
   });
 });

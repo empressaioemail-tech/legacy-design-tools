@@ -19,6 +19,7 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import { ctx } from "./test-context";
+import { payFirstTen, payLookup } from "./creditsFixtures";
 
 const SERVICE_TOKEN = "test-service-token-map-data-owner-gate";
 const BROKERAGE_KEY = "brokerage-test-key-map-data-owner-gate";
@@ -36,6 +37,11 @@ vi.mock("@workspace/db", async () => {
       if (!ctx.schema)
         throw new Error("brokerageMapDataOwnerGate.test: ctx.schema not set");
       return ctx.schema.db;
+    },
+    // The credits ledger reads through the raw pool; point it at the test schema.
+    get pool() {
+      if (!ctx.schema) throw new Error("ctx.schema not set");
+      return ctx.schema.pool;
     },
   };
 });
@@ -119,7 +125,7 @@ vi.mock("../lib/brokerageGisCompositeLayers", async () => {
 });
 
 const dbMod = await import("@workspace/db");
-const { users, peUserEntitlements, pePropertyUnlocks } = dbMod;
+const { users, peUserEntitlements } = dbMod;
 const { setupRouteTests } = await import("./setup");
 const { resetBrokerageApiKeysForTests } = await import(
   "../middlewares/brokerageAuth"
@@ -218,9 +224,11 @@ describe("POST /map-data/gis-layer parcels — owner co-gate", () => {
     expect(JSON.stringify(res.body)).not.toContain(SYNTH);
   });
 
-  it("Studio: owner present on every parcel", async () => {
+  it("paid lookups: owner present on every parcel whose lookup is paid", async () => {
     const userId = "user_mapdata_studio";
-    await seedUser(userId, { accessTier: "paid", subscriptionTier: "studio" });
+    await seedUser(userId, { accessTier: "free", subscriptionTier: null });
+    await payLookup(ctx.schema!.pool, userId, PARCEL_A);
+    await payLookup(ctx.schema!.pool, userId, PARCEL_B);
     const res = await gisLayer(userToken(userId), true);
     expect(res.status).toBe(200);
     const fs = features(res.body);
@@ -231,15 +239,10 @@ describe("POST /map-data/gis-layer parcels — owner co-gate", () => {
     }
   });
 
-  it("free + active unlock on ONE parcel: owner on that parcel only", async () => {
+  it("free + paid lookup on ONE parcel: owner on that parcel only", async () => {
     const userId = "user_mapdata_unlock";
     await seedUser(userId, { accessTier: "free", subscriptionTier: null });
-    await dbMod.db.insert(pePropertyUnlocks).values({
-      ownerUserId: userId,
-      tenantId: DEFAULT_TENANT_ID,
-      parcelNodeId: PARCEL_A,
-      source: "stripe",
-    });
+    await payLookup(ctx.schema!.pool, userId, PARCEL_A);
     const res = await gisLayer(userToken(userId), true);
     expect(res.status).toBe(200);
     const byId = new Map(
@@ -249,16 +252,11 @@ describe("POST /map-data/gis-layer parcels — owner co-gate", () => {
     expect("owner" in byId.get(PARCEL_B)!).toBe(false);
   });
 
-  it("an EXPIRED unlock grants nothing", async () => {
+  it("an EXPIRED lookup (older than 30 days) grants nothing", async () => {
     const userId = "user_mapdata_unlock_expired";
     await seedUser(userId, { accessTier: "free", subscriptionTier: null });
-    await dbMod.db.insert(pePropertyUnlocks).values({
-      ownerUserId: userId,
-      tenantId: DEFAULT_TENANT_ID,
-      parcelNodeId: PARCEL_A,
-      source: "stripe",
-      expiresAt: new Date(Date.now() - 60_000),
-    });
+    // A lookup paid 31 days ago is outside its 30 days.
+    await payLookup(ctx.schema!.pool, userId, PARCEL_A, new Date(Date.now() - 31 * 86_400_000));
     const res = await gisLayer(userToken(userId), true);
     expect(res.status).toBe(200);
     expect(JSON.stringify(res.body)).not.toContain(SYNTH);
@@ -284,9 +282,11 @@ describe("POST /map-data/composite-layer motivated-seller — owner co-gate", ()
     expect(JSON.stringify(res.body)).not.toContain(SYNTH);
   });
 
-  it("Studio: owner mailing address present", async () => {
+  it("paid lookups: owner mailing address present", async () => {
     const userId = "user_mapdata_composite_studio";
-    await seedUser(userId, { accessTier: "paid", subscriptionTier: "studio" });
+    await seedUser(userId, { accessTier: "free", subscriptionTier: null });
+    await payLookup(ctx.schema!.pool, userId, PARCEL_A);
+    await payLookup(ctx.schema!.pool, userId, PARCEL_B);
     const res = await composite(userToken(userId), true);
     expect(res.status).toBe(200);
     expect(

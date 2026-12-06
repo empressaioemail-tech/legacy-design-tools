@@ -137,8 +137,8 @@ describe.skipIf(!HAS_DB)("smartsite credits ledger", () => {
       const dir = join(here, "..", "..", "smartsiteCredits");
       for (const f of readdirSync(dir).filter((x) => x.endsWith(".ts"))) {
         const src = readFileSync(join(dir, f), "utf8");
-        expect(src, f).not.toMatch(/UPDATEs+smartsite_credit_ledger/i);
-        expect(src, f).not.toMatch(/DELETEs+FROMs+smartsite_credit_ledger/i);
+        expect(src, f).not.toMatch(/UPDATE\s+smartsite_credit_ledger/i);
+        expect(src, f).not.toMatch(/DELETE\s+FROM\s+smartsite_credit_ledger/i);
       }
     });
 
