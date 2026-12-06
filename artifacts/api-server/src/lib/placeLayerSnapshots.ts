@@ -6,6 +6,7 @@
 import { db, placeLayerSnapshots } from "@workspace/db";
 import type { AdapterResult } from "@workspace/adapters";
 import { and, eq } from "drizzle-orm";
+import { cotalityLicensedEnabled } from "@workspace/adapters/national/cotalityClient";
 import { logger } from "./logger";
 import {
   placeKeyFromCoords,
@@ -32,6 +33,9 @@ export async function readPlaceLayerSnapshot(input: {
   llUuid: string | null;
   contentHash: string;
 } | null> {
+  if (input.adapterKey.startsWith("cotality:") && !cotalityLicensedEnabled()) {
+    return null;
+  }
   try {
     const lat = roundPlaceCoord(input.latitude);
     const lng = roundPlaceCoord(input.longitude);
@@ -81,6 +85,9 @@ export async function writePlaceLayerSnapshot(input: {
   result: AdapterResult;
   placeKey?: string;
 }): Promise<void> {
+  if (input.adapterKey.startsWith("cotality:") && !cotalityLicensedEnabled()) {
+    return;
+  }
   try {
     const lat = roundPlaceCoord(input.latitude);
     const lng = roundPlaceCoord(input.longitude);
