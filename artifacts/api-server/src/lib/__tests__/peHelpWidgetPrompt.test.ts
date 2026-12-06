@@ -54,12 +54,22 @@ describe("P-118: Help widget system prompt — the competitor rule is adapted, n
 });
 
 describe("P-118: Help widget system prompt — pricing facts are exact, not paraphrased away", () => {
-  it("carries every tier's real price", () => {
-    expect(PE_HELP_WIDGET_SYSTEM_PROMPT).toMatch(/\$49\/month/);
-    expect(PE_HELP_WIDGET_SYSTEM_PROMPT).toMatch(/\$129\/month/);
-    expect(PE_HELP_WIDGET_SYSTEM_PROMPT).toMatch(/\$299\/month/);
-    expect(PE_HELP_WIDGET_SYSTEM_PROMPT).toMatch(/\$25 per additional seat/);
-    expect(PE_HELP_WIDGET_SYSTEM_PROMPT).toMatch(/\$15 for 30 days/);
+  it("carries the real credit prices and billing shape", () => {
+    const P = PE_HELP_WIDGET_SYSTEM_PROMPT;
+    expect(P).toMatch(/1 credit = 1 cent/);
+    expect(P).toMatch(/\$10 of credit \(1,000 credits\) free/);
+    expect(P).toMatch(/Feasibility study: 1,000/);
+    expect(P).toMatch(/Flood and Drainage study: 700/);
+    expect(P).toMatch(/Site plan with CAD: 700/);
+    expect(P).toMatch(/Terrain export: 500/);
+    expect(P).toMatch(/Property lookup[^\n]*100 credits/);
+    expect(P).toMatch(/one bill a month/);
+  });
+
+  it("no longer sells plans, seats or the 30-day unlock", () => {
+    const P = PE_HELP_WIDGET_SYSTEM_PROMPT;
+    expect(P).not.toMatch(/\$49\/month|\$129\/month|\$299\/month|\$25 per additional seat|\$15 for 30 days/);
+    expect(P).not.toMatch(/Included with Studio|Unlock to see|Studio or Team|subscription/);
   });
 
   it("never invents a sales-call path — the product is the demo", () => {
@@ -74,7 +84,7 @@ describe("P-118: Help widget system prompt — pricing facts are exact, not para
 describe("Smart Site redesign R3: Help prompt follows the word list", () => {
   const P = PE_HELP_WIDGET_SYSTEM_PROMPT;
 
-  it("says Feasibility is live, with its plan, and no longer says it is not a live path", () => {
+  it("says Feasibility is live, and no longer says it is not a live path", () => {
     expect(P).toMatch(/Feasibility is live/);
     expect(P).not.toMatch(/not live generate paths/i);
   });
@@ -111,8 +121,7 @@ describe("Smart Site redesign R3: Help prompt follows the word list", () => {
   it("uses the three honesty phrases and no retired ones", () => {
     expect(P).toMatch(/Not on record/);
     expect(P).toMatch(/Not available yet/);
-    expect(P).toMatch(/Included with Studio/);
-    expect(P).not.toMatch(/not verified here|withheld|honest absence|modelled|being built|coming soon/i);
+        expect(P).not.toMatch(/not verified here|withheld|honest absence|modelled|being built|coming soon/i);
   });
 
   it("carries no P-number, Hauska or Smart Files in assistant-visible text", () => {
