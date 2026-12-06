@@ -25,9 +25,9 @@ describe("P-118: Help widget system prompt — honesty discipline", () => {
     expect(PE_HELP_WIDGET_SYSTEM_PROMPT).toMatch(/never fabricate a citation/i);
   });
 
-  it("scopes itself away from property-specific questions and points at the other tool", () => {
+  it("scopes itself away from property-specific questions and points at the map and the connector", () => {
     expect(PE_HELP_WIDGET_SYSTEM_PROMPT).toMatch(/you have no access to any parcel/i);
-    expect(PE_HELP_WIDGET_SYSTEM_PROMPT).toMatch(/its own AI chat/i);
+    expect(PE_HELP_WIDGET_SYSTEM_PROMPT).toMatch(/Claude or Grok/i);
   });
 });
 
@@ -79,8 +79,10 @@ describe("Smart Site redesign R3: Help prompt follows the word list", () => {
     expect(P).not.toMatch(/not live generate paths/i);
   });
 
-  it("names the five reports exactly as the word list does", () => {
-    expect(P).toMatch(/X-ray[^.]*Flood and Drainage, Terrain, Feasibility and Site plan/);
+  it("names the four reports exactly as the word list does", () => {
+    expect(P).toMatch(/Flood and Drainage, Terrain, Feasibility and Site plan/);
+    expect(P).not.toMatch(/X-ray/i);
+    expect(P).not.toMatch(/AI chat/i);
     expect(P).not.toMatch(/dossier/i);
     expect(P).not.toMatch(/Feasibility Study|Flood & Drainage|Property Summary/);
   });
