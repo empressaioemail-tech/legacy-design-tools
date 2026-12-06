@@ -112,19 +112,14 @@ const READ_ONLY_BY_NAME: Record<string, boolean> = {
   find_nearest_parcels: true,
   get_smart_site: true,
   list_my_properties: true,
-  run_report: true,
   my_account: true,
-  check_request: true,
   ask_the_map: true,
   export_instrument: false,
-  request_records: false,
   create_screen: false,
   add_to_screen: false,
   list_screens: true,
   save_property: false,
   set_property_status: false,
-  list_purchased_records: true,
-  read_purchased_record: true,
 };
 
 /** The exact tool list a client sees, in registration order. Changing it is a deliberate edit here. */
@@ -134,7 +129,6 @@ const EXPECTED_LISTED_TOOL_NAMES = [
   "find_nearest_parcels",
   "get_smart_site",
   "list_my_properties",
-  "run_report",
   "my_account",
   "export_instrument",
   "create_screen",
@@ -145,7 +139,7 @@ const EXPECTED_LISTED_TOOL_NAMES = [
 ];
 
 describe("smartsite-mcp tools/list", () => {
-  it("lists exactly these thirteen tools, with my_account read-only and export_instrument never naming the retired kinds", async () => {
+  it("lists exactly these twelve tools, with my_account read-only and export_instrument never naming the retired kinds", async () => {
     await withTestClient(async (client) => {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).toEqual(EXPECTED_LISTED_TOOL_NAMES);
@@ -155,8 +149,8 @@ describe("smartsite-mcp tools/list", () => {
       const kindEnum = (
         exp?.inputSchema as { properties?: { kind?: { enum?: string[] } } }
       ).properties?.kind?.enum;
-      expect(kindEnum).toEqual(["xray", "flood", "terrain", "feasibility", "siteplan"]);
-      expect(JSON.stringify(tools)).not.toMatch(/dossier|kind_not_available/i);
+      expect(kindEnum).toEqual(["flood", "terrain", "feasibility", "siteplan"]);
+      expect(JSON.stringify(tools)).not.toMatch(/dossier|kind_not_available|xray|x-ray/i);
     });
   });
 
@@ -223,12 +217,12 @@ describe("smartsite-mcp tool honesty", () => {
     vi.restoreAllMocks();
   });
 
-  it("export_instrument: tools/list shows the five-kind enum and no retired name", async () => {
+  it("export_instrument: tools/list shows the four-kind enum and no removed name", async () => {
     await withTestClient(async (client) => {
       const listed = (await client.listTools()).tools.find((t) => t.name === "export_instrument")!;
       const kind = (listed.inputSchema.properties as Record<string, { enum?: string[] }>).kind!;
-      expect(kind.enum).toEqual(["xray", "flood", "terrain", "feasibility", "siteplan"]);
-      expect(JSON.stringify(listed)).not.toMatch(/dossier|brief/i);
+      expect(kind.enum).toEqual(["flood", "terrain", "feasibility", "siteplan"]);
+      expect(JSON.stringify(listed)).not.toMatch(/dossier|brief|xray|x-ray/i);
     });
   });
 
@@ -242,7 +236,7 @@ describe("smartsite-mcp tool honesty", () => {
         arguments: { parcelNodeId: "48021:34137", kind: "brief" },
       });
       expect(result.isError).toBe(true);
-      expect((result.content?.[0] as { text: string }).text).toMatch(/xray/);
+      expect((result.content?.[0] as { text: string }).text).toMatch(/flood/);
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(mockCortexFetch).not.toHaveBeenCalled();
     });
@@ -256,8 +250,8 @@ describe("smartsite-mcp tool honesty", () => {
       });
       expect(result.isError).toBe(true);
       const text = (result.content?.[0] as { text: string }).text;
-      expect(text).toMatch(/xray/);
-      expect(text).not.toMatch(/dossier/i);
+      expect(text).toMatch(/flood/);
+      expect(text).not.toMatch(/dossier|xray/i);
     });
   });
 
@@ -283,40 +277,6 @@ describe("smartsite-mcp tool honesty", () => {
       });
       expect(parsed.status).not.toBe("upgrade_required");
       expect(mockCortexFetch).not.toHaveBeenCalled();
-    });
-  });
-
-  it("run_report flattens brief with synchronous honesty fields", async () => {
-    const cortexBody = {
-      runId: "r1-test",
-      reportFamily: "R1",
-      mode: "baked-facet-intel-v1",
-      parcelNodeId: "4813500100100100100",
-      brief: { sections: [], disclosure: [] },
-      source: "baked-snapshot",
-    };
-    mockCortexFetch.mockResolvedValue(
-      new Response(JSON.stringify(cortexBody), { status: 200 }),
-    );
-
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "run_report",
-        arguments: { parcelNodeId: "4813500100100100100" },
-      });
-      expect(result.isError).toBe(false);
-      const text = result.content?.[0];
-      const parsed = JSON.parse((text as { text: string }).text);
-      expect(parsed).toMatchObject({
-        reportKind: "R1-baked-snapshot",
-        reportReadMode: "baked-snapshot-read",
-        async: false,
-        parcelNodeId: "4813500100100100100",
-        runId: "r1-test",
-        mode: "baked-facet-intel-v1",
-        brief: { sections: [], disclosure: [] },
-      });
-      expect(parsed.brief).not.toHaveProperty("brief");
     });
   });
 
@@ -409,12 +369,6 @@ describe("smartsite-mcp tool honesty", () => {
     });
   });
 
-  it("run_report description does not promise async jobs", () => {
-    const runReport = SMARTSITE_MCP_TOOLS.find((t) => t.name === "run_report");
-    const desc = runReport?.description.toLowerCase() ?? "";
-    expect(desc).not.toMatch(/start an async|job id when|returns started/);
-    expect(desc).toContain("right away");
-  });
 });
 
 const ASK_THE_MAP_LEAK_TOKENS = [
@@ -469,7 +423,7 @@ describe("ask_the_map leak closed (P-91 item 10) and blocked (P-91 item 34)", ()
     await withTestClient(async (client) => {
       const { tools } = await client.listTools();
       const names = tools.map((t) => t.name);
-      for (const parked of ["ask_the_map", "request_records", "check_request", "list_purchased_records", "read_purchased_record"]) {
+      for (const parked of ["run_report", "ask_the_map", "request_records", "check_request", "list_purchased_records", "read_purchased_record"]) {
         expect(names).not.toContain(parked);
         let failed = false;
         try {
@@ -530,22 +484,6 @@ describe("smartsite-mcp tier gates (P-87 item 11)", () => {
     mockCortexFetch.mockReset();
   });
 
-
-  it("studio session can run run_report", async () => {
-    mockCortexFetch.mockResolvedValue(
-      new Response(JSON.stringify({ runId: "r1", brief: {} }), { status: 200 }),
-    );
-
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "run_report",
-        arguments: { parcelNodeId: "4813500100100100100" },
-      });
-      expect(result.isError).toBe(false);
-      expect(mockCortexFetch).toHaveBeenCalled();
-    });
-  });
-
   // P-119 / OPS-16 A-103 full coverage matrix. The operator's final package
   // table: X-ray (dossier) is Solo+ or a property unlock (row 1 and the
   // Property Unlock row); site plan/terrain/feasibility are Studio/Team OR
@@ -590,22 +528,6 @@ describe("smartsite-mcp tier gates (P-87 item 11)", () => {
     const parsed = JSON.parse((result.content as { text: string }[])[0].text);
     expect(parsed).toMatchObject({ status: "upgrade_required", reason });
   }
-
-  describe("dossier (X-ray): Solo+ OR a property unlock — corrected to match the web app (P-119, A-103)", () => {
-
-
-    it("Studio clears the gate (a strict superset of Solo)", async () => {
-      mockAuth = authFor("studio");
-      await withTestClient(async (client) => {
-        const result = await client.callTool({
-          name: "export_instrument",
-          arguments: { parcelNodeId: "48021:34137", kind: "dossier" },
-        });
-        expectGateCleared(result);
-      });
-    });
-
-  });
 
 });
 
@@ -1149,92 +1071,6 @@ describe("get_smart_site non-OK wire contract (P-91 build plan 4.1)", () => {
     expect(() =>
       expectMissShape(stripped, ID, "parcel_not_found", false),
     ).toThrow();
-  });
-});
-
-describe("run_report honesty stamp only on res.ok (deep dive 4.1 row 4)", () => {
-  beforeEach(() => {
-    mockAuth = { ...defaultAuth };
-    mockCortexFetch.mockReset();
-  });
-
-  it("cortex 402 returns status error with the upstream body and no read stamp", async () => {
-    mockCortexFetch.mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          error: "upgrade_required",
-          message: "Unlock this property or go Pro to run this report",
-          tier: "free",
-          property: { parcelNodeId: "48021:34137", unlocked: false },
-        }),
-        { status: 402 },
-      ),
-    );
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "run_report",
-        arguments: { parcelNodeId: "48021:34137" },
-      });
-      expect(result.isError).toBe(true);
-      const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
-      expect(parsed.status).toBe("error");
-      expect(parsed.reason).toBe("upgrade_required");
-      expect(parsed.upstreamStatus).toBe(402);
-      expect(parsed.error).toBe("upgrade_required");
-      expect(parsed.tier).toBe("free");
-      expect(parsed).not.toHaveProperty("reportKind");
-      expect(parsed).not.toHaveProperty("reportReadMode");
-      expect(parsed).not.toHaveProperty("async");
-    });
-  });
-
-  it("cortex 404 returns status error and no read stamp", async () => {
-    mockCortexFetch.mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          error: "baked_snapshot_not_found",
-          message: "No baked facet snapshot exists for this parcel node.",
-          parcelNodeId: "48021:900099",
-        }),
-        { status: 404 },
-      ),
-    );
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "run_report",
-        arguments: { parcelNodeId: "48021:900099" },
-      });
-      expect(result.isError).toBe(true);
-      const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
-      expect(parsed).toEqual({
-        status: "error",
-        reason: "baked_snapshot_not_found",
-        upstreamStatus: 404,
-        error: "baked_snapshot_not_found",
-        message: "No baked facet snapshot exists for this parcel node.",
-        parcelNodeId: "48021:900099",
-      });
-    });
-  });
-
-  it("non-JSON non-OK body lands under brief with status error", async () => {
-    mockCortexFetch.mockResolvedValue(
-      new Response("upstream unavailable", { status: 502 }),
-    );
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "run_report",
-        arguments: { parcelNodeId: "48021:34137" },
-      });
-      expect(result.isError).toBe(true);
-      const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
-      expect(parsed).toEqual({
-        status: "error",
-        reason: "upstream_non_json",
-        upstreamStatus: 502,
-        brief: "upstream unavailable",
-      });
-    });
   });
 });
 
@@ -1994,7 +1830,6 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
     ["get_smart_site", { parcelNodeId: "48021:34137" }],
     ["get_smart_site", { parcelNodeId: ["48021:34137", "48021:34169"], depth: "stub" }],
     ["list_my_properties", {}],
-    ["run_report", { parcelNodeId: "48021:34137" }],
     ["create_screen", { queries: ["111 Rainmaker Cv"], source: "pasted" }],
     ["add_to_screen", { screenId: "scr-1", parcelNodeId: "48021:34137", source: "walk" }],
     ["list_screens", {}],

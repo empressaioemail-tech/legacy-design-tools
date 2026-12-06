@@ -453,41 +453,6 @@ export async function getPeFreeChatMessagesUsed(
 }
 
 /**
- * Atomically consume one free chat message for (user, parcel).
- *
- * `INSERT ... ON CONFLICT DO UPDATE ... WHERE count < limit RETURNING`
- * (permit_counters precedent): concurrent messages serialize on the row
- * lock; when the guarded update matches no row the allowance is exhausted
- * and nothing is incremented. Never called for entitled users.
- */
-export async function consumePeFreeChatMessage(
-  userId: string,
-  parcelNodeId: string,
-): Promise<{ allowed: boolean; used: number }> {
-  const rows = await db
-    .insert(peChatMessageCounts)
-    .values({
-      ownerUserId: userId,
-      parcelNodeId,
-      count: 1,
-      updatedAt: new Date(),
-    })
-    .onConflictDoUpdate({
-      target: [peChatMessageCounts.ownerUserId, peChatMessageCounts.parcelNodeId],
-      set: {
-        count: sql`${peChatMessageCounts.count} + 1`,
-        updatedAt: new Date(),
-      },
-      setWhere: sql`${peChatMessageCounts.count} < ${PE_FREE_CHAT_MESSAGE_LIMIT}`,
-    })
-    .returning({ count: peChatMessageCounts.count });
-  if (rows.length === 0) {
-    return { allowed: false, used: await getPeFreeChatMessagesUsed(userId, parcelNodeId) };
-  }
-  return { allowed: true, used: rows[0]!.count };
-}
-
-/**
  * Per-property paid gate (replaces {@link requirePePaidDeep} on the
  * per-property-unlockable report routes): paid tier OR dev bypass OR a
  * property unlock for the parcel resolved from the request. When no

@@ -93,8 +93,6 @@ const { resetBrokerageApiKeysForTests } = await import(
   "../middlewares/brokerageAuth"
 );
 const {
-  consumePeFreeChatMessage,
-  PE_FREE_CHAT_MESSAGE_LIMIT,
 } = await import("../lib/peEntitlement");
 const { __resetServiceApiKeyCacheForTests } = await import(
   "../lib/serviceToken"
@@ -592,91 +590,20 @@ describe("retired dev-unlock and property-unlock routes", () => {
   });
 });
 
-describe("research/chat PE-session free counter", () => {
-  it("free user gets exactly 3 counted messages then a 402 wall", async () => {
-    for (let i = 1; i <= PE_FREE_CHAT_MESSAGE_LIMIT; i++) {
-      const res = await request(getApp())
-        .post("/api/brokerage/v1/research/chat")
-        .set(peSessionHeaders(USER_FREE))
-        .send(chatBody());
-      expect(res.status, `message ${i} should be allowed`).toBe(200);
-      expect(await chatCountFor(USER_FREE, PARCEL)).toBe(i);
-    }
-    const walled = await request(getApp())
-      .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_FREE))
-      .send(chatBody());
-    expect(walled.status).toBe(402);
-    expect(walled.body).toMatchObject({
-      error: "free_messages_exhausted",
-      freeMessagesUsed: 3,
-      freeMessagesLimit: 3,
-    });
-    expect(await chatCountFor(USER_FREE, PARCEL)).toBe(3);
-  });
-
-  it("free allowance is per property (fresh parcel gets its own taste)", async () => {
-    await db.insert(peChatMessageCounts).values({
-      ownerUserId: USER_FREE,
-      parcelNodeId: PARCEL,
-      count: 3,
-    });
+describe("research/chat PE-session: Ask AI was removed", () => {
+  it.each([
+    ["a free user", USER_FREE, {}],
+    ["an unlocked user", USER_UNLOCKED, {}],
+    ["a paid user", USER_PAID, {}],
+    ["a summary call", USER_PAID, { purpose: "summary" }],
+  ] as const)("%s gets 410 ask_ai_removed and nothing is counted", async (_label, user, extra) => {
     const res = await request(getApp())
       .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_FREE))
-      .send(
-        chatBody({
-          areaContext: { scope: "area", subject: { parcelNodeId: OTHER_PARCEL } },
-        }),
-      );
-    expect(res.status).toBe(200);
-    expect(await chatCountFor(USER_FREE, OTHER_PARCEL)).toBe(1);
-  });
-
-  it("property-unlocked user chats unlimited and is never counted", async () => {
-    const res = await request(getApp())
-      .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_UNLOCKED))
-      .send(chatBody());
-    expect(res.status).toBe(200);
-    expect(await chatCountFor(USER_UNLOCKED, PARCEL)).toBe(0);
-  });
-
-  it("paid user chats unlimited and is never counted", async () => {
-    const res = await request(getApp())
-      .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_PAID))
-      .send(chatBody());
-    expect(res.status).toBe(200);
-    expect(await chatCountFor(USER_PAID, PARCEL)).toBe(0);
-  });
-
-  it("summary call on a free tier 402s upgrade_required and never counts", async () => {
-    const res = await request(getApp())
-      .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_FREE))
-      .send(chatBody({ purpose: "summary" }));
-    expect(res.status).toBe(402);
-    expect(res.body.error).toBe("upgrade_required");
-    expect(await chatCountFor(USER_FREE, PARCEL)).toBe(0);
-  });
-
-  it("summary call on an unlocked property succeeds and never counts", async () => {
-    const res = await request(getApp())
-      .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_UNLOCKED))
-      .send(chatBody({ purpose: "summary" }));
-    expect(res.status).toBe(200);
-    expect(await chatCountFor(USER_UNLOCKED, PARCEL)).toBe(0);
-  });
-
-  it("free-tier chat with no resolvable parcelNodeId gets an honest 402, never uncounted usage", async () => {
-    const res = await request(getApp())
-      .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_FREE))
-      .send(chatBody({ areaContext: { scope: "area" } }));
-    expect(res.status).toBe(402);
-    expect(res.body.error).toBe("upgrade_required");
+      .set(peSessionHeaders(user))
+      .send(chatBody({ ...extra }));
+    expect(res.status).toBe(410);
+    expect(res.body.error).toBe("ask_ai_removed");
+    expect(await chatCountFor(user, PARCEL)).toBe(0);
   });
 
   it("the old extension_public key is unauthorized (tier retired 2026-09-07)", async () => {
@@ -788,21 +715,6 @@ describe("internal dev-role route (WDLL 2026-08-05 item 4)", () => {
     );
     expect(entitlement.body.tier).toBe("paid");
     expect(entitlement.body.devRole).toBe(true);
-  });
-});
-
-describe("free counter atomicity", () => {
-  it("concurrent consumption never exceeds the limit", async () => {
-    const attempts = await Promise.all(
-      Array.from({ length: 6 }, () =>
-        consumePeFreeChatMessage(USER_FREE, PARCEL),
-      ),
-    );
-    const allowed = attempts.filter((a) => a.allowed);
-    expect(allowed).toHaveLength(PE_FREE_CHAT_MESSAGE_LIMIT);
-    expect(await chatCountFor(USER_FREE, PARCEL)).toBe(
-      PE_FREE_CHAT_MESSAGE_LIMIT,
-    );
   });
 });
 

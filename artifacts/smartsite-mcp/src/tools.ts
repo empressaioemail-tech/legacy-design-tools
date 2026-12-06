@@ -34,7 +34,6 @@ import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
 import { beginToolCharge, settleToolCharge } from "./credits.js";
 import {
-  buildRunReportEnvelope,
   declarePlaceSearchRefusal,
   declareUpstreamNonOk,
   mapGetSmartSiteNonOk,
@@ -179,15 +178,13 @@ const ASK_THE_MAP_STRICT = z
   .strict();
 
 /**
- * export_instrument publishes only the listed kinds (xray, flood, terrain,
- * feasibility, siteplan). The retired name "dossier" is still accepted,
- * forever, and behaves as "xray" (Words C6): the preprocess maps it just
- * before validation and the published JSON schema keeps the five-kind enum.
- * Any other unknown kind is refused by the enum.
+ * export_instrument publishes only the listed kinds (flood, terrain,
+ * feasibility, siteplan). Any other kind, including the removed "xray" and its
+ * old name "dossier", is refused by the enum.
  */
 const EXPORT_INSTRUMENT_SCHEMA = z.object({
   parcelNodeId: z.string().min(1),
-  kind: z.preprocess((v) => (v === "dossier" ? "xray" : v), z.enum(LISTED_EXPORT_KINDS)),
+  kind: z.enum(LISTED_EXPORT_KINDS),
 });
 
 /**
@@ -344,7 +341,6 @@ function degradedResult(reason: string, message: string): ToolResult {
 
 /** Customer names for each export kind, as the word list gives them (Words C3). */
 const EXPORT_FEATURE_NAMES: Record<ExportKind, string> = {
-  xray: "The X-ray",
   flood: "The Flood and Drainage study",
   terrain: "The Terrain export",
   feasibility: "The Feasibility study",
@@ -743,17 +739,6 @@ function inputSchemaFor(name: SmartsiteToolName) {
           status: z.enum(CRM_STATUSES),
         })
         .strict();
-    case "check_request":
-      return z.object({ jobId: z.string().min(1) });
-    case "list_purchased_records":
-      return z.object({ parcelNodeId: z.string().min(1) }).strict();
-    case "read_purchased_record":
-      return z
-        .object({
-          parcelNodeId: z.string().min(1),
-          artifactId: z.string().min(1),
-        })
-        .strict();
     case "ask_the_map":
       return askTheMapInputSchema();
     case "export_instrument":
@@ -779,7 +764,6 @@ function annotationsFor(name: SmartsiteToolName) {
     return { readOnlyHint: true };
   }
   if (
-    name === "request_records" ||
     name === "export_instrument" ||
     name === "create_screen" ||
     name === "add_to_screen" ||
@@ -1616,43 +1600,6 @@ export function registerTools(server: McpServer): void {
               };
             });
           }
-          case "run_report": {
-            const { parcelNodeId } = args as { parcelNodeId: string };
-            // run_report reads the stored property record: it is the lookup, charged
-            // before this ran, so owner of record is open.
-            const canSeeOwner = canRunStudioReport(entitlement);
-            return withCortex(async (config) => {
-              const res = await cortexFetch(
-                config,
-                `/api/property-explorer/v1/research/brief`,
-                {
-                  method: "POST",
-                  userId: auth.userId,
-                  body: JSON.stringify({ parcelNodeId }),
-                },
-              );
-              const body = await res.text();
-              if (!res.ok) {
-                // No read happened, so no read stamp (reportKind /
-                // reportReadMode / async). The upstream body travels under
-                // its own keys as a declared error (H1).
-                return upstreamErrorResult(res.status, body);
-              }
-              const envelope = buildRunReportEnvelope(parcelNodeId, body, canSeeOwner);
-              return {
-                content: [
-                  { type: "text" as const, text: JSON.stringify(envelope) },
-                ],
-                isError: false,
-              };
-            });
-          }
-          // list_purchased_records / read_purchased_record have no handler
-          // here while readiness is "blocked" (P-242): the blocked branch
-          // above answers not_ready before the switch, the same as
-          // request_records/check_request and ask_the_map. Re-arming either
-          // tool means restoring a case here that calls listPurchasedRecords
-          // / readPurchasedRecord from recordsExtraction.ts.
           // P-110: re-armed. The three rulings P-109 left open are closed
           // (A-096): there is no upstream "brief" export kind, so it is
           // refused before any config load or network call, never proxied;
@@ -1684,10 +1631,10 @@ export function registerTools(server: McpServer): void {
           }
           case "export_instrument": {
             const { parcelNodeId } = args as { parcelNodeId: string };
-            // Retired names (dossier, brief) behave as xray; the schema guard
-            // already maps them, this keeps direct callers safe too.
+            // The schema guard already refuses unknown kinds (including the
+            // removed xray); this keeps direct callers safe too.
             const parsedKind = normalizeExportKind((args as { kind?: unknown }).kind);
-            // Fails closed: an unknown kind is never treated as the X-ray.
+            // Fails closed: an unknown kind is refused.
             if (parsedKind === null) return ensureDeclaredError(upstreamExportKindUnknown());
             const kind: ExportKind = parsedKind;
             const resolveDescriptor = (timeoutMs: number) =>

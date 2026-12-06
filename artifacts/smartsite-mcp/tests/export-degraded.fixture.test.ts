@@ -63,51 +63,6 @@ describe("export-degraded fixture (P-87 item 17)", () => {
     expect(parsed).toEqual(EXPORT_DEGRADED_FIXTURE.expectedPayload);
   });
 
-  // P-110: the real two-hop contract — refresh then download, snake_case
-  // upstream tool names, no poll loop (mirrors hauska-map's already-live
-  // BFF, which treats refresh as synchronous rather than an async job).
-  it("executeExportInstrument refreshes then downloads, and returns the download payload", async () => {
-    const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
-    const result = await executeExportInstrument(
-      { parcelNodeId: "48021:34137", kind: "xray" },
-      {
-        loadConfig: () => ({ baseUrl: "https://hauska-mcp.test", serviceKey: "k" }),
-        probeHealth: async () => ({ state: "ok", latency_ms: 4, detail: "HTTP 200" }),
-        callTool: async (_config, name, args) => {
-          calls.push({ name, args });
-          if (name === "refresh_parcel_dossier_export") {
-            return { data: { status: "refreshed" }, isError: false };
-          }
-          if (name === "download_parcel_dossier_export") {
-            return { data: { exportId: "exp-1", base64: "AA==" }, isError: false };
-          }
-          throw new Error(`unexpected tool: ${name}`);
-        },
-      },
-    );
-
-    expect(result.isError).toBe(false);
-    expect(JSON.parse(result.content[0]!.text)).toEqual({
-      status: "ok",
-      tool: "export_instrument",
-      kind: "xray",
-      parcelNodeId: "48021:34137",
-      download: { exportId: "exp-1", base64: "AA==" },
-    });
-    expect(calls.map((c) => c.name)).toEqual([
-      "refresh_parcel_dossier_export",
-      "download_parcel_dossier_export",
-    ]);
-    // Dossier's format is fixed and required on refresh, but hauska-map's own
-    // dossier download call omits format entirely — only site plan and
-    // terrain need it on download (see the live-bug test below).
-    expect(calls[0]!.args).toEqual({
-      parcel_node_id: "48021:34137",
-      format: "pdf-dossier",
-    });
-    expect(calls[1]!.args).toEqual({ parcel_node_id: "48021:34137" });
-  });
-
   it("executeExportInstrument maps siteplan to the site_plan upstream tool name", async () => {
     const names: string[] = [];
     await executeExportInstrument(
@@ -225,65 +180,4 @@ describe("export-degraded fixture (P-87 item 17)", () => {
     expect(result.content[0]!.text).not.toMatch(/Hauska|503|cold start|hauska-mcp.test/i);
   });
 
-  // Customer output of an X-ray never carries the retired name, internal hosts,
-  // upstream ids or fields outside the whitelist.
-  it("an X-ray success carries no dossier word, host name or unlisted field", async () => {
-    const result = await executeExportInstrument(
-      { parcelNodeId: "48021:34137", kind: "xray" },
-      {
-        loadConfig: () => ({ baseUrl: "https://hauska-mcp.test", serviceKey: "k" }),
-        probeHealth: async () => ({ state: "ok", latency_ms: 4, detail: "HTTP 200" }),
-        callTool: async (_config, name) =>
-          name.startsWith("refresh")
-            ? { data: { status: "refreshed" }, isError: false }
-            : {
-                data: {
-                  download: {
-                    exportId: "exp-9",
-                    base64: "AA==",
-                    format: "pdf-dossier",
-                    contentType: "application/pdf",
-                    filename: "dossier-48021-34137.pdf",
-                    internalUrl: "https://pdf-dossier.internal.example/x",
-                    host: "hauska-mcp.test",
-                  },
-                  notes: "built by pdf-dossier on hauska-mcp.test",
-                },
-                isError: false,
-              },
-      },
-    );
-    expect(result.isError).toBe(false);
-    const text = result.content[0]!.text;
-    expect(text).not.toMatch(/dossier|hauska|.internal.|.test/i);
-    const parsed = JSON.parse(text);
-    expect(parsed.download).toEqual({
-      exportId: "exp-9",
-      base64: "AA==",
-      format: "pdf-xray",
-      contentType: "application/pdf",
-    });
-  });
-
-  it("an X-ray upstream failure carries no dossier word, status line or host name", async () => {
-    const result = await executeExportInstrument(
-      { parcelNodeId: "48021:34137", kind: "xray" },
-      {
-        loadConfig: () => ({ baseUrl: "https://hauska-mcp.test", serviceKey: "k" }),
-        probeHealth: async () => ({ state: "ok", latency_ms: 4, detail: "HTTP 200" }),
-        callTool: async () => ({
-          data: { message: "Export service HTTP 500: pdf-dossier at hauska-mcp.test crashed" },
-          isError: true,
-        }),
-      },
-    );
-    expect(result.isError).toBe(true);
-    const text = result.content[0]!.text;
-    expect(text).not.toMatch(/dossier|hauska|HTTP d{3}|.test|crashed/i);
-    expect(JSON.parse(text)).toMatchObject({
-      status: "error",
-      kind: "xray",
-      message: "The X-ray could not be produced just now. Try again in a minute.",
-    });
-  });
 });
