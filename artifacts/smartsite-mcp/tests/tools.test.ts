@@ -478,59 +478,6 @@ describe("ask_the_map leak closed (P-91 item 10) and blocked (P-91 item 34)", ()
 
 });
 
-describe("smartsite-mcp tier gates (P-87 item 11)", () => {
-  beforeEach(() => {
-    mockAuth = { ...defaultAuth };
-    mockCortexFetch.mockReset();
-  });
-
-  // P-119 / OPS-16 A-103 full coverage matrix. The operator's final package
-  // table: X-ray (dossier) is Solo+ or a property unlock (row 1 and the
-  // Property Unlock row); site plan/terrain/feasibility are Studio/Team OR
-  // a property unlock (Studio+Team rows and the Property Unlock row, which
-  // lists all three). This corrects the connector's old, backwards dossier
-  // gate (Studio/Team-only here while the web app has only ever required
-  // Solo+ — A-068/A-074/A-099) and adds the Property Unlock door that
-  // neither this connector nor (as of this fix) the web app's site-plan/
-  // terrain/feasibility BFF routes had wired yet.
-  function authFor(
-    tier: "free" | "solo" | "studio" | "team",
-  ): SmartsiteAuthContext {
-    if (tier === "free") {
-      return {
-        userId: `user-${tier}`,
-        email: `${tier}@example.com`,
-        accessTier: "free",
-        subscriptionTier: null,
-        devRole: false,
-      };
-    }
-    return {
-      userId: `user-${tier}`,
-      email: `${tier}@example.com`,
-      accessTier: "paid",
-      subscriptionTier: tier,
-      devRole: false,
-    };
-  }
-
-  /** True once the gate has cleared: never the declared upgrade_required envelope. */
-  function expectGateCleared(result: { isError?: boolean; content?: unknown }): void {
-    const parsed = JSON.parse((result.content as { text: string }[])[0].text);
-    expect(parsed.status).not.toBe("upgrade_required");
-  }
-
-  function expectUpgradeRequired(
-    result: { isError?: boolean; content?: unknown },
-    reason: "studio_report" | "property_export",
-  ): void {
-    expect(result.isError).toBe(true);
-    const parsed = JSON.parse((result.content as { text: string }[])[0].text);
-    expect(parsed).toMatchObject({ status: "upgrade_required", reason });
-  }
-
-});
-
 const GOLD_DRAW = {
   node: "48021:34137",
   kind: "parcel",
