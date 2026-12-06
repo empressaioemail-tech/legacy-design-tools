@@ -7,16 +7,7 @@ import {
   loadCortexClientConfig,
   type CortexClientConfig,
 } from "./cortex-client.js";
-import {
-  canRunDeepReport,
-  canRunStudioReport,
-  isPropertyExportKind,
-  isStudioExportKind,
-  refuseDeepReport,
-  refusePropertyExport,
-  refuseStudioReport,
-  snapshotFromAuth,
-} from "./entitlement.js";
+import { canRunStudioReport, snapshotFromAuth } from "./entitlement.js";
 import { customerBriefReason } from "./customer-brief-reason.js";
 import {
   ANCHOR_TIMEOUT_MS,
@@ -41,13 +32,13 @@ import { executeFloodDrainageExport } from "./flood-drainage-export.js";
 import { executeMyAccount } from "./my-account.js";
 import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
-import { hasPropertyUnlock } from "./property-unlock.js";
+import { beginToolCharge, settleToolCharge } from "./credits.js";
 import {
   buildRunReportEnvelope,
   declarePlaceSearchRefusal,
   declareUpstreamNonOk,
   mapGetSmartSiteNonOk,
-  mapScreensGateNonOk,
+  mapScreensCreditsNonOk,
   missClassDisplayText,
   normalizeGetSmartSiteResponseText,
   outOfCoverageAgentGuidance,
@@ -79,7 +70,7 @@ import {
 import type { McpRenderHostKey } from "./mcp-host-key.js";
 import { hostKeyFromSession } from "./host-ui-capability.js";
 import { applyHostTierToResult, ensureStructuredContent } from "./host-tier-result.js";
-import { applyPlanRefusalWording } from "./plan-refusal.js";
+import { applyCreditRefusalWording } from "./plan-refusal.js";
 import {
   recordMapRenderNoMap,
   recordMapRenderSent,
@@ -374,15 +365,6 @@ function upstreamExportKindUnknown(): ToolResult {
         }),
       },
     ],
-    isError: true,
-  };
-}
-
-function upgradeRequiredResult(
-  refusal: ReturnType<typeof refuseDeepReport>,
-): ToolResult {
-  return {
-    content: [{ type: "text", text: JSON.stringify(refusal) }],
     isError: true,
   };
 }
@@ -884,10 +866,7 @@ function attachStandingVocabBlock(
     const auth = requireAuthContext();
     const hostSession = hostSessionFromAuth(auth);
     const { skipStandingVocab, ...handled } = await handler(args);
-    const result = applyPlanRefusalWording(handled, {
-      email: auth.email,
-      entitlement: snapshotFromAuth(auth),
-    });
+    const result = applyCreditRefusalWording(handled);
     let shaped = result;
     // The vocabulary block explains result tokens; an error result has none (fix register B4).
     if (!skipStandingVocab && !result.isError) {
@@ -1135,8 +1114,19 @@ export function registerTools(server: McpServer): void {
       },
       attachStandingVocabBlock(tool.name, async (args: Record<string, unknown>) => {
         const auth = requireAuthContext();
-        const entitlement = snapshotFromAuth(auth);
+        // Credits: charge the priced action BEFORE it runs (one ledger, one
+        // catalog with the web). A refusal is the out-of-credit / add-a-card
+        // message and nothing runs; a call that fails is given back below.
+        const charged = await beginToolCharge({
+          userId: auth.userId,
+          devRole: auth.devRole === true,
+          tool: tool.name,
+          args,
+        });
+        if (!charged.ok) return charged.result;
+        const entitlement = snapshotFromAuth(auth, charged.charge.lookupPaid);
 
+        const run = async (): Promise<ToolResult | undefined> => {
         switch (tool.name) {
           case "find_nearest_parcels": {
             const { parcelNodeId, query, cap } = args as {
@@ -1498,18 +1488,10 @@ export function registerTools(server: McpServer): void {
               !Array.isArray(parcelNodeId) && effectiveDepth === "node";
             const readsAnchorBatch =
               Array.isArray(parcelNodeId) && effectiveDepth === "node";
-            // P-220: ownerFact travels on this same brief response and this
-            // tool's own description promises it never does. A single-id
-            // node read can carry a real per-parcel property-unlock, exactly
-            // like the server-side co-gate does; a batch read stays
-            // account-wide only (see normalizeGetSmartSiteResponseText's own
-            // comment for why) rather than running an unlock lookup per id.
-            const canSeeOwnerAccountWide = canRunStudioReport(entitlement);
-            const canSeeOwner =
-              readsAnchor && !canSeeOwnerAccountWide
-                ? canSeeOwnerAccountWide ||
-                  (await hasPropertyUnlock(auth.userId, parcelNodeId as string))
-                : canSeeOwnerAccountWide;
+            // Owner of record is part of the paid lookup: the lookup for every id
+            // in this read was charged (or already paid) before this ran, so the
+            // owner fields are open exactly when the lookup is paid.
+            const canSeeOwner = canRunStudioReport(entitlement);
             return withCortex(async (config) => {
               const briefPromise = cortexFetch(
                 config,
@@ -1636,21 +1618,9 @@ export function registerTools(server: McpServer): void {
           }
           case "run_report": {
             const { parcelNodeId } = args as { parcelNodeId: string };
-            // The X-ray summary is the X-ray's text read, so it is gated like the
-            // X-ray PDF: Solo or above, or a 30-day unlock on this property.
-            if (!canRunDeepReport(entitlement)) {
-              const unlocked = await hasPropertyUnlock(auth.userId, parcelNodeId);
-              if (!unlocked) {
-                return upgradeRequiredResult(refusePropertyExport(entitlement, "The X-ray summary"));
-              }
-            }
-            // P-220: same co-gate as get_smart_site's single-node read --
-            // account-wide Studio|Team, or a property unlock on this exact
-            // parcel. run_report is always single-parcel, so the real
-            // per-parcel check always applies here, no batch narrowness.
-            const canSeeOwner =
-              canRunStudioReport(entitlement) ||
-              (await hasPropertyUnlock(auth.userId, parcelNodeId));
+            // run_report reads the stored property record: it is the lookup, charged
+            // before this ran, so owner of record is open.
+            const canSeeOwner = canRunStudioReport(entitlement);
             return withCortex(async (config) => {
               const res = await cortexFetch(
                 config,
@@ -1720,57 +1690,33 @@ export function registerTools(server: McpServer): void {
             // Fails closed: an unknown kind is never treated as the X-ray.
             if (parsedKind === null) return ensureDeclaredError(upstreamExportKindUnknown());
             const kind: ExportKind = parsedKind;
-            const feature = EXPORT_FEATURE_NAMES[kind];
             const resolveDescriptor = (timeoutMs: number) =>
               resolveExportDescriptor(parcelNodeId, auth.userId, timeoutMs);
+            // The report's price was charged before this ran (credits.ts); a failed
+            // run is given back by the wrapper. The X-ray is retired: it has no price
+            // and is not available as a file.
             if (kind === "feasibility") {
-              // Studio/Team OR a property unlock; no hauska-mcp-server tool
-              // exists to proxy, so this calls the engine directly (see
-              // feasibility-export.ts).
-              if (!canRunStudioReport(entitlement)) {
-                const unlocked = await hasPropertyUnlock(auth.userId, parcelNodeId);
-                if (!unlocked) {
-                  return upgradeRequiredResult(refuseStudioReport(entitlement, feature));
-                }
-              }
-              // Reached only after the plan check above passed, so the engine
-              // is told "public-paid" explicitly (never defaulted): a future
-              // call site that skips the check sends "public-free" and the
-              // engine's own tier check refuses it.
               return ensureDeclaredError(
                 await executeFeasibilityExport({
                   parcelNodeId,
                   callerTier: "public-paid",
+                  lookupPaidParcel: charged.charge.paidParcels.includes(parcelNodeId) || auth.devRole ? parcelNodeId : undefined,
                   entitlement,
                   resolveDescriptor,
                 }),
               );
             }
-            if (isPropertyExportKind(kind)) {
-              // X-ray and Flood and Drainage: Solo+ OR a property unlock,
-              // matching the web app (resolveDossierExportAuth,
-              // resolveFloodDrainageAuth).
-              if (!canRunDeepReport(entitlement)) {
-                const unlocked = await hasPropertyUnlock(auth.userId, parcelNodeId);
-                if (!unlocked) {
-                  return upgradeRequiredResult(refusePropertyExport(entitlement, feature));
-                }
-              }
-              if (kind === "flood") {
-                return ensureDeclaredError(
-                  await executeFloodDrainageExport({ parcelNodeId, callerTier: "public-paid", resolveDescriptor }),
-                );
-              }
-            } else if (isStudioExportKind(kind)) {
-              // siteplan, terrain: Studio/Team OR a property unlock.
-              if (!canRunStudioReport(entitlement)) {
-                const unlocked = await hasPropertyUnlock(auth.userId, parcelNodeId);
-                if (!unlocked) {
-                  return upgradeRequiredResult(refuseStudioReport(entitlement, feature));
-                }
-              }
+            if (kind === "flood") {
+              return ensureDeclaredError(
+                await executeFloodDrainageExport({
+                  parcelNodeId,
+                  callerTier: "public-paid",
+                  lookupPaidParcel: charged.charge.paidParcels.includes(parcelNodeId) || auth.devRole ? parcelNodeId : undefined,
+                  resolveDescriptor,
+                }),
+              );
             }
-            if (kind === "xray" || kind === "siteplan" || kind === "terrain") {
+            if (kind === "siteplan" || kind === "terrain") {
               return ensureDeclaredError(
                 await executeExportInstrument({ parcelNodeId, kind }),
               );
@@ -1800,8 +1746,8 @@ export function registerTools(server: McpServer): void {
                 // shaped as its own refusal reshapes into the same declared
                 // upgrade_required envelope export_instrument's local gate
                 // returns; anything else stays the generic upstream error.
-                const upgrade = mapScreensGateNonOk(res.status, text);
-                if (upgrade) return upgradeRequiredResult(upgrade);
+                const refusal = mapScreensCreditsNonOk(res.status, text);
+                if (refusal) return refusal;
                 return upstreamErrorResult(res.status, text);
               }
               return enrichAppToolJsonText("create_screen", text, hostKeyFromAuth());
@@ -1826,8 +1772,8 @@ export function registerTools(server: McpServer): void {
               const text = await res.text();
               if (!res.ok) {
                 // Same reshape as create_screen; see the comment there.
-                const upgrade = mapScreensGateNonOk(res.status, text);
-                if (upgrade) return upgradeRequiredResult(upgrade);
+                const refusal = mapScreensCreditsNonOk(res.status, text);
+                if (refusal) return refusal;
                 return upstreamErrorResult(res.status, text);
               }
               return {
@@ -1906,6 +1852,17 @@ export function registerTools(server: McpServer): void {
           // here that builds the chat subject from the bake and keeps
           // sanitizeAskTheMapErrorBody on the cortex error path.
         }
+        return undefined;
+        };
+        let result: ToolResult | undefined;
+        try {
+          result = await run();
+        } catch (err) {
+          await settleToolCharge({ userId: auth.userId, charge: charged.charge, result: undefined });
+          throw err;
+        }
+        await settleToolCharge({ userId: auth.userId, charge: charged.charge, result });
+        return result as ToolResult;
       }),
     );
   }
