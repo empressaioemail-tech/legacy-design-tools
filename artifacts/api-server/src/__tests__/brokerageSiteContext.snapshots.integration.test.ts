@@ -192,7 +192,12 @@ describe.skipIf(!hasDb)("fetchBrokerageSiteContext snapshots (integration)", () 
 
     const first = await fetchBrokerageSiteContext(input);
     expect(runAdaptersMock).toHaveBeenCalledOnce();
+    // Licensed Data Gate containment: cotality:* is off the free tier, so
+    // its mocked outcome is dropped and never archived; reuse is proven on FEMA.
     expect(first.layers.some((l) => l.layerKind === "cotality-parcel")).toBe(
+      false,
+    );
+    expect(first.layers.some((l) => l.layerKind === "fema-nfhl-flood-zone")).toBe(
       true,
     );
 
@@ -200,7 +205,8 @@ describe.skipIf(!hasDb)("fetchBrokerageSiteContext snapshots (integration)", () 
 
     const second = await fetchBrokerageSiteContext(input);
     expect(runAdaptersMock).not.toHaveBeenCalled();
-    expect(second.layers.find((l) => l.layerKind === "cotality-parcel")?.fromArchive).toBe(
+    expect(second.layers.some((l) => l.layerKind === "cotality-parcel")).toBe(false);
+    expect(second.layers.find((l) => l.layerKind === "fema-nfhl-flood-zone")?.fromArchive).toBe(
       true,
     );
   });

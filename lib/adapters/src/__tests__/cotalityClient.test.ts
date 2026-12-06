@@ -38,6 +38,7 @@ describe("parseCotalityCatalogAddress", () => {
 
 describe("resolveCotalityClip catalog geocode", () => {
   beforeEach(() => {
+    process.env.COTALITY_LICENSED_ENABLED = "1";
     process.env.COTALITY_PROPERTY_KEY = "prop-key";
     process.env.COTALITY_PROPERTY_SECRET = "prop-secret";
     __resetCotalityTokenCacheForTests();
@@ -45,6 +46,7 @@ describe("resolveCotalityClip catalog geocode", () => {
   });
 
   afterEach(() => {
+    delete process.env.COTALITY_LICENSED_ENABLED;
     delete process.env.COTALITY_PROPERTY_KEY;
     delete process.env.COTALITY_PROPERTY_SECRET;
     vi.restoreAllMocks();

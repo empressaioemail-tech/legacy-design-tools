@@ -27,6 +27,8 @@ import {
   AdapterRunError,
 } from "./types";
 import {
+  FEDERAL_TIER_CACHE_PREDICATE,
+  isUncacheableAdapterKey,
   toCacheKey,
   type AdapterCachePredicate,
   type AdapterResultCache,
@@ -112,7 +114,9 @@ async function runOne(
   // can `put` the fresh result back, but skip the `get` entirely so
   // the live upstream is consulted regardless of TTL.
   const cacheKey =
-    cache && (cachePredicate ?? defaultCachePredicate)(adapter)
+    cache &&
+    !isUncacheableAdapterKey(adapter.adapterKey) &&
+    (cachePredicate ?? defaultCachePredicate)(adapter)
       ? toCacheKey(
           adapter.adapterKey,
           context.parcel.latitude,
@@ -215,8 +219,8 @@ async function runOne(
   }
 }
 
-const defaultCachePredicate: AdapterCachePredicate = (a) =>
-  a.tier === "federal";
+const defaultCachePredicate: AdapterCachePredicate =
+  FEDERAL_TIER_CACHE_PREDICATE;
 
 /**
  * Call the adapter's optional freshness hook (Task #227) without

@@ -104,5 +104,10 @@ export type AdapterCachePredicate = (adapter: {
   readonly adapterKey: string;
 }) => boolean;
 
+/** Licensed-provider adapters are never cached, whatever their tier. */
+export function isUncacheableAdapterKey(adapterKey: string): boolean {
+  return adapterKey.startsWith("cotality:");
+}
+
 export const FEDERAL_TIER_CACHE_PREDICATE: AdapterCachePredicate = (a) =>
-  a.tier === "federal";
+  a.tier === "federal" && !isUncacheableAdapterKey(a.adapterKey);
