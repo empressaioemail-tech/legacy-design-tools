@@ -369,7 +369,10 @@ export async function sweepReportRuns(opts: SweepReportRunsOptions = {}): Promis
     }
   }
 
-  if (out.ready + out.failed + out.abandoned + out.pushed > 0) {
+  if (out.readErrors > 0) {
+    // A dead read path (bad token, bad URL, engine down) must never be silent.
+    log?.warn({ ...out }, "report runs sweep: engine read errors");
+  } else if (out.ready + out.failed + out.abandoned + out.pushed > 0) {
     log?.info({ ...out }, "report runs sweep: tick");
   }
   return out;
@@ -402,12 +405,14 @@ export function startReportRunsSweep(logger: SweepLogger): void {
   const tickMs = raw === undefined ? DEFAULT_REPORT_RUNS_TICK_MS : Number(raw);
   if (!Number.isFinite(tickMs) || tickMs <= 0) return;
   const bootRaw = Number(process.env["REPORT_RUNS_SWEEP_BOOT_DELAY_MS"] ?? 30_000);
+  const bootDelayMs = Math.max(0, Number.isFinite(bootRaw) ? bootRaw : 30_000);
+  logger.info({ tickMs, bootDelayMs }, "report runs sweep: starting");
   bootTimer = setTimeout(() => {
     bootTimer = null;
     void runReportRunsSweepTick(logger);
     timer = setInterval(() => void runReportRunsSweepTick(logger), tickMs);
     timer.unref();
-  }, Math.max(0, Number.isFinite(bootRaw) ? bootRaw : 30_000));
+  }, bootDelayMs);
   bootTimer.unref();
 }
 
