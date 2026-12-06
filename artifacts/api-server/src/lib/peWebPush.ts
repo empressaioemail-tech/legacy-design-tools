@@ -81,7 +81,104 @@ function statusOf(err: unknown): number | null {
   return typeof s === "number" ? s : null;
 }
 
-/** Send one summary push per user to every subscription that user holds. */
+export type PushToggle = "notify_reports" | "notify_watching";
+
+export type PushMessage = {
+  title: string;
+  body: string;
+  tag: string;
+  data: Record<string, unknown>;
+};
+
+export type SendToUserOptions = {
+  log?: Log;
+  /** Which per-device toggle gates this message; a device with it off is skipped. */
+  toggle: PushToggle;
+  /** Seconds the push service may hold the message for an offline device. */
+  ttlSeconds?: number;
+  urgency?: "very-low" | "low" | "normal" | "high";
+};
+
+export type SendToUserResult = {
+  configured: boolean;
+  /** Devices the owner has (before the toggle). */
+  devices: number;
+  sent: number;
+  dropped: number;
+  failed: number;
+  /** Devices skipped because the owner turned this kind off there. */
+  skippedByToggle: number;
+};
+
+/**
+ * The one send path: one message to every device THIS user holds (never
+ * another user's), skipping devices whose toggle for this kind is off. A 404
+ * or 410 from the push service deletes that subscription; any other failure
+ * counts up `failures`; a success stamps `last_ok_at` and resets it. The
+ * endpoint and keys are never logged.
+ */
+export async function sendPushToUser(
+  userId: string,
+  message: PushMessage,
+  opts: SendToUserOptions,
+): Promise<SendToUserResult> {
+  const log = opts.log ?? logger;
+  const config = webPushConfig();
+  const out: SendToUserResult = {
+    configured: Boolean(config),
+    devices: 0,
+    sent: 0,
+    dropped: 0,
+    failed: 0,
+    skippedByToggle: 0,
+  };
+  if (!config) return out;
+  const subs = await db.execute<{
+    id: string;
+    endpoint: string;
+    keys: { p256dh?: string; auth?: string };
+    notify_reports: boolean;
+    notify_watching: boolean;
+  }>(sql`
+    SELECT id::text AS id, endpoint, keys, notify_reports, notify_watching
+      FROM pe_push_subscriptions WHERE owner_user_id = ${userId}`);
+  out.devices = subs.rows.length;
+  const payload = JSON.stringify(message);
+  for (const sub of subs.rows) {
+    if (sub[opts.toggle] === false) {
+      out.skippedByToggle += 1;
+      continue;
+    }
+    try {
+      await webpush.sendNotification(
+        { endpoint: sub.endpoint, keys: { p256dh: sub.keys?.p256dh ?? "", auth: sub.keys?.auth ?? "" } },
+        payload,
+        {
+          vapidDetails: { subject: config.subject, publicKey: config.publicKey, privateKey: config.privateKey },
+          TTL: opts.ttlSeconds ?? 24 * 60 * 60,
+          ...(opts.urgency ? { urgency: opts.urgency } : {}),
+        },
+      );
+      out.sent += 1;
+      await db.execute(sql`
+        UPDATE pe_push_subscriptions SET last_ok_at = now(), failures = 0 WHERE id = ${sub.id}::uuid`);
+    } catch (err) {
+      const status = statusOf(err);
+      if (status === 404 || status === 410) {
+        out.dropped += 1;
+        await db.execute(sql`DELETE FROM pe_push_subscriptions WHERE id = ${sub.id}::uuid`);
+      } else {
+        out.failed += 1;
+        await db.execute(sql`
+          UPDATE pe_push_subscriptions SET failures = failures + 1 WHERE id = ${sub.id}::uuid`);
+        log.warn({ status, subscriptionId: sub.id }, "push: send failed");
+      }
+    }
+  }
+  return out;
+}
+
+/** Send one summary push per user to every subscription that user holds (and has Watching on). */
 export async function sendWatchPushes(
   changes: WatchPushChange[],
   opts: { log?: Log } = {},
@@ -99,40 +196,11 @@ export async function sendWatchPushes(
   }
 
   for (const [userId, list] of byUser) {
-    const subs = await db.execute<{ id: string; endpoint: string; keys: { p256dh?: string; auth?: string } }>(sql`
-      SELECT id::text AS id, endpoint, keys FROM pe_push_subscriptions WHERE owner_user_id = ${userId}`);
-    if (subs.rows.length === 0) continue;
-    const payload = JSON.stringify(watchPushPayload(list));
-    let anyOk = false;
-    for (const sub of subs.rows) {
-      try {
-        await webpush.sendNotification(
-          { endpoint: sub.endpoint, keys: { p256dh: sub.keys?.p256dh ?? "", auth: sub.keys?.auth ?? "" } },
-          payload,
-          {
-            vapidDetails: { subject: config.subject, publicKey: config.publicKey, privateKey: config.privateKey },
-            TTL: 24 * 60 * 60,
-          },
-        );
-        out.sent += 1;
-        anyOk = true;
-        await db.execute(sql`
-          UPDATE pe_push_subscriptions SET last_ok_at = now(), failures = 0 WHERE id = ${sub.id}::uuid`);
-      } catch (err) {
-        const status = statusOf(err);
-        if (status === 404 || status === 410) {
-          out.dropped += 1;
-          await db.execute(sql`DELETE FROM pe_push_subscriptions WHERE id = ${sub.id}::uuid`);
-        } else {
-          out.failed += 1;
-          await db.execute(sql`
-            UPDATE pe_push_subscriptions SET failures = failures + 1 WHERE id = ${sub.id}::uuid`);
-          // Never log the endpoint (a bearer-like capability URL) or keys.
-          log.warn({ status, subscriptionId: sub.id }, "watching: push send failed");
-        }
-      }
-    }
-    if (anyOk) out.usersNotified += 1;
+    const r = await sendPushToUser(userId, watchPushPayload(list), { log, toggle: "notify_watching" });
+    out.sent += r.sent;
+    out.dropped += r.dropped;
+    out.failed += r.failed;
+    if (r.sent > 0) out.usersNotified += 1;
   }
   return out;
 }
