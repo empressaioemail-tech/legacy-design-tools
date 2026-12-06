@@ -5,16 +5,15 @@ import { renderLlmsTxt } from "../src/health.js";
 import { SMARTSITE_INSTRUCTIONS } from "../src/voice.js";
 
 describe("smartsite-mcp constants", () => {
-  it("lists exactly eighteen tools, and the listed ones are exactly these thirteen", () => {
-    expect(SMARTSITE_MCP_TOOLS).toHaveLength(18);
-    expect(new Set(SMARTSITE_MCP_TOOLS.map((t) => t.name)).size).toBe(18);
+  it("lists exactly thirteen tools, and the listed ones are exactly these twelve", () => {
+    expect(SMARTSITE_MCP_TOOLS).toHaveLength(13);
+    expect(new Set(SMARTSITE_MCP_TOOLS.map((t) => t.name)).size).toBe(13);
     expect(LISTED_TOOLS.map((t) => t.name)).toEqual([
       "find_parcel",
       "find_parcels",
       "find_nearest_parcels",
       "get_smart_site",
       "list_my_properties",
-      "run_report",
       "my_account",
       "export_instrument",
       "create_screen",
@@ -61,51 +60,28 @@ describe("smartsite-mcp constants", () => {
     expect(SERVER_NAME).toBe("Smart Site");
   });
 
-  it("marks both records pairs and ask_the_map blocked, each with a reason", () => {
+  it("marks ask_the_map blocked, with a reason", () => {
     const blocked = SMARTSITE_MCP_TOOLS.filter((t) => t.readiness === "blocked");
-    expect(blocked.map((t) => t.name).sort()).toEqual([
-      "ask_the_map",
-      "check_request",
-      "list_purchased_records",
-      "read_purchased_record",
-      "request_records",
-    ]);
-    for (const tool of blocked) {
-      expect(
-        (tool as { blockedReason?: string }).blockedReason,
-        `${tool.name} blockedReason`,
-      ).toMatch(/^P-\d+( item \d+)?/);
-    }
+    expect(blocked.map((t) => t.name)).toEqual(["ask_the_map"]);
     const askTheMap = SMARTSITE_MCP_TOOLS.find((t) => t.name === "ask_the_map");
-    expect((askTheMap as { blockedReason?: string }).blockedReason).toContain(
-      "P-91 item 34",
-    );
-    // P-242 (this row): list_purchased_records / read_purchased_record are a
-    // DIFFERENT, more recent governing decision than request_records /
-    // check_request's P-85 item 4 — a future reader must trace to the right
-    // one, so the two pairs carry distinct blockedReason values.
-    for (const name of ["list_purchased_records", "read_purchased_record"] as const) {
-      const tool = SMARTSITE_MCP_TOOLS.find((t) => t.name === name);
-      expect((tool as { blockedReason?: string }).blockedReason).toBe("P-242");
-    }
+    expect((askTheMap as { blockedReason?: string }).blockedReason).toContain("P-91 item 34");
   });
 
-  // export_instrument lists X-ray, Flood and Drainage, Terrain, Feasibility and
-  // Site plan. The retired names "dossier" and "brief" are accepted by the
-  // handler but never appear in the catalog (Words C6; tools.test.ts).
-  it("export_instrument is live, lists the five kinds by their customer names, and never names the retired kinds", () => {
+  // export_instrument lists Flood and Drainage, Terrain, Feasibility and Site
+  // plan. The removed X-ray and the retired names never appear in the catalog.
+  it("export_instrument is live, lists the four kinds by their customer names, and never names the retired kinds", () => {
     const exportInstrument = SMARTSITE_MCP_TOOLS.find(
       (t) => t.name === "export_instrument",
     );
     expect(exportInstrument?.readiness).toBe("live");
     expect((exportInstrument as { blockedReason?: string }).blockedReason).toBeUndefined();
-    for (const kind of ["xray", "flood", "terrain", "feasibility", "siteplan"]) {
+    for (const kind of ["flood", "terrain", "feasibility", "siteplan"]) {
       expect(exportInstrument?.description).toContain(kind);
     }
-    for (const name of ["X-ray", "Flood and Drainage", "Terrain", "Feasibility", "Site plan"]) {
+    for (const name of ["Flood and Drainage", "Terrain", "Feasibility", "Site plan"]) {
       expect(exportInstrument?.description).toContain(name);
     }
-    expect(exportInstrument?.description).not.toMatch(/dossier|brief|kind_not_available/i);
+    expect(exportInstrument?.description).not.toMatch(/dossier|brief|kind_not_available|x-ray|xray/i);
     expect(exportInstrument?.description).toContain("in_progress");
     expect(exportInstrument?.description).not.toMatch(/\/tools\/export_instrument/);
   });

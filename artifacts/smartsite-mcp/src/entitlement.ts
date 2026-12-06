@@ -57,7 +57,7 @@ export function isStudioExportKind(
  * `dossier` is normalised to `xray` at the tool boundary
  * (export-instrument.ts normalizeExportKind).
  */
-export const PROPERTY_EXPORT_KINDS = ["xray", "flood"] as const;
+export const PROPERTY_EXPORT_KINDS = ["flood"] as const;
 export type PropertyExportKind = (typeof PROPERTY_EXPORT_KINDS)[number];
 
 export function isPropertyExportKind(

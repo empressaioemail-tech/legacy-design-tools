@@ -120,8 +120,8 @@ describe("four-tier entitlement matrix (workbench parity)", () => {
     expect(isStudioExportKind("brief")).toBe(false);
   });
 
-  it("property export kinds (paid tier or property unlock, never Studio-only) are xray and flood", () => {
-    expect(isPropertyExportKind("xray")).toBe(true);
+  it("property export kinds (paid tier or property unlock, never Studio-only) is flood only", () => {
+    expect(isPropertyExportKind("xray")).toBe(false);
     expect(isPropertyExportKind("flood")).toBe(true);
     // The retired name is normalised before the gate (export-instrument.ts), so it is not a gate key.
     expect(isPropertyExportKind("dossier")).toBe(false);

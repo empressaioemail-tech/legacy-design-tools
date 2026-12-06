@@ -26,6 +26,6 @@ Picking tools
 - Several addresses the user wants to keep: create_screen (Studio and Team plans).
 - Watched properties: list_my_properties. Saved lists: list_screens.
 - Account and plan: my_account.
-- PDFs (X-ray, Flood and Drainage, Terrain, Feasibility, Site plan): export_instrument, only when the user asks for a file. Flood and Drainage and Feasibility take about a minute; if the result says the file is being prepared, ask again a minute later.
+- PDFs (Flood and Drainage, Terrain, Feasibility, Site plan): export_instrument, only when the user asks for a file. Flood and Drainage and Feasibility take about a minute; if the result says the file is being prepared, ask again a minute later.
 
 Coverage: Texas counties on record; outside that, say Smart Site does not cover the place yet.`;

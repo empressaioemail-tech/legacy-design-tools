@@ -48,46 +48,6 @@ export const SMARTSITE_MCP_TOOLS = [
     readiness: "live" as const,
   },
   {
-    name: "run_report",
-    title: "X-ray summary",
-    description:
-      "Use only when the user asks for the X-ray summary of a property already looked up (the text read, not the PDF). " +
-      "Read the X-ray summary for a property from its stored record. Returns right away; nothing is prepared in the background. For the X-ray as a file, use export_instrument with kind xray.",
-    readiness: "live" as const,
-  },
-  {
-    name: "request_records",
-    title: "Request records",
-    description:
-      "Start a public-records request for a parcel. Not available until Records Request is live on production.",
-    readiness: "blocked" as const,
-    blockedReason: "P-85 item 4",
-  },
-  {
-    name: "check_request",
-    title: "Check a request",
-    description:
-      "Poll an async report or records job for queued, running, complete, failed, or needs-human.",
-    readiness: "blocked" as const,
-    blockedReason: "P-85 item 4",
-  },
-  {
-    name: "list_purchased_records",
-    title: "List purchased records",
-    description:
-      "List purchased-courthouse-document jobs for one parcel (parcelNodeId), each with its documents' vision-read state (pending, complete, failed, skipped) and classification state (pending, written, declined, skipped). Never returns full document text — call read_purchased_record with the artifactId from a listed document for that. Requires Studio or above; otherwise the answer is a plan notice (reason upgrade_required). An empty jobs array is a genuine result: no records purchase has been made for this parcel by this account, not an error. Not available until Records Request is live on production.",
-    readiness: "blocked" as const,
-    blockedReason: "P-242",
-  },
-  {
-    name: "read_purchased_record",
-    title: "Read a purchased record",
-    description:
-      "Read one purchased document in full: extracted vision-read text (when the read completed) and classification detail, by parcelNodeId and artifactId (from list_purchased_records). Requires Studio or above; otherwise the answer is a plan notice (reason upgrade_required). An artifactId that does not exist, or that belongs to a different parcel or a different account, comes back as the same artifact_not_found answer — existence is never confirmed or denied across an ownership mismatch. Not available until Records Request is live on production.",
-    readiness: "blocked" as const,
-    blockedReason: "P-242",
-  },
-  {
     name: "my_account",
     title: "My account and plan",
     description:
@@ -99,8 +59,8 @@ export const SMARTSITE_MCP_TOOLS = [
     name: "export_instrument",
     title: "Download a PDF",
     description:
-      "Use only when the user asks for a file: the X-ray, Flood and Drainage, Terrain, Feasibility or Site plan PDF. " +
-      "Export one property's report as a file. kind is one of xray (X-ray), flood (Flood and Drainage), terrain (Terrain), feasibility (Feasibility) or siteplan (Site plan). X-ray and Flood and Drainage need Solo or above, or a 30-day unlock on the property. Terrain, Feasibility and Site plan need Studio or Team, or a 30-day unlock on the property. A plan notice names the signed-in account and plan, what is needed, and the link. Flood and Drainage and Feasibility take about a minute to prepare: if the file is still being prepared when the call returns, the result has status in_progress and says it is being prepared; call again with the same parcelNodeId a minute later and the finished file is returned (asking again does not start it over).",
+      "Use only when the user asks for a file: the Flood and Drainage, Terrain, Feasibility or Site plan PDF. " +
+      "Export one property's report as a file. kind is one of flood (Flood and Drainage), terrain (Terrain), feasibility (Feasibility) or siteplan (Site plan). Flood and Drainage needs Solo or above, or a 30-day unlock on the property. Terrain, Feasibility and Site plan need Studio or Team, or a 30-day unlock on the property. A plan notice names the signed-in account and plan, what is needed, and the link. Flood and Drainage and Feasibility take about a minute to prepare: if the file is still being prepared when the call returns, the result has status in_progress and says it is being prepared; call again with the same parcelNodeId a minute later and the finished file is returned (asking again does not start it over).",
     readiness: "live" as const,
   },
   {

@@ -11,10 +11,9 @@ import {
 
 /**
  * The kinds export_instrument lists to a customer, in the word list's names
- * (Words C3): X-ray, Flood and Drainage, Terrain, Feasibility, Site plan.
+ * (Words C3): Flood and Drainage, Terrain, Feasibility, Site plan.
  */
 export const LISTED_EXPORT_KINDS = [
-  "xray",
   "flood",
   "terrain",
   "feasibility",
@@ -22,31 +21,20 @@ export const LISTED_EXPORT_KINDS = [
 ] as const;
 export type ExportKind = (typeof LISTED_EXPORT_KINDS)[number];
 
-/**
- * Retired names that are accepted forever but never listed in a schema, a
- * description or a card (Words C6). "dossier" is the X-ray's old name and
- * old chats and saved prompts still send it; it behaves exactly like "xray".
- * Nothing else is an alias: any other unknown kind is refused.
- */
-const HIDDEN_KIND_ALIASES: Record<string, ExportKind> = {
-  dossier: "xray",
-};
-
 /** Maps any accepted spelling of a kind to the one it behaves as. Null when unknown. */
 export function normalizeExportKind(raw: unknown): ExportKind | null {
   if (typeof raw !== "string") return null;
   if ((LISTED_EXPORT_KINDS as readonly string[]).includes(raw)) return raw as ExportKind;
-  return HIDDEN_KIND_ALIASES[raw] ?? null;
+  return null;
 }
 
 /** Kinds served by the hauska-mcp-server two-hop contract (the rest call the engine directly). */
-export type UpstreamExportKind = Extract<ExportKind, "siteplan" | "terrain" | "xray">;
+export type UpstreamExportKind = Extract<ExportKind, "siteplan" | "terrain">;
 
 /** Maps a connector `kind` to the upstream tool-name segment (snake_case). */
 const UPSTREAM_EXPORT_KIND_SEGMENT: Record<UpstreamExportKind, string> = {
   siteplan: "site_plan",
   terrain: "terrain",
-  xray: "dossier",
 };
 
 /**
@@ -75,7 +63,6 @@ const UPSTREAM_EXPORT_FORMAT: Record<
 > = {
   siteplan: { value: "pdf-site-plan", includeOnDownload: true },
   terrain: { value: "glb", includeOnDownload: true },
-  xray: { value: "pdf-dossier", includeOnDownload: false },
 };
 
 export type ExportInstrumentArgs = {
@@ -209,7 +196,6 @@ export async function executeExportInstrument(
 }
 
 const KIND_NAMES: Record<ExportKind, string> = {
-  xray: "X-ray",
   flood: "Flood and Drainage study",
   terrain: "Terrain export",
   feasibility: "Feasibility study",
