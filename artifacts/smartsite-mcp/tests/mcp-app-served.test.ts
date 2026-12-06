@@ -30,7 +30,7 @@ const COPY = {
   absentPrefix: "Not on file in",
   unbaked: (id: string) => `No baked snapshot yet for ${id}`,
   unbakedPrefix: "No baked snapshot yet for",
-  refused: "Upgrade to open this parcel",
+  refused: "Open the lookup to see this parcel",
   unreadable: "Result not readable",
   empty: "No parcels on this screen yet",
   loading: "Smart Site",
@@ -383,7 +383,7 @@ const BOARD = {
 };
 const MISS_ABSENT = { parcels: [], notFound: ["48021:900099"], reason: "parcel_not_found", parcelExists: false };
 const MISS_UNBAKED = { parcels: [], notFound: ["48021:900099"], reason: "baked_snapshot_not_found", parcelExists: true };
-const REFUSED = { parcels: [], notFound: [], refused: [{ parcelNodeId: "48021:34137", reason: "upgrade_required" }] };
+const REFUSED = { parcels: [], notFound: [], refused: [{ parcelNodeId: "48021:34137", reason: "credit_required" }] };
 const BATCH = {
   parcels: [
     {
@@ -885,7 +885,7 @@ describe("served iframe script", () => {
     expect(g.text()).not.toContain(COPY.unbakedPrefix);
   });
 
-  it("refused: Upgrade to open this parcel plus the node id, no Open control", () => {
+  it("refused: Open the lookup to see this parcel plus the node id, no Open control", () => {
     const f = fresh();
     f.init();
     f.toolResult(REFUSED);
@@ -1950,7 +1950,7 @@ const DECLARED_S8 = {
   cortex: { status: "degraded", reason: "cortex_not_configured", message: "Smart Site MCP cannot reach the workbench backend." },
   exportDown: { status: "degraded", tool: "export_instrument", reason: "export_unavailable", dependency: "export-service", message: "PDF export is temporarily unavailable. Everything else still works. Try again in a minute.", exportService: { state: "down" } },
   notReady: { status: "not_ready", tool: "export_instrument", reason: "P-87 export honesty", message: "export_instrument is not available on Smart Site MCP yet." },
-  upgrade: { status: "upgrade_required", reason: "deep_report", tier: "free", subscriptionTier: null, message: "Deep report needs Solo or above." },
+  upgrade: { status: "credit_required", reason: "deep_report", tier: "free", subscriptionTier: null, message: "Deep report needs Solo or above." },
 };
 const PARITY_S8: Record<string, unknown> = {
   screenS8: SCREEN_S8,
@@ -3336,10 +3336,10 @@ function railRow(id: string, label: string) {
 
 describe("card-side findings (MCP UI library review)", () => {
   /* 1 */
-  it("1 upgrade link: plansUrl travels through every upgrade_required card as a real https link in a new tab", () => {
+  it("1 upgrade link: plansUrl travels through every credit_required card as a real https link in a new tab", () => {
     const declared = fresh();
     declared.init();
-    declared.toolResult({ status: "upgrade_required", reason: "studio_screens", tier: "free", message: "Studio is required.", plansUrl: PLANS });
+    declared.toolResult({ status: "credit_required", reason: "studio_screens", tier: "free", message: "Studio is required.", plansUrl: PLANS });
     const html = declared.root.innerHTML;
     expect(html).toContain(`href="${PLANS}"`);
     expect(html).toContain('target="_blank"');
@@ -3348,17 +3348,17 @@ describe("card-side findings (MCP UI library review)", () => {
 
     const other = fresh();
     other.init();
-    other.toolResult({ status: "upgrade_required", reason: "deep_report", tier: "free", plansUrl: PLANS });
+    other.toolResult({ status: "credit_required", reason: "deep_report", tier: "free", plansUrl: PLANS });
     expect(other.root.innerHTML).toContain(`href="${PLANS}"`);
 
     /* the refused-row card and the map-panel note name an upgrade without carrying a link: they fall back to the plans page */
     const rows = fresh();
     rows.init();
-    rows.toolResult({ parcels: [], notFound: [], refused: [{ parcelNodeId: "48021:34137", reason: "upgrade_required" }] });
-    expect(rows.root.innerHTML).toContain('href="https://smartsite.cloud/?plans=1"');
+    rows.toolResult({ parcels: [], notFound: [], refused: [{ parcelNodeId: "48021:34137", reason: "credit_required" }] });
+    expect(rows.root.innerHTML).toContain('href="https://smartsite.cloud/?account=credits"');
     const note = fresh();
     note.init();
-    note.toolResult({ mapPanelNote: "The map panel is not included in this plan.", mapPanelReason: "map_upgrade_required", plansUrl: PLANS });
+    note.toolResult({ mapPanelNote: "The map panel is not included in this plan.", mapPanelReason: "map_credit_required", plansUrl: PLANS });
     expect(note.root.innerHTML).toContain(`href="${PLANS}"`);
   });
 
@@ -3366,14 +3366,14 @@ describe("card-side findings (MCP UI library review)", () => {
     for (const bad of ["http://plans.example.test/x", "javascript:alert(1)", "/plans", "data:text/html,x", "https://x.test/a b"]) {
       const f = fresh();
       f.init();
-      f.toolResult({ status: "upgrade_required", reason: "studio_screens", tier: "free", plansUrl: bad });
+      f.toolResult({ status: "credit_required", reason: "studio_screens", tier: "free", plansUrl: bad });
       expect(f.root.innerHTML, bad).not.toContain("<a ");
       expect(f.root.innerHTML, bad).not.toContain("href=");
     }
   });
 
   it("1 falsifier: declaredFrom must carry plansUrl (a copy that drops it loses the link)", () => {
-    const carried = app.declaredFrom({ status: "upgrade_required", reason: "studio_screens", plansUrl: PLANS });
+    const carried = app.declaredFrom({ status: "credit_required", reason: "studio_screens", plansUrl: PLANS });
     expect(carried?.plansUrl).toBe(PLANS);
     expect(app.declaredLineHtml(carried!)).toContain(`href="${PLANS}"`);
     const dropped = { ...carried!, plansUrl: undefined };

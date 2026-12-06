@@ -17,16 +17,8 @@ import { listPurchasedRecords, readPurchasedRecord } from "../src/recordsExtract
 import type { SmartsiteEntitlementSnapshot } from "../src/entitlement.js";
 import type { RecordsExtractionDb } from "../src/recordsExtraction.js";
 
-const FREE: SmartsiteEntitlementSnapshot = {
-  tier: "free",
-  subscriptionTier: null,
-  devRole: false,
-};
-const SOLO: SmartsiteEntitlementSnapshot = {
-  tier: "paid",
-  subscriptionTier: "solo",
-  devRole: false,
-};
+const FREE: SmartsiteEntitlementSnapshot = { devRole: false, lookupPaid: false };
+const SOLO: SmartsiteEntitlementSnapshot = { devRole: false, lookupPaid: false };
 
 const PARCEL_NODE_ID = "48453:R123456";
 
@@ -53,7 +45,7 @@ describe("recordsExtraction — Studio gate runs BEFORE any DB call (spy-based, 
       );
       expect(result.isError).toBe(true);
       const body = JSON.parse(result.content[0]!.text);
-      expect(body.status).toBe("upgrade_required");
+      expect(body.status).toBe("credit_required");
     }
   });
 
@@ -68,7 +60,7 @@ describe("recordsExtraction — Studio gate runs BEFORE any DB call (spy-based, 
       );
       expect(result.isError).toBe(true);
       const body = JSON.parse(result.content[0]!.text);
-      expect(body.status).toBe("upgrade_required");
+      expect(body.status).toBe("credit_required");
     }
   });
 });

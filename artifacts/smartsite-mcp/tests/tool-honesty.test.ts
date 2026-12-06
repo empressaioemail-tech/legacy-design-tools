@@ -1051,21 +1051,20 @@ describe("mapGetSmartSiteNonOk (P-91 build plan 4.1)", () => {
     ).toBe("unmeasured");
   });
 
-  it("402 upgrade_required refuses every requested id and drops the upstream copy", () => {
+  it("402 lookup_not_paid refuses every requested id and drops the upstream copy", () => {
     const body = JSON.stringify({
-      error: "upgrade_required",
-      message: "Unlock this property or go Pro to run this report",
-      tier: "free",
+      error: "lookup_not_paid",
+      message: "Open this property's lookup first",
     });
     expect(JSON.parse(mapGetSmartSiteNonOk(402, body, [ID])!)).toEqual({
       parcels: [],
       notFound: [],
-      refused: [{ parcelNodeId: ID, reason: "upgrade_required" }],
+      refused: [{ parcelNodeId: ID, reason: "credit_required" }],
     });
     const many = mapGetSmartSiteNonOk(402, body, ["a:1", "a:2"])!;
     expect(JSON.parse(many).refused).toEqual([
-      { parcelNodeId: "a:1", reason: "upgrade_required" },
-      { parcelNodeId: "a:2", reason: "upgrade_required" },
+      { parcelNodeId: "a:1", reason: "credit_required" },
+      { parcelNodeId: "a:2", reason: "credit_required" },
     ]);
     expect(many).not.toContain("go Pro");
   });

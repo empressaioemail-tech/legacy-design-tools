@@ -5,9 +5,7 @@ import type { SmartsiteEntitlementSnapshot } from "../src/entitlement.js";
 
 const CONFIG = { baseUrl: "http://cortex.test", serviceApiKey: "k" };
 const NOW = new Date("2026-12-03T18:00:00Z");
-
-const SOLO: SmartsiteEntitlementSnapshot = { tier: "paid", subscriptionTier: "solo", devRole: false };
-const FREE: SmartsiteEntitlementSnapshot = { tier: "free", subscriptionTier: null, devRole: false };
+const ENT: SmartsiteEntitlementSnapshot = { devRole: false, lookupPaid: false };
 
 function reads(map: Record<string, unknown | null>) {
   const calls: { path: string; userId?: string }[] = [];
@@ -23,114 +21,88 @@ function reads(map: Record<string, unknown | null>) {
 
 const parse = (r: { content: { text: string }[] }) => JSON.parse(r.content[0]!.text);
 
+const CREDITS = {
+  balanceCredits: 640,
+  owedCredits: 0,
+  monthUseCredits: 360,
+  monthlyCapCredits: null,
+  nextBillDate: "2026-12-31",
+  hasPaidFirstTenDollars: false,
+  hasCard: false,
+  paused: false,
+};
+
 describe("my_account", () => {
-  it("Solo: account, plan, renewal, included and not included, unlocks and the connected AI, all for the caller only", async () => {
+  it("returns the balance, this month's use and the next bill date, read for the caller only", async () => {
     const r = reads({
-      "/subscription": { ok: true, hasSubscription: true, status: "active", currentPeriodEnd: "2026-12-23T15:00:00Z", cancelAtPeriodEnd: false },
-      "/entitlement/unlocks": { asOf: NOW.toISOString(), unlocks: [{ parcelNodeId: "48021:34137", tenantId: "default", unlockedAt: "2026-12-01T00:00:00Z", expiresAt: "2027-01-02T18:00:00Z", source: "stripe" }] },
-      "/ai-connections": { connections: [{ client: "claude-ai", clientVersion: null, firstSeenAt: "2026-11-01T00:00:00Z", lastSeenAt: "2026-12-03T17:14:00Z" }], claude: null },
+      "/credits": CREDITS,
+      "/ai-connections": { connections: [{ client: "claude-ai", lastSeenAt: "2026-12-03T17:14:00Z" }] },
     });
     const out = await executeMyAccount(
-      { userId: "user-1", email: "sample@example.com", entitlement: SOLO },
+      { userId: "user-1", email: "sample@example.com", entitlement: ENT },
       { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW },
     );
     expect(out.isError).toBe(false);
     const body = parse(out);
-    expect(body).toMatchObject({ status: "ok", tool: "my_account", plan: "Solo", renews: "Dec 23, 2026", plansUrl: "https://smartsite.cloud/?plans=1" });
-    expect(body.account).toEqual({ email: "sample@example.com" });
-    expect(body.included).toEqual(expect.arrayContaining(["X-ray", "Flood and Drainage"]));
-    expect(body.notIncluded).toEqual(expect.arrayContaining(["Terrain", "Lists of addresses"]));
-    expect(body.unlockedProperties).toEqual([{ parcelNodeId: "48021:34137", until: "Jan 2, 2027" }]);
-    expect(body.aiConnected).toEqual([{ ai: "Claude", lastUsed: "46 minutes ago" }]);
+    expect(body).toMatchObject({
+      status: "ok",
+      tool: "my_account",
+      balanceCredits: 640,
+      monthUseCredits: 360,
+      nextBillDate: "2026-12-31",
+      creditsUrl: "https://smartsite.cloud/?account=credits",
+    });
     expect(body.summary).toBe(
       [
         "You are signed in as sample@example.com.",
-        "Plan: Solo, renews Dec 23, 2026.",
-        `Included: ${body.included.join(", ")}.`,
-        `Not included: ${body.notIncluded.join(", ")}.`,
-        "Unlocked properties: Parcel ID 48021:34137 until Jan 2, 2027.",
+        "Credit left: $6.40.",
+        "Used this month: $3.60.",
+        "Next bill: Dec 31, 2026.",
+        "Card on file: none.",
         "AI connected: Claude (last used 46 minutes ago).",
-        "Change plan: https://smartsite.cloud/?plans=1",
+        "Add credit or a card: https://smartsite.cloud/?account=credits",
       ].join("\n"),
     );
-    // Every read was made as this caller, never another user.
-    expect(r.calls.map((c) => c.userId)).toEqual(["user-1", "user-1", "user-1"]);
+    expect(JSON.stringify(body)).not.toMatch(/plan|upgrade|unlock/i);
+    expect(r.calls.map((c) => c.userId)).toEqual(["user-1", "user-1"]);
   });
 
-  it("Free: no renewal line, the $15 unlock line, and no invented renewal", async () => {
+  it("out of credit before the first $10 is paid says to add a card and $10", async () => {
+    const r = reads({ "/credits": { ...CREDITS, balanceCredits: 0 }, "/ai-connections": { connections: [] } });
+    const body = parse(await executeMyAccount({ userId: "u2", email: "a@example.com", entitlement: ENT }, { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW }));
+    expect(body.summary).toContain("Credit left: none. Add a card and $10 of credit to keep going.");
+  });
+
+  it("after the first $10, usage past zero is billed once a month and the owed amount shows", async () => {
     const r = reads({
-      "/subscription": { ok: true, hasSubscription: false },
-      "/entitlement/unlocks": { asOf: NOW.toISOString(), unlocks: [] },
-      "/ai-connections": { connections: [], claude: null },
+      "/credits": { ...CREDITS, balanceCredits: -450, owedCredits: 450, monthUseCredits: 2450, hasPaidFirstTenDollars: true, hasCard: true, monthlyCapCredits: 5000 },
+      "/ai-connections": { connections: [] },
     });
-    const body = parse(
-      await executeMyAccount(
-        { userId: "u2", email: "free@example.com", entitlement: FREE },
-        { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW },
-      ),
-    );
-    expect(body.plan).toBe("Free");
-    expect(body.renews).toBeNull();
-    expect(body.summary).toContain("Plan: Free.");
-    expect(body.summary).toContain("Unlock a property for $15 to get its reports for 30 days.");
-    expect(body.summary).toContain("Unlocked properties: none.");
-    expect(body.summary).toContain("AI connected: none.");
+    const body = parse(await executeMyAccount({ userId: "u3", email: "a@example.com", entitlement: ENT }, { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW }));
+    expect(body.summary).toContain("Credit left: none; usage is billed once a month.");
+    expect(body.summary).toContain("Owed so far: $4.50.");
+    expect(body.summary).toContain("Monthly cap: $50.");
+    expect(body.summary).toContain("Card on file: yes.");
+  });
+
+  it("a failed charge says paid actions are paused and that saved properties and free features stay", async () => {
+    const r = reads({ "/credits": { ...CREDITS, paused: true, hasPaidFirstTenDollars: true, hasCard: true }, "/ai-connections": { connections: [] } });
+    const body = parse(await executeMyAccount({ userId: "u4", email: "a@example.com", entitlement: ENT }, { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW }));
+    expect(body.paused).toBe(true);
+    expect(body.summary).toContain("Paid actions are paused because the last bill did not go through. Update your card to continue; your saved properties and free features are unchanged.");
   });
 
   it("a read that fails is 'not available yet', never a guess", async () => {
     const r = reads({});
-    const body = parse(
-      await executeMyAccount(
-        { userId: "u3", email: "solo@example.com", entitlement: SOLO },
-        { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW },
-      ),
-    );
-    expect(body.plan).toBe("Solo");
-    expect(body.renews).toBeNull();
-    expect(body.unlockedProperties).toBeNull();
-    expect(body.summary).toContain("Plan: Solo. Renewal date: not available yet.");
-    expect(body.summary).toContain("Unlocked properties: not available yet.");
+    const body = parse(await executeMyAccount({ userId: "u5", email: "solo@example.com", entitlement: ENT }, { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW }));
+    expect(body.balanceCredits).toBeNull();
+    expect(body.summary).toContain("Credit and this month's use: not available yet.");
     expect(body.summary).not.toContain("AI connected");
   });
 
-  it("no email on the token: says your Smart Site account, and the backend not configured still answers plan from the auth context", async () => {
-    const body = parse(
-      await executeMyAccount({ userId: "u4", email: null, entitlement: FREE }, { loadConfig: () => null, now: () => NOW }),
-    );
+  it("no email on the token: says your Smart Site account, and an unconfigured backend still answers", async () => {
+    const body = parse(await executeMyAccount({ userId: "u6", email: null, entitlement: ENT }, { loadConfig: () => null, now: () => NOW }));
     expect(body.summary.split("\n")[0]).toBe("You are signed in as your Smart Site account.");
-    expect(body.plan).toBe("Free");
-  });
-
-  it("a scheduled cancellation says the plan ends, not renews", async () => {
-    const r = reads({
-      "/subscription": { ok: true, hasSubscription: true, status: "active", currentPeriodEnd: "2026-12-23T15:00:00Z", cancelAtPeriodEnd: true },
-      "/entitlement/unlocks": { unlocks: [] },
-      "/ai-connections": { connections: [] },
-    });
-    const body = parse(
-      await executeMyAccount({ userId: "u5", email: "a@example.com", entitlement: SOLO }, { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW }),
-    );
-    expect(body.summary).toContain("Plan: Solo, cancelled and ends Dec 23, 2026.");
-  });
-
-  it.each([
-    ["past_due", false, "Plan: Solo. The last payment did not go through; update billing to keep the plan (period ends Dec 23, 2026)."],
-    ["unpaid", false, "Plan: Solo. The last payment did not go through; update billing to keep the plan (period ends Dec 23, 2026)."],
-    ["trialing", false, "Plan: Solo, free trial ends Dec 23, 2026."],
-    ["canceled", false, "Plan: Solo, cancelled; it ended Dec 23, 2026."],
-    ["active", true, "Plan: Solo, cancelled and ends Dec 23, 2026."],
-    ["past_due", true, "Plan: Solo. The last payment did not go through; update billing to keep the plan (period ends Dec 23, 2026)."],
-  ])("subscription status %s (cancelAtPeriodEnd %s) is worded by its status, never always 'renews'", async (status, cancel, line) => {
-    const r = reads({
-      "/subscription": { ok: true, hasSubscription: true, status, currentPeriodEnd: "2026-12-23T15:00:00Z", cancelAtPeriodEnd: cancel },
-      "/entitlement/unlocks": { unlocks: [] },
-      "/ai-connections": { connections: [] },
-    });
-    const body = parse(
-      await executeMyAccount({ userId: "u6", email: "a@example.com", entitlement: SOLO }, { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW }),
-    );
-    expect(body.summary).toContain(line);
-    if (status !== "active" && status !== "trialing") expect(body.summary).not.toMatch(/renews/);
   });
 
   it("formats dates in the Texas calendar and maps client ids to product names", () => {
