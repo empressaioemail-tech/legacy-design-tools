@@ -1,0 +1,46 @@
+# Smart Site month-end bill: once a month, after the billing zone (US Central)
+# has rolled to the 1st. 07:00 UTC = 01:00 CST. The route is idempotent per
+# account per month, so a re-run or a manual dispatch never charges twice.
+name: smartsite-month-end
+
+on:
+  schedule:
+    - cron: "0 7 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smartsite-month-end
+  cancel-in-progress: false
+
+jobs:
+  bill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Run the month-end bill
+        env:
+          SERVICE_KEY: ${{ secrets.SMARTSITE_MONTH_END_SERVICE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SERVICE_KEY}" ]; then
+            echo "SMARTSITE_MONTH_END_SERVICE_KEY is not set" >&2
+            exit 1
+          fi
+          code=$(curl -sS -o body.json -w '%{http_code}' --max-time 600 \
+            -X POST \
+            -H "Authorization: Bearer ${SERVICE_KEY}" \
+            https://api.empressa.io/api/property-explorer/v1/internal/credits/month-end)
+          echo "HTTP ${code}"
+          # Counts only: {"accounts","paid","failed","rolledOver"}.
+          jq -c '{accounts, paid, failed, rolledOver}' body.json
+          if [ "${code}" -lt 200 ] || [ "${code}" -ge 300 ]; then
+            exit 1
+          fi
+          failed=$(jq -r '.failed // 0' body.json)
+          if [ "${failed}" != "0" ]; then
+            echo "${failed} account(s) failed to pay; their paid actions are paused" >&2
+            exit 1
+          fi
