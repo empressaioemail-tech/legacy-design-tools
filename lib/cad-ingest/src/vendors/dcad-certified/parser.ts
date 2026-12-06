@@ -63,6 +63,7 @@ export interface DcadResRollup {
 /** Roll up RES_DETAIL rows per `${account}:${year}`. */
 export async function readDcadResDetail(
   filePath: string,
+  mode: "all-rows" | "main-improvement" = "all-rows",
 ): Promise<Map<string, DcadResRollup>> {
   const rollups = new Map<string, DcadResRollup>();
   let header: HeaderIndex | null = null;
@@ -78,6 +79,21 @@ export async function readDcadResDetail(
     const prev = rollups.get(key) ?? { yearBuilt: null, livingAreaSqft: null };
     const areaRaw = header.get(row, "tot_living_area_sf").trim();
     const area = areaRaw.length > 0 ? Number(areaRaw) : NaN;
+    if (mode === "main-improvement") {
+      // county-published tier (L5): RES_DETAIL carries one row per residential improvement; the MAIN
+      // improvement is the one with the largest living area (ties: first seen). Year and area come from
+      // that single row, never summed or minimised across improvements.
+      const yrMain = positiveWholeOrNull(header.get(row, "yr_built"));
+      if (Number.isFinite(area) && area > 0 && (prev.livingAreaSqft === null || area > prev.livingAreaSqft)) {
+        prev.livingAreaSqft = area;
+        prev.yearBuilt = yrMain;
+        rollups.set(key, prev);
+      } else if (!rollups.has(key)) {
+        prev.yearBuilt = yrMain;
+        rollups.set(key, prev);
+      }
+      continue;
+    }
     if (Number.isFinite(area) && area > 0) {
       prev.livingAreaSqft = (prev.livingAreaSqft ?? 0) + area;
     }
@@ -232,6 +248,8 @@ export interface DcadParseOptions {
   apprlYearFile?: string;
   landFile?: string;
   limit?: number;
+  /** county-published tier: main-improvement rollup and situs parts. */
+  countyPublished?: boolean;
 }
 
 /** Async-generate normalized records from a DCAD certified export. */
@@ -240,7 +258,7 @@ export async function* parseDcadCertifiedExport(
   counters: ParseCounters = newCounters(),
 ): AsyncGenerator<CadPropertyRecord, ParseCounters> {
   const resDetail = opts.resDetailFile
-    ? await readDcadResDetail(opts.resDetailFile)
+    ? await readDcadResDetail(opts.resDetailFile, opts.countyPublished ? "main-improvement" : "all-rows")
     : new Map<string, DcadResRollup>();
   const values = opts.apprlYearFile
     ? await readDcadApprlYear(opts.apprlYearFile)
@@ -306,6 +324,19 @@ export async function* parseDcadCertifiedExport(
       livingAreaSqft: res?.livingAreaSqft ?? null,
       landAcres: landRow?.landAcres ?? null,
       propertyUseCode: landRow?.propertyUseCode ?? null,
+      ...(opts.countyPublished
+        ? {
+            situsParts: {
+              number: textOrNull(header.get(row, "street_num")),
+              prefix: null,
+              street: textOrNull(header.get(row, "full_street_name")),
+              suffix: null,
+              unit: textOrNull(header.get(row, "unit_id")),
+              city: textOrNull(header.get(row, "property_city")),
+              zip: textOrNull(header.get(row, "property_zipcode")),
+            },
+          }
+        : {}),
       // CTX-HAYS-REBIND. DCAD's certified roll publishes ONE identifier per
       // record, `account_num`, which is what `propId` above holds. Explicit
       // nulls rather than an omitted field so a reader can tell "this

@@ -114,3 +114,28 @@ describe("county-published tier stamp", () => {
     expect(resolveCounty("48999")).toBeUndefined();
   });
 });
+
+describe("county-published rollups for other layouts (synthetic CSV)", () => {
+  it("DCAD RES_DETAIL: main improvement = largest living area; default mode unchanged", async () => {
+    const { readDcadResDetail } = await import("../../vendors/dcad-certified/parser");
+    const dir = await mkdtemp(join(tmpdir(), "dcad-"));
+    const f = join(dir, "res.csv");
+    await writeFile(
+      f,
+      ["ACCOUNT_NUM,APPRAISAL_YR,TOT_LIVING_AREA_SF,YR_BUILT", "100,2026,600,1950", "100,2026,2400,1998"].join("\n") + "\n",
+    );
+    expect((await readDcadResDetail(f)).get("100:2026")).toEqual({ yearBuilt: 1950, livingAreaSqft: 3000 });
+    expect((await readDcadResDetail(f, "main-improvement")).get("100:2026")).toEqual({ yearBuilt: 1998, livingAreaSqft: 2400 });
+  });
+  it("Orion segments: main improvement grouped by improvement id when the export carries one", async () => {
+    const { readOrionSegments } = await import("../../orion/parser");
+    const dir = await mkdtemp(join(tmpdir(), "orion-"));
+    const f = join(dir, "seg.csv");
+    await writeFile(
+      f,
+      ["PropertyID,ImprovementID,Type,Area,ActYrBuilt", "7,1,MA,600,1950", "7,2,MA,1500,1999", "7,2,MA,500,2001", "7,2,OP,300,1999"].join("\n") + "\n",
+    );
+    expect((await readOrionSegments(f)).get("7")).toEqual({ yearBuilt: 1950, mainAreaSqft: 2600 });
+    expect((await readOrionSegments(f, "main-improvement")).get("7")).toEqual({ yearBuilt: 1999, mainAreaSqft: 2000 });
+  });
+});

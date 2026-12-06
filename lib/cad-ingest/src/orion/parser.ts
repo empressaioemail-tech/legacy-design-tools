@@ -158,8 +158,11 @@ export interface OrionSegmentRollup {
 /** Read an ImpSegment file (record 5) and roll up MA segments per property. */
 export async function readOrionSegments(
   filePath: string,
+  mode: "all-segments" | "main-improvement" = "all-segments",
 ): Promise<Map<string, OrionSegmentRollup>> {
   const rollups = new Map<string, OrionSegmentRollup>();
+  // main-improvement (county-published tier): group MA segments by improvement id when the export carries one.
+  const perImprv = new Map<string, Map<string, { area: number; year: number | null }>>();
   let header: HeaderIndex | null = null;
   for await (const row of readCsvRows(filePath)) {
     if (header === null) {
@@ -172,6 +175,17 @@ export async function readOrionSegments(
     if (propId.length === 0) continue;
     const prev = rollups.get(propId) ?? { yearBuilt: null, mainAreaSqft: null };
     const area = Number(header.get(row, "area"));
+    if (mode === "main-improvement") {
+      const imprvId = (header.get(row, "improvementid") || header.get(row, "imprvid") || header.get(row, "improvementnumber") || "0").trim();
+      const byImprv = perImprv.get(propId) ?? new Map<string, { area: number; year: number | null }>();
+      const acc = byImprv.get(imprvId) ?? { area: 0, year: null };
+      if (Number.isFinite(area) && area > 0) acc.area += area;
+      const y = wholeNumberOrNull(header.get(row, "actyrbuilt"));
+      if (y !== null && y > 0) acc.year = acc.year === null ? y : Math.min(acc.year, y);
+      byImprv.set(imprvId, acc);
+      perImprv.set(propId, byImprv);
+      continue;
+    }
     if (Number.isFinite(area) && area > 0) {
       prev.mainAreaSqft = (prev.mainAreaSqft ?? 0) + area;
     }
@@ -180,6 +194,13 @@ export async function readOrionSegments(
       prev.yearBuilt = prev.yearBuilt === null ? yr : Math.min(prev.yearBuilt, yr);
     }
     rollups.set(propId, prev);
+  }
+  if (mode === "main-improvement") {
+    for (const [propId, byImprv] of perImprv) {
+      const ranked = [...byImprv.entries()].sort((a, b) => b[1].area - a[1].area);
+      const main = ranked[0]?.[1];
+      rollups.set(propId, { yearBuilt: main?.year ?? null, mainAreaSqft: main && main.area > 0 ? main.area : null });
+    }
   }
   for (const r of rollups.values()) {
     if (r.mainAreaSqft !== null) r.mainAreaSqft = Math.round(r.mainAreaSqft);
@@ -249,6 +270,8 @@ export interface OrionParseOptions {
   ownerFile?: string;
   landFile?: string;
   segmentFile?: string;
+  /** county-published tier: main-improvement rollup. */
+  countyPublished?: boolean;
   limit?: number;
 }
 
@@ -264,7 +287,7 @@ export async function* parseOrionExport(
     ? await readOrionLand(opts.landFile)
     : new Map<string, string>();
   const segments = opts.segmentFile
-    ? await readOrionSegments(opts.segmentFile)
+    ? await readOrionSegments(opts.segmentFile, opts.countyPublished ? "main-improvement" : "all-segments")
     : new Map<string, OrionSegmentRollup>();
 
   const seen = new Set<string>();

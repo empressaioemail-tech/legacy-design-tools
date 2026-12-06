@@ -52,7 +52,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { resolveCounty, CAD_COUNTIES, type CadFormat } from "./counties";
+import { resolveCounty, assertCountyPublishedEntry, CAD_COUNTIES, type CadFormat } from "./counties";
 import { resolveCadBulkSource, resolvePacsEntries, PacsEntryNotFoundError } from "./sources";
 import { resolveCadRollRoute } from "./routing";
 import { formatSourceVintage } from "./tier";
@@ -76,6 +76,7 @@ import { resolveTargetDatabaseUrl } from "./targetEnv";
 import { isClusterJobExecution, LAPTOP_WRITE_FROZEN, LAPTOP_WRITE_FROZEN_MESSAGE } from "./jobPlane";
 import { finishCadIngestRun, hashInputFile, startCadIngestRun, type InputFileRecord } from "./runRecord";
 import { createFileRecordWriter, markAbsentFromDeclaredDrop } from "./rollMembership";
+import { tagCountyPublishedStream } from "./countyPublishedTag";
 import { CadPropertyWriteLockedError, takeCadPropertyWriteLock } from "@workspace/db/cadPropertyWriteLock";
 import { directNeonUrl } from "@workspace/db/directNeonUrl";
 
@@ -485,6 +486,7 @@ async function main(): Promise<void> {
         apprlYearFile: inputs.apprlYearFile,
         landFile: inputs.landFile,
         limit,
+        countyPublished: county.tier === "county-published",
       },
       counters,
     );
@@ -498,9 +500,14 @@ async function main(): Promise<void> {
         landFile: inputs.landFile,
         segmentFile: inputs.segmentFile,
         limit,
+        countyPublished: county.tier === "county-published",
       },
       counters,
     );
+  }
+
+  if (county.tier === "county-published") {
+    records = tagCountyPublishedStream(records, assertCountyPublishedEntry(county).attribution!) as unknown as typeof records;
   }
 
   let rowsUpserted = 0;

@@ -28,6 +28,8 @@ export interface CadCounty {
   bulkPage: string;
   /** Source tier stamped into source_vintage. Absent = "cad-export" (the original seven counties). */
   tier?: "cad-export" | "county-published";
+  /** Required when tier is "county-published": printed with every fact from this county's export. */
+  attribution?: import("./types").CountyPublishedAttribution;
 }
 
 export const CAD_COUNTIES: Record<string, CadCounty> = {
@@ -161,6 +163,15 @@ export const CAD_COUNTIES: Record<string, CadCounty> = {
  * mirror; the two lists are changed together). Never add a county whose terms are not terms_permit.
  */
 export const COUNTY_PUBLISHED_COUNTIES: Record<string, CadCounty> = {};
+
+/** A county-published entry without attribution cannot be declared (published downloads are usable WITH attribution). */
+export function assertCountyPublishedEntry(c: CadCounty): CadCounty {
+  if (c.tier !== "county-published") throw new Error(`county ${c.fips}: not a county-published entry`);
+  if (!c.attribution?.text || !c.attribution.label || !c.attribution.sourceUrl) {
+    throw new Error(`county ${c.fips}: county-published entries require attribution text, label and sourceUrl`);
+  }
+  return c;
+}
 
 export function resolveCounty(input: string): CadCounty | undefined {
   const key = input.trim();

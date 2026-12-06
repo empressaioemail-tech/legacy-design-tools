@@ -78,6 +78,23 @@ export interface CadPropertyRecord {
    * column is a follow-up that needs a migration and is NOT part of this change.
    */
   factSources?: Record<string, "per-county-record"> | null;
+  /**
+   * `county-published` tier only (L5). Attribution that must be shown with any fact tagged
+   * "per-county-record": the text, a short reader label ("per <County> appraisal district records") and
+   * the published source URL. Never carries owner or mailing data.
+   */
+  attribution?: CountyPublishedAttribution | null;
+}
+
+export interface CountyPublishedAttribution {
+  /** e.g. "Source: Burnet Central Appraisal District appraisal records, 2026 certified roll" */
+  text: string;
+  /** e.g. "per Burnet appraisal district records" */
+  label: string;
+  /** The published download this row's facts came from. */
+  sourceUrl: string;
+  districtName?: string;
+  year?: number | null;
 }
 
 /**
