@@ -69,6 +69,8 @@ describe("buildParcelsGeoJsonFromSpatialRows geocode bridge", () => {
   const saved: Record<string, string | undefined> = {};
 
   beforeEach(() => {
+    saved.COTALITY_LICENSED_ENABLED = process.env.COTALITY_LICENSED_ENABLED;
+    process.env.COTALITY_LICENSED_ENABLED = "1";
     saved.COTALITY_PROPERTY_KEY = process.env.COTALITY_PROPERTY_KEY;
     saved.COTALITY_PROPERTY_SECRET = process.env.COTALITY_PROPERTY_SECRET;
     process.env.COTALITY_PROPERTY_KEY = "prop-key";

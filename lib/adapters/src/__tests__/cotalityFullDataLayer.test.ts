@@ -39,6 +39,7 @@ import {
 } from "../__fixtures__/cotalityFixtures";
 
 const ALL_CREDS = {
+  COTALITY_LICENSED_ENABLED: "1",
   COTALITY_PROPERTY_KEY: "prop-key",
   COTALITY_PROPERTY_SECRET: "prop-secret",
   COTALITY_SPATIALTILE_KEY: "tile-key",

@@ -13,8 +13,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",
-    "@workspace/integrations-anthropic-ai": "workspace:*",
-    "@workspace/integrations-xai-grok": "workspace:*"
+    "@workspace/integrations-anthropic-ai": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

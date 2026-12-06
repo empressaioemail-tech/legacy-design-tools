@@ -10,7 +10,9 @@ import {
 } from "@workspace/adapters/arcgis";
 import {
   buildPolygonFeature,
+  assertCotalityLicensedReady,
   cotalityGetWithApp,
+  cotalityLicensedReady,
   cotalitySpatialTileBaseUrl,
   inferPolygonGeomType,
   normalizeGeometryToCoordinates,
@@ -232,6 +234,7 @@ async function resolveClipForSpatialRow(
 ): Promise<string | null> {
   const direct = clipFromParcelRow(row);
   if (direct) return direct;
+  if (!cotalityLicensedReady("property")) return null;
   const catalog = catalogAddressFromSpatialRow(row);
   if (!catalog) return null;
 
@@ -298,6 +301,7 @@ async function fetchHoaAttrs(
   clip: string,
   forceRefresh = false,
 ): Promise<Record<string, unknown>> {
+  assertCotalityLicensedReady("property");
   if (!forceRefresh) {
     const cached = await getPropertyAttr(clip, "hoa");
     if (cached) return hoaAttrsFromJson(cached.payload);
@@ -329,6 +333,7 @@ async function fetchComparablesAttrs(
   clip: string,
   forceRefresh = false,
 ): Promise<Record<string, unknown>> {
+  assertCotalityLicensedReady("property");
   if (!forceRefresh) {
     const cached = await getPropertyAttr(clip, "comparables");
     if (cached) return comparablesAttrsFromJson(cached.payload);
@@ -371,6 +376,7 @@ async function fetchSiteLocationZoning(
   clip: string,
   forceRefresh = false,
 ): Promise<Record<string, unknown>> {
+  assertCotalityLicensedReady("property");
   if (!forceRefresh) {
     const cached = await getPropertyAttr(clip, "site-location");
     if (cached) return landUseZoningFromSiteLocation(cached.payload);
@@ -495,6 +501,8 @@ async function queryCotalityParcelsGeoJson(input: {
   queryMode: "pin" | "bbox";
   truncated?: boolean;
 }> {
+  // Fail closed before any cache read or upstream call.
+  assertCotalityLicensedReady("spatialtile");
   const isBbox = Boolean(input.bbox);
 
   if (isBbox && input.bbox && !input.forceRefresh) {
@@ -643,7 +651,7 @@ export async function queryGisLayerGeoJson(input: {
     // propagates honestly (named AdapterRunError) instead of falling
     // through to the dead-keyed Cotality 502. Outside the supported
     // counties — or with TX_PARCEL_PROVIDER=off — the Cotality branch
-    // runs exactly as before.
+    // fails closed unless explicitly enabled.
     if (txParcelProviderMode() === "county-gis") {
       // County routing. For a POINT pin-query (no bbox) use point-in-polygon
       // pre-resolution (F4j): the county whose parcel-fabric actually
@@ -698,9 +706,11 @@ export async function queryGisLayerGeoJson(input: {
       );
     }
 
-    // TX_PARCEL_PROVIDER=off only: the county path is explicitly disabled. The
-    // Cotality branch is retained solely as the off-mode escape hatch and is not
-    // reached in normal (default county-gis) operation.
+    // TX_PARCEL_PROVIDER=off only: the county path is explicitly disabled.
+    // That setting never enables a licensed provider; the branch below fails
+    // closed (no-coverage) unless the explicit enable flag and credentials
+    // are both present.
+    assertCotalityLicensedReady("spatialtile");
     const result = await queryCotalityParcelsGeoJson({
       bbox,
       latitude: input.latitude,
