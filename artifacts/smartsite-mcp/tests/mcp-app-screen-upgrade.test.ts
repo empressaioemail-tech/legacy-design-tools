@@ -10,7 +10,7 @@
  * second place where a tier decision lives, which is the thing the whole card
  * is avoiding.
  *
- * `UPGRADE_TO_OPEN` ("Upgrade to open this parcel") is NOT reused: it names a
+ * `OPEN_THE_LOOKUP` ("Open the lookup to see this parcel") is NOT reused: it names a
  * parcel, and a user who clicked Add to screen is not asking about a parcel.
  * `UPGRADE_TO_SCREEN` is its sibling.
  *
@@ -19,7 +19,7 @@
  *
  * OPS-16 A-101 (2026-09-04). The wire shape create_screen/add_to_screen emit
  * on a screens-gate 402 changed: `mapScreensGateNonOk` (tool-honesty.ts) now
- * reshapes it into the same declared `upgrade_required` envelope
+ * reshapes it into the same declared `credit_required` envelope
  * `export_instrument`'s local Studio gate returns, rather than the generic
  * `declareUpstreamNonOk` passthrough (`status: "error"`, `upstreamStatus`).
  * `declaredLineHtml` still paints `UPGRADE_TO_SCREEN` for either shape — see
@@ -37,7 +37,7 @@ import {
   parseToolResult,
   NOT_RETURNED,
   UPGRADE_SCREENS_REASON,
-  UPGRADE_TO_OPEN,
+  OPEN_THE_LOOKUP,
   UPGRADE_TO_SCREEN,
   type DeclaredBody,
 } from "../src/mcp-app.js";
@@ -46,14 +46,14 @@ import {
  * The body `create_screen` hands the panel when the api-server screens gate
  * refuses. Shape produced by `mapScreensGateNonOk` (tool-honesty.ts)
  * reshaping the 402 `requirePeStudioScreens` returns: top-level status is
- * the declared "upgrade_required" kind (same envelope export_instrument's
+ * the declared "credit_required" kind (same envelope export_instrument's
  * local Studio gate returns), the capability travels in `reason`, and there
  * is no `upstreamStatus` — that field belongs to the generic
  * `declareUpstreamNonOk` passthrough this envelope replaces for a
  * recognised screens-gate refusal.
  */
 const SCREENS_REFUSAL = JSON.stringify({
-  status: "upgrade_required",
+  status: "credit_required",
   reason: "studio_screens",
   tier: "free",
   subscriptionTier: null,
@@ -70,7 +70,7 @@ function declaredFor(text: string): DeclaredBody {
 describe("P-101 item 10: a screens refusal paints an upgrade prompt, not a failure", () => {
   it("the wire body is read as a declared body carrying the capability name", () => {
     const d = declaredFor(SCREENS_REFUSAL);
-    expect(d.status).toBe("upgrade_required");
+    expect(d.status).toBe("credit_required");
     expect(d.reason).toBe(UPGRADE_SCREENS_REASON);
     expect(d.upstreamStatus).toBeUndefined();
     expect(d.tier).toBe("free");
@@ -81,14 +81,14 @@ describe("P-101 item 10: a screens refusal paints an upgrade prompt, not a failu
     const html = declaredLineHtml(declaredFor(SCREENS_REFUSAL));
     expect(html).toContain(`<b>${UPGRADE_TO_SCREEN}</b>`);
     // The two strings this line must not borrow.
-    expect(html).not.toContain(UPGRADE_TO_OPEN);
+    expect(html).not.toContain(OPEN_THE_LOOKUP);
     expect(html).not.toContain(NOT_RETURNED);
     // No upstream-status badge: this envelope never carries one (unlike the
     // generic upstream-error passthrough it replaces for this refusal).
     expect(html).not.toContain("data-upstream-status");
     expect(html).toContain('<span class="key">tier</span>');
     expect(html).toContain("Studio or Team is required to build a screen");
-    expect(html).toContain('data-declared="upgrade_required"');
+    expect(html).toContain('data-declared="credit_required"');
     expect(html).toContain(`data-reason="${UPGRADE_SCREENS_REASON}"`);
   });
 
@@ -112,8 +112,8 @@ describe("P-101 item 10: a screens refusal paints an upgrade prompt, not a failu
   });
 
   it("the two strings are different sentences about different things", () => {
-    expect(UPGRADE_TO_SCREEN).not.toBe(UPGRADE_TO_OPEN);
-    expect(UPGRADE_TO_OPEN).toMatch(/parcel/i);
+    expect(UPGRADE_TO_SCREEN).not.toBe(OPEN_THE_LOOKUP);
+    expect(OPEN_THE_LOOKUP).toMatch(/parcel/i);
     expect(UPGRADE_TO_SCREEN).toMatch(/screen/i);
   });
 
@@ -132,17 +132,17 @@ describe("P-101 item 10: a screens refusal paints an upgrade prompt, not a failu
       `<div class="miss" data-declared="error" data-reason="not_found"><b>${NOT_RETURNED}: not_found</b><span class="mono" data-upstream-status="404">upstream 404</span></div>`,
     );
 
-    // A parcel-level upgrade_required still says "open this parcel".
+    // A parcel-level credit_required still says "open this parcel".
     const parcel = declaredLineHtml(
       declaredFor(
         JSON.stringify({
-          status: "upgrade_required",
+          status: "credit_required",
           reason: "deep_report",
           tier: "free",
         }),
       ),
     );
-    expect(parcel).toContain(`<b>${UPGRADE_TO_OPEN}</b>`);
+    expect(parcel).toContain(`<b>${OPEN_THE_LOOKUP}</b>`);
     expect(parcel).not.toContain(UPGRADE_TO_SCREEN);
   });
 });

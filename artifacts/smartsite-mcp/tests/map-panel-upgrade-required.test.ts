@@ -6,13 +6,13 @@
  * mapWiring "failed" and "The parcel list could not be loaded for the map
  * panel." The map wire POSTs /property-explorer/v1/research/brief, which is
  * behind requirePePaidOrPropertyUnlocked; for that caller the same read via
- * get_smart_site returned refused upgrade_required. fetchNodeBriefWire
+ * get_smart_site returned refused credit_required. fetchNodeBriefWire
  * flattened that declared 402 into map_wiring_failed, so a plan limit read
  * as a load failure.
  *
- * FALSIFIER: on main the 402 upgrade_required body yields map_wiring_failed.
+ * FALSIFIER: on main the 402 credit_required body yields map_wiring_failed.
  * Controls: any other non-OK still says map_wiring_failed and now carries the
- * HTTP status; a 402 without the upgrade_required error is not a plan refusal.
+ * HTTP status; a 402 with an unrelated error is not a credit refusal.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,15 +46,15 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("find_parcel map panel: plan refusal is not a load failure", () => {
-  it("FALSIFIER: a 402 upgrade_required brief says the plan limit, mapWiring refused", async () => {
+  it("FALSIFIER: a 402 lookup_not_paid brief says the lookup is not paid, mapWiring refused", async () => {
     mockCortexFetch.mockResolvedValue(
-      respond({ error: "upgrade_required", message: "Unlock this property or go Pro to run this report", tier: "free" }, 402),
+      respond({ error: "lookup_not_paid", message: "Open this property's lookup first" }, 402),
     );
     const out = await wire();
-    expect(out.mapPanelReason).toBe("map_upgrade_required");
+    expect(out.mapPanelReason).toBe("map_credit_required");
     expect(out.mapWiring).toBe("refused");
-    expect(out.mapPanelNote).toBe(mapGroundReasonWords("map_upgrade_required"));
-    expect(String(out.mapPanelNote)).toMatch(/plan/);
+    expect(out.mapPanelNote).toBe(mapGroundReasonWords("map_credit_required"));
+    expect(String(out.mapPanelNote)).not.toMatch(/plan|upgrade/i);
     expect(out).not.toHaveProperty("mapPanelHttpStatus");
     // The hit itself is still served.
     expect(out.hits).toHaveLength(1);
@@ -68,8 +68,8 @@ describe("find_parcel map panel: plan refusal is not a load failure", () => {
     expect(out.mapPanelHttpStatus).toBe(500);
   });
 
-  it("control: a 402 without the upgrade_required error is not a plan refusal", async () => {
-    mockCortexFetch.mockResolvedValue(respond({ error: "payment_failed" }, 402));
+  it("control: a 402 without the credit_required error is not a plan refusal", async () => {
+    mockCortexFetch.mockResolvedValue(respond({ error: "quota_exceeded" }, 402));
     const out = await wire();
     expect(out.mapPanelReason).toBe("map_wiring_failed");
     expect(out.mapPanelHttpStatus).toBe(402);

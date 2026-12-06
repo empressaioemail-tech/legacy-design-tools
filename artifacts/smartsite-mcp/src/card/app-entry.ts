@@ -152,7 +152,7 @@ import {
   OPEN_SENT,
   OPEN_TURN_INSTRUCTION,
   OPEN_TURN_OPENER,
-  UPGRADE_TO_OPEN,
+  OPEN_THE_LOOKUP,
   iccNoticeForCardHtml,
 } from "./panel-lib.js";
 import { answerFirstCarouselHtml, answerFirstSingleHtml, loadingSkeletonHtml } from "./answer-first-html.js";
@@ -629,7 +629,7 @@ declare const __SS_CARD_DATA__: {
     return '<p class="miss"><b>'+NOT_RETURNED+"</b>"+idLine(m.parcelNodeId)+reasonLine(m.reason)+"</p>";
   }
   function refusedLine(r){
-    if(r.reason==="upgrade_required") return '<p class="miss"><b>'+UPGRADE_TO_OPEN+"</b>"+idLine(r.parcelNodeId)+(r.plansUrl?" "+plansLinkHtml(r.plansUrl):"")+"</p>";
+    if(r.reason==="credit_required") return '<p class="miss"><b>'+OPEN_THE_LOOKUP+"</b>"+idLine(r.parcelNodeId)+(r.plansUrl?" "+plansLinkHtml(r.plansUrl):"")+"</p>";
     return '<p class="miss"><b>'+OPEN_REFUSED+"</b>"+idLine(r.parcelNodeId)+reasonLine(r.reason)+"</p>";
   }
   function stateLines(){

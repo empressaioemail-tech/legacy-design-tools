@@ -15,13 +15,15 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 import {
   db,
+  pool,
   brokerageWallets,
   type PeBillingInterval,
   type PeSubscriptionTier,
 } from "@workspace/db";
 import { logger } from "./logger";
 import { setSubscriptionEntitlement } from "./brokerageEntitlement";
-import { createPePropertyUnlock } from "./peEntitlement";
+import { applyCheckoutCompleted, isSmartsiteCheckoutKind } from "@workspace/db/smartsite-credits";
+import { smartsiteStripePort } from "./smartsiteCredits";
 import {
   commitPeStripeEntitlementChange,
   recordPeStripeWebhookOutcome,
@@ -44,7 +46,6 @@ import {
   planStartedIdempotencyKey,
   stripeSubscriptionIdFromInvoice,
 } from "./peStripeBillingLifecycle";
-import { peBillingIntervalFromPriceItems } from "./pePaywallStripe";
 import {
   configuredExtraSeatPriceId,
   configuredTeamPriceIds,
@@ -466,36 +467,6 @@ function peMetadataFromObject(obj: Record<string, unknown>): {
 }
 
 /**
- * Resolve the ladder tier a completed PE subscription checkout grants.
- *
- *  - `metadata.subscription_tier` valid            -> that tier
- *  - absent + legacy `checkout_kind: "pro_sub"`    -> "solo" (pre-ladder
- *    sessions carried no tier and charged the Solo-named price; never
- *    mapped to studio/team)
- *  - present but UNKNOWN value                     -> null: FAIL CLOSED,
- *    grant nothing, return unhandled so Stripe retries and the miss is
- *    visible in the webhook dashboard rather than silently granting a tier
- */
-function resolvePeGrantTier(meta: {
-  checkoutKind: string | null;
-  subscriptionTierRaw: string | null;
-}): PeSubscriptionTier | null {
-  if (meta.subscriptionTierRaw !== null) {
-    return isPeSubscriptionTierValue(meta.subscriptionTierRaw)
-      ? meta.subscriptionTierRaw
-      : null;
-  }
-  if (meta.checkoutKind === "pro_sub") {
-    logger.warn(
-      {},
-      "stripe: legacy pro_sub checkout without subscription_tier — granting solo",
-    );
-    return "solo";
-  }
-  return null;
-}
-
-/**
  * Heuristic promo-vs-full-price detection for a completed Checkout Session:
  * a 100%-off (or partial) promotion code applied at checkout shows up as a
  * positive `total_details.amount_discount` on the session object the
@@ -523,43 +494,6 @@ function stripeAmountTotalCents(obj: Record<string, unknown>): number | null {
 function requireStripeEventId(eventId: string | undefined): string | null {
   const id = eventId?.trim();
   return id ? id : null;
-}
-
-async function applyPeEntitlementFromWebhook(input: {
-  stripeEventId: string;
-  eventType: string;
-  obj: Record<string, unknown>;
-  livemode: boolean;
-  ownerUserId: string;
-  outcome: string;
-  entitlement: Parameters<typeof commitPeStripeEntitlementChange>[1];
-}): Promise<"applied" | "duplicate"> {
-  return commitPeStripeEntitlementChange(
-    {
-      stripeEventId: input.stripeEventId,
-      eventType: input.eventType,
-      checkoutSessionId: stripeCheckoutSessionId(input.obj),
-      amountTotalCents: stripeAmountTotalCents(input.obj),
-      currency:
-        typeof input.obj.currency === "string"
-          ? input.obj.currency.toUpperCase()
-          : null,
-      livemode: input.livemode,
-      ownerUserId: input.ownerUserId,
-      outcome: input.outcome,
-    },
-    input.entitlement,
-  );
-}
-
-function checkoutSessionHadDiscount(obj: Record<string, unknown>): boolean {
-  const totalDetails = obj.total_details as
-    | { amount_discount?: number }
-    | undefined;
-  return (
-    typeof totalDetails?.amount_discount === "number" &&
-    totalDetails.amount_discount > 0
-  );
 }
 
 export async function handleStripeWebhook(
@@ -603,153 +537,25 @@ export async function handleStripeWebhook(
       typeof obj.subscription === "string" ? obj.subscription : null;
     const customerId = typeof obj.customer === "string" ? obj.customer : null;
     const peMeta = peMetadataFromObject(obj);
-
-    // PE property-unlock (WDLL 2026-08-05 item 4): one-time $15 checkout
-    // opened by `pePaywallStripe.ts`. Writes through the SAME unlock writer
-    // the operator dev-unlock route uses, with `source: "stripe"` and the
-    // 30-day bound from the LOCKED 2026-08-10 ladder.
-    if (peMeta.peUserId && peMeta.checkoutKind === "property_unlock") {
-      if (peMeta.parcelNodeId) {
-        await createPePropertyUnlock({
-          ownerUserId: peMeta.peUserId,
-          parcelNodeId: peMeta.parcelNodeId,
-          source: "stripe",
-          expiresAt: new Date(Date.now() + PE_UNLOCK_DURATION_MS),
-        });
-      } else {
-        logger.warn(
-          { peUserId: peMeta.peUserId },
-          "stripe: property_unlock checkout completed with no parcel_node_id metadata",
-        );
+    // Smart Site credits (Dec 6): the $10 charge to continue and the card update
+    // are routed by `metadata.checkout_kind`. The amount is fixed by us in the
+    // ledger module, never read from the event; a replay grants once.
+    if (isSmartsiteCheckoutKind(obj.metadata && (obj.metadata as Record<string, unknown>).checkout_kind)) {
+      const applied = await applyCheckoutCompleted(pool, smartsiteStripePort(), obj);
+      if (!applied.ok) {
+        logger.error({ error: applied.error }, "stripe: smart site credits checkout refused");
+        return { handled: false, reason: `smartsite_credits_${applied.error}` };
       }
-      if (installId) {
-        await claimInstallHistoryForUser(installId, peMeta.peUserId);
-      }
-      await emitPaidFromStripeWebhook({
-        userId: peMeta.peUserId,
-        stripeEventId: event.id ?? `unlock:${peMeta.peUserId}:${peMeta.parcelNodeId ?? "none"}`,
-        kind: "unlock",
-        plan: "unlock",
-        billing: "none",
-        value: stripeAmount(obj) ?? 15,
-        currency: stripeCurrency(obj),
-        // Visitor match keys captured at checkout creation (peAdMatch.ts):
-        // the webhook has no browser request of its own.
-        adMatch: adMatchFromStripeMetadata(obj.metadata),
-        transactionId: stripeCheckoutSessionId(obj),
-      });
       return {
         handled: true,
-        eventType: "pe_property_unlock",
-        installId,
-        peUserId: peMeta.peUserId,
+        eventType: applied.kind === "ss_credits_continue" ? (applied.granted ? "ss_credits_granted" : "duplicate_replay") : "ss_credits_card_updated",
       };
     }
 
-    // PE subscription (WDLL 2026-08-05 items 2, 5; tier-aware per the
-    // LOCKED 2026-08-10 ladder): sets the PE user-scoped entitlement
-    // (`pe_user_entitlements.access_tier` + `subscription_tier`), NOT the
-    // install-scoped `brokerage_wallets` row the branch below writes. Promo
-    // vs full-price is recorded in `entitlement_source` for the pinned
-    // `/entitlement` contract's `source` field.
+    // Plans and the $15 property unlock are retired. A leftover test-mode event
+    // grants nothing.
     if (peMeta.peUserId) {
-      const stripeEventId = requireStripeEventId(event.id);
-      if (!stripeEventId) {
-        return { handled: false, reason: "missing_stripe_event_id" };
-      }
-      const grantTier = resolvePeGrantTier(peMeta);
-      if (!grantTier) {
-        const ledger = await recordPeStripeWebhookOutcome({
-          stripeEventId,
-          eventType: type,
-          checkoutSessionId: stripeCheckoutSessionId(obj),
-          amountTotalCents: stripeAmountTotalCents(obj),
-          currency:
-            typeof obj.currency === "string"
-              ? obj.currency.toUpperCase()
-              : null,
-          livemode: stripeEventLivemode(event, obj),
-          ownerUserId: peMeta.peUserId,
-          outcome: `refused:unknown_subscription_tier:${peMeta.subscriptionTierRaw ?? "absent"}`,
-        });
-        if (ledger === "duplicate") {
-          return { handled: true, eventType: "duplicate_replay", peUserId: peMeta.peUserId };
-        }
-        logger.error(
-          {
-            peUserId: peMeta.peUserId,
-            subscriptionTier: peMeta.subscriptionTierRaw,
-            checkoutKind: peMeta.checkoutKind,
-          },
-          "stripe: PE checkout completed with unknown subscription_tier — refusing to grant",
-        );
-        return {
-          handled: false,
-          reason: `unknown_subscription_tier:${peMeta.subscriptionTierRaw ?? "absent"}`,
-        };
-      }
-      const source = checkoutSessionHadDiscount(obj)
-        ? "stripe_promo"
-        : "stripe_sub";
-      // P-98: the interval rides with the tier write that was already here.
-      // No new write path, and both facts come from one read of the items.
-      const billing = await peGrantBillingFacts({
-        grantTier,
-        obj,
-        metadataSeats: peMeta.seatsPurchased,
-        subscriptionId,
-      });
-      const apply = await applyPeEntitlementFromWebhook({
-        stripeEventId,
-        eventType: type,
-        obj,
-        livemode: stripeEventLivemode(event, obj),
-        ownerUserId: peMeta.peUserId,
-        outcome: "pe_subscription_active",
-        entitlement: {
-          userId: peMeta.peUserId,
-          tier: "paid",
-          subscriptionTier: grantTier,
-          source,
-          stripeCustomerId: customerId,
-          seatsPurchased: billing.seatsPurchased,
-          billingInterval: billing.billingInterval,
-        },
-      });
-      if (apply === "duplicate") {
-        return {
-          handled: true,
-          eventType: "duplicate_replay",
-          installId,
-          peUserId: peMeta.peUserId,
-        };
-      }
-      if (installId) {
-        await claimInstallHistoryForUser(installId, peMeta.peUserId);
-      }
-      await emitPaidFromStripeWebhook({
-        userId: peMeta.peUserId,
-        stripeEventId: event.id ?? `plan:${peMeta.peUserId}:${grantTier}`,
-        kind: "plan",
-        plan: grantTier,
-        billing: billing.billingInterval === "year" ? "annual" : billing.billingInterval === "month" ? "monthly" : "none",
-        value: stripeAmount(obj),
-        currency: stripeCurrency(obj),
-        adMatch: adMatchFromStripeMetadata(obj.metadata),
-        transactionId: stripeCheckoutSessionId(obj),
-        lifecycleEvent: "e5_plan_started",
-        idempotencyKey: planStartedIdempotencyKey({
-          stripeEventId: event.id ?? `plan:${peMeta.peUserId}:${grantTier}`,
-          subscriptionId,
-          activation: true,
-        }),
-      });
-      return {
-        handled: true,
-        eventType: "pe_subscription_active",
-        installId,
-        peUserId: peMeta.peUserId,
-      };
+      return { handled: true, eventType: "pe_plan_retired", installId, peUserId: peMeta.peUserId };
     }
 
     if (installId) {
@@ -787,143 +593,10 @@ export async function handleStripeWebhook(
     // 2026-08 ladder work a PE user stayed "paid" forever after one payment.
     const peMeta = peMetadataFromObject(obj);
     if (peMeta.peUserId) {
-      const stripeEventId = requireStripeEventId(event.id);
-      if (!stripeEventId) {
-        return { handled: false, reason: "missing_stripe_event_id" };
-      }
-      const status = typeof obj.status === "string" ? obj.status : "";
-      const retainsPaid = peStatusRetainsPaidEntitlement(status);
-      const grantTier = resolvePeGrantTier(peMeta);
-      if (retainsPaid && !grantTier) {
-        const ledger = await recordPeStripeWebhookOutcome({
-          stripeEventId,
-          eventType: type,
-          checkoutSessionId: null,
-          amountTotalCents: stripeAmountTotalCents(obj),
-          currency:
-            typeof obj.currency === "string"
-              ? obj.currency.toUpperCase()
-              : null,
-          livemode: stripeEventLivemode(event, obj),
-          ownerUserId: peMeta.peUserId,
-          outcome: `refused:unknown_subscription_tier:${peMeta.subscriptionTierRaw ?? "absent"}`,
-        });
-        if (ledger === "duplicate") {
-          return { handled: true, eventType: "duplicate_replay", peUserId: peMeta.peUserId };
-        }
-        logger.error(
-          { peUserId: peMeta.peUserId, subscriptionTier: peMeta.subscriptionTierRaw },
-          "stripe: PE subscription active with unknown subscription_tier — refusing to grant",
-        );
-        return {
-          handled: false,
-          reason: `unknown_subscription_tier:${peMeta.subscriptionTierRaw ?? "absent"}`,
-        };
-      }
-      // P-98: re-derived on EVERY update, including back to null. A plan
-      // change from monthly to annual is exactly this event, so carrying a
-      // previous value forward when this payload does not prove it would
-      // leave a stale "month" on an annual subscriber — and the rail would
-      // then upsell annual billing to someone who already bought it. Same
-      // rule the seat count follows: never omit the column on update.
-      const billing = retainsPaid
-        ? await peGrantBillingFacts({
-            grantTier,
-            obj,
-            metadataSeats: peMeta.seatsPurchased,
-            subscriptionId: typeof obj.id === "string" ? obj.id : null,
-          })
-        : { seatsPurchased: null, billingInterval: null };
-      const apply = await applyPeEntitlementFromWebhook({
-        stripeEventId,
-        eventType: type,
-        obj,
-        livemode: stripeEventLivemode(event, obj),
-        ownerUserId: peMeta.peUserId,
-        outcome: retainsPaid ? "pe_subscription_active" : "pe_churned",
-        entitlement: {
-          userId: peMeta.peUserId,
-          tier: retainsPaid ? "paid" : "free",
-          subscriptionTier: retainsPaid ? grantTier : null,
-          source: "stripe_sub",
-          stripeCustomerId:
-            typeof obj.customer === "string" ? obj.customer : null,
-          seatsPurchased: billing.seatsPurchased,
-          billingInterval: billing.billingInterval,
-        },
-      });
-      if (apply === "duplicate") {
-        return {
-          handled: true,
-          eventType: "duplicate_replay",
-          peUserId: peMeta.peUserId,
-        };
-      }
-      const subscriptionId =
-        typeof obj.id === "string" ? obj.id : null;
-      const previousAttributes = event.data.previous_attributes;
-      if (retainsPaid && grantTier) {
-        const prevStatus =
-          typeof previousAttributes?.status === "string"
-            ? previousAttributes.status
-            : null;
-        if (
-          peSubscriptionUpdatedShouldEmitPlanStarted({
-            previousAttributes,
-            currentStatus: status,
-            currentSubscription: obj,
-          })
-        ) {
-          await emitPaidFromStripeWebhook({
-            userId: peMeta.peUserId,
-            stripeEventId,
-            kind: "plan",
-            plan: grantTier,
-            billing:
-              billing.billingInterval === "year"
-                ? "annual"
-                : billing.billingInterval === "month"
-                  ? "monthly"
-                  : "none",
-            // A subscription object carries no amount_total; without this the
-            // Purchase went to Meta with no value (Meta requires value +
-            // currency on Purchase). Sum of the items' unit_amount x quantity.
-            value: stripeAmount(obj) ?? subscriptionItemsAmount(obj),
-            currency: stripeCurrency(obj),
-            transactionId: typeof obj.id === "string" ? obj.id : null,
-            lifecycleEvent: "e5_plan_started",
-            idempotencyKey: planStartedIdempotencyKey({
-              stripeEventId,
-              subscriptionId,
-              activation: prevStatus === "incomplete",
-            }),
-          });
-        }
-      } else if (!retainsPaid) {
-        const endEvent = peSubscriptionEndLifecycleEvent(obj);
-        if (endEvent === "plan_ended_unpaid") {
-          await emitLifecycleFromStripeWebhook({
-            userId: peMeta.peUserId,
-            event: "plan_ended_unpaid",
-            idempotencyKey: planEndedUnpaidIdempotencyKey(stripeEventId),
-            plan: "free",
-            billing: "none",
-          });
-        } else if (endEvent === "plan_cancelled") {
-          await emitLifecycleFromStripeWebhook({
-            userId: peMeta.peUserId,
-            event: "plan_cancelled",
-            idempotencyKey: planCancelledIdempotencyKey(stripeEventId),
-            plan: "free",
-            billing: "none",
-          });
-        }
-      }
-      return {
-        handled: true,
-        eventType: retainsPaid ? "pe_subscription_active" : "pe_churned",
-        peUserId: peMeta.peUserId,
-      };
+      // Plans are retired (Smart Site credits, Dec 6): a leftover test-mode PE
+      // subscription event changes nothing. Access is the credits ledger, not
+      // pe_user_entitlements.
+      return { handled: true, eventType: "pe_plan_retired", peUserId: peMeta.peUserId };
     }
 
     const installId = await installIdFromStripeSubscription(obj);
@@ -966,50 +639,10 @@ export async function handleStripeWebhook(
   if (type === "customer.subscription.deleted") {
     const peMeta = peMetadataFromObject(obj);
     if (peMeta.peUserId) {
-      const stripeEventId = requireStripeEventId(event.id);
-      if (!stripeEventId) {
-        return { handled: false, reason: "missing_stripe_event_id" };
-      }
-      const apply = await applyPeEntitlementFromWebhook({
-        stripeEventId,
-        eventType: type,
-        obj,
-        livemode: stripeEventLivemode(event, obj),
-        ownerUserId: peMeta.peUserId,
-        outcome: "pe_churned",
-        entitlement: {
-          userId: peMeta.peUserId,
-          tier: "free",
-          subscriptionTier: null,
-          source: "stripe_sub",
-        },
-      });
-      if (apply === "duplicate") {
-        return {
-          handled: true,
-          eventType: "duplicate_replay",
-          peUserId: peMeta.peUserId,
-        };
-      }
-      const endEvent = peSubscriptionEndLifecycleEvent(obj);
-      if (endEvent === "plan_ended_unpaid") {
-        await emitLifecycleFromStripeWebhook({
-          userId: peMeta.peUserId,
-          event: "plan_ended_unpaid",
-          idempotencyKey: planEndedUnpaidIdempotencyKey(stripeEventId),
-          plan: "free",
-          billing: "none",
-        });
-      } else {
-        await emitLifecycleFromStripeWebhook({
-          userId: peMeta.peUserId,
-          event: "plan_cancelled",
-          idempotencyKey: planCancelledIdempotencyKey(stripeEventId),
-          plan: "free",
-          billing: "none",
-        });
-      }
-      return { handled: true, eventType: "pe_churned", peUserId: peMeta.peUserId };
+      // Plans are retired (Smart Site credits, Dec 6): a leftover test-mode PE
+      // subscription event changes nothing. Access is the credits ledger, not
+      // pe_user_entitlements.
+      return { handled: true, eventType: "pe_plan_retired", peUserId: peMeta.peUserId };
     }
 
     const installId = await installIdFromStripeSubscription(obj);
@@ -1086,73 +719,6 @@ function periodEndFromStripe(obj: Record<string, unknown>): Date | null {
   const end = obj.current_period_end;
   if (typeof end === "number") return new Date(end * 1000);
   return null;
-}
-
-/**
- * The billed price items behind a PE grant, read ONCE.
- *
- * A `checkout.session.completed` payload does not carry `line_items` —
- * Stripe never expands them on a webhook — so for a brand-new subscription
- * the items have to be fetched. That fetch already existed here for Team
- * seats; P-98 widens its condition from "team only" to "any PE subscription
- * grant whose payload carries no items", because the billing interval is
- * derived from the same items and, without the widening, every new Solo and
- * Studio subscriber would store a null interval — starving the exact rung
- * (`annual_upgrade`) the column was added to feed.
- *
- * Widening cannot change the seat count: {@link resolveTeamSeatsPurchased}
- * returns null on its first line for any non-team grant, with or without
- * items. It costs at most one extra Stripe call per new subscription.
- *
- * A failed fetch returns no items, and every caller reads that as unknown.
- */
-async function peBilledPriceItems(input: {
-  obj: Record<string, unknown>;
-  subscriptionId: string | null;
-}): Promise<StripePriceItem[]> {
-  const inline = extractStripePriceItems(input.obj);
-  if (inline.length > 0) return inline;
-  if (!input.subscriptionId || !isStripeConfigured()) return [];
-  try {
-    const sub = await fetchStripeSubscription(input.subscriptionId);
-    return extractStripePriceItems(sub);
-  } catch (err) {
-    logger.warn(
-      { err, subscriptionId: input.subscriptionId },
-      "stripe: PE subscription items fetch failed",
-    );
-    return [];
-  }
-}
-
-/**
- * Seat count and billing interval for a PE grant, both derived from the SAME
- * reading of the billed items so the two facts can never disagree about what
- * was on the subscription. Either may be null, and null means unknown.
- */
-async function peGrantBillingFacts(input: {
-  grantTier: PeSubscriptionTier | null;
-  obj: Record<string, unknown>;
-  metadataSeats: number | null;
-  subscriptionId: string | null;
-}): Promise<{
-  seatsPurchased: number | null;
-  billingInterval: PeBillingInterval | null;
-}> {
-  const items = await peBilledPriceItems({
-    obj: input.obj,
-    subscriptionId: input.subscriptionId,
-  });
-  return {
-    seatsPurchased: resolveTeamSeatsPurchased({
-      grantTier: input.grantTier,
-      metadataSeats: input.metadataSeats,
-      items,
-      teamPriceIds: configuredTeamPriceIds(),
-      extraSeatPriceId: configuredExtraSeatPriceId(),
-    }),
-    billingInterval: peBillingIntervalFromPriceItems(items),
-  };
 }
 
 async function fetchStripeSubscription(

@@ -26,7 +26,6 @@ import { cortexNodeLookup, cortexQueryResolver } from "../lib/peScreenSaveResolv
 import type { NodeLookup } from "../lib/peScreenSave";
 import {
   PE_FREE_CHAT_MESSAGE_LIMIT,
-  createPePropertyUnlock,
   getPeFreeChatMessagesUsed,
   hasPeDevPaidBypass,
   isPePropertyEntitled,
@@ -38,7 +37,8 @@ import {
   resolvePeOwnerUserId,
   grantsOwnerCoGatedFields,
 } from "../lib/peEntitlement";
-import { requirePeStudioScreens } from "../lib/peStudioGate";
+import { randomUUID } from "node:crypto";
+import { chargeOrRefuse, creditsBlock, ensureFreeGrant, reverseCharge } from "../lib/smartsiteCredits";
 import { readSavedPropertyStubs } from "../lib/savedPropertyStubs";
 import { getPeUserEmail, setPeDevRole } from "../lib/peIdentity";
 import { readAiConnections } from "../lib/peAiConnections";
@@ -150,20 +150,10 @@ import { claimInstallHistoryForUser } from "../lib/brokerageInstallClaim";
 import { isStripeConfigured } from "../lib/brokerageStripe";
 import {
   createPeBillingPortalSession,
-  createPeSubscriptionCheckoutSession,
-  PeSubscriptionExistsError,
-  createPePropertyUnlockCheckoutSession,
-  defaultPeCheckoutCancelUrl,
   defaultPeCheckoutSuccessUrl,
   isAllowedPeReturnUrl,
-  PeCheckoutConfigError,
   PE_BILLING_PORTAL_ROUTE,
-  PE_TEAM_INCLUDED_SEATS,
 } from "../lib/pePaywallStripe";
-import {
-  PE_SUBSCRIPTION_ROUTE,
-  readPeSubscriptionSnapshot,
-} from "../lib/peSubscriptionStripe";
 import { countyFipsFromParcelNodeId } from "../lib/verdictLayerServe";
 import { isP85CountyFips } from "../lib/p85ClerkPortalRegistry";
 import {
@@ -696,7 +686,10 @@ router.get("/property-explorer/v1/entitlement", async (req: Request, res: Respon
     Array.isArray(parcelNodeIdRaw) ? parcelNodeIdRaw[0] : parcelNodeIdRaw
   );
   if (typeof parcelNodeId !== "string" || !parcelNodeId.trim()) {
-    res.json(peEntitlementAccountBody(snap));
+    res.json({
+      ...peEntitlementAccountBody(snap),
+      credits: (await ensureFreeGrant(snap.userId), await creditsBlock(snap.userId)),
+    });
     return;
   }
   const trimmed = parcelNodeId.trim();
@@ -987,15 +980,12 @@ const McpStatusBodySchema = z.object({
   status: z.string(),
 });
 
-/* P-101 call 1: BUILDING a screen is Studio or Team. The gate sits second, so
- * an anonymous caller still gets 401 from requirePeAuthenticated rather than a
- * 402 that names a rung it has no account to hold. The two GET routes below
- * are deliberately NOT gated - the panel must still mount for a free connector
- * user, and a free account's screen list is empty by construction. */
+/* Credits build: building a screen is charged 10 credits per parcel (no plan).
+ * The charge is taken before the work and reversed if the work fails. The two
+ * GET routes below are free reads. */
 router.post(
   "/property-explorer/v1/screens",
   requirePeAuthenticated,
-  requirePeStudioScreens,
   async (req: Request, res: Response) => {
     const scope = ownerScope(req);
     if (!scope) {
@@ -1007,6 +997,20 @@ router.post(
       res.status(400).json({ error: "invalid_input" });
       return;
     }
+    const screenRef = `screen:${randomUUID()}`;
+    const owner = resolvePeOwnerUserId(req);
+    if (!owner) {
+      res.status(401).json({ error: "authentication_required" });
+      return;
+    }
+    const paid = parsed.data.queries.length > 0
+      ? await chargeOrRefuse(
+          res,
+          { owner, action: "screen_parcel", quantity: parsed.data.queries.length, ref: screenRef },
+          () => hasPeDevPaidBypass(owner),
+        )
+      : { ok: true as const, charged: false as const, reason: "free" as const, balanceAfter: 0 };
+    if (!paid) return;
     const result = await createScreen(
       createDrizzleScreenSaveStore(),
       scope,
@@ -1014,6 +1018,7 @@ router.post(
       cortexQueryResolver(),
     );
     if (!result.ok) {
+      if (paid.charged) await reverseCharge(owner, screenRef, "screen not built");
       sendScreenSaveRefuse(req, res, result);
       return;
     }
@@ -1077,11 +1082,11 @@ router.get(
   },
 );
 
-/* P-101 call 1: adding to a screen is the same job as building one. */
+/* Adding to a screen is the same job as building one: 10 credits per parcel,
+ * once per (screen, parcel). */
 router.post(
   "/property-explorer/v1/screens/:screenId/rows",
   requirePeAuthenticated,
-  requirePeStudioScreens,
   async (req: Request, res: Response) => {
     const scope = ownerScope(req);
     if (!scope) {
@@ -1095,6 +1100,18 @@ router.post(
       res.status(400).json({ error: "invalid_input" });
       return;
     }
+    const rowOwner = resolvePeOwnerUserId(req);
+    if (!rowOwner) {
+      res.status(401).json({ error: "authentication_required" });
+      return;
+    }
+    const rowRef = `screenrow:${screenId}:${parsed.data.parcelNodeId}`;
+    const rowPaid = await chargeOrRefuse(
+      res,
+      { owner: rowOwner, action: "screen_parcel", parcelNodeId: parsed.data.parcelNodeId, ref: rowRef },
+      () => hasPeDevPaidBypass(rowOwner),
+    );
+    if (!rowPaid) return;
     const result = await addToScreen(
       createDrizzleScreenSaveStore(),
       scope,
@@ -1106,6 +1123,7 @@ router.post(
       cortexNodeLookup(),
     );
     if (!result.ok) {
+      if (rowPaid.charged) await reverseCharge(rowOwner, rowRef, "row not added");
       sendScreenSaveRefuse(req, res, result);
       return;
     }
@@ -1714,193 +1732,6 @@ router.get(
   },
 );
 
-const DevUnlockBodySchema = z.object({
-  parcelNodeId: z.string().min(1).max(128),
-  ownerUserId: z.string().min(1).max(128).optional(),
-});
-
-/**
- * Stub unlock writer — dev/ops path to create a per-property unlock without
- * payments (LOCK 2026-07-29: gate interface only, NO live charging).
- *
- * Guarded exactly like the existing dev paid bypass: identity-bound via the
- * `PE_DEV_PAID_EMAILS` / `PE_DEV_PAID_SUBJECTS` allowlists and inert when
- * neither env is configured ({@link hasPeDevPaidBypass} precedent) — never
- * a request-header check. The caller may unlock for another user
- * (`ownerUserId`) to support operator support flows.
- *
- * The future Stripe one-time checkout flow calls the SAME writer
- * ({@link createPePropertyUnlock}) from its webhook handler with
- * `source: "stripe"`; this route is the interface proof, not the payment.
- */
-router.post(
-  // Both paths serve the same handler: the PE client's stub seam calls
-  // /entitlement/dev-unlock (pinned in PE PR #110); /internal/dev-unlock is
-  // the operator-support alias.
-  ["/property-explorer/v1/entitlement/dev-unlock", "/property-explorer/v1/internal/dev-unlock"],
-  requirePeAuthenticated,
-  async (req: Request, res: Response) => {
-    const callerUserId = resolvePeOwnerUserId(req);
-    if (!callerUserId || !(await hasPeDevPaidBypass(callerUserId))) {
-      res.status(403).json({ error: "dev_bypass_required" });
-      return;
-    }
-    const parsed = DevUnlockBodySchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({ error: "invalid_input" });
-      return;
-    }
-    const parcelNodeId = parsed.data.parcelNodeId.trim();
-    if (!isValidParcelNodeId(parcelNodeId)) {
-      res.status(400).json({ error: "invalid_parcel_node_id" });
-      return;
-    }
-    const ownerUserId = parsed.data.ownerUserId?.trim() || callerUserId;
-    await createPePropertyUnlock({
-      ownerUserId,
-      tenantId: req.session.tenantId ?? DEFAULT_TENANT_ID,
-      parcelNodeId,
-      source: "dev",
-    });
-    res.status(201).json({
-      ok: true,
-      unlock: { ownerUserId, parcelNodeId, source: "dev" },
-    });
-  },
-);
-
-const PeCheckoutBodySchema = z
-  .object({
-    successUrl: z.string().url().optional(),
-    cancelUrl: z.string().url().optional(),
-    /**
-     * Ladder rung (LOCKED 2026-08-10): solo $49 / studio $129 / team $299.
-     * Unknown strings are rejected by the enum (fail closed — never mapped
-     * to another tier). ABSENT defaults to solo: the deployed PE client
-     * (hauska-map billingClient.ts) predates the tier field and its only
-     * subscription button semantic was Solo; tighten to required once the
-     * tier-passing client ships (see PE handoff note, 2026-08-24).
-     */
-    tier: z.enum(["solo", "studio", "team"]).optional(),
-    /**
-     * Billing interval (2026-08-24 annual ruling: Solo $490 / Studio $1,290 /
-     * Team $2,990 per year). ABSENT defaults to month. Unknown strings are
-     * rejected 400 by the enum — never coerced to a different interval than
-     * the one the customer was shown.
-     */
-    interval: z.enum(["month", "year"]).optional(),
-    /** Team only: TOTAL seats desired. Base price covers PE_TEAM_INCLUDED_SEATS; +$25/mo each above. */
-    seats: z.number().int().min(1).max(500).optional(),
-    /**
-     * Checkout chrome. Absent / "hosted" keeps today's hosted redirect
-     * (checkoutUrl). "custom" and "embedded" return clientSecret and omit
-     * checkoutUrl. Unknown strings are 400 — never coerced to hosted.
-     */
-    uiMode: z.enum(["hosted", "custom", "embedded", "elements"]).optional(),
-    /** Custom / Embedded return URL. Ignored on the hosted path. */
-    returnUrl: z.string().url().optional(),
-    /**
-     * OPS-16 P-185: PromoteKit affiliate referral id from a `?via=` visit.
-     * `z.unknown()` ON PURPOSE — a malformed token is DROPPED by
-     * `normalizePromotekitReferral` in `lib/promotekitReferral.ts`, never a 400. A bad
-     * attribution token must not be able to block a purchase.
-     */
-    promotekitReferral: z.unknown().optional(),
-  })
-  .refine((body) => body.seats === undefined || body.tier === "team", {
-    message: "seats is only valid with tier=team",
-  })
-  .refine(
-    (body) =>
-      body.interval !== "year" ||
-      body.seats === undefined ||
-      body.seats <= PE_TEAM_INCLUDED_SEATS,
-    {
-      // No annual extra-seat price exists (seats stay monthly $25, ruled
-      // 2026-08-24) and Stripe cannot mix intervals in one subscription.
-      message:
-        `annual Team billing covers at most the ${PE_TEAM_INCLUDED_SEATS} included seats; extra seats bill monthly only`,
-    },
-  );
-
-/**
- * User-authenticated subscription checkout (WDLL 2026-08-05 items 2, 3;
- * tier-aware per the LOCKED 2026-08-10 ladder). Distinct from the
- * install-scoped `propertyExplorerBillingRouter` seam: this is the
- * signed-in PE user's own checkout, carries `pe_user_id` +
- * `subscription_tier` in Stripe metadata so the webhook can set THIS
- * user's `pe_user_entitlements` rung, and allows Stripe promotion codes at
- * checkout so a tester can apply a 100%-off code and land in the same paid
- * path as a real payment.
- */
-router.post(
-  "/property-explorer/v1/billing/checkout",
-  requirePeAuthenticated,
-  async (req: Request, res: Response) => {
-    const userId = resolvePeOwnerUserId(req);
-    if (!userId) {
-      res.status(401).json({ error: "authentication_required" });
-      return;
-    }
-    const parsed = PeCheckoutBodySchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({ error: "invalid_request" });
-      return;
-    }
-    try {
-      const email = await getPeUserEmail(userId);
-      const session = await createPeSubscriptionCheckoutSession({
-        userId,
-        email,
-        tier: parsed.data.tier ?? "solo",
-        interval: parsed.data.interval ?? "month",
-        seats: parsed.data.seats,
-        installId: installIdFromRequest(req),
-        successUrl: parsed.data.successUrl ?? defaultPeCheckoutSuccessUrl(),
-        cancelUrl: parsed.data.cancelUrl ?? defaultPeCheckoutCancelUrl(),
-        returnUrl: parsed.data.returnUrl,
-        uiMode: parsed.data.uiMode,
-        promotekitReferral: parsed.data.promotekitReferral as
-          | string
-          | undefined,
-        adMatch: adMatchFromHeaders(req),
-      });
-      res.json({
-        ...session,
-        stripeConfigured: isStripeConfigured(),
-        honestNote: isStripeConfigured()
-          ? undefined
-          : "Stripe credentials not configured on cortex — simulated checkout only",
-      });
-    } catch (err) {
-      if (err instanceof PeSubscriptionExistsError) {
-        res.status(409).json({
-          error: "subscription_exists",
-          billingPortalRoute: PE_BILLING_PORTAL_ROUTE,
-          stripeConfigured: isStripeConfigured(),
-        });
-        return;
-      }
-      if (err instanceof PeCheckoutConfigError) {
-        // FAIL CLOSED, declared: this tier's price is not configured.
-        // Refuse rather than charge any other tier's price.
-        res.status(503).json({
-          error: "checkout_unavailable",
-          message: err.message,
-          missing: err.missing,
-          stripeConfigured: isStripeConfigured(),
-        });
-        return;
-      }
-      res.status(502).json({
-        error: "checkout_failed",
-        message: String((err as Error).message || err),
-        stripeConfigured: isStripeConfigured(),
-      });
-    }
-  },
-);
-
 // ---------------------------------------------------------------------------
 // A-062 — THE STRIPE CUSTOMER PORTAL, USER SCOPED.
 //
@@ -2092,168 +1923,6 @@ router.post(
     } catch (err) {
       res.status(502).json({
         error: "portal_failed",
-        message: String((err as Error).message || err),
-        stripeConfigured: isStripeConfigured(),
-      });
-    }
-  },
-);
-
-/**
- * P-129 -- live Stripe subscription read for the signed-in PE user (renewal
- * date + cancellation status). Serves BOTH the Settings > Plan "Renewal
- * date" display (previously always "Not read" -- see peSubscriptionStripe.ts
- * file header for why it was never stored) and whatever the cancellation
- * flow needs to show before it sends the customer to the hosted portal
- * (A-062, PE_BILLING_PORTAL_ROUTE above).
- *
- * Auth and error-arm shape mirror A-062's billing-portal route exactly:
- * requirePeAuthenticated + an inner resolvePeOwnerUserId 401 check, a
- * discriminated result read rather than a fabricated field, and no arm of
- * this route is 500.
- *
- * Status codes, each a distinct state:
- *   401 authentication_required     no session (requirePeAuthenticated)
- *   200 { hasSubscription: false }  signed in, no live Stripe subscription
- *                                   (never had one, or it already ended) --
- *                                   the ordinary state of every free account
- *   200 { hasSubscription: true, status, currentPeriodEnd, cancelAtPeriodEnd }
- *   503 subscription_unavailable    Stripe is not configured on this
- *                                   deployment -- distinct from "no
- *                                   subscription": this means "could not
- *                                   check", never rendered as "no renewal"
- *   502 subscription_check_failed   Stripe answered with an error, returned a
- *                                   malformed subscription (extraction failed
- *                                   closed), or the customer carries more
- *                                   than one live subscription (ambiguity
- *                                   refused rather than guessed)
- */
-router.get(
-  PE_SUBSCRIPTION_ROUTE,
-  requirePeAuthenticated,
-  async (req: Request, res: Response) => {
-    const userId = resolvePeOwnerUserId(req);
-    if (!userId) {
-      res.status(401).json({ error: "authentication_required" });
-      return;
-    }
-
-    try {
-      const snapshot = await readPeSubscriptionSnapshot(userId);
-      if (snapshot.kind === "not-configured") {
-        res.status(503).json({
-          error: "subscription_unavailable",
-          message:
-            "Stripe is not configured on this deployment, so no live subscription data can be read.",
-          stripeConfigured: false,
-        });
-        return;
-      }
-      if (snapshot.kind === "no-subscription") {
-        res.json({
-          ok: true,
-          hasSubscription: false,
-          stripeConfigured: isStripeConfigured(),
-        });
-        return;
-      }
-      res.json({
-        ok: true,
-        hasSubscription: true,
-        status: snapshot.status,
-        currentPeriodEnd: snapshot.currentPeriodEnd,
-        cancelAtPeriodEnd: snapshot.cancelAtPeriodEnd,
-        stripeConfigured: true,
-      });
-    } catch (err) {
-      res.status(502).json({
-        error: "subscription_check_failed",
-        message: String((err as Error).message || err),
-        stripeConfigured: isStripeConfigured(),
-      });
-    }
-  },
-);
-
-const PePropertyUnlockCheckoutBodySchema = z.object({
-  parcelNodeId: z.string().min(1).max(128),
-  successUrl: z.string().url().optional(),
-  cancelUrl: z.string().url().optional(),
-  returnUrl: z.string().url().optional(),
-  uiMode: z.enum(["hosted", "custom", "embedded", "elements"]).optional(),
-  /**
-   * OPS-16 P-185: PromoteKit affiliate referral id from a `?via=` visit.
-   * `z.unknown()` ON PURPOSE — a malformed token is DROPPED by
-   * `normalizePromotekitReferral` in `lib/promotekitReferral.ts`, never a 400.
-   */
-  promotekitReferral: z.unknown().optional(),
-});
-
-/**
- * $15 one-time per-property unlock checkout (WDLL 2026-08-05 item 4 of the
- * dispatch build spec — the $15 unlock). Webhook writes the
- * `pe_property_unlocks` row on completion via `createPePropertyUnlock`
- * (`source: "stripe"`); this route only opens the Checkout Session.
- */
-router.post(
-  [
-    "/property-explorer/v1/billing/property-unlock/checkout",
-    // WA2 client contract alias (PR #152 billingClient.ts).
-    "/property-explorer/v1/entitlement/checkout",
-  ],
-  requirePeAuthenticated,
-  async (req: Request, res: Response) => {
-    const userId = resolvePeOwnerUserId(req);
-    if (!userId) {
-      res.status(401).json({ error: "authentication_required" });
-      return;
-    }
-    const parsed = PePropertyUnlockCheckoutBodySchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({ error: "invalid_request" });
-      return;
-    }
-    const parcelNodeId = parsed.data.parcelNodeId.trim();
-    if (!isValidParcelNodeId(parcelNodeId)) {
-      res.status(400).json({ error: "invalid_parcel_node_id" });
-      return;
-    }
-    try {
-      const email = await getPeUserEmail(userId);
-      const session = await createPePropertyUnlockCheckoutSession({
-        userId,
-        email,
-        parcelNodeId,
-        installId: installIdFromRequest(req),
-        successUrl: parsed.data.successUrl ?? defaultPeCheckoutSuccessUrl(),
-        cancelUrl: parsed.data.cancelUrl ?? defaultPeCheckoutCancelUrl(),
-        returnUrl: parsed.data.returnUrl,
-        uiMode: parsed.data.uiMode,
-        promotekitReferral: parsed.data.promotekitReferral as
-          | string
-          | undefined,
-        adMatch: adMatchFromHeaders(req),
-      });
-      res.json({
-        ...session,
-        parcelNodeId,
-        stripeConfigured: isStripeConfigured(),
-        honestNote: isStripeConfigured()
-          ? undefined
-          : "Stripe credentials not configured — simulated checkout only",
-      });
-    } catch (err) {
-      if (err instanceof PeCheckoutConfigError) {
-        res.status(503).json({
-          error: "checkout_unavailable",
-          message: err.message,
-          missing: err.missing,
-          stripeConfigured: isStripeConfigured(),
-        });
-        return;
-      }
-      res.status(502).json({
-        error: "checkout_failed",
         message: String((err as Error).message || err),
         stripeConfigured: isStripeConfigured(),
       });
