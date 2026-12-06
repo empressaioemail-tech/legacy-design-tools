@@ -374,6 +374,8 @@ describe("lib/db schema integration", () => {
         // 0118 Smart Site credits: account row and append-only ledger.
         "smartsite_credit_accounts",
         "smartsite_credit_ledger",
+        // 0119 Smart Site report push: one row per report run the sweep tracks.
+        "smartsite_report_runs",
         // IFC ingest metadata keyed off snapshots (parse status, global ids).
         "snapshot_ifc_files",
         "snapshots",

@@ -1531,7 +1531,9 @@ CREATE TABLE @@SCHEMA@@.pe_push_subscriptions (
     keys jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     last_ok_at timestamp with time zone,
-    failures integer DEFAULT 0 NOT NULL
+    failures integer DEFAULT 0 NOT NULL,
+    notify_reports boolean DEFAULT true NOT NULL,
+    notify_watching boolean DEFAULT true NOT NULL
 );
 
 
@@ -2374,6 +2376,30 @@ CREATE TABLE @@SCHEMA@@.smartsite_credit_ledger (
     CONSTRAINT smartsite_credit_ledger_bill_reason_chk CHECK (((bill_reason IS NULL) OR (bill_reason = ANY (ARRAY['month_end'::text, 'safety_limit'::text])))),
     CONSTRAINT smartsite_credit_ledger_kind_chk CHECK ((kind = ANY (ARRAY['grant_free'::text, 'grant_paid'::text, 'spend'::text, 'reversal'::text, 'monthly_bill'::text, 'bill_payment'::text, 'grant_conversion'::text]))),
     CONSTRAINT smartsite_credit_ledger_sign_chk CHECK ((((kind = ANY (ARRAY['grant_free'::text, 'grant_paid'::text, 'reversal'::text, 'bill_payment'::text, 'grant_conversion'::text])) AND (delta_credits > 0)) OR ((kind = 'spend'::text) AND (delta_credits < 0)) OR ((kind = 'monthly_bill'::text) AND (delta_credits = 0) AND (bill_credits IS NOT NULL) AND (bill_credits > 0))))
+);
+
+
+-- Name: smartsite_report_runs; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE @@SCHEMA@@.smartsite_report_runs (
+    run_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    owner_user_id text NOT NULL,
+    kind text NOT NULL,
+    parcel_node_id text NOT NULL,
+    address_label text,
+    job_ref text DEFAULT ''::text NOT NULL,
+    credit_ref text,
+    state text DEFAULT 'queued'::text NOT NULL,
+    error_class text,
+    credits_returned boolean DEFAULT false NOT NULL,
+    poll_failures integer DEFAULT 0 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    completed_at timestamp with time zone,
+    last_polled_at timestamp with time zone,
+    notified_at timestamp with time zone,
+    seen_at timestamp with time zone,
+    CONSTRAINT smartsite_report_runs_kind_chk CHECK ((kind = ANY (ARRAY['feasibility'::text, 'flood'::text, 'siteplan'::text, 'terrain'::text]))),
+    CONSTRAINT smartsite_report_runs_state_chk CHECK ((state = ANY (ARRAY['queued'::text, 'running'::text, 'ready'::text, 'failed'::text, 'abandoned'::text])))
 );
 
 
@@ -3765,6 +3791,12 @@ ALTER TABLE ONLY @@SCHEMA@@.smartsite_credit_ledger
     ADD CONSTRAINT smartsite_credit_ledger_pkey PRIMARY KEY (entry_id);
 
 
+-- Name: smartsite_report_runs smartsite_report_runs_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.smartsite_report_runs
+    ADD CONSTRAINT smartsite_report_runs_pkey PRIMARY KEY (run_id);
+
+
 -- Name: snapshot_ifc_files snapshot_ifc_files_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY @@SCHEMA@@.snapshot_ifc_files
@@ -5039,6 +5071,26 @@ CREATE INDEX smartsite_credit_ledger_owner_created_idx ON @@SCHEMA@@.smartsite_c
 CREATE UNIQUE INDEX smartsite_credit_ledger_owner_kind_ref_uidx ON @@SCHEMA@@.smartsite_credit_ledger USING btree (owner_user_id, kind, ref) WHERE (ref IS NOT NULL);
 
 
+-- Name: smartsite_report_runs_open_idx; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX smartsite_report_runs_open_idx ON @@SCHEMA@@.smartsite_report_runs USING btree (created_at) WHERE (state = ANY (ARRAY['queued'::text, 'running'::text]));
+
+
+-- Name: smartsite_report_runs_owner_idx; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX smartsite_report_runs_owner_idx ON @@SCHEMA@@.smartsite_report_runs USING btree (owner_user_id, created_at);
+
+
+-- Name: smartsite_report_runs_owner_kind_parcel_job_uidx; Type: INDEX; Schema: public; Owner: -
+
+CREATE UNIQUE INDEX smartsite_report_runs_owner_kind_parcel_job_uidx ON @@SCHEMA@@.smartsite_report_runs USING btree (owner_user_id, kind, parcel_node_id, job_ref);
+
+
+-- Name: smartsite_report_runs_unnotified_idx; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX smartsite_report_runs_unnotified_idx ON @@SCHEMA@@.smartsite_report_runs USING btree (completed_at) WHERE ((notified_at IS NULL) AND (state = ANY (ARRAY['ready'::text, 'failed'::text, 'abandoned'::text])));
+
+
 -- Name: snapshot_ifc_files_parsed_at_idx; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX snapshot_ifc_files_parsed_at_idx ON @@SCHEMA@@.snapshot_ifc_files USING btree (parsed_at);
@@ -5761,6 +5813,12 @@ ALTER TABLE ONLY @@SCHEMA@@.smartsite_credit_accounts
 
 ALTER TABLE ONLY @@SCHEMA@@.smartsite_credit_ledger
     ADD CONSTRAINT smartsite_credit_ledger_owner_user_id_users_id_fk FOREIGN KEY (owner_user_id) REFERENCES @@SCHEMA@@.users(id) ON DELETE CASCADE;
+
+
+-- Name: smartsite_report_runs smartsite_report_runs_owner_user_id_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.smartsite_report_runs
+    ADD CONSTRAINT smartsite_report_runs_owner_user_id_users_id_fk FOREIGN KEY (owner_user_id) REFERENCES @@SCHEMA@@.users(id) ON DELETE CASCADE;
 
 
 -- Name: snapshot_ifc_files snapshot_ifc_files_snapshot_id_snapshots_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
