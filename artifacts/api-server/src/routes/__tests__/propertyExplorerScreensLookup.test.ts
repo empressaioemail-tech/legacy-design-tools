@@ -96,6 +96,33 @@ vi.mock("../../lib/peEntitlement", async (importOriginal) => {
   };
 });
 
+/**
+ * Credits build (Dec 6): screens are charged 10 credits per parcel by the
+ * ledger, not gated by a plan. The charge is mocked here (the ledger has its own
+ * db tests); this file asserts the ROUTE's behaviour: refused before any work,
+ * charged once per row, reversed when the work fails.
+ */
+const credits = vi.hoisted(() => ({
+  refuse: null as null | { error: string },
+  charges: [] as Array<Record<string, unknown>>,
+  reversals: [] as string[],
+}));
+vi.mock("../../lib/smartsiteCredits", () => ({
+  chargeOrRefuse: vi.fn(async (res: import("express").Response, input: Record<string, unknown>) => {
+    credits.charges.push(input);
+    if (credits.refuse) {
+      res.status(402).json({ error: credits.refuse.error, message: "m", button: "add_card" });
+      return null;
+    }
+    return { ok: true, charged: true, credits: 10, balanceAfter: 0, owedAfter: 0, safetyLimitReached: false };
+  }),
+  reverseCharge: vi.fn(async (_o: string, ref: string) => {
+    credits.reversals.push(ref);
+    return { reversed: true, credits: 10 };
+  }),
+  creditsBlock: vi.fn(async () => ({})),
+}));
+
 vi.mock("../../lib/peScreenSaveDb", async () => {
   const { MemoryScreenSaveStore } = await import("../../lib/peScreenSaveMemory");
   const store = new MemoryScreenSaveStore();
@@ -337,88 +364,69 @@ describe("POST /property-explorer/v1/screens with two spellings of one parcel (B
 });
 
 /**
- * P-101 — the tier read this file used to prove was absent.
- *
- * The old `resolvePeEntitlement: vi.fn()` stub existed so that any handler
- * reading a tier would throw. It was a correct pin on a real fact and it is
- * now a pin on the opposite fact: the row-add path reads the rung and refuses
- * a non-Studio caller before the parcel lookup is consulted. Delete
- * `requirePeStudioScreens` from the rows route and this block fails.
+ * Credits build: adding a row is charged 10 credits per parcel, and the refusal
+ * precedes the lookup. Delete the charge from the rows route and this block fails.
  */
-describe("P-101: adding a row is Studio, and the refusal precedes the lookup", () => {
+describe("adding a row is charged, and a refusal precedes the lookup", () => {
   beforeEach(() => {
     store.screens = [];
     store.rows = [];
     store.saves = [];
+    credits.refuse = null;
+    credits.charges = [];
+    credits.reversals = [];
     fakes.lookup.mockReset();
     fakes.resolver.mockReset();
     fakes.lookup.mockImplementation(async (id) =>
       id === HIT ? { parcelNodeId: HIT, label: "910 PINE" } : null,
     );
     fakes.resolver.mockImplementation(async () => []);
-    entitlementState.snapshot = {
-      ...entitlementState.snapshot,
-      tier: "paid",
-      subscriptionTier: "studio",
-    };
   });
 
-  it("a free caller is refused 402 and the parcel lookup is never called", async () => {
+  it("out of credit is refused 402 with a named reason and the parcel lookup is never called", async () => {
     const app = buildApp();
     const screenId = await createEmptyScreen(app);
     fakes.lookup.mockClear();
-
-    entitlementState.snapshot = {
-      ...entitlementState.snapshot,
-      tier: "free",
-      subscriptionTier: null,
-      entitlementSource: null,
-    };
+    credits.refuse = { error: "add_card" };
 
     const res = await request(app)
       .post(`/api/property-explorer/v1/screens/${screenId}/rows`)
       .send({ parcelNodeId: HIT, source: "walk" });
 
     expect(res.status).toBe(402);
-    expect(res.body).toMatchObject({
-      error: "upgrade_required",
-      reason: "studio_screens",
-      tier: "free",
-      subscriptionTier: null,
-    });
-    // Refused at the gate, so no upstream work happened and nothing was stored.
+    expect(res.body).toMatchObject({ error: "add_card", button: "add_card" });
     expect(fakes.lookup).not.toHaveBeenCalled();
     expect(store.rows).toHaveLength(0);
   });
 
-  it("a solo caller is refused; a studio caller is served on the same request", async () => {
+  it("a served row is charged one screen_parcel for that screen and parcel", async () => {
     const app = buildApp();
     const screenId = await createEmptyScreen(app);
-
-    entitlementState.snapshot = {
-      ...entitlementState.snapshot,
-      tier: "paid",
-      subscriptionTier: "solo",
-    };
-    const refused = await request(app)
-      .post(`/api/property-explorer/v1/screens/${screenId}/rows`)
-      .send({ parcelNodeId: HIT, source: "walk" });
-    expect(refused.status).toBe(402);
-    expect(refused.body.subscriptionTier).toBe("solo");
-    expect(store.rows).toHaveLength(0);
-
-    entitlementState.snapshot = {
-      ...entitlementState.snapshot,
-      subscriptionTier: "studio",
-    };
+    credits.charges = [];
     const served = await request(app)
       .post(`/api/property-explorer/v1/screens/${screenId}/rows`)
       .send({ parcelNodeId: HIT, source: "walk" });
     expect(served.status).toBe(200);
-    expect(served.body.row).toMatchObject({
-      parcelNodeId: HIT,
-      resolution: "resolved",
-    });
+    expect(served.body.row).toMatchObject({ parcelNodeId: HIT, resolution: "resolved" });
     expect(store.rows).toHaveLength(1);
+    expect(credits.charges).toHaveLength(1);
+    expect(credits.charges[0]).toMatchObject({
+      action: "screen_parcel",
+      parcelNodeId: HIT,
+      ref: `screenrow:${screenId}:${HIT}`,
+    });
+    expect(credits.reversals).toEqual([]);
+  });
+
+  it("a row that cannot be added gives the charge back", async () => {
+    const app = buildApp();
+    const screenId = await createEmptyScreen(app);
+    credits.reversals = [];
+    const res = await request(app)
+      .post("/api/property-explorer/v1/screens/not-a-screen/rows")
+      .send({ parcelNodeId: HIT, source: "walk" });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(screenId).toBeTruthy();
+    expect(credits.reversals).toEqual([`screenrow:not-a-screen:${HIT}`]);
   });
 });

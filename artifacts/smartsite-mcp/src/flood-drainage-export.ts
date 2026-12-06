@@ -75,6 +75,8 @@ export type FloodDrainageExportArgs = {
   parcelNodeId: string;
   /** Always "public-paid" today: the caller's plan check has already passed. Threaded, never defaulted. */
   callerTier: "public-free" | "public-paid";
+  /** Credits: the parcel whose lookup is paid, when it is. */
+  lookupPaidParcel?: string;
   /** Address, county and live-view link, as the web sends. Called only when a new study is started. */
   resolveDescriptor?: DescriptorResolver;
 };
@@ -378,6 +380,7 @@ async function runFloodDrainageExport(
     ...buildEngineGateHeaders({
       packageId: FLOOD_DRAINAGE_PACKAGE_ID,
       callerTier: args.callerTier,
+      lookupPaidParcel: args.lookupPaidParcel,
       credentialId: FLOOD_DRAINAGE_CREDENTIAL_ID,
     }),
   };

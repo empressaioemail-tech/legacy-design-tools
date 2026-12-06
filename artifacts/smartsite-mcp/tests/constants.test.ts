@@ -28,7 +28,7 @@ describe("smartsite-mcp constants", () => {
   it("my_account is a listed, live, read-only account tool", () => {
     const t = SMARTSITE_MCP_TOOLS.find((x) => x.name === "my_account");
     expect(t?.readiness).toBe("live");
-    expect(t?.description).toMatch(/which account or plan/);
+    expect(t?.description).toMatch(/how much credit they have left/);
     expect(t?.description).toMatch(/Read-only, no inputs/);
   });
 
@@ -115,14 +115,14 @@ describe("smartsite-mcp constants", () => {
     expect(askTheMap?.description).not.toMatch(/visible map context/i);
     expect(askTheMap?.description).toContain("not_ready");
     const getSmartSite = SMARTSITE_MCP_TOOLS.find((t) => t.name === "get_smart_site");
-    expect(getSmartSite?.description).toContain("upgrade_required");
+    expect(getSmartSite?.description).toContain("credit_required");
     expect(getSmartSite?.description).toContain("capped at 50");
     // H2 (2026-08-30): node bodies average 4,711 chars (largest 5,549); a
     // 50-id node batch is about 235,000, past what the host delivers to the panel.
     expect(getSmartSite?.description).toContain("25 at depth node");
     expect(getSmartSite?.description).toMatch(/capped at 50 at depth stub and 25 at depth node/);
     expect(getSmartSite?.description).toMatch(/does not need to be saved/);
-    expect(getSmartSite?.description).toContain("Owner name and mailing address are included for Studio and Team");
+    expect(getSmartSite?.description).toContain("Owner of record (name and mailing address, from the county appraisal roll) is part of the paid lookup");
     expect(getSmartSite?.description).toContain("not available");
     expect(getSmartSite?.description).not.toMatch(/does not carry at any depth/);
     expect(getSmartSite?.description).toContain("area figure is not available yet");

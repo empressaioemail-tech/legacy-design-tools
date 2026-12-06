@@ -66,7 +66,8 @@ import {
   loadEngineApiConfig,
   type EngineApiConfig,
 } from "./engine-client.js";
-import { refuseStudioReport, type SmartsiteEntitlementSnapshot } from "./entitlement.js";
+import { creditRequiredResult } from "./credits.js";
+import type { SmartsiteEntitlementSnapshot } from "./entitlement.js";
 import { mintFileLink } from "./file-links.js";
 import { engineRefreshBody, type DescriptorResolver } from "./export-descriptor.js";
 
@@ -138,6 +139,8 @@ export type FeasibilityExportArgs = {
    * own independent tier check refuses it (defense in depth).
    */
   callerTier: "public-free" | "public-paid";
+  /** Credits: the parcel whose lookup is paid, when it is. Owner and the dollar rails open on this alone. */
+  lookupPaidParcel?: string;
   /**
    * The caller's local entitlement snapshot -- carried only so a refusal
    * from the ENGINE'S OWN gate (an outcome the local gate above did not
@@ -295,11 +298,11 @@ function isStaleReadyJob(status: StatusRead, now: number = Date.now()): boolean 
  * copy). Used only for the ENGINE's OWN refusal, an outcome the local gate
  * in tools.ts did not expect since it already said yes; every OTHER
  * refusal in this file keeps its existing `declaredResult` shape. */
-function engineUpgradeRequiredResult(entitlement: SmartsiteEntitlementSnapshot): ToolResult {
-  return {
-    content: [{ type: "text", text: JSON.stringify(refuseStudioReport(entitlement, "The Feasibility study")) }],
-    isError: true,
-  };
+function engineUpgradeRequiredResult(_entitlement: SmartsiteEntitlementSnapshot): ToolResult {
+  return creditRequiredResult({
+    error: "lookup_not_paid",
+    message: "This property's lookup is not paid yet. Open the lookup first ($1, good for 30 days), then run the Feasibility study.",
+  });
 }
 
 async function readStatus(
@@ -498,7 +501,7 @@ export async function executeFeasibilityExport(
   const parcelPath = `/v1/property-nodes/${encodeURIComponent(args.parcelNodeId)}/feasibility-export`;
   const headers = {
     Authorization: `Bearer ${config.gateToken}`,
-    ...buildEngineGateHeaders({ packageId: FEASIBILITY_PACKAGE_ID, callerTier: args.callerTier }),
+    ...buildEngineGateHeaders({ packageId: FEASIBILITY_PACKAGE_ID, callerTier: args.callerTier, lookupPaidParcel: args.lookupPaidParcel }),
   };
 
   // 1) Check status FIRST — a job already `ready` from a prior call (this

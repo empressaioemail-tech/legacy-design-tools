@@ -124,6 +124,7 @@ import {
   UNSTATED,
   UPGRADE_SCREENS_REASON,
   UPGRADE_TO_OPEN,
+  OPEN_THE_LOOKUP,
   UPGRADE_TO_SCREEN,
   UPSTREAM_KEY,
   USE_THIS_LABEL,
@@ -650,7 +651,7 @@ export function htmlContractViolations(html: string): string[] {
     NOT_ON_FILE_PREFIX,
     NO_BAKED_SNAPSHOT_PREFIX,
     RETIRED_RECORD_PREFIX,
-    UPGRADE_TO_OPEN,
+    OPEN_THE_LOOKUP,
     /* P-101: declaredLineHtml is embedded BY SOURCE, so a constant it closes
      * over that is not emitted as a `var` throws ReferenceError in the iframe
      * and paints nothing. A unit test on declaredLineHtml alone cannot catch
@@ -1089,7 +1090,7 @@ ${boardPhoneCss()}
   var STATE_WORDS=${JSON.stringify(STATE_WORDS)};
   var SECTION_FOR_OVERLAY=${JSON.stringify(SECTION_FOR_OVERLAY)};
   var NOT_RETURNED=${JSON.stringify(NOT_RETURNED)};
-  var UPGRADE_TO_OPEN=${JSON.stringify(UPGRADE_TO_OPEN)};
+  var UPGRADE_TO_OPEN=${JSON.stringify(OPEN_THE_LOOKUP)};
   var UPGRADE_TO_SCREEN=${JSON.stringify(UPGRADE_TO_SCREEN)};
   var UPGRADE_SCREENS_REASON=${JSON.stringify(UPGRADE_SCREENS_REASON)};
   var USE_THIS_LABEL=${JSON.stringify(USE_THIS_LABEL)};

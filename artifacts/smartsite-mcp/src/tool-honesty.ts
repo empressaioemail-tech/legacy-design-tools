@@ -1,5 +1,5 @@
-import { SMARTSITE_PLANS_URL } from "./entitlement.js";
-import type { EntitlementGateRefusal } from "./entitlement.js";
+import { creditRequiredResult } from "./credits.js";
+import type { ToolResult } from "./tools-types.js";
 import { envelopeBasisHuman, envelopeHuman } from "@empressaio/atom-contract/display";
 import {
   DERIVED_FIGURES_POLICY,
@@ -800,7 +800,7 @@ function readGetSmartSiteRetirement(
 
 export type GetSmartSiteRefusal = {
   parcelNodeId: string;
-  reason: "upgrade_required";
+  reason: "credit_required";
 };
 
 /**
@@ -847,13 +847,13 @@ export function mapGetSmartSiteNonOk(
   const body = parsed as Record<string, unknown>;
   if (parcelNodeIds.length === 0) return null;
 
-  if (httpStatus === 402 && body.error === "upgrade_required") {
+  if (httpStatus === 402 && isCreditRefusalToken(body.error)) {
     const refused: GetSmartSiteNonOkResult = {
       parcels: [],
       notFound: [],
       refused: parcelNodeIds.map((parcelNodeId) => ({
         parcelNodeId,
-        reason: "upgrade_required",
+        reason: "credit_required",
       })),
     };
     return JSON.stringify(refused);
@@ -903,28 +903,20 @@ export function mapGetSmartSiteNonOk(
   return null;
 }
 
+/** The ledger's refusal tokens, as the api-server routes send them in a 402 body. */
+const CREDIT_REFUSAL_TOKENS = ["add_card", "out_of_credit", "payment_failed", "monthly_cap", "licensed_locked", "lookup_not_paid"];
+export function isCreditRefusalToken(v: unknown): boolean {
+  return typeof v === "string" && CREDIT_REFUSAL_TOKENS.includes(v);
+}
+
 /**
- * OPS-16 A-101. `create_screen` / `add_to_screen` have no local Studio
- * predicate — the api-server screens gate (`peStudioGate.ts`,
- * `requirePeStudioScreens`) is the SOLE gate, so the MCP never grows a
- * second, driftable copy of `subscriptionTierGrantsStudio` (three already
- * exist; a fourth in this file would be exactly the mistake A-087 named).
- * This does not re-decide the tier: it reshapes the route's OWN declared 402
- * body into the same purpose-built `upgrade_required` envelope
- * `export_instrument`'s local Studio gate already returns
- * (entitlement.ts's `EntitlementGateRefusal`), so a caller sees one
- * consistent shape for "you need to upgrade" no matter which gate refused.
- *
- * Strict on purpose (every field checked, not just `reason`): if the 402
- * body is not shaped exactly as `requirePeStudioScreens` always sends it,
- * this returns null and the caller falls back to the generic
- * `declareUpstreamNonOk` envelope rather than fabricating a message, tier,
- * or subscriptionTier this function did not actually read off the wire.
+ * create_screen / add_to_screen are charged 10c per parcel by the screens
+ * routes themselves. A 402 from them is the ledger's refusal (add a card, out
+ * of credit, payment failed, monthly cap); this reshapes it into the same
+ * credit_required envelope every other refusal carries. Anything else returns
+ * null and the caller falls back to the generic upstream error.
  */
-export function mapScreensGateNonOk(
-  httpStatus: number,
-  bodyText: string,
-): EntitlementGateRefusal | null {
+export function mapScreensCreditsNonOk(httpStatus: number, bodyText: string): ToolResult | null {
   if (httpStatus !== 402) return null;
   let parsed: unknown;
   try {
@@ -932,23 +924,10 @@ export function mapScreensGateNonOk(
   } catch {
     return null;
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    return null;
-  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const body = parsed as Record<string, unknown>;
-  if (body.error !== "upgrade_required" || body.reason !== "studio_screens") {
-    return null;
-  }
-  const message = nonEmptyString(body.message) ? (body.message as string) : null;
-  const tier = body.tier === "free" || body.tier === "paid" ? body.tier : null;
-  if (!message || !tier) return null;
-  const subscriptionTier =
-    body.subscriptionTier === "solo" ||
-    body.subscriptionTier === "studio" ||
-    body.subscriptionTier === "team"
-      ? body.subscriptionTier
-      : null;
-  return { status: "upgrade_required", reason: "studio_screens", tier, subscriptionTier, message, plansUrl: SMARTSITE_PLANS_URL };
+  if (!isCreditRefusalToken(body.error)) return null;
+  return creditRequiredResult(body);
 }
 
 /**

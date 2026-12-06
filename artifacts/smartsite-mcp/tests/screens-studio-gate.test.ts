@@ -66,20 +66,6 @@ vi.mock("../src/cortex-client.js", () => ({
   cortexFetch: (...args: unknown[]) => mockCortexFetch(...args),
 }));
 
-/**
- * P-119 / OPS-16 A-103: Property Unlock is explicitly excluded from
- * multi-property research tools (screens/boards) — Studio/Team only, per
- * the operator's authoritative package table. Mocked (never really queried)
- * so the "does an unlock change anything here" test below can assert it is
- * never even consulted, proving the exclusion structurally rather than by
- * absence of a call site.
- */
-const mockHasPropertyUnlock = vi.fn<() => Promise<boolean>>(() => Promise.resolve(false));
-vi.mock("../src/property-unlock.js", () => ({
-  hasPropertyUnlock: (...args: unknown[]) =>
-    mockHasPropertyUnlock(...(args as [string, string])),
-}));
-
 const STUDIO_AUTH: SmartsiteAuthContext = {
   userId: "user-studio-1",
   email: "studio@example.com",
@@ -119,14 +105,13 @@ async function withTestClient(
   await server.close();
 }
 
-/** The exact body `requirePeStudioScreens` returns (peStudioGate.ts). */
+/** The body the credits ledger returns when a screen cannot be charged (10c per parcel). */
 const ROUTE_REFUSAL_BODY = JSON.stringify({
-  error: "upgrade_required",
-  reason: "studio_screens",
-  message:
-    "Studio or Team is required to build a screen. Solo answers one parcel; Studio works a list of them.",
-  tier: "free",
-  subscriptionTier: null,
+  error: "add_card",
+  message: "You've used your free $10. Add a card and $10 of credit to keep going.",
+  button: "Add a card",
+  balanceCredits: 0,
+  neededCredits: 10,
 });
 
 function refused402(): Response {
@@ -145,7 +130,7 @@ describe("P-101 screens gate is inherited from the route, not re-implemented her
     mockLoadCortexConfig.mockReturnValue(CORTEX_TEST_CONFIG);
   });
 
-  it("free create_screen: reaches cortex ONCE and surfaces the route refusal as a declared upgrade_required", async () => {
+  it("free create_screen: reaches cortex ONCE and surfaces the ledger refusal as a declared credit_required", async () => {
     mockAuth = { ...FREE_AUTH };
     mockCortexFetch.mockResolvedValue(refused402());
 
@@ -163,19 +148,15 @@ describe("P-101 screens gate is inherited from the route, not re-implemented her
       // Studio gate returns, reshaped from the route's own 402 body — not
       // the generic upstream-error passthrough (no `error` or
       // `upstreamStatus` key; top-level `status` is the declared kind).
-      expect(parsed).toEqual({
-        status: "upgrade_required",
-        reason: "studio_screens",
-        tier: "free",
-        subscriptionTier: null,
-        message:
-          "Studio or Team is required to build a screen. Solo answers one parcel; Studio works a list of them.",
-        plansUrl: "https://smartsite.cloud/?plans=1",
-        reasonDisplayText:
-          "You are signed in as free@example.com on the Free plan. Checking a list of addresses needs Studio or Team. Plans: https://smartsite.cloud/?plans=1",
+      expect(parsed).toMatchObject({
+        status: "credit_required",
+        reason: "add_card",
+        message: "You've used your free $10. Add a card and $10 of credit to keep going.",
+        creditsUrl: "https://smartsite.cloud/?account=credits",
       });
+      expect(String(parsed.reasonDisplayText)).toContain("https://smartsite.cloud/?account=credits");
       // The sentence survives the hop; the connector does not have to invent one.
-      expect(parsed.message).toMatch(/screen/i);
+      expect(parsed.message).toMatch(/card/i);
     });
   });
 
@@ -196,8 +177,8 @@ describe("P-101 screens gate is inherited from the route, not re-implemented her
       expect(mockCortexFetch).toHaveBeenCalledTimes(1);
       const parsed = JSON.parse(textOf(result));
       expect(parsed).toMatchObject({
-        status: "upgrade_required",
-        reason: "studio_screens",
+        status: "credit_required",
+        reason: "add_card",
       });
       expect(parsed).not.toHaveProperty("screenId");
       expect(parsed).not.toHaveProperty("upstreamStatus");
@@ -272,37 +253,6 @@ describe("P-101 screens gate is inherited from the route, not re-implemented her
       });
       expect(result.isError).toBe(false);
       expect(JSON.parse(textOf(result))).toMatchObject({ screenId: "s-1" });
-    });
-  });
-
-  // P-119 / OPS-16 A-103: the authoritative package table lists site plan
-  // CAD, terrain export, and Feasibility Studies under Property Unlock, but
-  // deliberately NOT screens/boards — "that capability is Studio/Team
-  // exclusive, confirmed absent from this row by its own omission." Proven
-  // here at the code level: a free-tier caller who HOLDS an active property
-  // unlock still gets the exact same studio_screens refusal a bare free
-  // caller gets, and the unlock lookup is never even consulted — because
-  // create_screen/add_to_screen have no local gate at all (the route is the
-  // sole gate, unchanged by this fix) and the route knows nothing about
-  // property unlocks for this capability.
-  it("a property-unlock caller still gets studio_screens: unlocks do not clear the screens gate", async () => {
-    mockAuth = { ...FREE_AUTH };
-    mockHasPropertyUnlock.mockResolvedValue(true);
-    mockCortexFetch.mockResolvedValue(refused402());
-
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "create_screen",
-        arguments: { name: "walk", queries: ["48021:34137"], source: "pasted" },
-      });
-      expect(result.isError).toBe(true);
-      expect(JSON.parse(textOf(result))).toMatchObject({
-        status: "upgrade_required",
-        reason: "studio_screens",
-      });
-      // Structural proof, not just a passing assertion: this capability
-      // never even asks whether the parcel is unlocked.
-      expect(mockHasPropertyUnlock).not.toHaveBeenCalled();
     });
   });
 });

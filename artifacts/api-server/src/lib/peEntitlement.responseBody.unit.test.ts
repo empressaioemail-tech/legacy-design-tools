@@ -25,6 +25,11 @@ vi.mock("@workspace/db", () => ({
   peUserEntitlements: {},
   pePropertyUnlocks: {},
   peChatMessageCounts: {},
+  pool: {},
+}));
+vi.mock("@workspace/db/smartsite-credits", () => ({
+  isLookupPaid: vi.fn(),
+  readState: vi.fn(),
 }));
 
 const { peEntitlementAccountBody, peEntitlementBaseBody } = await import(
@@ -52,8 +57,12 @@ const MAIN_BASE_KEYS = [
   "entitlementSource",
 ] as const;
 
-/** The P-104 contract: the P-98 prefix, then the computed Studio answer. */
-const BASE_KEYS = [...MAIN_BASE_KEYS, "studioGranted"] as const;
+/**
+ * The P-104 contract plus the credits build's one appended key: the P-98 prefix,
+ * then the computed Studio answer (now the operator dev role only), then
+ * `canRunPaid` (signed in and not paused by a failed bill).
+ */
+const BASE_KEYS = [...MAIN_BASE_KEYS, "studioGranted", "canRunPaid"] as const;
 
 const MAIN_PROPERTY_KEYS = [
   "parcelNodeId",
@@ -74,6 +83,8 @@ function paidTeamSnapshot(): PeEntitlementSnapshot {
     seatsPurchased: 5,
     billingInterval: "month",
     hasBillingAccount: true,
+    hasPaidFirstTenDollars: true,
+    creditsPaused: false,
     email: "user-p98@example.com",
   };
 }
@@ -90,6 +101,8 @@ function anonymousSnapshot(): PeEntitlementSnapshot {
     seatsPurchased: null,
     billingInterval: null,
     hasBillingAccount: false,
+    hasPaidFirstTenDollars: false,
+    creditsPaused: false,
     email: null,
   };
 }
@@ -108,7 +121,7 @@ describe("with-parcel response (pinned contract, must not move)", () => {
     expect(JSON.stringify(body)).toBe(
       '{"authenticated":true,"tier":"paid","subscriptionTier":"team",' +
         '"tenantId":"default","userId":"user-p98","devRole":false,' +
-        '"entitlementSource":"stripe_sub","studioGranted":true,' +
+        '"entitlementSource":"stripe_sub","studioGranted":true,"canRunPaid":true,' +
         '"property":{"parcelNodeId":"48055:10068",' +
         '"unlocked":true,"freeMessagesUsed":2,"freeMessagesLimit":3}}',
     );
@@ -122,8 +135,9 @@ describe("with-parcel response (pinned contract, must not move)", () => {
     // total key list would still "contain" studioGranted.
     const keys = Object.keys(peEntitlementBaseBody(paidTeamSnapshot()));
     expect(keys.slice(0, MAIN_BASE_KEYS.length)).toEqual([...MAIN_BASE_KEYS]);
-    expect(keys[keys.length - 1]).toBe("studioGranted");
-    expect(keys).toHaveLength(MAIN_BASE_KEYS.length + 1);
+    expect(keys[keys.length - 2]).toBe("studioGranted");
+    expect(keys[keys.length - 1]).toBe("canRunPaid");
+    expect(keys).toHaveLength(MAIN_BASE_KEYS.length + 2);
   });
 
   it("VIOLATION: the base body does NOT gain the account-only fields", () => {
@@ -151,7 +165,7 @@ describe("with-parcel response (pinned contract, must not move)", () => {
     expect(JSON.stringify(peEntitlementBaseBody(anonymousSnapshot()))).toBe(
       '{"authenticated":false,"tier":"free","subscriptionTier":null,' +
         '"tenantId":"default","userId":null,"devRole":false,' +
-        '"entitlementSource":null,"studioGranted":false}',
+        '"entitlementSource":null,"studioGranted":false,"canRunPaid":false}',
     );
   });
 });

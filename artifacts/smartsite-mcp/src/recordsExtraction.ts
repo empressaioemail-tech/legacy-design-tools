@@ -66,7 +66,6 @@ import {
 
 import {
   canRunStudioReport,
-  refusePurchasedRecordRead,
   type SmartsiteEntitlementSnapshot,
 } from "./entitlement.js";
 import { looksLikeParcelNodeId } from "./mcp-app.js";
@@ -269,7 +268,15 @@ function textResult(body: unknown, isError: boolean): ToolResult {
  * local upgradeRequiredResult wraps for run_report, built on this gate's own
  * refusePurchasedRecordRead (P-242) rather than the export gates' copy. */
 function upgradeRequiredResult(entitlement: SmartsiteEntitlementSnapshot): ToolResult {
-  return textResult(refusePurchasedRecordRead(entitlement), true);
+  void entitlement;
+  return textResult(
+    {
+      status: "credit_required",
+      reason: "lookup_not_paid",
+      message: "Reading purchased records is part of a paid property lookup. Open the lookup first ($1, good for 30 days).",
+    },
+    true,
+  );
 }
 
 function invalidParcelNodeIdResult(parcelNodeId: unknown): ToolResult {

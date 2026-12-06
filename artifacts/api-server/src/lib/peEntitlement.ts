@@ -3,15 +3,16 @@
  */
 
 import type { Request, Response, NextFunction, RequestHandler } from "express";
-import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   db,
+  pool,
   peUserEntitlements,
-  pePropertyUnlocks,
   peChatMessageCounts,
   type PeBillingInterval,
   type PeSubscriptionTier,
 } from "@workspace/db";
+import { isLookupPaid, readState } from "@workspace/db/smartsite-credits";
 import { getPeAccessTier, getPeEntitlementRow, getPeUserEmail } from "./peIdentity";
 import { isAnonymousOwnerId } from "./anonymousOwnerCookie";
 import { resolvePeUserIdFromTrustedServiceCall } from "./peServiceUserId";
@@ -84,6 +85,14 @@ export type PeEntitlementSnapshot = {
    */
   hasBillingAccount: boolean;
   /**
+   * Smart Site credits (Dec 6 build). Access is "has this been paid for", not
+   * "which plan": `tier` reads "paid" once the first $10 is paid (or dev role),
+   * `creditsPaused` is true while a bill is unpaid (paid actions stop, free
+   * features keep working). `false`/`false` for anonymous.
+   */
+  hasPaidFirstTenDollars: boolean;
+  creditsPaused: boolean;
+  /**
    * The signed-in account's email (P-125). Settings > Account renders
    * "Signed in as: <email>" and read "Not read" for everyone until this
    * shipped — the client half (hauska-map PR #372) already reads
@@ -135,6 +144,8 @@ export async function grantsOwnerCoGatedFields(
   subscriptionTier: PeSubscriptionTier | null,
   parcelNodeId: string,
 ): Promise<boolean> {
+  // Dev role (the only rung left) clears every gate; everyone else needs THIS
+  // property's lookup paid. Owner of record is part of the paid lookup.
   if (subscriptionTierGrantsStudio(subscriptionTier)) return true;
   if (!userId) return false;
   return hasPePropertyUnlock(userId, parcelNodeId);
@@ -176,25 +187,25 @@ export async function resolvePeEntitlement(
       // Not "unknown": there is no account, so there is definitively no
       // billing account to manage. A positive determination, not a default.
       hasBillingAccount: false,
+      hasPaidFirstTenDollars: false,
+      creditsPaused: false,
       // No account, nothing to know. Absent, not an empty string.
       email: null,
     };
   }
   const row = await getPeEntitlementRow(userId);
+  const credits = await readState(pool, userId);
   // Dev role elevates tier the same way a paid entitlement does (WDLL
   // 2026-08-05 item 5: /entitlement is the single, authoritative source —
   // the PE BFF gates strictly off `tier`, so a dev-role user must read
   // "paid" here, not just clear the separate route-level bypass).
   const tier: "free" | "paid" =
-    row.accessTier === "paid" || row.devRole ? "paid" : "free";
+    credits.hasPaid || row.devRole ? "paid" : "free";
   // Ladder rung: dev role reads as team (operator accounts clear every
   // gate); a paid row without a stored rung is a legacy pre-ladder
   // subscription and reads as solo, never silently studio/team.
-  const subscriptionTier: PeSubscriptionTier | null = row.devRole
-    ? "team"
-    : row.accessTier === "paid"
-      ? (row.subscriptionTier ?? "solo")
-      : null;
+  // Plans are retired (credits build). Only the operator dev role still reads as a rung.
+  const subscriptionTier: PeSubscriptionTier | null = row.devRole ? "team" : null;
   return {
     tier,
     subscriptionTier,
@@ -219,6 +230,8 @@ export async function resolvePeEntitlement(
     // P-125. Real account, real lookup — same table `getPeUserEmail` already
     // reads for Stripe checkout (`peIdentity.ts`), reused here rather than a
     // second query.
+    hasPaidFirstTenDollars: credits.hasPaid,
+    creditsPaused: credits.paused,
     email: await getPeUserEmail(userId),
   };
 }
@@ -238,6 +251,7 @@ export function peEntitlementBaseBody(snap: PeEntitlementSnapshot): {
   devRole: boolean;
   entitlementSource: PeEntitlementSnapshot["entitlementSource"];
   studioGranted: boolean;
+  canRunPaid: boolean;
 } {
   return {
     authenticated: snap.authenticated,
@@ -267,6 +281,15 @@ export function peEntitlementBaseBody(snap: PeEntitlementSnapshot): {
      * denied Studio entitlement or, worse, as a granted one.
      */
     studioGranted: subscriptionTierGrantsStudio(snap.subscriptionTier),
+    /**
+     * Credits build: may this account run a priced action right now? True for
+     * any signed-in account that is not paused by a failed bill. This is NOT a
+     * plan: each run is charged by the ledger when it happens, and refused there
+     * (out of credit, add a card, monthly cap). `studioGranted` is now the
+     * operator dev role only and must not be used to open owner data; owner data
+     * follows `property.unlocked` (this property's lookup is paid).
+     */
+    canRunPaid: snap.authenticated && !snap.creditsPaused,
   };
 }
 
@@ -360,16 +383,24 @@ export const requirePePaidDeep: RequestHandler = async (
     res.status(401).json({ error: "authentication_required" });
     return;
   }
-  const tier = await getPeAccessTier(userId);
   if (await hasPeDevPaidBypass(userId)) {
     next();
     return;
   }
-  if (tier !== "paid") {
+  const credits = await readState(pool, userId);
+  if (!credits.hasPaid) {
     res.status(402).json({
-      error: "upgrade_required",
-      message: "Paid deep access required for this route",
-      tier,
+      error: "add_card",
+      message: "Add a card and $10 of credit to use this.",
+      button: "add_card",
+    });
+    return;
+  }
+  if (credits.paused) {
+    res.status(402).json({
+      error: "payment_failed",
+      message: "Your last bill didn't go through, so paid actions are paused. Update your card to keep going.",
+      button: "update_card",
     });
     return;
   }
@@ -377,88 +408,30 @@ export const requirePePaidDeep: RequestHandler = async (
 };
 
 /**
- * True when an UNEXPIRED per-property unlock row exists for this user +
- * parcel. `expires_at` null = unbounded (legacy/dev rows); a Stripe-sourced
- * unlock carries the 30-day bound from the LOCKED 2026-08-10 ladder and an
- * expired row is treated as absent.
+ * Is THIS property's lookup paid for (a lookup spend in the last 30 days, not
+ * reversed)? The credits build replaced the per-property $15 unlock with this:
+ * the ledger is the one source, and a paid lookup is what opens owner of record
+ * and the other lookup-level reads.
  */
 export async function hasPePropertyUnlock(
   userId: string,
   parcelNodeId: string,
 ): Promise<boolean> {
-  const [row] = await db
-    .select({ parcelNodeId: pePropertyUnlocks.parcelNodeId })
-    .from(pePropertyUnlocks)
-    .where(
-      and(
-        eq(pePropertyUnlocks.ownerUserId, userId),
-        eq(pePropertyUnlocks.parcelNodeId, parcelNodeId),
-        or(
-          isNull(pePropertyUnlocks.expiresAt),
-          gt(pePropertyUnlocks.expiresAt, new Date()),
-        ),
-      ),
-    )
-    .limit(1);
-  return row != null;
+  return isLookupPaid(pool, userId, parcelNodeId);
 }
 
 /**
- * R1 property-scoped entitlement check (LOCK 2026-07-29):
- * paid tier OR a pe_property_unlocks row for this parcel OR the operator
- * dev bypass. `parcelNodeId` null degrades to the user-level check only
- * (paid / bypass) — never an implicit property unlock.
+ * Property-scoped entitlement check: the operator dev bypass, or this property's
+ * lookup is paid. No plan tier opens anything. `parcelNodeId` null is never
+ * entitled (there is no property whose lookup could be paid).
  */
 export async function isPePropertyEntitled(
   userId: string,
   parcelNodeId: string | null,
 ): Promise<boolean> {
-  const tier = await getPeAccessTier(userId);
-  if (tier === "paid") return true;
   if (await hasPeDevPaidBypass(userId)) return true;
   if (!parcelNodeId) return false;
   return hasPePropertyUnlock(userId, parcelNodeId);
-}
-
-/**
- * Unlock WRITER. Everything that grants a per-property unlock funnels
- * through here: the operator dev-unlock route (`source: "dev"`, no expiry)
- * and the Stripe one-time checkout webhook (`source: "stripe"`, 30-day
- * `expiresAt` per the LOCKED 2026-08-10 ladder).
- *
- * Upsert semantics: a repurchase RENEWS an existing row (fresh unlockedAt /
- * expiresAt / source) — with the old insert-or-ignore a re-bought unlock on
- * an expired row would take the customer's $15 and grant nothing.
- */
-export async function createPePropertyUnlock(input: {
-  ownerUserId: string;
-  parcelNodeId: string;
-  tenantId?: string;
-  source?: string;
-  /** `null`/absent = no expiry (dev/legacy paths); Stripe passes now + 30 days. */
-  expiresAt?: Date | null;
-}): Promise<void> {
-  await db
-    .insert(pePropertyUnlocks)
-    .values({
-      ownerUserId: input.ownerUserId,
-      tenantId: input.tenantId ?? DEFAULT_TENANT_ID,
-      parcelNodeId: input.parcelNodeId,
-      source: input.source ?? "stub",
-      expiresAt: input.expiresAt ?? null,
-    })
-    .onConflictDoUpdate({
-      target: [
-        pePropertyUnlocks.ownerUserId,
-        pePropertyUnlocks.tenantId,
-        pePropertyUnlocks.parcelNodeId,
-      ],
-      set: {
-        unlockedAt: new Date(),
-        source: input.source ?? "stub",
-        expiresAt: input.expiresAt ?? null,
-      },
-    });
 }
 
 /** Free chat messages already consumed on this property by this user. */
@@ -548,18 +521,49 @@ export function requirePePaidOrPropertyUnlocked(
       res.status(401).json({ error: "authentication_required" });
       return;
     }
+    // The stub read (label, parcel id, address, link) is not the lookup: free.
+    if (req.body?.depth === "stub") {
+      next();
+      return;
+    }
+    // A batch read opens only when EVERY listed property's lookup is paid, so a
+    // list can never be a way around the per-property price.
+    const batch = Array.isArray(req.body?.parcelNodeId)
+      ? (req.body.parcelNodeId as unknown[])
+          .filter((p): p is string => typeof p === "string")
+          .map((p) => p.trim())
+          .filter(Boolean)
+      : null;
+    if (batch && batch.length > 0) {
+      let allPaid = true;
+      for (const p of batch) {
+        if (!(await isPePropertyEntitled(userId, p))) {
+          allPaid = false;
+          break;
+        }
+      }
+      if (allPaid) {
+        next();
+        return;
+      }
+      res.status(402).json({
+        error: "lookup_not_paid",
+        message: "Open each property's lookup first ($1 each, good for 30 days) to run this.",
+        button: "open_lookup",
+      });
+      return;
+    }
     const parcelNodeId = resolve(req);
     if (await isPePropertyEntitled(userId, parcelNodeId)) {
       next();
       return;
     }
-    const tier = await getPeAccessTier(userId);
     res.status(402).json({
-      error: "upgrade_required",
+      error: "lookup_not_paid",
       message: parcelNodeId
-        ? "Unlock this property or go Pro to run this report"
-        : "Paid deep access required for this route",
-      tier,
+        ? "Open this property's lookup first ($1, good for 30 days) to run this."
+        : "A property is required for this route.",
+      button: "open_lookup",
       ...(parcelNodeId
         ? { property: { parcelNodeId, unlocked: false } }
         : {}),

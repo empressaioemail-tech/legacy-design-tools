@@ -60,7 +60,7 @@ export function cardViewFromToolPayload(
   ) {
     if (
       data.status === "refused" ||
-      data.status === "upgrade_required" ||
+      data.status === "credit_required" ||
       data.status === "degraded"
     ) {
       return "note";

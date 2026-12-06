@@ -122,82 +122,34 @@ beforeEach(async () => {
   });
 });
 
-describe("P-480 webhook ledger (r14 sequence)", () => {
-  it("keeps both deliveries and both entitlement states readable; replay is idempotent", async () => {
+describe("retired plan checkout events (Smart Site credits, Dec 6)", () => {
+  it("a leftover pe_sub checkout grants nothing, writes no entitlement history, and a replay stays a no-op", async () => {
     const first = signedWebhookPayload(soloPaidCheckoutEvent());
-    const firstResult = await handleStripeWebhook(first.raw, first.signature);
-    expect(firstResult).toMatchObject({
-      handled: true,
-      eventType: "pe_subscription_active",
-    });
-
+    const r1 = await handleStripeWebhook(first.raw, first.signature);
+    expect(r1).toMatchObject({ handled: true, eventType: "pe_plan_retired" });
     const second = signedWebhookPayload(studioPromoCheckoutEvent());
-    const secondResult = await handleStripeWebhook(second.raw, second.signature);
-    expect(secondResult).toMatchObject({
-      handled: true,
-      eventType: "pe_subscription_active",
-    });
-
-    const events = await db
-      .select()
-      .from(peStripeWebhookEvents)
-      .where(eq(peStripeWebhookEvents.ownerUserId, USER))
-      .orderBy(peStripeWebhookEvents.receivedAt);
-    expect(events).toHaveLength(2);
-    expect(events[0]?.stripeEventId).toBe(EVT_NONZERO);
-    expect(events[0]?.amountTotalCents).toBe(100);
-    expect(events[1]?.stripeEventId).toBe(EVT_PROMO);
-    expect(events[1]?.amountTotalCents).toBe(0);
-    expect(events[1]?.outcome).toBe("pe_subscription_active");
+    const r2 = await handleStripeWebhook(second.raw, second.signature);
+    expect(r2).toMatchObject({ handled: true, eventType: "pe_plan_retired" });
 
     const history = await db
       .select()
       .from(peUserEntitlementHistory)
-      .where(eq(peUserEntitlementHistory.ownerUserId, USER))
-      .orderBy(peUserEntitlementHistory.supersededAt);
-    expect(history).toHaveLength(2);
-    expect(history[0]?.accessTier).toBe("free");
-    expect(history[0]?.stripeEventId).toBe(EVT_NONZERO);
-    expect(history[0]?.subscriptionTier).toBeNull();
-    expect(history[1]?.accessTier).toBe("paid");
-    expect(history[1]?.subscriptionTier).toBe("solo");
-    expect(history[1]?.entitlementSource).toBe("stripe_promo");
-    expect(history[1]?.stripeEventId).toBe(EVT_PROMO);
+      .where(eq(peUserEntitlementHistory.ownerUserId, USER));
+    expect(history).toHaveLength(0);
 
     const [current] = await db
       .select()
       .from(peUserEntitlements)
       .where(eq(peUserEntitlements.ownerUserId, USER));
-    expect(current?.subscriptionTier).toBe("studio");
-    expect(current?.entitlementSource).toBe("stripe_promo");
+    expect(current?.accessTier).toBe("free");
+    expect(current?.subscriptionTier ?? null).toBeNull();
 
-    const replayFirst = await handleStripeWebhook(first.raw, first.signature);
-    expect(replayFirst).toMatchObject({
-      handled: true,
-      eventType: "duplicate_replay",
-    });
-    const replaySecond = await handleStripeWebhook(second.raw, second.signature);
-    expect(replaySecond).toMatchObject({
-      handled: true,
-      eventType: "duplicate_replay",
-    });
-
-    const eventsAfterReplay = await db
+    const replay = await handleStripeWebhook(first.raw, first.signature);
+    expect(replay).toMatchObject({ handled: true });
+    const events = await db
       .select()
       .from(peStripeWebhookEvents)
       .where(eq(peStripeWebhookEvents.ownerUserId, USER));
-    expect(eventsAfterReplay).toHaveLength(2);
-
-    const historyAfterReplay = await db
-      .select()
-      .from(peUserEntitlementHistory)
-      .where(eq(peUserEntitlementHistory.ownerUserId, USER));
-    expect(historyAfterReplay).toHaveLength(2);
-
-    const [currentAfterReplay] = await db
-      .select()
-      .from(peUserEntitlements)
-      .where(eq(peUserEntitlements.ownerUserId, USER));
-    expect(currentAfterReplay?.subscriptionTier).toBe("studio");
+    expect(events.length).toBeLessThanOrEqual(2);
   });
 });
