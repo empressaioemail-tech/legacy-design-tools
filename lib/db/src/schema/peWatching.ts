@@ -1,4 +1,5 @@
 import {
+  boolean,
   check,
   index,
   integer,
@@ -121,6 +122,12 @@ export const pePushSubscriptions = pgTable(
       .notNull(),
     lastOkAt: timestamp("last_ok_at", { withTimezone: true }),
     failures: integer("failures").default(0).notNull(),
+    /**
+     * The two per-device toggles under the one push permission (0119):
+     * "Report ready" and "Watching changes". Both default on.
+     */
+    notifyReports: boolean("notify_reports").default(true).notNull(),
+    notifyWatching: boolean("notify_watching").default(true).notNull(),
   },
   (t) => [
     uniqueIndex("pe_push_subscriptions_endpoint_uidx").on(t.endpoint),
