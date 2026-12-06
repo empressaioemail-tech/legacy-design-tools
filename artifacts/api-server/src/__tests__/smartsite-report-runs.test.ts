@@ -389,13 +389,14 @@ describe("the sweep: state transitions", () => {
     expect((await onlyRun()).notified_at).not.toBeNull();
   });
 
-  it("past the max age: abandoned with the check-the-report words", async () => {
+  it("past the max age: abandoned with the check-the-report words, once the engine said it was still going", async () => {
     await seedDevice(A, "https://push.test/a-phone");
     await open();
     const read = vi.fn(engine({ state: "running", jobRef: "job-1" }));
+    await sweep({ readEngine: read });
     const out = await sweep({ readEngine: read, now: at(13 * 60_000) });
     expect(out.abandoned).toBe(1);
-    expect(read).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledTimes(1);
     const row = await onlyRun();
     expect(row).toMatchObject({ state: "abandoned", error_class: "max_age" });
     await sweep({ readEngine: read, now: at(13 * 60_000 + 6_000) });
@@ -609,12 +610,55 @@ describe("refund on failure, exactly once", () => {
     expect((await runs()).filter((r) => r.state === "failed")).toHaveLength(1);
   });
 
-  it("an abandoned run is given back too", async () => {
+  it("an abandoned run is never refunded: only a failure the engine confirms is (Nick, Dec 6)", async () => {
     await chargedRun();
     const before = await balance();
-    await sweep({ readEngine: engine({ state: "running" }), now: at(13 * 60_000) });
-    expect(await balance()).toBe(before + 1000);
+    await sweep({ readEngine: engine({ state: "running" }) });
+    const out = await sweep({ readEngine: engine({ state: "running" }), now: at(13 * 60_000) });
+    expect(out).toMatchObject({ abandoned: 1, creditsReturned: 0 });
+    expect(await balance()).toBe(before);
+    expect((await ledger()).filter((l) => l.kind === "reversal")).toHaveLength(0);
     expect((await onlyRun()).state).toBe("abandoned");
+  });
+
+  it("an engine that cannot be read never times a run out, refunds it or pushes it", async () => {
+    await seedDevice(A, "https://push.test/a-phone");
+    await chargedRun();
+    const before = await balance();
+    const down = async () => {
+      throw new Error("engine not configured");
+    };
+    await sweep({ readEngine: down });
+    const out = await sweep({ readEngine: down, now: at(13 * 60_000) });
+    expect(out.abandoned).toBe(0);
+    expect((await onlyRun()).state).toBe("queued");
+    await sweep({ readEngine: down, now: at(13 * 60_000 + 6_000) });
+    expect(sendNotification).not.toHaveBeenCalled();
+    expect(await balance()).toBe(before);
+  });
+
+  it("a run never looked at is read before it can time out (a backlog from a paused sweep)", async () => {
+    await chargedRun();
+    const read = vi.fn(engine({ state: "ready", jobRef: "job-1" }));
+    const out = await sweep({ readEngine: read, now: at(40 * 60_000) });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(out).toMatchObject({ abandoned: 0, ready: 1 });
+  });
+
+  it("past a day with the engine still silent: closed quietly, no push, no refund", async () => {
+    await seedDevice(A, "https://push.test/a-phone");
+    await chargedRun();
+    const before = await balance();
+    const down = async () => {
+      throw new Error("network");
+    };
+    await sweep({ readEngine: down });
+    const out = await sweep({ readEngine: down, now: at(24 * 60 * 60_000 + 1_000) });
+    expect(out.abandoned).toBe(1);
+    expect(await onlyRun()).toMatchObject({ state: "abandoned", error_class: "engine_unreachable" });
+    await sweep({ readEngine: down, now: at(24 * 60 * 60_000 + 10_000) });
+    expect(sendNotification).not.toHaveBeenCalled();
+    expect(await balance()).toBe(before);
   });
 
   it("a ready run is never reversed", async () => {
