@@ -108,6 +108,10 @@ export const APPRAISAL_INFO_MIN_LEN = 5408;
 export const IMPROVEMENT_DETAIL = {
   propId: { start: 1, end: 12 },
   propValYr: { start: 13, end: 16 },
+  /** imprv_id: groups the segments of ONE improvement (house, detached garage...). Evidence: in
+   *  caldwell_improvement_detail_sample.txt every segment of a property repeats this 12-char value
+   *  (the MAIN AREA, porch and garage rows of one house share it) while 29-40 (imprv_det_id) counts up. */
+  imprvId: { start: 17, end: 28 },
   typeCd: { start: 41, end: 50 },
   typeDesc: { start: 51, end: 75 },
   yrBuilt: { start: 86, end: 89 },

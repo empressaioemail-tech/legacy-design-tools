@@ -57,6 +57,44 @@ export interface CadPropertyRecord {
    */
   quickRefId: string | null;
   propertyNumber: string | null;
+  /**
+   * `county-published` tier only (L5). The situs split exactly as the county publishes it, so a reader
+   * does not have to re-parse the joined `situsAddress` line. Never carries owner or mailing data.
+   */
+  situsParts?: {
+    number: string | null;
+    prefix: string | null;
+    street: string | null;
+    suffix: string | null;
+    unit: string | null;
+    city: string | null;
+    zip: string | null;
+  } | null;
+  /**
+   * `county-published` tier only (L5). Per-fact source tag, so a reader can label each fact
+   * ("per county record" vs "measured from map"). Keys are `CadPropertyRecord` field names; the value
+   * is the tag. Absent on every other tier (their provenance is the row's `source_vintage` tier).
+   * The persisted per-row marker today is `source_vintage` = `tier:county-published;...`; a per-fact
+   * column is a follow-up that needs a migration and is NOT part of this change.
+   */
+  factSources?: Record<string, "per-county-record"> | null;
+  /**
+   * `county-published` tier only (L5). Attribution that must be shown with any fact tagged
+   * "per-county-record": the text, a short reader label ("per <County> appraisal district records") and
+   * the published source URL. Never carries owner or mailing data.
+   */
+  attribution?: CountyPublishedAttribution | null;
+}
+
+export interface CountyPublishedAttribution {
+  /** e.g. "Source: Burnet Central Appraisal District appraisal records, 2026 certified roll" */
+  text: string;
+  /** e.g. "per Burnet appraisal district records" */
+  label: string;
+  /** The published download this row's facts came from. */
+  sourceUrl: string;
+  districtName?: string;
+  year?: number | null;
 }
 
 /**

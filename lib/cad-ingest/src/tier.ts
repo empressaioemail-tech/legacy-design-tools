@@ -5,7 +5,12 @@
  * can grade loads via `source_vintage LIKE 'tier:cad-export;%'`.
  */
 
-export type CadSourceTier = "cad-export" | "stratmap-roll";
+/**
+ * `county-published` (L5, 2026-12-06): the county appraisal district's own bulk export, discovered and
+ * terms-checked by machine (hauska-factory src/lib/county-published). Ranks with `cad-export` in the
+ * merge authority CASE (it IS a county CAMA export) and ahead of `stratmap-roll`.
+ */
+export type CadSourceTier = "cad-export" | "stratmap-roll" | "county-published";
 
 export interface SourceVintageParts {
   tier: CadSourceTier;
@@ -30,7 +35,7 @@ export function parseSourceVintage(vintage: string): Partial<SourceVintageParts>
     if (eq < 0) continue;
     const key = segment.slice(0, eq).trim();
     const val = segment.slice(eq + 1).trim();
-    if (key === "tier" && (val === "cad-export" || val === "stratmap-roll")) {
+    if (key === "tier" && (val === "cad-export" || val === "stratmap-roll" || val === "county-published")) {
       out.tier = val;
     } else if (key === "adapter") {
       out.adapter = val;

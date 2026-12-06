@@ -1,0 +1,652 @@
+[
+ {
+  "propId": "10001",
+  "taxYear": 2026,
+  "legalAcres": "1.7716",
+  "yearBuilt": 1962,
+  "livingAreaSqft": 1176,
+  "situsParts": {
+   "number": "15",
+   "prefix": null,
+   "street": "SUNRISE",
+   "suffix": "ST",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 1, LOT 1,2",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10002",
+  "taxYear": 2026,
+  "legalAcres": "0.1100",
+  "yearBuilt": 1915,
+  "livingAreaSqft": 1170,
+  "situsParts": {
+   "number": "8573",
+   "prefix": null,
+   "street": "FM 1854",
+   "suffix": null,
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 1, LOT PT 3, ACRES .11",
+  "propertyUseCode": "F1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10004",
+  "taxYear": 2026,
+  "legalAcres": "0.7240",
+  "yearBuilt": 2007,
+  "livingAreaSqft": 1228,
+  "situsParts": {
+   "number": "65",
+   "prefix": null,
+   "street": "SUNRISE",
+   "suffix": "ST",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 1, LOT PT 3",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10006",
+  "taxYear": 2026,
+  "legalAcres": "0.4300",
+  "yearBuilt": 1938,
+  "livingAreaSqft": 2632,
+  "situsParts": {
+   "number": "8537",
+   "prefix": null,
+   "street": "FM 1854",
+   "suffix": null,
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 1, LOT PT 5",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10007",
+  "taxYear": 2026,
+  "legalAcres": "0.5700",
+  "yearBuilt": 1958,
+  "livingAreaSqft": 527,
+  "situsParts": {
+   "number": "91",
+   "prefix": null,
+   "street": "SUNRISE",
+   "suffix": "ST",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 1, LOT PT 4,5",
+  "propertyUseCode": "J4",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10011",
+  "taxYear": 2026,
+  "legalAcres": "1.1892",
+  "yearBuilt": 1905,
+  "livingAreaSqft": 1540,
+  "situsParts": {
+   "number": "8473",
+   "prefix": null,
+   "street": "FM 1854",
+   "suffix": null,
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 2, LOT PT 1-3",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10015",
+  "taxYear": 2026,
+  "legalAcres": "0.4100",
+  "yearBuilt": 1938,
+  "livingAreaSqft": 1565,
+  "situsParts": {
+   "number": "291",
+   "prefix": null,
+   "street": "SUNRISE",
+   "suffix": "ST",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 2, LOT PT 4,5",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10016",
+  "taxYear": 2026,
+  "legalAcres": "1.2500",
+  "yearBuilt": 1920,
+  "livingAreaSqft": 1686,
+  "situsParts": {
+   "number": "8353",
+   "prefix": null,
+   "street": "FM 1854",
+   "suffix": null,
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 2, LOT 5,PT 6",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10017",
+  "taxYear": 2026,
+  "legalAcres": "1.9132",
+  "yearBuilt": 1929,
+  "livingAreaSqft": 2444,
+  "situsParts": {
+   "number": "8313",
+   "prefix": null,
+   "street": "FM 1854",
+   "suffix": null,
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 2, LOT 7,8 PT 6",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10018",
+  "taxYear": 2026,
+  "legalAcres": "1.4330",
+  "yearBuilt": 2024,
+  "livingAreaSqft": 2100,
+  "situsParts": {
+   "number": "8825",
+   "prefix": null,
+   "street": "FM 1854",
+   "suffix": null,
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 3, LOT 1",
+  "propertyUseCode": "F1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10019",
+  "taxYear": 2026,
+  "legalAcres": "1.5560",
+  "yearBuilt": 1925,
+  "livingAreaSqft": 1334,
+  "situsParts": {
+   "number": "16",
+   "prefix": null,
+   "street": "SUNRISE",
+   "suffix": "ST",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 3, LOT 2",
+  "propertyUseCode": "E",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10020",
+  "taxYear": 2026,
+  "legalAcres": "1.6581",
+  "yearBuilt": 1928,
+  "livingAreaSqft": 1211,
+  "situsParts": {
+   "number": "60",
+   "prefix": null,
+   "street": "SUNRISE",
+   "suffix": "ST",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 3, LOT 3",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10021",
+  "taxYear": 2026,
+  "legalAcres": "1.6581",
+  "yearBuilt": 1928,
+  "livingAreaSqft": 1092,
+  "situsParts": {
+   "number": "92",
+   "prefix": null,
+   "street": "SUNRISE",
+   "suffix": "ST",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 3, LOT 4",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10023",
+  "taxYear": 2026,
+  "legalAcres": "2.6975",
+  "yearBuilt": 1970,
+  "livingAreaSqft": 2318,
+  "situsParts": {
+   "number": "184",
+   "prefix": null,
+   "street": "SUNRISE",
+   "suffix": "ST",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 4, LOT 2",
+  "propertyUseCode": "A9",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10030",
+  "taxYear": 2026,
+  "legalAcres": "5.9000",
+  "yearBuilt": 1975,
+  "livingAreaSqft": 1425,
+  "situsParts": {
+   "number": "359",
+   "prefix": null,
+   "street": "HANGING OAK",
+   "suffix": "RD",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 6, LOT 1,2, 5.9 ACRES 5.9 ACRES",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10036",
+  "taxYear": 2026,
+  "legalAcres": "10.4800",
+  "yearBuilt": 1932,
+  "livingAreaSqft": 1588,
+  "situsParts": {
+   "number": "8847",
+   "prefix": null,
+   "street": "FM 1854",
+   "suffix": null,
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 8, LOT LOT 1, PT 2, 3, 4 AND 1/2 STREET, ACRES 10.48",
+  "propertyUseCode": "E",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10037",
+  "taxYear": 2026,
+  "legalAcres": "0.5165",
+  "yearBuilt": 1975,
+  "livingAreaSqft": 1636,
+  "situsParts": {
+   "number": "103",
+   "prefix": null,
+   "street": "MEMORIAL",
+   "suffix": "DR",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. LYTTON SPRINGS, BLOCK 8, LOT PT 3",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10038",
+  "taxYear": 2026,
+  "legalAcres": "0.5481",
+  "yearBuilt": 1920,
+  "livingAreaSqft": 843,
+  "situsParts": {
+   "number": "1647",
+   "prefix": null,
+   "street": "FM 1854",
+   "suffix": null,
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. DALE, BLOCK 3, LOT 9 - 16, PLUS ACREAGE, ACRES .5481 PLUS ACREAGE",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10040",
+  "taxYear": 2026,
+  "legalAcres": "0.0746",
+  "yearBuilt": 1930,
+  "livingAreaSqft": 931,
+  "situsParts": {
+   "number": "1534",
+   "prefix": null,
+   "street": "FM 1854",
+   "suffix": null,
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. DALE, BLOCK 10, LOT 2",
+  "propertyUseCode": "E",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10043",
+  "taxYear": 2026,
+  "legalAcres": "0.0700",
+  "yearBuilt": 1925,
+  "livingAreaSqft": 1078,
+  "situsParts": {
+   "number": "1504",
+   "prefix": null,
+   "street": "FM 1854",
+   "suffix": null,
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. DALE, BLOCK 10, LOT 6",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10044",
+  "taxYear": 2026,
+  "legalAcres": "0.2200",
+  "yearBuilt": 1950,
+  "livingAreaSqft": 2232,
+  "situsParts": {
+   "number": "1500",
+   "prefix": null,
+   "street": "FM 1854",
+   "suffix": null,
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. DALE, BLOCK 10, LOT 7,8,9",
+  "propertyUseCode": "EX",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10046",
+  "taxYear": 2026,
+  "legalAcres": "0.1900",
+  "yearBuilt": 1900,
+  "livingAreaSqft": 1542,
+  "situsParts": {
+   "number": "330",
+   "prefix": null,
+   "street": "MAIN",
+   "suffix": "ST",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. DALE, BLOCK 11, LOT 1,2 PT 3",
+  "propertyUseCode": "A9",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10056",
+  "taxYear": 2026,
+  "legalAcres": "0.2410",
+  "yearBuilt": 1921,
+  "livingAreaSqft": 820,
+  "situsParts": {
+   "number": "64",
+   "prefix": null,
+   "street": "DALE",
+   "suffix": "LN",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. DALE, BLOCK 11, LOT 16, N/2 17",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10058",
+  "taxYear": 2026,
+  "legalAcres": "0.2400",
+  "yearBuilt": 1950,
+  "livingAreaSqft": 1084,
+  "situsParts": {
+   "number": "32",
+   "prefix": null,
+   "street": "DALE",
+   "suffix": "LN",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. DALE, BLOCK 11, LOT ALL 18 & 1/2 17",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10060",
+  "taxYear": 2026,
+  "legalAcres": "0.4700",
+  "yearBuilt": 1920,
+  "livingAreaSqft": 1360,
+  "situsParts": {
+   "number": "3328",
+   "prefix": null,
+   "street": "SANDHOLLER",
+   "suffix": "RD",
+   "unit": null,
+   "city": "DALE",
+   "zip": "78616"
+  },
+  "legalDescription": "O.T. DALE, BLOCK 13, LOT 3",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ }
+]
