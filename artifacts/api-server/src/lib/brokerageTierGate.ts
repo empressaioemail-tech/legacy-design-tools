@@ -21,8 +21,6 @@ export const INVESTOR_DEPTH_METER_DEFAULTS: Record<
 
 const FREE_KEYS = new Set([
   "fema:nfhl-flood-zone",
-  "cotality:parcels",
-  "cotality:zoning",
   // feat/cad-brief-adapters — county appraisal-district slots. Free
   // public record read from the local cad_property store (zero marginal
   // cost, unmetered per the provider catalog), so every tier gets the

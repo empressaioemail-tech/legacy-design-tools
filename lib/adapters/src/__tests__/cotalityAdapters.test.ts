@@ -24,6 +24,7 @@ import {
 } from "../__fixtures__/cotalityFixtures";
 
 const TEST_CREDS = {
+  COTALITY_LICENSED_ENABLED: "1",
   COTALITY_PROPERTY_KEY: "prop-key",
   COTALITY_PROPERTY_SECRET: "prop-secret",
   COTALITY_SPATIALTILE_KEY: "tile-key",
@@ -109,6 +110,7 @@ function cotalityFetchRouter(opts: {
 
 function setCreds(all = true): void {
   if (all) {
+    process.env.COTALITY_LICENSED_ENABLED = "1";
     process.env.COTALITY_PROPERTY_KEY = TEST_CREDS.COTALITY_PROPERTY_KEY;
     process.env.COTALITY_PROPERTY_SECRET = TEST_CREDS.COTALITY_PROPERTY_SECRET;
     process.env.COTALITY_SPATIALTILE_KEY = TEST_CREDS.COTALITY_SPATIALTILE_KEY;
@@ -199,6 +201,7 @@ describe("Cotality parcel + zoning adapters", () => {
 
   it("missing PROPERTY creds — no-coverage, zero network", async () => {
     clearCreds();
+    process.env.COTALITY_LICENSED_ENABLED = "1";
     process.env.COTALITY_SPATIALTILE_KEY = TEST_CREDS.COTALITY_SPATIALTILE_KEY;
     process.env.COTALITY_SPATIALTILE_SECRET =
       TEST_CREDS.COTALITY_SPATIALTILE_SECRET;

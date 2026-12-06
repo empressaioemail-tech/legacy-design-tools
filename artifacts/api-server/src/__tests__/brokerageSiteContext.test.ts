@@ -40,8 +40,6 @@ const {
 
 const FREE_ADAPTER_KEYS = [
   "fema:nfhl-flood-zone",
-  "cotality:parcels",
-  "cotality:zoning",
   // feat/cad-brief-adapters — free county appraisal-district slots.
   "cad:property",
   "cad:tax",
@@ -76,7 +74,7 @@ describe("fetchBrokerageSiteContext", () => {
     expect(runAdaptersMock).not.toHaveBeenCalled();
   });
 
-  it("maps FEMA and Cotality free-tier adapter outcomes to siteContext.layers", async () => {
+  it("maps FEMA free-tier adapter outcomes to siteContext.layers (no Cotality adapter on the free tier)", async () => {
     runAdaptersMock.mockResolvedValue([
       {
         adapterKey: "fema:nfhl-flood-zone",
@@ -96,37 +94,6 @@ describe("fetchBrokerageSiteContext", () => {
             floodZone: "AE",
             baseFloodElevation: 425.5,
           },
-        },
-      },
-      {
-        adapterKey: "cotality:parcels",
-        tier: "federal",
-        layerKind: "cotality-parcel",
-        status: "ok",
-        result: {
-          adapterKey: "cotality:parcels",
-          tier: "federal",
-          layerKind: "cotality-parcel",
-          sourceKind: "national-aggregator",
-          provider: "Cotality",
-          snapshotDate: "2026-05-01T00:00:00.000Z",
-          payload: {
-            kind: "parcel",
-            clip: "1234567890",
-            parcel: {
-              properties: { parcelnumb: "R12345" },
-            },
-          },
-        },
-      },
-      {
-        adapterKey: "cotality:zoning",
-        tier: "federal",
-        layerKind: "cotality-zoning",
-        status: "no-coverage",
-        error: {
-          code: "no-coverage",
-          message: "No zoning at this point",
         },
       },
       {
@@ -168,21 +135,18 @@ describe("fetchBrokerageSiteContext", () => {
     );
     // The cad:* store accessor is service-injected into the adapter context.
     expect(typeof runInput?.context?.cadLookup).toBe("function");
-    // 4 mocked outcomes + 4 store-backed adapters (3 cad + permits)
+    // 2 mocked outcomes + 4 store-backed adapters (3 cad + permits)
     // with no outcome from the mock.
-    expect(ctx.layers).toHaveLength(8);
-    expect(ctx.parcelClip).toBe("1234567890");
+    expect(ctx.layers).toHaveLength(6);
+    expect(ctx.layers.some((l) => l.layerKind.startsWith("cotality-"))).toBe(false);
 
     expect(
       ctx.layers.find((l) => l.layerKind === "fema-nfhl-flood-zone")?.summary,
     ).toMatch(/Flood Zone AE/);
-    expect(ctx.layers.find((l) => l.layerKind === "cotality-zoning")?.status).toBe(
-      "no-coverage",
-    );
 
     const llm = formatSiteContextForLlm(ctx);
     expect(llm).toContain("fema-nfhl-flood-zone");
-    expect(llm).toContain("cotality-parcel");
+    expect(llm).not.toContain("cotality");
     expect(llm).toContain("opportunity-zone");
   });
 
@@ -256,7 +220,7 @@ describe("fetchBrokerageSiteContext", () => {
     expect(runAdaptersMock).not.toHaveBeenCalled();
     expect(ctx.layers.every((l) => l.fromArchive)).toBe(true);
     expect(writePlaceLayerSnapshotMock).not.toHaveBeenCalled();
-    expect(ctx.layers).toHaveLength(8);
+    expect(ctx.layers).toHaveLength(6);
   });
 
   it("renders cad:* outcomes as brief layers with honest summaries and roll-vintage honesty (integration shape)", async () => {

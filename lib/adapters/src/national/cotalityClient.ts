@@ -24,7 +24,6 @@
 import { AdapterRunError } from "../types";
 
 export const COTALITY_PROVIDER_LABEL = "Cotality";
-export const COTALITY_INMEM_TTL_MS = 15 * 60 * 1000;
 export const COTALITY_TIMEOUT_MS = 30_000;
 export const COTALITY_TOKEN_EXPIRY_BUFFER_MS = 60_000;
 export const COTALITY_FRESHNESS_THRESHOLD_MONTHS = 6;
@@ -156,9 +155,39 @@ export const COTALITY_OAUTH_SCHEME: Record<CotalityOAuthApp, string> = {
   riskmeter: "spatial_auth",
 };
 
+/**
+ * Explicit enable flag for every Cotality code path. Default OFF: unless this
+ * names a positive value, no credential is read, no token is minted and no
+ * request leaves the process, whatever other settings are present.
+ */
+export const COTALITY_LICENSED_ENABLE_ENV = "COTALITY_LICENSED_ENABLED";
+
+export function cotalityLicensedEnabled(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  const v = env[COTALITY_LICENSED_ENABLE_ENV];
+  if (typeof v !== "string") return false;
+  const t = v.trim().toLowerCase();
+  return t === "1" || t === "true";
+}
+
+/** True only when the enable flag is set AND the app credentials are present. */
+export function cotalityLicensedReady(app: CotalityOAuthApp): boolean {
+  return readCotalityAppCredentials(app) !== null;
+}
+
+export function assertCotalityLicensedReady(app: CotalityOAuthApp): void {
+  if (cotalityLicensedReady(app)) return;
+  throw new AdapterRunError(
+    "no-coverage",
+    "Cotality access is not enabled on this deployment.",
+  );
+}
+
 export function readCotalityAppCredentials(
   app: CotalityOAuthApp,
 ): CotalityAppCredentials | null {
+  if (!cotalityLicensedEnabled()) return null;
   const spec = CRED_ENV[app];
   const clientId = process.env[spec.key];
   const clientSecret = process.env[spec.secret];
@@ -176,7 +205,7 @@ export function requireCotalityAppCredentials(
   throw new AdapterRunError(
     "no-coverage",
     fallbackMessage ??
-      `${CRED_ENV[app].label} is not configured on this deployment. Cotality is dormant on this deployment (2026-07-13 public-record migration); live parcel/zoning coverage runs on county-GIS (ArcGIS) services with a TxGIO/StratMap self-hosted store fallback, not this adapter.`,
+      "Cotality access is not enabled on this deployment.",
   );
 }
 
@@ -364,6 +393,12 @@ export async function cotalityFetchJson(args: {
 }): Promise<unknown> {
   const { url, bearerToken, fetchImpl, signal, adapterKeyForLog, label } =
     args;
+  if (!cotalityLicensedEnabled()) {
+    throw new AdapterRunError(
+      "no-coverage",
+      "Cotality access is not enabled on this deployment.",
+    );
+  }
   const startedAtMs = Date.now();
 
   cotalityLogEvent("info", "cotality request start", adapterKeyForLog, {
@@ -505,21 +540,6 @@ export interface CotalityClipContext {
   address?: string | null;
   county?: string;
   raw?: unknown;
-}
-
-interface ClipDedupEntry {
-  promise: Promise<CotalityClipContext>;
-  expiresAt: number;
-}
-
-const clipDedup = new Map<string, ClipDedupEntry>();
-
-function clipDedupKey(
-  streetAddress: string,
-  city: string,
-  state: string,
-): string {
-  return `${streetAddress.trim().toLowerCase()}|${city.trim().toLowerCase()}|${state.trim().toLowerCase()}`;
 }
 
 /** US state name → 2-letter abbreviation for Cotality catalog geocode. */
@@ -762,9 +782,8 @@ async function cotalityFetchGeocodeCatalog(args: {
   }
 }
 
-export function __resetCotalityClipDedupForTests(): void {
-  clipDedup.clear();
-}
+/** No-op: CLIP lookups are no longer held in process memory. */
+export function __resetCotalityClipDedupForTests(): void {}
 
 function extractClipFromSearchResponse(json: unknown): CotalityClipContext | null {
   if (!json || typeof json !== "object") return null;
@@ -862,20 +881,11 @@ export async function resolveCotalityClip(args: {
     );
   }
 
-  const key = clipDedupKey(
-    catalog.streetAddress,
-    catalog.city,
-    catalog.state,
-  );
-  const now = Date.now();
-  const existing = clipDedup.get(key);
-  if (existing && existing.expiresAt > now) return existing.promise;
-
-  const promise = (async (): Promise<CotalityClipContext> => {
+  return (async (): Promise<CotalityClipContext> => {
     if (!readCotalityAppCredentials("property")) {
       throw new AdapterRunError(
         "no-coverage",
-        "COTALITY_PROPERTY_KEY/SECRET is not configured. Cannot resolve Cotality CLIP.",
+        "Cotality access is not enabled on this deployment.",
       );
     }
 
@@ -914,13 +924,6 @@ export async function resolveCotalityClip(args: {
       address: address ?? null,
     };
   })();
-
-  clipDedup.set(key, { promise, expiresAt: now + COTALITY_INMEM_TTL_MS });
-  promise.catch(() => {
-    const entry = clipDedup.get(key);
-    if (entry?.promise === promise) clipDedup.delete(key);
-  });
-  return promise;
 }
 
 // ---------------------------------------------------------------------------

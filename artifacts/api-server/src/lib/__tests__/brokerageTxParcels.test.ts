@@ -97,6 +97,8 @@ const savedEnv: Record<string, string | undefined> = {};
 
 beforeEach(() => {
   savedEnv.TX_PARCEL_PROVIDER = process.env.TX_PARCEL_PROVIDER;
+  savedEnv.COTALITY_LICENSED_ENABLED = process.env.COTALITY_LICENSED_ENABLED;
+  delete process.env.COTALITY_LICENSED_ENABLED;
   savedEnv.COTALITY_SPATIALTILE_KEY = process.env.COTALITY_SPATIALTILE_KEY;
   savedEnv.COTALITY_SPATIALTILE_SECRET = process.env.COTALITY_SPATIALTILE_SECRET;
   delete process.env.TX_PARCEL_PROVIDER;
@@ -648,8 +650,9 @@ describe("dispatcher routing (queryGisLayerGeoJson parcels branch)", () => {
     expect(result.queryMode).toBe("bbox");
   });
 
-  it("TX_PARCEL_PROVIDER=off bypasses the county provider (Cotality branch runs)", async () => {
+  it("TX_PARCEL_PROVIDER=off bypasses the county provider; Cotality runs only with the explicit enable flag", async () => {
     process.env.TX_PARCEL_PROVIDER = "off";
+    process.env.COTALITY_LICENSED_ENABLED = "1";
     process.env.COTALITY_SPATIALTILE_KEY = "test-key";
     process.env.COTALITY_SPATIALTILE_SECRET = "test-secret";
     const fetchSpy = vi.fn(async (input: string | URL) => {
@@ -727,10 +730,11 @@ describe("dispatcher routing (queryGisLayerGeoJson parcels branch)", () => {
     ).rejects.toMatchObject({ code: "no-coverage" });
   });
 
-  it("TX_PARCEL_PROVIDER=off ONLY: out-of-coverage still reaches the Cotality escape hatch", async () => {
-    // The off-mode escape hatch is retained (explicit opt-out of county-gis).
-    // Only in this mode does an out-of-coverage bbox reach Cotality.
+  it("TX_PARCEL_PROVIDER=off AND the enable flag AND credentials: out-of-coverage reaches Cotality", async () => {
+    // Off mode alone never reaches Cotality; the explicit enable flag and
+    // credentials are both required.
     process.env.TX_PARCEL_PROVIDER = "off";
+    process.env.COTALITY_LICENSED_ENABLED = "1";
     process.env.COTALITY_SPATIALTILE_KEY = "test-key";
     process.env.COTALITY_SPATIALTILE_SECRET = "test-secret";
     const fetchSpy = vi.fn(async (input: string | URL) => {
@@ -772,6 +776,69 @@ describe("dispatcher routing (queryGisLayerGeoJson parcels branch)", () => {
     });
     expect(result.provider).toBe("Cotality Spatial Tile");
     expect(result.featureCount).toBe(1);
+  });
+});
+
+describe("TX_PARCEL_PROVIDER=off fails closed for Cotality", () => {
+  function neverFetch() {
+    const spy = vi.fn(async (input: string | URL) => {
+      throw new Error(`no network expected: ${String(input)}`);
+    });
+    vi.stubGlobal("fetch", spy);
+    return spy;
+  }
+
+  it.each([
+    ["bbox in a supported county", BBOXES.bastrop],
+    ["bbox out of coverage", BBOXES.moabUt],
+  ])("off + credentials, flag unset: %s -> no-coverage, no network", async (_n, bbox) => {
+    process.env.TX_PARCEL_PROVIDER = "off";
+    process.env.COTALITY_SPATIALTILE_KEY = "test-key";
+    process.env.COTALITY_SPATIALTILE_SECRET = "test-secret";
+    process.env.COTALITY_PROPERTY_KEY = "test-key";
+    process.env.COTALITY_PROPERTY_SECRET = "test-secret";
+    const spy = neverFetch();
+    await expect(
+      queryGisLayerGeoJson({ layer: "parcels", bbox }),
+    ).rejects.toMatchObject({ code: "no-coverage" });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("off + pin query, credentials, flag unset: no-coverage, no network", async () => {
+    process.env.TX_PARCEL_PROVIDER = "off";
+    process.env.COTALITY_SPATIALTILE_KEY = "test-key";
+    process.env.COTALITY_SPATIALTILE_SECRET = "test-secret";
+    const spy = neverFetch();
+    await expect(
+      queryGisLayerGeoJson({
+        layer: "parcels",
+        latitude: 30.2667,
+        longitude: -97.7422,
+      }),
+    ).rejects.toMatchObject({ code: "no-coverage" });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("off + flag set, credentials unset: no-coverage, no network", async () => {
+    process.env.TX_PARCEL_PROVIDER = "off";
+    process.env.COTALITY_LICENSED_ENABLED = "1";
+    delete process.env.COTALITY_SPATIALTILE_KEY;
+    delete process.env.COTALITY_SPATIALTILE_SECRET;
+    const spy = neverFetch();
+    await expect(
+      queryGisLayerGeoJson({ layer: "parcels", bbox: BBOXES.bastrop }),
+    ).rejects.toMatchObject({ code: "no-coverage" });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("flag unset with credentials, default provider: out-of-coverage no-coverage, no network", async () => {
+    process.env.COTALITY_SPATIALTILE_KEY = "test-key";
+    process.env.COTALITY_SPATIALTILE_SECRET = "test-secret";
+    const spy = neverFetch();
+    await expect(
+      queryGisLayerGeoJson({ layer: "parcels", bbox: BBOXES.moabUt }),
+    ).rejects.toMatchObject({ code: "no-coverage" });
+    expect(spy).not.toHaveBeenCalled();
   });
 });
 
