@@ -371,6 +371,9 @@ describe("lib/db schema integration", () => {
         "smart_file_folders",
         "smart_file_placements",
         "smart_file_versions",
+        // 0118 Smart Site credits: account row and append-only ledger.
+        "smartsite_credit_accounts",
+        "smartsite_credit_ledger",
         // IFC ingest metadata keyed off snapshots (parse status, global ids).
         "snapshot_ifc_files",
         "snapshots",
