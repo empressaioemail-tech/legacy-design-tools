@@ -136,7 +136,7 @@ export function landAcresFromLegalDescription(
 }
 
 function isCamaVintage(vintage: string | null | undefined): boolean {
-  return typeof vintage === "string" && vintage.startsWith("tier:cad-export;");
+  return typeof vintage === "string" && (vintage.startsWith("tier:cad-export;") || vintage.startsWith("tier:county-published;"));
 }
 
 function coalesce<T>(incoming: T | null | undefined, existing: T | null | undefined): T | null | undefined {

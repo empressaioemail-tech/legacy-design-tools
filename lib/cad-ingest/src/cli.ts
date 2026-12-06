@@ -434,7 +434,7 @@ async function main(): Promise<void> {
   const dropLabel =
     values.vintage ?? deriveVintage(values.file ?? sourceFile);
   const sourceVintage = formatSourceVintage({
-    tier: "cad-export",
+    tier: county.tier ?? "cad-export",
     adapter: route.adapterKind ?? county.format,
     drop: dropLabel,
   });
@@ -463,6 +463,7 @@ async function main(): Promise<void> {
         infoFile: inputs.propertyFile,
         improvementDetailFile: inputs.improvementFile,
         limit,
+        countyPublished: county.tier === "county-published",
       },
       counters,
     );

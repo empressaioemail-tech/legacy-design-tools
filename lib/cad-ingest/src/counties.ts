@@ -26,6 +26,8 @@ export interface CadCounty {
   format: CadFormat;
   /** Where the bulk drops live, for operators. */
   bulkPage: string;
+  /** Source tier stamped into source_vintage. Absent = "cad-export" (the original seven counties). */
+  tier?: "cad-export" | "county-published";
 }
 
 export const CAD_COUNTIES: Record<string, CadCounty> = {
@@ -153,9 +155,17 @@ export const CAD_COUNTIES: Record<string, CadCounty> = {
   // ---------------------------------------------------------------------
 };
 
+/**
+ * Counties on the `county-published` tier (L5): discovered by machine, terms_permit, validated.
+ * EMPTY until a discovery + validation run lands one (hauska-factory COUNTY_PUBLISHED_SOURCES is the
+ * mirror; the two lists are changed together). Never add a county whose terms are not terms_permit.
+ */
+export const COUNTY_PUBLISHED_COUNTIES: Record<string, CadCounty> = {};
+
 export function resolveCounty(input: string): CadCounty | undefined {
   const key = input.trim();
   if (CAD_COUNTIES[key]) return CAD_COUNTIES[key];
+  if (COUNTY_PUBLISHED_COUNTIES[key]) return COUNTY_PUBLISHED_COUNTIES[key];
   const lower = key.toLowerCase();
   return Object.values(CAD_COUNTIES).find(
     (c) => c.name.toLowerCase() === lower || c.cad.toLowerCase() === lower,
