@@ -5763,10 +5763,6 @@ ALTER TABLE ONLY @@SCHEMA@@.smartsite_credit_ledger
     ADD CONSTRAINT smartsite_credit_ledger_owner_user_id_users_id_fk FOREIGN KEY (owner_user_id) REFERENCES @@SCHEMA@@.users(id) ON DELETE CASCADE;
 
 
-
-\unrestrict yFiyHIVWqqYAqJD9Lu0kzhltpioNDHmwDNWIQanBiTw7iWJIPqNDFApCdnxubkG
-
-
 -- Name: snapshot_ifc_files snapshot_ifc_files_snapshot_id_snapshots_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY @@SCHEMA@@.snapshot_ifc_files
