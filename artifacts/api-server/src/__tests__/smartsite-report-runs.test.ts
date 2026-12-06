@@ -343,6 +343,17 @@ describe("the sweep: state transitions", () => {
     expect((await onlyRun()).poll_failures).toBe(3);
   });
 
+  it("a tick with engine read errors is logged as a warning, never silently", async () => {
+    await open();
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+    const out = await sweep({ readEngine: engine({ error: "unauthorized" }, 401), logger: logger as never });
+    expect(out.readErrors).toBe(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ readErrors: 1 }),
+      "report runs sweep: engine read errors",
+    );
+  });
+
   it("ready: settles, then pushes once to every device of the owner after the seen grace", async () => {
     await seedDevice(A, "https://push.test/a-phone");
     await seedDevice(A, "https://push.test/a-laptop");
