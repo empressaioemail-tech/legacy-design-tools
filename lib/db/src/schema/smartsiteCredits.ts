@@ -25,6 +25,7 @@ export const SMARTSITE_CREDIT_KINDS = [
   "reversal",
   "monthly_bill",
   "bill_payment",
+  "grant_conversion",
 ] as const;
 export type SmartsiteCreditKind = (typeof SMARTSITE_CREDIT_KINDS)[number];
 
@@ -71,11 +72,11 @@ export const smartsiteCreditLedger = pgTable(
   (t) => [
     check(
       "smartsite_credit_ledger_kind_chk",
-      sql`${t.kind} IN ('grant_free', 'grant_paid', 'spend', 'reversal', 'monthly_bill', 'bill_payment')`,
+      sql`${t.kind} IN ('grant_free', 'grant_paid', 'spend', 'reversal', 'monthly_bill', 'bill_payment', 'grant_conversion')`,
     ),
     check(
       "smartsite_credit_ledger_sign_chk",
-      sql`(${t.kind} IN ('grant_free', 'grant_paid', 'reversal', 'bill_payment') AND ${t.deltaCredits} > 0) OR (${t.kind} = 'spend' AND ${t.deltaCredits} < 0) OR (${t.kind} = 'monthly_bill' AND ${t.deltaCredits} = 0 AND ${t.billCredits} IS NOT NULL AND ${t.billCredits} > 0)`,
+      sql`(${t.kind} IN ('grant_free', 'grant_paid', 'reversal', 'bill_payment', 'grant_conversion') AND ${t.deltaCredits} > 0) OR (${t.kind} = 'spend' AND ${t.deltaCredits} < 0) OR (${t.kind} = 'monthly_bill' AND ${t.deltaCredits} = 0 AND ${t.billCredits} IS NOT NULL AND ${t.billCredits} > 0)`,
     ),
     check(
       "smartsite_credit_ledger_bill_reason_chk",

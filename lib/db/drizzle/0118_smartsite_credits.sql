@@ -18,6 +18,9 @@
 --   reversal      +  gives back a spend whose report failed (one per spend)
 --   monthly_bill  0  a bill raised for the amount owed (bill_credits = amount)
 --   bill_payment  +  the payment that settled a bill
+--   grant_conversion + the one-time credit for the unused part of an old plan
+--                 (plan conversion job). Unlike grant_paid it does NOT mean the
+--                 first $10 was paid: it opens no third-party items and saves no card.
 --
 -- smartsite_credit_accounts is mutable billing state (card on file, the
 -- customer's monthly cap) and doubles as the per-account lock row a spend
@@ -52,10 +55,10 @@ CREATE TABLE IF NOT EXISTS smartsite_credit_ledger (
   note text,
   created_at timestamp with time zone DEFAULT now() NOT NULL,
   CONSTRAINT smartsite_credit_ledger_kind_chk CHECK (
-    kind IN ('grant_free', 'grant_paid', 'spend', 'reversal', 'monthly_bill', 'bill_payment')
+    kind IN ('grant_free', 'grant_paid', 'spend', 'reversal', 'monthly_bill', 'bill_payment', 'grant_conversion')
   ),
   CONSTRAINT smartsite_credit_ledger_sign_chk CHECK (
-    (kind IN ('grant_free', 'grant_paid', 'reversal', 'bill_payment') AND delta_credits > 0)
+    (kind IN ('grant_free', 'grant_paid', 'reversal', 'bill_payment', 'grant_conversion') AND delta_credits > 0)
     OR (kind = 'spend' AND delta_credits < 0)
     OR (kind = 'monthly_bill' AND delta_credits = 0 AND bill_credits IS NOT NULL AND bill_credits > 0)
   ),

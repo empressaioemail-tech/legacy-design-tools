@@ -2372,8 +2372,8 @@ CREATE TABLE @@SCHEMA@@.smartsite_credit_ledger (
     note text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT smartsite_credit_ledger_bill_reason_chk CHECK (((bill_reason IS NULL) OR (bill_reason = ANY (ARRAY['month_end'::text, 'safety_limit'::text])))),
-    CONSTRAINT smartsite_credit_ledger_kind_chk CHECK ((kind = ANY (ARRAY['grant_free'::text, 'grant_paid'::text, 'spend'::text, 'reversal'::text, 'monthly_bill'::text, 'bill_payment'::text]))),
-    CONSTRAINT smartsite_credit_ledger_sign_chk CHECK ((((kind = ANY (ARRAY['grant_free'::text, 'grant_paid'::text, 'reversal'::text, 'bill_payment'::text])) AND (delta_credits > 0)) OR ((kind = 'spend'::text) AND (delta_credits < 0)) OR ((kind = 'monthly_bill'::text) AND (delta_credits = 0) AND (bill_credits IS NOT NULL) AND (bill_credits > 0))))
+    CONSTRAINT smartsite_credit_ledger_kind_chk CHECK ((kind = ANY (ARRAY['grant_free'::text, 'grant_paid'::text, 'spend'::text, 'reversal'::text, 'monthly_bill'::text, 'bill_payment'::text, 'grant_conversion'::text]))),
+    CONSTRAINT smartsite_credit_ledger_sign_chk CHECK ((((kind = ANY (ARRAY['grant_free'::text, 'grant_paid'::text, 'reversal'::text, 'bill_payment'::text, 'grant_conversion'::text])) AND (delta_credits > 0)) OR ((kind = 'spend'::text) AND (delta_credits < 0)) OR ((kind = 'monthly_bill'::text) AND (delta_credits = 0) AND (bill_credits IS NOT NULL) AND (bill_credits > 0))))
 );
 
 

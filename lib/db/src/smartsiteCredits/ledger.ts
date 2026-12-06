@@ -420,3 +420,36 @@ export async function accountSummary(q: Queryable, owner: string, now: Date = ne
     minBillCredits: MIN_BILL_CREDITS,
   };
 }
+
+/**
+ * The one-time credit for the unused part of a retired plan (plan conversion
+ * job). Its own row kind on purpose: `grant_paid` means "the first $10 was
+ * paid" and opens third-party items and off-session billing, which a
+ * conversion credit must not do. Idempotent on `ref` (`plan-conversion:<user>`):
+ * a rerun finds the row and writes nothing.
+ */
+export async function grantConversion(
+  pool: PoolLike,
+  input: { owner: string; ref: string; credits: number; note?: string; now?: Date },
+): Promise<{ granted: boolean }> {
+  const now = input.now ?? new Date();
+  if (!input.ref) throw new Error("grantConversion: ref is required");
+  if (!Number.isInteger(input.credits) || input.credits < 1) throw new Error("grantConversion: a whole number of credits, 1 or more");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await lockAccount(client, input.owner);
+    const { rows } = await client.query(
+      `INSERT INTO smartsite_credit_ledger (owner_user_id, kind, delta_credits, ref, period, note, created_at)
+       VALUES ($1, 'grant_conversion', $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING entry_id`,
+      [input.owner, input.credits, input.ref, periodOf(now), input.note ?? null, now.toISOString()],
+    );
+    await client.query("COMMIT");
+    return { granted: rows.length === 1 };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
