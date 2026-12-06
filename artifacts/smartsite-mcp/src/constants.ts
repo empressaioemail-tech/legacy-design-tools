@@ -107,7 +107,7 @@ export const SMARTSITE_MCP_TOOLS = [
     name: "ask_the_map",
     title: "Ask the map",
     description:
-      "Ask a question about one parcel's on-record facts. Takes parcelNodeId and message only. Answers from that jurisdiction's code corpus and the parcel's baked facts, with citations. No map, no listing or sale data, no web, no owner data. Not available until the parcel path is live; returns not_ready today.",
+      "Ask a question about one parcel's on-record facts. Takes parcelNodeId and message only. Answers from that jurisdiction's code corpus and the parcel's saved record, with citations. No map, no listing or sale data, no web, no owner data. Not available until the parcel path is live; returns not_ready today.",
     readiness: "blocked" as const,
     blockedReason:
       "P-91 item 34: parcel chat path unwired (cortex research/chat requires runId | address | areaContext)",

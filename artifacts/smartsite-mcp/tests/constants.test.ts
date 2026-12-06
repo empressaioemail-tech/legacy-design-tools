@@ -38,7 +38,7 @@ describe("smartsite-mcp constants", () => {
         "dossier", "\bP-\d+", "OPS-\d+", "\bA-\d{2,}", "Hauska", "Smart Files", "nationwide",
         "Claude Sync", "\batoms?\b", "withheld", "unruled", "honest(ly| absence)", "Paid access",
         "\brails?\b", "parcel node", "\bnode id", "Stripe", "Bearer", "re-baked", "asserted",
-        "refus(ed|al|als|es)",
+        "refus(ed|al|als|es)", "\\bbak(e|ed|ing)\\b",
       ].join("|"),
       "i",
     );
