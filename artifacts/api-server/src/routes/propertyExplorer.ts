@@ -38,7 +38,7 @@ import {
   grantsOwnerCoGatedFields,
 } from "../lib/peEntitlement";
 import { randomUUID } from "node:crypto";
-import { chargeOrRefuse, creditsBlock, reverseCharge } from "../lib/smartsiteCredits";
+import { chargeOrRefuse, creditsBlock, ensureFreeGrant, reverseCharge } from "../lib/smartsiteCredits";
 import { readSavedPropertyStubs } from "../lib/savedPropertyStubs";
 import { getPeUserEmail, setPeDevRole } from "../lib/peIdentity";
 import { readAiConnections } from "../lib/peAiConnections";
@@ -688,7 +688,7 @@ router.get("/property-explorer/v1/entitlement", async (req: Request, res: Respon
   if (typeof parcelNodeId !== "string" || !parcelNodeId.trim()) {
     res.json({
       ...peEntitlementAccountBody(snap),
-      credits: await creditsBlock(snap.userId),
+      credits: (await ensureFreeGrant(snap.userId), await creditsBlock(snap.userId)),
     });
     return;
   }
