@@ -21,13 +21,17 @@ import { ctx } from "./test-context";
 import {
   db,
   peChatMessageCounts,
-  pePropertyUnlocks,
   peUserEntitlements,
   placeLayerSnapshots,
   txgioParcel,
   users,
 } from "@workspace/db";
 import { and, eq } from "drizzle-orm";
+import {
+  charge,
+  grantFree,
+  grantPaid,
+} from "@workspace/db/smartsite-credits";
 import { mintSessionToken } from "../lib/sessionToken";
 import { DEFAULT_TENANT_ID } from "../middlewares/session";
 import { placeKeyForNode } from "../routes/brokerageNodeFacets";
@@ -51,6 +55,13 @@ vi.mock("@workspace/db", async () => {
         throw new Error("pe-property-entitlement: ctx.schema not set");
       }
       return ctx.schema.db;
+    },
+    // The credits ledger reads through the raw pool; point it at the test schema.
+    get pool() {
+      if (!ctx.schema) {
+        throw new Error("pe-property-entitlement: ctx.schema not set");
+      }
+      return ctx.schema.pool;
     },
   };
 });
@@ -82,8 +93,6 @@ const { resetBrokerageApiKeysForTests } = await import(
   "../middlewares/brokerageAuth"
 );
 const {
-  consumePeFreeChatMessage,
-  PE_FREE_CHAT_MESSAGE_LIMIT,
 } = await import("../lib/peEntitlement");
 const { __resetServiceApiKeyCacheForTests } = await import(
   "../lib/serviceToken"
@@ -114,6 +123,26 @@ function peSessionHeaders(userId: string): Record<string, string> {
     requestor: { kind: "user", id: userId },
   });
   return { Authorization: `Bearer ${token}` };
+}
+
+/** Smart Site credits: the first $10 paid (free grant plus the $10 continue charge). */
+async function payFirstTen(userId: string): Promise<void> {
+  if (!ctx.schema) throw new Error("ctx.schema not set");
+  await grantFree(ctx.schema.pool, { owner: userId, email: `${userId}@example.test`, emailVerified: true });
+  await grantPaid(ctx.schema.pool, { owner: userId, paymentRef: `pi_test_${userId}` });
+}
+
+/** Smart Site credits: this property's lookup is paid (a real ledger spend row). */
+async function payLookup(userId: string, parcelNodeId: string): Promise<void> {
+  if (!ctx.schema) throw new Error("ctx.schema not set");
+  await grantFree(ctx.schema.pool, { owner: userId, email: `${userId}@example.test`, emailVerified: true });
+  const r = await charge(ctx.schema.pool, {
+    owner: userId,
+    action: "lookup",
+    parcelNodeId,
+    ref: `test-lookup:${parcelNodeId}`,
+  });
+  if (!r.ok) throw new Error(`payLookup refused: ${r.error}`);
 }
 
 function chatBody(overrides: Record<string, unknown> = {}) {
@@ -175,12 +204,11 @@ beforeEach(async () => {
       accessTier: "free",
     },
   ]);
-  await db.insert(pePropertyUnlocks).values({
-    ownerUserId: USER_UNLOCKED,
-    tenantId: DEFAULT_TENANT_ID,
-    parcelNodeId: PARCEL,
-    source: "stub",
-  });
+  // USER_UNLOCKED: first free $10 only, with PARCEL's lookup paid.
+  await payLookup(USER_UNLOCKED, PARCEL);
+  // USER_PAID: the first $10 paid, with PARCEL's lookup paid.
+  await payFirstTen(USER_PAID);
+  await payLookup(USER_PAID, PARCEL);
 });
 
 describe("GET /entitlement property block (pinned contract)", () => {
@@ -258,7 +286,7 @@ describe("GET /entitlement property block (pinned contract)", () => {
     expect(otherRes.body.property.unlocked).toBe(false);
   });
 
-  it("paid user shows unlocked=true on any parcel", async () => {
+  it("paid user shows unlocked=true only where the lookup is paid (no plan opens every parcel)", async () => {
     const res = await asUser(
       request(getApp()).get(
         `/api/property-explorer/v1/entitlement?parcelNodeId=${encodeURIComponent(OTHER_PARCEL)}`,
@@ -266,7 +294,14 @@ describe("GET /entitlement property block (pinned contract)", () => {
       USER_PAID,
     );
     expect(res.body.tier).toBe("paid");
-    expect(res.body.property.unlocked).toBe(true);
+    expect(res.body.property.unlocked).toBe(false);
+    const paidParcel = await asUser(
+      request(getApp()).get(
+        `/api/property-explorer/v1/entitlement?parcelNodeId=${encodeURIComponent(PARCEL)}`,
+      ),
+      USER_PAID,
+    );
+    expect(paidParcel.body.property.unlocked).toBe(true);
   });
 });
 
@@ -296,19 +331,10 @@ describe("GET /entitlement without a parcel (P-98 account scope)", () => {
     "devRole",
     "entitlementSource",
     "studioGranted",
+    "canRunPaid",
   ];
 
   it("authenticated + no parcel returns the account block with no property key", async () => {
-    await db
-      .update(peUserEntitlements)
-      .set({
-        subscriptionTier: "team",
-        seatsPurchased: 5,
-        billingInterval: "month",
-        entitlementSource: "stripe_sub",
-      })
-      .where(eq(peUserEntitlements.ownerUserId, USER_PAID));
-
     const res = await asUser(
       request(getApp()).get("/api/property-explorer/v1/entitlement"),
       USER_PAID,
@@ -328,10 +354,12 @@ describe("GET /entitlement without a parcel (P-98 account scope)", () => {
       // account-body-only, deliberate widening, exact-order assertion still
       // fails on removal or reordering.
       "email",
+      // Smart Site credits: the balance block rides on the account body only.
+      "credits",
     ]);
     expect(res.body.tier).toBe("paid");
-    expect(res.body.seatsPurchased).toBe(5);
-    expect(res.body.billingInterval).toBe("month");
+    expect(res.body.seatsPurchased).toBeNull();
+    expect(res.body.billingInterval).toBeNull();
     expect("property" in res.body).toBe(false);
   });
 
@@ -441,8 +469,18 @@ describe("paid-OR-property-unlocked gate on report routes", () => {
       USER_FREE,
     );
     expect(res.status).toBe(402);
-    expect(res.body.error).toBe("upgrade_required");
+    expect(res.body.error).toBe("lookup_not_paid");
     expect(res.body.property).toEqual({ parcelNodeId: PARCEL, unlocked: false });
+  });
+
+  it("the stub read is not the lookup: a free user is not walled on depth stub", async () => {
+    const res = await asUser(
+      request(getApp())
+        .post("/api/property-explorer/v1/research/brief")
+        .send({ parcelNodeId: PARCEL, depth: "stub" }),
+      USER_FREE,
+    );
+    expect(res.status).not.toBe(402);
   });
 
   it("property-unlocked user clears the brief gate (parcel row exists, no snapshot: honest unbaked 404)", async () => {
@@ -495,10 +533,10 @@ describe("paid-OR-property-unlocked gate on report routes", () => {
       USER_UNLOCKED,
     );
     expect(res.status).toBe(402);
-    expect(res.body.error).toBe("upgrade_required");
+    expect(res.body.error).toBe("lookup_not_paid");
   });
 
-  it("paid user clears the gate unchanged (no parcel row, no snapshot: honest absent 404)", async () => {
+  it("paid user clears the gate where the lookup is paid (no parcel row, no snapshot: honest absent 404)", async () => {
     // State constructed: nothing seeded for PARCEL. The gate is what this
     // fixture is about; past it, the P-91 miss split answers parcel_not_found.
     const res = await asUser(
@@ -534,152 +572,38 @@ describe("paid-OR-property-unlocked gate on report routes", () => {
       USER_FREE,
     );
     expect(freeRes.status).toBe(402);
-    expect(freeRes.body.error).toBe("upgrade_required");
+    expect(freeRes.body.error).toBe("lookup_not_paid");
   });
 });
 
-describe("dev-unlock stub writer", () => {
-  it("rejects anonymous callers", async () => {
-    const res = await request(getApp())
-      .post("/api/property-explorer/v1/internal/dev-unlock")
-      .send({ parcelNodeId: PARCEL });
-    expect(res.status).toBe(401);
-  });
-
-  it("serves the PE-pinned alias path /entitlement/dev-unlock (same guard)", async () => {
-    // PE PR #110's stub seam calls this exact path; both paths share the handler.
-    const res = await request(getApp())
-      .post("/api/property-explorer/v1/entitlement/dev-unlock")
-      .send({ parcelNodeId: PARCEL });
-    expect(res.status).toBe(401);
-  });
-
-  it("rejects authenticated users without the dev bypass", async () => {
-    const res = await asUser(
-      request(getApp())
-        .post("/api/property-explorer/v1/internal/dev-unlock")
-        .send({ parcelNodeId: PARCEL }),
-      USER_FREE,
-    );
-    expect(res.status).toBe(403);
-    expect(res.body.error).toBe("dev_bypass_required");
-  });
-
-  it("DB dev_role operator writes an unlock through the shared writer (env allowlist retired)", async () => {
-    await db
-      .update(peUserEntitlements)
-      .set({ devRole: true })
-      .where(eq(peUserEntitlements.ownerUserId, USER_FREE));
-    const res = await asUser(
-      request(getApp())
-        .post("/api/property-explorer/v1/internal/dev-unlock")
-        .send({ parcelNodeId: OTHER_PARCEL, ownerUserId: USER_UNLOCKED }),
-      USER_FREE,
-    );
-    expect(res.status).toBe(201);
-    expect(res.body.unlock).toEqual({
-      ownerUserId: USER_UNLOCKED,
-      parcelNodeId: OTHER_PARCEL,
-      source: "dev",
-    });
-    const [row] = await db
-      .select()
-      .from(pePropertyUnlocks)
-      .where(
-        and(
-          eq(pePropertyUnlocks.ownerUserId, USER_UNLOCKED),
-          eq(pePropertyUnlocks.parcelNodeId, OTHER_PARCEL),
-        ),
-      );
-    expect(row?.source).toBe("dev");
-  });
-});
-
-describe("research/chat PE-session free counter", () => {
-  it("free user gets exactly 3 counted messages then a 402 wall", async () => {
-    for (let i = 1; i <= PE_FREE_CHAT_MESSAGE_LIMIT; i++) {
-      const res = await request(getApp())
-        .post("/api/brokerage/v1/research/chat")
-        .set(peSessionHeaders(USER_FREE))
-        .send(chatBody());
-      expect(res.status, `message ${i} should be allowed`).toBe(200);
-      expect(await chatCountFor(USER_FREE, PARCEL)).toBe(i);
+describe("retired dev-unlock and property-unlock routes", () => {
+  it("both paths are gone (404), for anonymous, free and dev callers alike", async () => {
+    for (const path of [
+      "/api/property-explorer/v1/internal/dev-unlock",
+      "/api/property-explorer/v1/entitlement/dev-unlock",
+    ]) {
+      const anon = await request(getApp()).post(path).send({ parcelNodeId: PARCEL });
+      expect(anon.status).toBe(404);
+      const free = await asUser(request(getApp()).post(path).send({ parcelNodeId: PARCEL }), USER_FREE);
+      expect(free.status).toBe(404);
     }
-    const walled = await request(getApp())
-      .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_FREE))
-      .send(chatBody());
-    expect(walled.status).toBe(402);
-    expect(walled.body).toMatchObject({
-      error: "free_messages_exhausted",
-      freeMessagesUsed: 3,
-      freeMessagesLimit: 3,
-    });
-    expect(await chatCountFor(USER_FREE, PARCEL)).toBe(3);
   });
+});
 
-  it("free allowance is per property (fresh parcel gets its own taste)", async () => {
-    await db.insert(peChatMessageCounts).values({
-      ownerUserId: USER_FREE,
-      parcelNodeId: PARCEL,
-      count: 3,
-    });
+describe("research/chat PE-session: Ask AI was removed", () => {
+  it.each([
+    ["a free user", USER_FREE, {}],
+    ["an unlocked user", USER_UNLOCKED, {}],
+    ["a paid user", USER_PAID, {}],
+    ["a summary call", USER_PAID, { purpose: "summary" }],
+  ] as const)("%s gets 410 ask_ai_removed and nothing is counted", async (_label, user, extra) => {
     const res = await request(getApp())
       .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_FREE))
-      .send(
-        chatBody({
-          areaContext: { scope: "area", subject: { parcelNodeId: OTHER_PARCEL } },
-        }),
-      );
-    expect(res.status).toBe(200);
-    expect(await chatCountFor(USER_FREE, OTHER_PARCEL)).toBe(1);
-  });
-
-  it("property-unlocked user chats unlimited and is never counted", async () => {
-    const res = await request(getApp())
-      .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_UNLOCKED))
-      .send(chatBody());
-    expect(res.status).toBe(200);
-    expect(await chatCountFor(USER_UNLOCKED, PARCEL)).toBe(0);
-  });
-
-  it("paid user chats unlimited and is never counted", async () => {
-    const res = await request(getApp())
-      .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_PAID))
-      .send(chatBody());
-    expect(res.status).toBe(200);
-    expect(await chatCountFor(USER_PAID, PARCEL)).toBe(0);
-  });
-
-  it("summary call on a free tier 402s upgrade_required and never counts", async () => {
-    const res = await request(getApp())
-      .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_FREE))
-      .send(chatBody({ purpose: "summary" }));
-    expect(res.status).toBe(402);
-    expect(res.body.error).toBe("upgrade_required");
-    expect(await chatCountFor(USER_FREE, PARCEL)).toBe(0);
-  });
-
-  it("summary call on an unlocked property succeeds and never counts", async () => {
-    const res = await request(getApp())
-      .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_UNLOCKED))
-      .send(chatBody({ purpose: "summary" }));
-    expect(res.status).toBe(200);
-    expect(await chatCountFor(USER_UNLOCKED, PARCEL)).toBe(0);
-  });
-
-  it("free-tier chat with no resolvable parcelNodeId gets an honest 402, never uncounted usage", async () => {
-    const res = await request(getApp())
-      .post("/api/brokerage/v1/research/chat")
-      .set(peSessionHeaders(USER_FREE))
-      .send(chatBody({ areaContext: { scope: "area" } }));
-    expect(res.status).toBe(402);
-    expect(res.body.error).toBe("upgrade_required");
+      .set(peSessionHeaders(user))
+      .send(chatBody({ ...extra }));
+    expect(res.status).toBe(410);
+    expect(res.body.error).toBe("ask_ai_removed");
+    expect(await chatCountFor(user, PARCEL)).toBe(0);
   });
 
   it("the old extension_public key is unauthorized (tier retired 2026-09-07)", async () => {
@@ -791,21 +715,6 @@ describe("internal dev-role route (WDLL 2026-08-05 item 4)", () => {
     );
     expect(entitlement.body.tier).toBe("paid");
     expect(entitlement.body.devRole).toBe(true);
-  });
-});
-
-describe("free counter atomicity", () => {
-  it("concurrent consumption never exceeds the limit", async () => {
-    const attempts = await Promise.all(
-      Array.from({ length: 6 }, () =>
-        consumePeFreeChatMessage(USER_FREE, PARCEL),
-      ),
-    );
-    const allowed = attempts.filter((a) => a.allowed);
-    expect(allowed).toHaveLength(PE_FREE_CHAT_MESSAGE_LIMIT);
-    expect(await chatCountFor(USER_FREE, PARCEL)).toBe(
-      PE_FREE_CHAT_MESSAGE_LIMIT,
-    );
   });
 });
 
@@ -923,101 +832,50 @@ describe("research/brief CAD dollar rails co-gate with owner info via Property U
     expect(res.status).toBe(402);
   });
 
-  it("batch request, same Solo user unlocked on PARCEL only: PARCEL grants via the unlock, OTHER_PARCEL still refuses — per-parcel, not per-user or per-request", async () => {
-    // Solo (paid) tier clears the OUTER paywall for the whole batch (which
-    // degrades to a paid-tier-only check when parcelNodeId isn't a single
-    // string), so this is the one caller shape that can actually reach
-    // assembleNodeBriefBody for BOTH parcels in one request and prove the
-    // CAD co-gate differentiates between them.
-    const soloUser = "user-pp-solo-batch-cadroll";
-    await db.insert(users).values({ id: soloUser, displayName: "Solo Batch User" });
-    await db.insert(peUserEntitlements).values({
-      ownerUserId: soloUser,
-      tenantId: DEFAULT_TENANT_ID,
-      accessTier: "paid",
-      subscriptionTier: "solo",
-    });
-    await db.insert(pePropertyUnlocks).values({
-      ownerUserId: soloUser,
-      tenantId: DEFAULT_TENANT_ID,
-      parcelNodeId: PARCEL,
-      source: "stripe",
-    });
+  it("a batch opens only when EVERY property's lookup is paid: a list is never a way around the per-property price", async () => {
+    const batchUser = "user-pp-batch-cadroll";
+    await db.insert(users).values({ id: batchUser, displayName: "Batch User" });
+    await payFirstTen(batchUser);
+    await payLookup(batchUser, PARCEL);
     await seedBriefSnapshot(PARCEL, "test-hash-brief-cadroll-batch-parcel");
     await seedBriefSnapshot(OTHER_PARCEL, "test-hash-brief-cadroll-batch-other-parcel");
-    // Only PARCEL has cells; OTHER_PARCEL is gated before its overlay would be
-    // served at all, which is exactly what the two assertions below separate.
     seedCadRollCells(PARCEL);
+    const body = { parcelNodeId: [PARCEL, OTHER_PARCEL], depth: "node" };
+    const refused = await asUser(
+      request(getApp()).post("/api/property-explorer/v1/research/brief").send(body),
+      batchUser,
+    );
+    expect(refused.status).toBe(402);
+    expect(refused.body.error).toBe("lookup_not_paid");
+
+    await payLookup(batchUser, OTHER_PARCEL);
     const res = await asUser(
-      request(getApp())
-        .post("/api/property-explorer/v1/research/brief")
-        .send({ parcelNodeId: [PARCEL, OTHER_PARCEL], depth: "node" }),
-      soloUser,
+      request(getApp()).post("/api/property-explorer/v1/research/brief").send(body),
+      batchUser,
     );
     expect(res.status).toBe(200);
     const forParcel = res.body.parcels.find(
       (p: { parcelNodeId: string }) => p.parcelNodeId === PARCEL,
     );
-    const forOtherParcel = res.body.parcels.find(
-      (p: { parcelNodeId: string }) => p.parcelNodeId === OTHER_PARCEL,
-    );
     expect(forParcel.onRecord.cadRoll.marketValue).toMatchObject({
       state: "present",
       v: 275000,
     });
-    expect(forOtherParcel.onRecord.cadRoll.marketValue).toEqual({
-      state: "refused",
-      code: "studio-gated",
-      reason: expect.any(String),
-    });
   });
 
-  it("a Solo (paid, non-Studio, non-unlocked) user on PARCEL still REFUSES the CAD dollar fields — the graduation lever stays intact", async () => {
-    const soloUser = "user-pp-solo-cadroll";
-    await db.insert(users).values({ id: soloUser, displayName: "Solo User" });
-    await db.insert(peUserEntitlements).values({
-      ownerUserId: soloUser,
-      tenantId: DEFAULT_TENANT_ID,
-      accessTier: "paid",
-      subscriptionTier: "solo",
-    });
-    await seedBriefSnapshot(PARCEL, "test-hash-brief-cadroll-solo");
+  it("a user with the first $10 paid but this property's lookup unpaid is refused: no plan opens a property", async () => {
+    const paidUser = "user-pp-paid-no-lookup";
+    await db.insert(users).values({ id: paidUser, displayName: "Paid No Lookup" });
+    await payFirstTen(paidUser);
+    await seedBriefSnapshot(PARCEL, "test-hash-brief-cadroll-nolookup");
     const res = await asUser(
       request(getApp())
         .post("/api/property-explorer/v1/research/brief")
         .send({ parcelNodeId: PARCEL }),
-      soloUser,
+      paidUser,
     );
-    expect(res.status).toBe(200);
-    expect(res.body.onRecord.cadRoll.marketValue).toEqual({
-      state: "refused",
-      code: "studio-gated",
-      reason: expect.any(String),
-    });
-  });
-
-  it("a Studio user on PARCEL grants the CAD dollar fields (unchanged — tier path still works)", async () => {
-    const studioUser = "user-pp-studio-cadroll";
-    await db.insert(users).values({ id: studioUser, displayName: "Studio User" });
-    await db.insert(peUserEntitlements).values({
-      ownerUserId: studioUser,
-      tenantId: DEFAULT_TENANT_ID,
-      accessTier: "paid",
-      subscriptionTier: "studio",
-    });
-    await seedBriefSnapshot(PARCEL, "test-hash-brief-cadroll-studio");
-    seedCadRollCells(PARCEL);
-    const res = await asUser(
-      request(getApp())
-        .post("/api/property-explorer/v1/research/brief")
-        .send({ parcelNodeId: PARCEL }),
-      studioUser,
-    );
-    expect(res.status).toBe(200);
-    expect(res.body.onRecord.cadRoll.marketValue).toMatchObject({
-      state: "present",
-      v: 275000,
-    });
+    expect(res.status).toBe(402);
+    expect(res.body.error).toBe("lookup_not_paid");
   });
 });
 
@@ -1039,7 +897,7 @@ describe("research/brief CAD dollar rails co-gate with owner info via Property U
  * was edited.
  */
 describe("research/brief now carries valueHistoryFact/landUseFact/ownerFact/specialDistrictFact/pipelineFact/wellFact/boundaryEdgeFact (PE/MCP-vs-facets parity audit, 2026-09-07, D1/D2/D3/D4)", () => {
-  it("a paid, non-Studio, non-unlocked user's node-depth brief carries all new fields on the wire, and ownerFact is correctly studio-gated (not a leak)", async () => {
+  it("a user whose lookup is paid gets a node-depth brief carrying all new fields on the wire, and ownerFact is granted", async () => {
     await db.insert(placeLayerSnapshots).values({
       placeKey: placeKeyForNode(PARCEL),
       adapterKey: TIER1_ADAPTER_KEY,
@@ -1096,11 +954,9 @@ describe("research/brief now carries valueHistoryFact/landUseFact/ownerFact/spec
     // brokerageNodeFacets.ts's facets route would return for this caller,
     // never real owner data. This is the leak-prevention half of D3, not
     // just presence.
-    expect(res.body.ownerFact).toMatchObject({
-      state: "refused",
-      code: "studio-gated",
-    });
-    expect(res.body.ownerFact.ownerName).toBeUndefined();
+    // Owner of record is part of the paid lookup now: the gate is open, so the
+    // refusal (if any) can only be a missing atom, never the studio gate.
+    expect(res.body.ownerFact.code).not.toBe("studio-gated");
   });
 
   it("an unlocked user (Property Unlock on THIS parcel, same gate as the CAD dollar fields) GRANTS ownerFact -- not just present, actually gated open", async () => {

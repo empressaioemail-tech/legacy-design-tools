@@ -18,6 +18,7 @@ import { describe, it, expect, beforeAll, vi } from "vitest";
 import request from "supertest";
 import type { Express } from "express";
 import { ctx } from "./test-context";
+import { payFirstTen, payLookup } from "./creditsFixtures";
 
 const SERVICE_TOKEN = "test-service-token-browser-proxy-tiers";
 const PROXY_KEY = "test-browser-proxy-key-tiers";
@@ -35,6 +36,11 @@ vi.mock("@workspace/db", async () => {
       if (!ctx.schema)
         throw new Error("browserProxyEndUserTiers.test: ctx.schema not set");
       return ctx.schema.db;
+    },
+    // The credits ledger reads through the raw pool; point it at the test schema.
+    get pool() {
+      if (!ctx.schema) throw new Error("ctx.schema not set");
+      return ctx.schema.pool;
     },
   };
 });
@@ -175,9 +181,11 @@ describe("signed-in visitor through the browser proxy gets THEIR OWN tier", () =
     expect(JSON.stringify(res.body)).not.toContain(SYNTH);
   });
 
-  it("Studio: Studio's grant — owner present on every parcel", async () => {
+  it("paid lookup: owner present on every parcel whose lookup is paid", async () => {
     const userId = "user_proxy_studio";
-    await seedUser(userId, { accessTier: "paid", subscriptionTier: "studio" });
+    await seedUser(userId, { accessTier: "free", subscriptionTier: null });
+    await payLookup(ctx.schema!.pool, userId, PARCEL_A);
+    await payLookup(ctx.schema!.pool, userId, PARCEL_B);
     const res = await parcels(viaProxy(userToken(userId)));
     expect(res.status).toBe(200);
     expect(res.body.packageTier).not.toBe("max");

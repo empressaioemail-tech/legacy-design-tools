@@ -1,27 +1,16 @@
 /**
- * my_account: a read-only answer to "which account and plan am I on, what
- * does it include, and why was that refused".
+ * my_account: a read-only answer to "how much credit is left, what did I use
+ * this month, when is the next bill".
  *
- * ONE SOURCE OF TRUTH. Nothing here re-derives entitlement:
- *  - account email and plan come from the request's auth context, which
- *    identity.ts (resolveSmartsiteUserFromClaims) built from the same
- *    pe_user_entitlements row api-server's resolvePeEntitlement reads, passed
- *    through entitlement.ts (resolveEntitlementSnapshot, its mirror);
- *  - renewal, property unlocks and connected AIs are READ from api-server's
- *    own routes (GET subscription, entitlement/unlocks, ai-connections), the
- *    same ones the web app's Account screen calls, scoped to this caller's
- *    user id by the service call. Never another user's data.
- * A read that fails is reported as "Not available yet", never guessed.
+ * Nothing here re-derives a balance. The numbers are READ from api-server's
+ * credits route (the same ledger the web app's account screen reads), scoped to
+ * this caller's user id by the service call, never another user's data. A read
+ * that fails is reported as "not available yet", never guessed.
  */
 
 import { cortexFetch, loadCortexClientConfig, type CortexClientConfig } from "./cortex-client.js";
-import {
-  planCoverage,
-  planLabel,
-  PROPERTY_UNLOCK_PRICE_LABEL,
-  SMARTSITE_PLANS_URL,
-  type SmartsiteEntitlementSnapshot,
-} from "./entitlement.js";
+import { formatCredits } from "@workspace/db/smartsite-credits";
+import { SMARTSITE_CREDITS_URL, type SmartsiteEntitlementSnapshot } from "./entitlement.js";
 import type { ToolResult } from "./tools-types.js";
 
 const READ_TIMEOUT_MS = 8_000;
@@ -101,63 +90,22 @@ export async function executeMyAccount(
   const config = (deps.loadConfig ?? loadCortexClientConfig)();
   const base = "/api/property-explorer/v1";
 
-  const [subscription, unlocks, connections] = config
+  const [credits, connections] = config
     ? await Promise.all([
-        readJson(fetcher, config, `${base}/subscription`, caller.userId),
-        readJson(fetcher, config, `${base}/entitlement/unlocks`, caller.userId),
+        readJson(fetcher, config, `${base}/credits`, caller.userId),
         readJson(fetcher, config, `${base}/ai-connections`, caller.userId),
       ])
-    : [null, null, null];
+    : [null, null];
 
-  const plan = planLabel(caller.entitlement);
-  const coverage = planCoverage(caller.entitlement);
-
-  // Renewal: only a live subscription has one, and its status decides the words.
-  // active -> renews, or ends when a cancellation is scheduled; trialing -> trial
-  // ends; past_due / unpaid -> payment problem. No live subscription on a paid
-  // account (promo, comped, cancelled) is "not on record", never an invented date.
-  let planLine = `Plan: ${plan}.`;
-  let renews: string | null = null;
-  let cancelsAtPeriodEnd = false;
-  let subscriptionStatus: string | null = null;
-  if (caller.entitlement.subscriptionTier && !caller.entitlement.devRole) {
-    if (subscription === null) {
-      planLine = `Plan: ${plan}. Renewal date: not available yet.`;
-    } else if (subscription.hasSubscription === true && typeof subscription.currentPeriodEnd === "string") {
-      const end = formatAccountDate(subscription.currentPeriodEnd);
-      const status = typeof subscription.status === "string" ? subscription.status : "active";
-      subscriptionStatus = status;
-      cancelsAtPeriodEnd = subscription.cancelAtPeriodEnd === true;
-      if (end === null) {
-        planLine = `Plan: ${plan}. Renewal date: not available yet.`;
-      } else if (status === "past_due" || status === "unpaid") {
-        planLine = `Plan: ${plan}. The last payment did not go through; update billing to keep the plan (period ends ${end}).`;
-      } else if (status === "canceled" || status === "cancelled") {
-        planLine = `Plan: ${plan}, cancelled; it ended ${end}.`;
-      } else if (cancelsAtPeriodEnd) {
-        planLine = `Plan: ${plan}, cancelled and ends ${end}.`;
-      } else if (status === "trialing") {
-        planLine = `Plan: ${plan}, free trial ends ${end}.`;
-        renews = end;
-      } else {
-        planLine = `Plan: ${plan}, renews ${end}.`;
-        renews = end;
-      }
-    } else if (subscription.hasSubscription === false) {
-      planLine = `Plan: ${plan}. Renewal: not on record.`;
-    } else {
-      planLine = `Plan: ${plan}. Renewal date: not available yet.`;
-    }
-  }
-
-  const unlockRows = Array.isArray(unlocks?.unlocks) ? (unlocks.unlocks as unknown[]) : null;
-  const unlockedProperties = (unlockRows ?? [])
-    .map((r) => asRecord(r))
-    .filter((r): r is Json => r !== null && typeof r.parcelNodeId === "string")
-    .map((r) => ({
-      parcelNodeId: r.parcelNodeId as string,
-      until: typeof r.expiresAt === "string" ? formatAccountDate(r.expiresAt) : null,
-    }));
+  const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const balance = credits ? num(credits.balanceCredits) : null;
+  const monthUse = credits ? num(credits.monthUseCredits) : null;
+  const owed = credits ? num(credits.owedCredits) : null;
+  const cap = credits ? num(credits.monthlyCapCredits) : null;
+  const nextBill = credits && typeof credits.nextBillDate === "string" ? credits.nextBillDate : null;
+  const hasPaid = credits ? credits.hasPaidFirstTenDollars === true : null;
+  const hasCard = credits ? credits.hasCard === true : null;
+  const paused = credits ? credits.paused === true : null;
 
   const connRows = Array.isArray(connections?.connections)
     ? (connections.connections as unknown[])
@@ -172,26 +120,25 @@ export async function executeMyAccount(
 
   const who = caller.email && caller.email.includes("@") ? caller.email : "your Smart Site account";
   const lines: string[] = [`You are signed in as ${who}.`];
-  lines.push(planLine);
-  lines.push(`Included: ${coverage.included.join(", ")}.`);
-  if (coverage.notIncluded.length) {
-    lines.push(`Not included: ${coverage.notIncluded.join(", ")}.`);
-  }
-  if (plan === "Free") {
-    lines.push(
-      `Unlock a property for ${PROPERTY_UNLOCK_PRICE_LABEL} to get its reports for 30 days.`,
-    );
-  }
-  if (unlockRows === null) {
-    lines.push("Unlocked properties: not available yet.");
-  } else if (unlockedProperties.length === 0) {
-    lines.push("Unlocked properties: none.");
+  if (credits === null) {
+    lines.push("Credit and this month's use: not available yet.");
   } else {
-    lines.push(
-      `Unlocked properties: ${unlockedProperties
-        .map((u) => `Parcel ID ${u.parcelNodeId}${u.until ? ` until ${u.until}` : ""}`)
-        .join("; ")}.`,
-    );
+    if (balance !== null) {
+      lines.push(
+        balance > 0
+          ? `Credit left: ${formatCredits(balance)}.`
+          : hasPaid
+            ? "Credit left: none; usage is billed once a month."
+            : "Credit left: none. Add a card and $10 of credit to keep going.",
+      );
+    }
+    if (monthUse !== null) lines.push(`Used this month: ${formatCredits(monthUse)}.`);
+    if (owed !== null && owed > 0) lines.push(`Owed so far: ${formatCredits(owed)}.`);
+    const billDate = nextBill ? formatAccountDate(nextBill + "T12:00:00-06:00") : null;
+    if (billDate) lines.push(`Next bill: ${billDate}.`);
+    if (cap !== null) lines.push(`Monthly cap: ${formatCredits(cap)}.`);
+    if (hasCard !== null) lines.push(hasCard ? "Card on file: yes." : "Card on file: none.");
+    if (paused) lines.push("Paid actions are paused because the last bill did not go through. Update your card to continue; your saved properties and free features are unchanged.");
   }
   if (connRows !== null) {
     lines.push(
@@ -202,7 +149,7 @@ export async function executeMyAccount(
             .join(", ")}.`,
     );
   }
-  lines.push(`Change plan: ${SMARTSITE_PLANS_URL}`);
+  lines.push(`Add credit or a card: ${SMARTSITE_CREDITS_URL}`);
 
   return {
     content: [
@@ -212,15 +159,16 @@ export async function executeMyAccount(
           status: "ok",
           tool: "my_account",
           account: { email: caller.email },
-          plan,
-          renews,
-          cancelsAtPeriodEnd,
-          subscriptionStatus,
-          included: coverage.included,
-          notIncluded: coverage.notIncluded,
-          unlockedProperties: unlockRows === null ? null : unlockedProperties,
+          balanceCredits: balance,
+          monthUseCredits: monthUse,
+          owedCredits: owed,
+          nextBillDate: nextBill,
+          monthlyCapCredits: cap,
+          hasPaidFirstTenDollars: hasPaid,
+          hasCard,
+          paused,
           aiConnected: connRows === null ? null : aiConnected,
-          plansUrl: SMARTSITE_PLANS_URL,
+          creditsUrl: SMARTSITE_CREDITS_URL,
           summary: lines.join("\n"),
         }),
       },

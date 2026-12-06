@@ -73,6 +73,7 @@ import peSessionRouter from "./peSession";
 import peAccountRouter from "./peAccount";
 import peWatchingRouter from "./peWatching";
 import propertyExplorerRouter from "./propertyExplorer";
+import smartsiteCreditsRouter from "./smartsiteCredits";
 import affiliatesRouter from "./affiliates";
 import liveEasementGisCheckRouter from "./liveEasementGisCheck";
 import planReviewProxyRouter from "./planReviewProxy";
@@ -88,6 +89,7 @@ router.use(peSessionRouter);
 router.use(peAccountRouter);
 router.use(peWatchingRouter);
 router.use(propertyExplorerRouter);
+router.use(smartsiteCreditsRouter);
 router.use(affiliatesRouter);
 // Read-only, service-token: confirms the live easement reader returns features (no write).
 router.use(liveEasementGisCheckRouter);

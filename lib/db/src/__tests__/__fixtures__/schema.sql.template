@@ -2342,6 +2342,41 @@ CREATE TABLE @@SCHEMA@@.smart_file_versions (
 );
 
 
+-- Name: smartsite_credit_accounts; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE @@SCHEMA@@.smartsite_credit_accounts (
+    owner_user_id text NOT NULL,
+    stripe_customer_id text,
+    payment_method_id text,
+    monthly_cap_credits bigint,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT smartsite_credit_accounts_cap_chk CHECK (((monthly_cap_credits IS NULL) OR (monthly_cap_credits >= 0)))
+);
+
+
+-- Name: smartsite_credit_ledger; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE @@SCHEMA@@.smartsite_credit_ledger (
+    entry_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    owner_user_id text NOT NULL,
+    kind text NOT NULL,
+    delta_credits bigint NOT NULL,
+    action text,
+    parcel_node_id text,
+    ref text,
+    period text,
+    email_key text,
+    bill_credits bigint,
+    bill_reason text,
+    note text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT smartsite_credit_ledger_bill_reason_chk CHECK (((bill_reason IS NULL) OR (bill_reason = ANY (ARRAY['month_end'::text, 'safety_limit'::text])))),
+    CONSTRAINT smartsite_credit_ledger_kind_chk CHECK ((kind = ANY (ARRAY['grant_free'::text, 'grant_paid'::text, 'spend'::text, 'reversal'::text, 'monthly_bill'::text, 'bill_payment'::text, 'grant_conversion'::text]))),
+    CONSTRAINT smartsite_credit_ledger_sign_chk CHECK ((((kind = ANY (ARRAY['grant_free'::text, 'grant_paid'::text, 'reversal'::text, 'bill_payment'::text, 'grant_conversion'::text])) AND (delta_credits > 0)) OR ((kind = 'spend'::text) AND (delta_credits < 0)) OR ((kind = 'monthly_bill'::text) AND (delta_credits = 0) AND (bill_credits IS NOT NULL) AND (bill_credits > 0))))
+);
+
+
 -- Name: snapshot_ifc_files; Type: TABLE; Schema: public; Owner: -
 
 CREATE TABLE @@SCHEMA@@.snapshot_ifc_files (
@@ -3718,6 +3753,18 @@ ALTER TABLE ONLY @@SCHEMA@@.smart_file_versions
     ADD CONSTRAINT smart_file_versions_pkey PRIMARY KEY (id);
 
 
+-- Name: smartsite_credit_accounts smartsite_credit_accounts_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.smartsite_credit_accounts
+    ADD CONSTRAINT smartsite_credit_accounts_pkey PRIMARY KEY (owner_user_id);
+
+
+-- Name: smartsite_credit_ledger smartsite_credit_ledger_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.smartsite_credit_ledger
+    ADD CONSTRAINT smartsite_credit_ledger_pkey PRIMARY KEY (entry_id);
+
+
 -- Name: snapshot_ifc_files snapshot_ifc_files_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY @@SCHEMA@@.snapshot_ifc_files
@@ -4967,6 +5014,31 @@ CREATE UNIQUE INDEX smart_file_versions_doc_version_uniq ON @@SCHEMA@@.smart_fil
 CREATE INDEX smart_file_versions_document_idx ON @@SCHEMA@@.smart_file_versions USING btree (document_id, version);
 
 
+-- Name: smartsite_credit_ledger_free_email_uidx; Type: INDEX; Schema: public; Owner: -
+
+CREATE UNIQUE INDEX smartsite_credit_ledger_free_email_uidx ON @@SCHEMA@@.smartsite_credit_ledger USING btree (email_key) WHERE (kind = 'grant_free'::text);
+
+
+-- Name: smartsite_credit_ledger_free_owner_uidx; Type: INDEX; Schema: public; Owner: -
+
+CREATE UNIQUE INDEX smartsite_credit_ledger_free_owner_uidx ON @@SCHEMA@@.smartsite_credit_ledger USING btree (owner_user_id) WHERE (kind = 'grant_free'::text);
+
+
+-- Name: smartsite_credit_ledger_lookup_idx; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX smartsite_credit_ledger_lookup_idx ON @@SCHEMA@@.smartsite_credit_ledger USING btree (owner_user_id, parcel_node_id, created_at) WHERE ((kind = 'spend'::text) AND (action = 'lookup'::text));
+
+
+-- Name: smartsite_credit_ledger_owner_created_idx; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX smartsite_credit_ledger_owner_created_idx ON @@SCHEMA@@.smartsite_credit_ledger USING btree (owner_user_id, created_at);
+
+
+-- Name: smartsite_credit_ledger_owner_kind_ref_uidx; Type: INDEX; Schema: public; Owner: -
+
+CREATE UNIQUE INDEX smartsite_credit_ledger_owner_kind_ref_uidx ON @@SCHEMA@@.smartsite_credit_ledger USING btree (owner_user_id, kind, ref) WHERE (ref IS NOT NULL);
+
+
 -- Name: snapshot_ifc_files_parsed_at_idx; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX snapshot_ifc_files_parsed_at_idx ON @@SCHEMA@@.snapshot_ifc_files USING btree (parsed_at);
@@ -5677,6 +5749,18 @@ ALTER TABLE ONLY @@SCHEMA@@.smart_file_placements
 
 ALTER TABLE ONLY @@SCHEMA@@.smart_file_versions
     ADD CONSTRAINT smart_file_versions_document_id_smart_file_documents_id_fk FOREIGN KEY (document_id) REFERENCES @@SCHEMA@@.smart_file_documents(id) ON DELETE CASCADE;
+
+
+-- Name: smartsite_credit_accounts smartsite_credit_accounts_owner_user_id_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.smartsite_credit_accounts
+    ADD CONSTRAINT smartsite_credit_accounts_owner_user_id_users_id_fk FOREIGN KEY (owner_user_id) REFERENCES @@SCHEMA@@.users(id) ON DELETE CASCADE;
+
+
+-- Name: smartsite_credit_ledger smartsite_credit_ledger_owner_user_id_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.smartsite_credit_ledger
+    ADD CONSTRAINT smartsite_credit_ledger_owner_user_id_users_id_fk FOREIGN KEY (owner_user_id) REFERENCES @@SCHEMA@@.users(id) ON DELETE CASCADE;
 
 
 -- Name: snapshot_ifc_files snapshot_ifc_files_snapshot_id_snapshots_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -

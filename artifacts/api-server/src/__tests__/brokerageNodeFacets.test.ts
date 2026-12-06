@@ -28,6 +28,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { ctx } from "./test-context";
+import { payFirstTen, payLookup } from "./creditsFixtures";
 import {
   isValidParcelNodeId,
   placeKeyForNode,
@@ -125,6 +126,11 @@ vi.mock("@workspace/db", async () => {
     get db() {
       if (!ctx.schema) throw new Error("brokerageNodeFacets: ctx.schema not set");
       return ctx.schema.db;
+    },
+    // The credits ledger reads through the raw pool; point it at the test schema.
+    get pool() {
+      if (!ctx.schema) throw new Error("ctx.schema not set");
+      return ctx.schema.pool;
     },
   };
 });
@@ -2644,12 +2650,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     const gold = "48021:34137";
     const userId = "user_owner_fact_unlock";
     await seedPeUser(userId, { accessTier: "free", subscriptionTier: null });
-    await dbMod.db.insert(pePropertyUnlocks).values({
-      ownerUserId: userId,
-      tenantId: DEFAULT_TENANT_ID,
-      parcelNodeId: gold,
-      source: "stripe",
-    });
+    await payLookup(ctx.schema!.pool, userId, gold);
     await seedOwnerGoldSnapshot(gold, "test-hash-owner-unlock");
     goldOwnerFixture(gold);
     const token = mintSessionToken({
@@ -2671,12 +2672,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     const otherParcel = "48021:99999";
     const userId = "user_owner_fact_unlock_other_parcel";
     await seedPeUser(userId, { accessTier: "free", subscriptionTier: null });
-    await dbMod.db.insert(pePropertyUnlocks).values({
-      ownerUserId: userId,
-      tenantId: DEFAULT_TENANT_ID,
-      parcelNodeId: otherParcel,
-      source: "stripe",
-    });
+    await payLookup(ctx.schema!.pool, userId, otherParcel);
     await seedOwnerGoldSnapshot(gold, "test-hash-owner-unlock-other-parcel");
     goldOwnerFixture(gold);
     const token = mintSessionToken({
@@ -2697,13 +2693,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     const gold = "48021:34137";
     const userId = "user_owner_fact_unlock_expired";
     await seedPeUser(userId, { accessTier: "free", subscriptionTier: null });
-    await dbMod.db.insert(pePropertyUnlocks).values({
-      ownerUserId: userId,
-      tenantId: DEFAULT_TENANT_ID,
-      parcelNodeId: gold,
-      source: "stripe",
-      expiresAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
-    });
+    await payLookup(ctx.schema!.pool, userId, gold, new Date(Date.now() - 31 * 86_400_000));
     await seedOwnerGoldSnapshot(gold, "test-hash-owner-unlock-expired");
     goldOwnerFixture(gold);
     const token = mintSessionToken({
@@ -2724,6 +2714,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     const gold = "48021:34137";
     const userId = "user_owner_fact_studio";
     await seedPeUser(userId, { accessTier: "paid", subscriptionTier: "studio" });
+    await payLookup(ctx.schema!.pool, userId, gold);
     await seedOwnerGoldSnapshot(gold, "test-hash-owner-studio");
     goldOwnerFixture(gold);
     const token = mintSessionToken({
@@ -2750,6 +2741,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     const gold = "48021:34137";
     const userId = "user_owner_fact_studio_miss";
     await seedPeUser(userId, { accessTier: "paid", subscriptionTier: "studio" });
+    await payLookup(ctx.schema!.pool, userId, gold);
     await seedOwnerGoldSnapshot(gold, "test-hash-owner-studio-miss");
     setOwnerFactAtomQueryableForTests(memoryOwnerFactAtoms([]));
     const token = mintSessionToken({
@@ -2921,12 +2913,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     const gold = "48021:34137";
     const userId = "user_cadroll_unlock";
     await seedPeUser(userId, { accessTier: "free", subscriptionTier: null });
-    await dbMod.db.insert(pePropertyUnlocks).values({
-      ownerUserId: userId,
-      tenantId: DEFAULT_TENANT_ID,
-      parcelNodeId: gold,
-      source: "stripe",
-    });
+    await payLookup(ctx.schema!.pool, userId, gold);
     await seedCadRollGoldSnapshot(gold, "test-hash-cadroll-unlock");
     seedCadRollGoldCells(gold);
     const token = mintSessionToken({
@@ -2952,12 +2939,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     const otherParcel = "48021:99999";
     const userId = "user_cadroll_unlock_other_parcel";
     await seedPeUser(userId, { accessTier: "free", subscriptionTier: null });
-    await dbMod.db.insert(pePropertyUnlocks).values({
-      ownerUserId: userId,
-      tenantId: DEFAULT_TENANT_ID,
-      parcelNodeId: otherParcel,
-      source: "stripe",
-    });
+    await payLookup(ctx.schema!.pool, userId, otherParcel);
     await seedCadRollGoldSnapshot(gold, "test-hash-cadroll-unlock-other-parcel");
     const token = mintSessionToken({
       audience: "user",
@@ -2979,6 +2961,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     const gold = "48021:34137";
     const userId = "user_cadroll_studio";
     await seedPeUser(userId, { accessTier: "paid", subscriptionTier: "studio" });
+    await payLookup(ctx.schema!.pool, userId, gold);
     await seedCadRollGoldSnapshot(gold, "test-hash-cadroll-studio");
     seedCadRollGoldCells(gold);
     const token = mintSessionToken({
@@ -3003,6 +2986,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     const gold = "48021:34137";
     const userId = "user_cadroll_team";
     await seedPeUser(userId, { accessTier: "paid", subscriptionTier: "team" });
+    await payLookup(ctx.schema!.pool, userId, gold);
     await seedCadRollGoldSnapshot(gold, "test-hash-cadroll-team");
     seedCadRollGoldCells(gold);
     const token = mintSessionToken({
@@ -3147,12 +3131,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     it("Property-Unlock-only GET on THIS parcel MUST GRANT the valueHistory dollar fields", async () => {
       const userId = "user_valuehistory_unlock";
       await seedPeUser(userId, { accessTier: "free", subscriptionTier: null });
-      await dbMod.db.insert(pePropertyUnlocks).values({
-        ownerUserId: userId,
-        tenantId: DEFAULT_TENANT_ID,
-        parcelNodeId: gold,
-        source: "stripe",
-      });
+      await payLookup(ctx.schema!.pool, userId, gold);
       await seedValueHistoryPresent(gold);
       const token = mintSessionToken({
         audience: "user",
@@ -3174,12 +3153,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
       const otherParcel = "48021:99999";
       const userId = "user_valuehistory_unlock_other_parcel";
       await seedPeUser(userId, { accessTier: "free", subscriptionTier: null });
-      await dbMod.db.insert(pePropertyUnlocks).values({
-        ownerUserId: userId,
-        tenantId: DEFAULT_TENANT_ID,
-        parcelNodeId: otherParcel,
-        source: "stripe",
-      });
+      await payLookup(ctx.schema!.pool, userId, otherParcel);
       await seedValueHistoryPresent(gold);
       const token = mintSessionToken({
         audience: "user",
@@ -3200,6 +3174,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     it("Studio GET serves the real valueHistory dollar values", async () => {
       const userId = "user_valuehistory_studio";
       await seedPeUser(userId, { accessTier: "paid", subscriptionTier: "studio" });
+    await payLookup(ctx.schema!.pool, userId, gold);
       await seedValueHistoryPresent(gold);
       const token = mintSessionToken({
         audience: "user",

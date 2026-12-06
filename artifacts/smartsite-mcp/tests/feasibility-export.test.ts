@@ -483,14 +483,14 @@ describe("feasibility-export (P-119 / OPS-16 A-103, async since P-155)", () => {
 
   // P152-ENTITLEMENT (OPS-23 wave 4, CP1 approved 2026-09-13). This lane's
   // core smartsite-mcp requirement: "on refusal, surface the engine's
-  // typed refusal as the MCP's own refused with upgrade_required." This is
+  // typed refusal as the MCP's own refused with credit_required." This is
   // the DEFENSE-IN-DEPTH case — tools.ts's own local gate already said
   // this caller is entitled (that is the only way this function is ever
   // called), so the engine independently disagreeing is an unexpected
   // discrepancy this connector must still handle honestly, never by
   // silently serving an already-redacted body as an ordinary success.
   describe("P152-ENTITLEMENT: the engine's own refusal (defense in depth)", () => {
-    it("a ready job with entitlement.granted:false is surfaced as upgrade_required, never the PDF", async () => {
+    it("a ready job with entitlement.granted:false is surfaced as credit_required, never the PDF", async () => {
       const fetchImpl = router({
         status: () => ({
           state: "ready",
@@ -505,10 +505,8 @@ describe("feasibility-export (P-119 / OPS-16 A-103, async since P-155)", () => {
       expect(result.isError).toBe(true);
       const parsed = JSON.parse(result.content[0]!.text);
       expect(parsed).toMatchObject({
-        status: "upgrade_required",
-        reason: "studio_report",
-        tier: ENTITLED_SNAPSHOT.tier,
-        subscriptionTier: ENTITLED_SNAPSHOT.subscriptionTier,
+        status: "credit_required",
+        reason: "lookup_not_paid",
       });
     });
 
