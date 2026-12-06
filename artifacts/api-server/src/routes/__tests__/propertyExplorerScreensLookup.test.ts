@@ -50,30 +50,21 @@ vi.mock("@workspace/db", () => ({
 }));
 
 /**
- * INVERTED 2026-09-02 (P-101), not deleted.
- *
- * `resolvePeEntitlement` was `vi.fn()` returning undefined, which pinned the
- * fact that NOTHING on the screens path read a tier: any in-handler tier read
- * would have thrown on `undefined`. The operator ruling of 2026-08-31 makes a
- * tier read mandatory on the two POST routes, so the stub is replaced by a
- * real snapshot the tests move, and the file now asserts what the tier read
- * DOES rather than that there is none.
- *
- * The mock spreads the REAL module. `peStudioGate` imports
- * `subscriptionTierGrantsStudio` from here, and hand-writing that export in
- * this factory would let one editor satisfy both sides of the predicate — the
- * internal-consistency shape the 2026-08-31 amendment named when it found
- * three copies of that function with no divergence test between them.
+ * Credits build (Dec 6): screens are no longer a Studio job. No plan decides
+ * access; the account below has NO plan (free tier, no subscription) and may
+ * still build and read screens, paying 10 credits per parcel through the ledger
+ * (mocked below). The entitlement snapshot is still read by the route for the
+ * dev-role check, so it is stubbed, but nothing here depends on a tier.
  */
 const entitlementState = vi.hoisted(() => ({
   snapshot: {
-    tier: "paid" as "free" | "paid",
-    subscriptionTier: "studio" as "solo" | "studio" | "team" | null,
+    tier: "free" as "free" | "paid",
+    subscriptionTier: null as "solo" | "studio" | "team" | null,
     tenantId: "default",
     userId: "user-screens-lookup" as string | null,
     authenticated: true,
     devRole: false,
-    entitlementSource: "stripe_sub" as string | null,
+    entitlementSource: null as string | null,
     seatsPurchased: null as number | null,
     billingInterval: null as string | null,
   },

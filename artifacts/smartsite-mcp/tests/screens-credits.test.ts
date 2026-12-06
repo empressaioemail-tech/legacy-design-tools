@@ -1,46 +1,26 @@
 /**
- * P-101 — the connector half of the screens gate.
+ * Screens in the credits model (Dec 6): a screen costs credits (10 per parcel,
+ * charged by the ledger at the api-server route) and is NOT gated by a plan.
  *
  * WHAT THIS FILE DOES AND DOES NOT PROVE.
  *
- * The Studio gate is on the api-server route (`peStudioGate.ts`, wired at
- * `propertyExplorer.ts`), not here. Its own falsification lives in
- * `artifacts/api-server/src/routes/__tests__/propertyExplorerScreensStubs.test.ts`
- * and `...ScreensLookup.test.ts`, where removing the middleware fails six
- * cases. Nothing in this file can fail because the gate is missing, and
- * claiming otherwise would be the vacuous-check defect.
+ * The charge and its refusals (add a card, out of credit, payment failed,
+ * monthly cap) live on the api-server route and the ledger; their own proof is
+ * in `artifacts/api-server/src/routes/__tests__/propertyExplorerScreensStubs.test.ts`,
+ * `...ScreensLookup.test.ts` and the ledger integration tests. What this file
+ * pins is the connector half: THE MCP GROWS NO PARALLEL GATE, and the route's
+ * credit refusal reaches the connector intact. Both are falsifiable:
  *
- * What this file DOES pin is the property item 2 of the P-101 card asserts and
- * the 2026-08-31 amendment depends on: THE MCP GROWS NO PARALLEL GATE, and the
- * route's refusal reaches the connector intact. Both halves are falsifiable:
- *
- *   - add a local tier check to `create_screen` in tools.ts and the
+ *   - add a local plan or credit check to `create_screen` in tools.ts and the
  *     "reaches cortex exactly once" cases fail, because a locally-gated tool
  *     never calls upstream;
- *   - stop surfacing the upstream status (swallow the 402, return an empty
- *     board) and the refusal-shape cases fail.
+ *   - swallow the 402 (return an empty board) and the refusal-shape cases fail.
  *
- * That is deliberately the INVERSE of the both-directions shape at
- * tools.test.ts:501-576, which asserts `mockCortexFetch` was NOT called. Those
- * tools (`run_report`, `export_instrument`) are gated inside this server. These
- * are not, and cannot be: a free caller MUST reach cortex, because that is how
- * it learns it is refused. Asserting `not.toHaveBeenCalled()` here would only
- * pass if item 2 had been violated.
- *
- * The card prescribed the `not.toHaveBeenCalled()` shape for these tools. It is
- * unsatisfiable alongside item 2. Reported in CP1 and in the close.
- *
- * Lives in its own file rather than appended to tools.test.ts because open PR
- * #580 (P-106) edits that file and changes the registered-tool count.
- *
- * OPS-16 A-101 (2026-09-04). The refusal SHAPE changed, item 2 did not: a
- * 402 shaped exactly as `requirePeStudioScreens` sends it now reshapes (via
- * `mapScreensGateNonOk`, tool-honesty.ts) into the same declared
- * `upgrade_required` envelope `export_instrument`'s local Studio gate
- * already returns, instead of the generic `declareUpstreamNonOk` passthrough
- * this file originally pinned. Still exactly one cortex call, still the
- * route's own reason/tier/subscriptionTier/message carried through intact —
- * reshaped, not re-decided; still zero local tier predicate in tools.ts.
+ * An account out of credit MUST reach cortex, because that is how it learns it
+ * is refused; asserting `not.toHaveBeenCalled()` here would only pass if that
+ * were violated. A 402 shaped like the ledger's refusal is reshaped (via
+ * `mapScreensGateNonOk`, tool-honesty.ts) into the declared `credit_required`
+ * envelope; any other 402 falls back to the generic declared upstream error.
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
@@ -66,23 +46,23 @@ vi.mock("../src/cortex-client.js", () => ({
   cortexFetch: (...args: unknown[]) => mockCortexFetch(...args),
 }));
 
-const STUDIO_AUTH: SmartsiteAuthContext = {
-  userId: "user-studio-1",
-  email: "studio@example.com",
-  accessTier: "paid",
-  subscriptionTier: "studio",
-  devRole: false,
-};
-
-const FREE_AUTH: SmartsiteAuthContext = {
-  userId: "user-free-1",
-  email: "free@example.com",
+const CREDIT_AUTH: SmartsiteAuthContext = {
+  userId: "user-credit-1",
+  email: "credit@example.com",
   accessTier: "free",
   subscriptionTier: null,
   devRole: false,
 };
 
-let mockAuth: SmartsiteAuthContext = { ...STUDIO_AUTH };
+const NO_CREDIT_AUTH: SmartsiteAuthContext = {
+  userId: "user-nocredit-1",
+  email: "nocredit@example.com",
+  accessTier: "free",
+  subscriptionTier: null,
+  devRole: false,
+};
+
+let mockAuth: SmartsiteAuthContext = { ...CREDIT_AUTH };
 
 vi.mock("../src/request-context.js", async (importOriginal) => {
   const actual =
@@ -123,15 +103,15 @@ function textOf(result: unknown): string {
   return content?.[0]?.text ?? "";
 }
 
-describe("P-101 screens gate is inherited from the route, not re-implemented here", () => {
+describe("screens are charged by the route, not gated here", () => {
   beforeEach(() => {
-    mockAuth = { ...STUDIO_AUTH };
+    mockAuth = { ...CREDIT_AUTH };
     mockCortexFetch.mockReset();
     mockLoadCortexConfig.mockReturnValue(CORTEX_TEST_CONFIG);
   });
 
-  it("free create_screen: reaches cortex ONCE and surfaces the ledger refusal as a declared credit_required", async () => {
-    mockAuth = { ...FREE_AUTH };
+  it("create_screen with no credit left: reaches cortex ONCE and surfaces the ledger refusal as a declared credit_required", async () => {
+    mockAuth = { ...NO_CREDIT_AUTH };
     mockCortexFetch.mockResolvedValue(refused402());
 
     await withTestClient(async (client) => {
@@ -141,13 +121,11 @@ describe("P-101 screens gate is inherited from the route, not re-implemented her
       });
       expect(result.isError).toBe(true);
       // No local gate: the tool asked upstream, which is the only place the
-      // tier is known. Exactly one call, so it did not retry past the refusal.
+      // balance is known. Exactly one call, so it did not retry past the refusal.
       expect(mockCortexFetch).toHaveBeenCalledTimes(1);
       const parsed = JSON.parse(textOf(result));
-      // OPS-16 A-101: the same declared envelope export_instrument's local
-      // Studio gate returns, reshaped from the route's own 402 body — not
-      // the generic upstream-error passthrough (no `error` or
-      // `upstreamStatus` key; top-level `status` is the declared kind).
+      // The declared credit_required envelope, reshaped from the ledger's own 402
+      // body (no generic `error` or `upstreamStatus` key).
       expect(parsed).toMatchObject({
         status: "credit_required",
         reason: "add_card",
@@ -160,8 +138,8 @@ describe("P-101 screens gate is inherited from the route, not re-implemented her
     });
   });
 
-  it("free add_to_screen: same, and the screen id is not echoed as a success", async () => {
-    mockAuth = { ...FREE_AUTH };
+  it("add_to_screen with no credit left: same, and the screen id is not echoed as a success", async () => {
+    mockAuth = { ...NO_CREDIT_AUTH };
     mockCortexFetch.mockResolvedValue(refused402());
 
     await withTestClient(async (client) => {
@@ -185,13 +163,13 @@ describe("P-101 screens gate is inherited from the route, not re-implemented her
     });
   });
 
-  it("a 402 NOT shaped like the screens gate falls back to the generic declared envelope, never fabricated", async () => {
-    mockAuth = { ...FREE_AUTH };
+  it("a 402 NOT shaped like the ledger refusal falls back to the generic declared envelope, never fabricated", async () => {
+    mockAuth = { ...NO_CREDIT_AUTH };
     // Same status, different (and incomplete) body: no `message`, and a
-    // `reason` this gate never emits. mapScreensGateNonOk must decline
-    // rather than guess a tier/subscriptionTier/message it never read.
+    // `reason` the ledger never emits. mapScreensGateNonOk must decline
+    // rather than guess a message it never read.
     mockCortexFetch.mockResolvedValue(
-      new Response(JSON.stringify({ error: "upgrade_required", reason: "some_other_gate" }), {
+      new Response(JSON.stringify({ error: "some_other_error", reason: "some_other_gate" }), {
         status: 402,
       }),
     );
@@ -203,8 +181,8 @@ describe("P-101 screens gate is inherited from the route, not re-implemented her
       });
       expect(result.isError).toBe(true);
       const parsed = JSON.parse(textOf(result));
-      // The generic upstream-error shape, not the screens upgrade_required
-      // envelope: falling back is honest about what it actually read.
+      // The generic upstream-error shape, not the credit_required envelope:
+      // falling back is honest about what it actually read.
       expect(parsed).toMatchObject({
         status: "error",
         reason: "some_other_gate",
@@ -213,7 +191,7 @@ describe("P-101 screens gate is inherited from the route, not re-implemented her
     });
   });
 
-  it("studio create_screen: not refused, reaches cortex, returns the screen", async () => {
+  it("create_screen with credit: not refused, reaches cortex, returns the screen", async () => {
     mockCortexFetch.mockResolvedValue(
       new Response(
         JSON.stringify({ screen: { id: "s-1", name: "walk", rows: [] } }),
@@ -234,7 +212,7 @@ describe("P-101 screens gate is inherited from the route, not re-implemented her
     });
   });
 
-  it("studio add_to_screen: not refused", async () => {
+  it("add_to_screen with credit: not refused", async () => {
     mockCortexFetch.mockResolvedValue(
       new Response(
         JSON.stringify({ screenId: "s-1", row: { query: "48021:34137" } }),
@@ -258,18 +236,16 @@ describe("P-101 screens gate is inherited from the route, not re-implemented her
 });
 
 /**
- * P-101 item 9 — call 1 of the operator ruling, in the connector.
+ * The panel still mounts for an account with no credit left.
  *
- * `create_screen` and `list_screens` are two of five `APP_HOST_TOOLS`; the
- * third, `get_smart_site`, is already paid-gated. Gating `list_screens` too
- * would leave a free connector user with NO panel entry point at all. The
- * ruling therefore leaves it open, and this is the proof that the decision
- * survives in the code: a free caller gets a 200 and an empty list, and the
- * tool that gave it to them carries the panel resource.
+ * `create_screen` and `list_screens` are two of the `APP_HOST_TOOLS`.
+ * `list_screens` is a 2-credit read that stays open to the connector, so an
+ * account that cannot afford a screen still has a panel entry point: it gets a
+ * 200 and an empty list, and the tool carries the panel resource.
  */
-describe("P-101 item 9: the panel still mounts for a free connector user", () => {
+describe("the panel still mounts for an account with no credit left", () => {
   beforeEach(() => {
-    mockAuth = { ...FREE_AUTH };
+    mockAuth = { ...NO_CREDIT_AUTH };
     mockCortexFetch.mockReset();
     mockLoadCortexConfig.mockReturnValue(CORTEX_TEST_CONFIG);
   });
@@ -301,7 +277,7 @@ describe("P-101 item 9: the panel still mounts for a free connector user", () =>
     });
   });
 
-  it("a free user is not left with zero panel entry points: create_screen refuses, list_screens serves", async () => {
+  it("an account with no credit is not left with zero panel entry points: create_screen refuses, list_screens serves", async () => {
     mockCortexFetch.mockImplementation(
       async (_config: unknown, path: string, init?: { method?: string }) => {
         if (init?.method === "POST") return refused402();

@@ -61,36 +61,22 @@ vi.mock("@workspace/db", () => ({
 }));
 
 /**
- * INVERTED 2026-09-02 (P-101), not deleted.
- *
- * This mock previously declared that "the paid gate must never be consulted on
- * the screens routes; a call here is a defect", and made a call fail loudly.
- * The operator ruling of 2026-08-31 reverses that premise for the WRITE side:
- * building a screen is the Studio job, and the two POST routes now carry
- * `requirePeStudioScreens`. The old assertion is rewritten to assert the new
- * behaviour rather than removed, so the file still says what the routes are
- * required to do.
- *
- * The `requirePePaidOrPropertyUnlocked` trap stays exactly as it was. That gate
- * is still wrong on these routes: screens are a Studio question, not a
- * per-property unlock question, and a call to it here is still a defect.
- *
- * The mock spreads the REAL module rather than hand-writing its exports.
- * `peStudioGate` imports `subscriptionTierGrantsStudio` from here, and a
- * hand-written copy in this factory would be a test that satisfies both sides
- * of its own predicate — the internal-consistency shape the 2026-08-31
- * amendment named when it found three copies of that function. Only the three
- * request-scoped seams are overridden.
+ * Credits build (Dec 6): screens are no longer a Studio job. No plan decides
+ * access; the account below has NO plan (free tier, no subscription) and may
+ * still build and read screens, paying 10 credits per parcel through the ledger
+ * (mocked below). The per-property paid gate stays a trap on these routes: a
+ * screen is charged per parcel, not by a per-property lookup, and a call to that
+ * gate here is a defect.
  */
 const entitlementState = vi.hoisted(() => ({
   snapshot: {
-    tier: "paid" as "free" | "paid",
-    subscriptionTier: "studio" as "solo" | "studio" | "team" | null,
+    tier: "free" as "free" | "paid",
+    subscriptionTier: null as "solo" | "studio" | "team" | null,
     tenantId: "default",
     userId: "user-screens-stubs" as string | null,
     authenticated: true,
     devRole: false,
-    entitlementSource: "stripe_sub" as string | null,
+    entitlementSource: null as string | null,
     seatsPurchased: null as number | null,
     billingInterval: null as string | null,
   },
@@ -106,8 +92,8 @@ vi.mock("../../lib/peEntitlement", async (importOriginal) => {
       _res: Response,
       next: NextFunction,
     ) => next(),
-    // Still a defect on these routes: a per-property unlock cannot answer a
-    // Studio question. Unchanged by P-101.
+    // Still a defect on these routes: a screen is charged per parcel, not by a
+    // per-property lookup.
     requirePePaidOrPropertyUnlocked: () =>
       (_req: Request, res: Response, _next: NextFunction) => {
         res.status(402).json({ error: "paid_gate_reached_on_screens_route" });
