@@ -11,7 +11,8 @@ function fetchOf(body: unknown, status = 200) {
 
 describe("export descriptor (what the web sends with a study refresh)", () => {
   it("liveViewUrl is the web's own string", () => {
-    expect(liveViewUrlFor(ID)).toBe("/?parcelNodeId=48021%3A34137");
+    // Absolute: a relative footer link does nothing from a PDF.
+    expect(liveViewUrlFor(ID)).toBe("https://smartsite.cloud/?parcelNodeId=48021%3A34137");
   });
 
   it("reads the address and county from the property record as the caller", async () => {
@@ -21,7 +22,7 @@ describe("export descriptor (what the web sends with a study refresh)", () => {
       return new Response(JSON.stringify({ draw: { label: "1305 Fayette St , Bastrop, TX" }, onRecord: { countyName: " Bastrop " } }), { status: 200 });
     });
     const d = await resolveExportDescriptor(ID, "user-1", 5000, { loadConfig: () => CONFIG, fetchImpl: f as never });
-    expect(d).toEqual({ address: "1305 Fayette St, Bastrop, TX", countyName: "Bastrop", liveViewUrl: "/?parcelNodeId=48021%3A34137" });
+    expect(d).toEqual({ address: "1305 Fayette St, Bastrop, TX", countyName: "Bastrop", liveViewUrl: "https://smartsite.cloud/?parcelNodeId=48021%3A34137" });
   });
 
   it("an unaddressed property's label (its id) is not an address", async () => {
@@ -29,6 +30,27 @@ describe("export descriptor (what the web sends with a study refresh)", () => {
     expect(d).toEqual({ countyName: "Bastrop", liveViewUrl: liveViewUrlFor(ID) });
     const d2 = await resolveExportDescriptor(ID, "u", 5000, { loadConfig: () => CONFIG, fetchImpl: fetchOf({ draw: { label: "Parcel 34137" } }) });
     expect(d2.address).toBeUndefined();
+  });
+
+  it("an unaddressed record falls back to the address the user searched; the record's own address still wins", async () => {
+    const blank = fetchOf({ draw: { label: ID }, onRecord: { countyName: "Travis" } });
+    const d = await resolveExportDescriptor(ID, "u", 5000, { loadConfig: () => CONFIG, fetchImpl: blank }, "17003 Simsbrook Drive, Pflugerville, TX");
+    expect(d.address).toBe("17003 Simsbrook Drive, Pflugerville, TX");
+    const withRecord = fetchOf({ draw: { label: "1305 Fayette St , Bastrop, TX" } });
+    const d2 = await resolveExportDescriptor(ID, "u", 5000, { loadConfig: () => CONFIG, fetchImpl: withRecord }, "something else");
+    expect(d2.address).toBe("1305 Fayette St, Bastrop, TX");
+    // A failed read, no config and no time left all still carry the searched address.
+    const bad = await resolveExportDescriptor(ID, "u", 5000, { loadConfig: () => CONFIG, fetchImpl: fetchOf({}, 503) }, "17003 Simsbrook Drive");
+    expect(bad.address).toBe("17003 Simsbrook Drive");
+    const noCfg = await resolveExportDescriptor(ID, "u", 5000, { loadConfig: () => null }, "17003 Simsbrook Drive");
+    expect(noCfg.address).toBe("17003 Simsbrook Drive");
+  });
+
+  it("a searched 'address' that is only a state shell, a parcel id or a Parcel label is no address", async () => {
+    for (const junk of [", TX", "TX", ID, "Parcel 34137", "", "   ", undefined, 42]) {
+      const d = await resolveExportDescriptor(ID, "u", 5000, { loadConfig: () => null }, junk);
+      expect(d.address).toBeUndefined();
+    }
   });
 
   it("a failed or throwing read sends the live-view link alone, never an invented address", async () => {
