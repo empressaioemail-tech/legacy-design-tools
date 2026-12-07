@@ -220,6 +220,30 @@ describe("GET /files/flood/:token", () => {
     expect(seen[0]!.headers.Authorization).toBe("Bearer gate-key");
   });
 
+  it("streams the data table CSV for a flood-data link, from the csv engine path, and refuses a flood PDF link on it", async () => {
+    const link = mintFileLink("flood-data", PARCEL)!;
+    const pdfLink = mintFileLink("flood", PARCEL)!;
+    const seen: string[] = [];
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).startsWith("https://engine.test")) {
+        seen.push(String(input));
+        return new Response("section,figure,value", { status: 200, headers: { "content-type": "text/csv", "content-length": "20" } });
+      }
+      return realFetch(input, init);
+    });
+    await withHttpServer(createSmartsiteMcpApp({ authConfig }), async (base) => {
+      const res = await fetch(`${base}/files/flood-data/${link.url.split("/files/flood-data/")[1]}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toContain("text/csv");
+      expect(res.headers.get("content-disposition")).toContain("flood-and-drainage-data-48021_34137.csv");
+      expect(await res.text()).toBe("section,figure,value");
+      // A PDF link is signed for another kind and is not honoured here.
+      expect((await fetch(`${base}/files/flood-data/${tokenOf(pdfLink.url)}`)).status).toBe(403);
+    });
+    expect(seen).toEqual(["https://engine.test/v1/property-nodes/48021%3A34137/flood-drainage/download?format=csv-flood-drainage"]);
+  });
+
   it("an expired link is 410 and never reaches the engine", async () => {
     const link = mintFileLink("flood", PARCEL, Date.now() - 2 * 60 * 60 * 1000)!;
     const realFetch = globalThis.fetch;
