@@ -119,6 +119,11 @@ export function makeStripePort(opts: { secretKey?: string; mode?: string; credit
         b.set("line_items[0][price_data][product_data][name]", "Smart Site credit");
       }
       b.set("payment_intent_data[setup_future_usage]", "off_session");
+      // A promotion code (made in Stripe, never here) can be typed at checkout. The grant is the
+      // full quoted amount whatever was paid; see applyCheckoutCompleted. Not set on the card-update
+      // (setup) session, where Stripe does not take codes, nor on month-end bills, which are
+      // off-session payments with no Checkout page.
+      b.set("allow_promotion_codes", "true");
       if (i.customerId) b.set("customer", i.customerId);
       else {
         b.set("customer_creation", "always");

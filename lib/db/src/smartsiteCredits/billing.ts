@@ -251,8 +251,23 @@ export async function applyCheckoutCompleted(
   const owner: string | undefined = session.metadata?.ss_owner_user_id || session.client_reference_id;
   if (!owner) return { ok: false, error: "owner_missing" };
   if (kind === "ss_credits_continue") {
-    if (session.payment_status && session.payment_status !== "paid") return { ok: false, error: "payment_not_settled" };
-    if (Number(session.amount_total) !== CONTINUE_CHARGE_CREDITS * CREDIT_USD_CENTS) return { ok: false, error: "quote_mismatch" };
+    const quote = CONTINUE_CHARGE_CREDITS * CREDIT_USD_CENTS;
+    const total = Number(session.amount_total);
+    // The quote is fixed by us. A promotion code lowers what is paid (down to nothing) but never the
+    // quote: the pre-discount subtotal must still be the quote, and what was paid may not exceed it.
+    const subtotal = session.amount_subtotal === undefined ? total : Number(session.amount_subtotal);
+    if (subtotal !== quote || !Number.isFinite(total) || total < 0 || total > quote) return { ok: false, error: "quote_mismatch" };
+    const freeByCode = total === 0;
+    const settled = freeByCode ? session.payment_status === "paid" || session.payment_status === "no_payment_required" : !session.payment_status || session.payment_status === "paid";
+    if (!settled) return { ok: false, error: "payment_not_settled" };
+    if (freeByCode) {
+      // A 100%-off code: Stripe makes no payment intent, so there is no card to save. The grant is
+      // keyed on the Checkout session so a replayed event grants once.
+      const sessionId = typeof session.id === "string" ? session.id : null;
+      if (!sessionId) return { ok: false, error: "quote_mismatch" };
+      const res = await grantPaid(pool, { owner, paymentRef: `cs:${sessionId}`, stripeCustomerId: typeof session.customer === "string" ? session.customer : null });
+      return { ok: true, kind, granted: res.granted };
+    }
     const piId = typeof session.payment_intent === "string" ? session.payment_intent : null;
     if (!piId) return { ok: false, error: "quote_mismatch" };
     const pi = await stripe.retrievePaymentIntent(piId);
