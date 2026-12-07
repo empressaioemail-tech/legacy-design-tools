@@ -29,9 +29,25 @@ function asRecord(v: unknown): Record<string, unknown> {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
 
-/** Same string the web client builds (floodDrainageClient buildFloodDrainageRefreshBody). */
+/** Where the printed footer link points. It must be absolute: a relative link does nothing from a PDF. */
+export const SMARTSITE_ORIGIN = "https://smartsite.cloud";
+
+/** The live-view link printed in the footer of every file: absolute, on the Smart Site host. */
 export function liveViewUrlFor(parcelNodeId: string): string {
-  return `/?parcelNodeId=${encodeURIComponent(parcelNodeId)}`;
+  return `${SMARTSITE_ORIGIN}/?parcelNodeId=${encodeURIComponent(parcelNodeId)}`;
+}
+
+/**
+ * The address the user asked about, cleaned for the sheet header: trimmed, one line, no state-only
+ * shell (", TX"), and never the parcel id or a "Parcel ..." label. Null when it is not a street address.
+ */
+export function usableSearchedAddress(raw: unknown, parcelNodeId: string): string | null {
+  if (typeof raw !== "string") return null;
+  const address = raw.replace(/\s+/g, " ").replace(/\s+,/g, ",").trim().slice(0, 200);
+  const street = address.split(",")[0]!.trim();
+  if (!/[A-Za-z0-9]/.test(street) || /^[A-Za-z]{2}$/.test(address)) return null;
+  if (address === parcelNodeId || /^parcel\b/i.test(address)) return null;
+  return address;
 }
 
 export async function resolveExportDescriptor(
@@ -39,17 +55,27 @@ export async function resolveExportDescriptor(
   userId: string,
   timeoutMs: number,
   deps: DescriptorDeps = {},
+  searchedAddress?: unknown,
 ): Promise<ExportDescriptor> {
   const out: ExportDescriptor = { liveViewUrl: liveViewUrlFor(parcelNodeId) };
+  // The property record's own address comes first. When it has none (a blank county situs), the
+  // address the user searched for is what the sheet prints, instead of "Address not on record".
+  const searched = usableSearchedAddress(searchedAddress, parcelNodeId);
   const config = (deps.loadConfig ?? loadCortexClientConfig)();
-  if (!config || timeoutMs <= 0) return out;
+  if (!config || timeoutMs <= 0) {
+    if (searched) out.address = searched;
+    return out;
+  }
   try {
     const res = await (deps.fetchImpl ?? cortexFetch)(
       config,
       "/api/property-explorer/v1/research/brief",
       { method: "POST", userId, body: JSON.stringify({ parcelNodeId }), timeoutMs },
     );
-    if (!res.ok) return out;
+    if (!res.ok) {
+      if (searched) out.address = searched;
+      return out;
+    }
     const data = asRecord(await res.json().catch(() => ({})));
     const label = asRecord(data.draw).label;
     const county = asRecord(data.onRecord).countyName;
@@ -64,6 +90,7 @@ export async function resolveExportDescriptor(
   } catch {
     // A slow or failed read sends the live-view link alone.
   }
+  if (!out.address && searched) out.address = searched;
   return out;
 }
 

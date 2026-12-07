@@ -185,6 +185,11 @@ const ASK_THE_MAP_STRICT = z
 const EXPORT_INSTRUMENT_SCHEMA = z.object({
   parcelNodeId: z.string().min(1),
   kind: z.enum(LISTED_EXPORT_KINDS),
+  address: z
+    .string()
+    .max(200)
+    .optional()
+    .describe("The street address the user asked about, as they gave it, so it prints on the file when the county record has none."),
 });
 
 /**
@@ -1638,7 +1643,7 @@ export function registerTools(server: McpServer): void {
             if (parsedKind === null) return ensureDeclaredError(upstreamExportKindUnknown());
             const kind: ExportKind = parsedKind;
             const resolveDescriptor = (timeoutMs: number) =>
-              resolveExportDescriptor(parcelNodeId, auth.userId, timeoutMs);
+              resolveExportDescriptor(parcelNodeId, auth.userId, timeoutMs, {}, (args as { address?: unknown }).address);
             // The report's price was charged before this ran (credits.ts); a failed
             // run is given back by the wrapper. The X-ray is retired: it has no price
             // and is not available as a file.

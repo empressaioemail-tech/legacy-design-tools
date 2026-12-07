@@ -2138,9 +2138,37 @@ describe("Flood and Drainage export and my_account through the public MCP surfac
     const r = await withEngineEnv(() => call("export_instrument", { parcelNodeId: "48021:34137", kind: "flood" }));
     expect(r.body.status).toBe("ok");
     expect(refreshBodies).toEqual([
-      { address: "1305 Fayette St, Bastrop, TX 78602", countyName: "Bastrop", liveViewUrl: "/?parcelNodeId=48021%3A34137" },
+      { address: "1305 Fayette St, Bastrop, TX 78602", countyName: "Bastrop", liveViewUrl: "https://smartsite.cloud/?parcelNodeId=48021%3A34137" },
     ]);
     expect((mockCortexFetch.mock.calls[0]![2] as { userId: string }).userId).toBe("user-solo");
+  });
+
+  it("a property with no address on record gets the address the user asked about, from the export_instrument address argument", async () => {
+    mockAuth = authOf("solo");
+    mockCortexFetch.mockImplementation(async () =>
+      new Response(JSON.stringify({ draw: { label: "48453:280238" }, onRecord: { countyName: "Travis" } }), { status: 200 }),
+    );
+    const refreshBodies: unknown[] = [];
+    let statusReads = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname.endsWith("/refresh")) {
+        refreshBodies.push(JSON.parse(String(init?.body)));
+        return new Response(JSON.stringify({ state: "queued", jobRef: "j1", pollAfterMs: 3000 }), { status: 202 });
+      }
+      if (url.pathname.endsWith("/download")) {
+        return new Response(new Uint8Array([0x25]), { status: 200, headers: { "content-type": "application/pdf" } });
+      }
+      statusReads += 1;
+      return new Response(JSON.stringify(statusReads === 1 ? { state: "never-requested" } : { state: "ready", completedAt: new Date().toISOString() }), { status: 200 });
+    });
+    const r = await withEngineEnv(() =>
+      call("export_instrument", { parcelNodeId: "48453:280238", kind: "flood", address: "17003 Simsbrook Drive, Pflugerville, TX" }),
+    );
+    expect(r.body.status).toBe("ok");
+    expect(refreshBodies).toEqual([
+      { address: "17003 Simsbrook Drive, Pflugerville, TX", countyName: "Travis", liveViewUrl: "https://smartsite.cloud/?parcelNodeId=48453%3A280238" },
+    ]);
   });
 
   it("my_account takes no input: an unexpected field is a validation error, not silently dropped", async () => {
