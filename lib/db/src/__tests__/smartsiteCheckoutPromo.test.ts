@@ -14,7 +14,7 @@ describe("createContinueCheckout", () => {
       bodies.push(Object.fromEntries(new URLSearchParams(init.body)));
       return { ok: true, status: 200, json: async () => ({ id: "cs_1", url: "https://checkout.example/cs_1" }) };
     }) as unknown as typeof fetch;
-    const port = makeStripePort({ secretKey: "sk_test_x", fetchImpl });
+    const port = makeStripePort({ secretKey: "sk_test_x", mode: "test", fetchImpl });
     await port.createContinueCheckout({ ownerUserId: "u1", amountCents: 1000, successUrl: "https://a/s", cancelUrl: "https://a/c" });
     await port.createCardUpdateCheckout({ ownerUserId: "u1", customerId: "cus_1", successUrl: "https://a/s", cancelUrl: "https://a/c" });
     expect(bodies[0].mode).toBe("payment");
@@ -77,5 +77,20 @@ describe("applyCheckoutCompleted with a promotion code", () => {
     expect(await applyCheckoutCompleted(pool, stripe, session({ payment_status: "unpaid", amount_subtotal: 1000, amount_total: 500, payment_intent: "pi_1" }))).toEqual({ ok: false, error: "payment_not_settled" });
     expect(await applyCheckoutCompleted(pool, stripe, session({ payment_status: "unpaid", amount_subtotal: 1000, amount_total: 0 }))).toEqual({ ok: false, error: "payment_not_settled" });
     expect(inserts).toEqual([]);
+  });
+});
+
+describe("promotion codes together with a real credit price", () => {
+  it("keeps allow_promotion_codes when the $10 line is a Stripe price", async () => {
+    const bodies: Record<string, string>[] = [];
+    const fetchImpl = (async (url: string, init: { body?: string }) => {
+      if (String(url).includes("/prices/")) return { ok: true, status: 200, json: async () => ({ active: true, type: "one_time", currency: "usd", unit_amount: 1000, recurring: null }) };
+      bodies.push(Object.fromEntries(new URLSearchParams(init.body ?? "")));
+      return { ok: true, status: 200, json: async () => ({ id: "cs_1", url: "https://checkout.example/cs_1" }) };
+    }) as unknown as typeof fetch;
+    const port = makeStripePort({ secretKey: "sk_live_x", mode: "live", creditPriceId: "price_x", fetchImpl });
+    await port.createContinueCheckout({ ownerUserId: "u1", amountCents: 1000, successUrl: "https://a/s", cancelUrl: "https://a/c" });
+    expect(bodies[0]["line_items[0][price]"]).toBe("price_x");
+    expect(bodies[0].allow_promotion_codes).toBe("true");
   });
 });
