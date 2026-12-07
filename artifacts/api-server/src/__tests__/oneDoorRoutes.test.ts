@@ -20,6 +20,13 @@ vi.hoisted(() => {
   }
 });
 
+// research/brief now spends the property lookup from the caller's credit. This suite is not about
+// credits: the charge is stubbed as already paid (the ledger is covered in smartsite-brief-lookup-charge.test.ts).
+vi.mock("../lib/smartsiteCredits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/smartsiteCredits")>()),
+  chargeOrRefuse: async () => ({ ok: true, charged: false, reason: "already_paid", balanceAfter: 0 }),
+}));
+
 vi.mock("@workspace/db", async () => {
   const actual = await vi.importActual<typeof import("@workspace/db")>("@workspace/db");
   const empty = (): Record<string, unknown> => {

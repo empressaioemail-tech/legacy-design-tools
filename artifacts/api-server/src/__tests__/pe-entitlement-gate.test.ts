@@ -147,7 +147,7 @@ describe("PE entitlement gate", () => {
     expect(res.body.error).toBe("authentication_required");
   });
 
-  it("authed free user POST research/brief returns 402", async () => {
+  it("authed user with no credit granted gets the ledger 402 on research/brief", async () => {
     const res = await asUser(
       request(getApp())
         .post("/api/property-explorer/v1/research/brief")
@@ -155,7 +155,7 @@ describe("PE entitlement gate", () => {
       USER_FREE,
     );
     expect(res.status).toBe(402);
-    expect(res.body.error).toBe("lookup_not_paid");
+    expect(res.body.error).toBe("add_card");
   });
 
   it("allows a DB dev_role user through deep routes (env allowlist retired)", async () => {
