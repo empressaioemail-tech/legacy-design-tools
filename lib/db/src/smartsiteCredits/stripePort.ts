@@ -2,11 +2,13 @@
  * The Stripe calls Smart Site credits make, behind one small interface so the
  * billing logic is tested against a fake and the real calls are one file.
  *
- * TEST MODE ONLY. {@link SMARTSITE_BILLING_TEST_MODE_ONLY} is true until Nick
- * rules otherwise: a key that is not `sk_test_...` is refused by name.
+ * LIVE OR TEST IS AN EXPLICIT SETTING. `STRIPE_MODE` must be `live` or `test` and the
+ * secret key's prefix must agree with it (`sk_live_` / `rk_live_` for live,
+ * `sk_test_` / `rk_test_` for test). Anything else is refused by name, so a live key
+ * can never be used by accident, and a test key can never run in a live deploy.
  */
 
-export const SMARTSITE_BILLING_TEST_MODE_ONLY = true;
+export type StripeMode = "live" | "test";
 
 export type OffSessionChargeResult =
   | { ok: true; paymentIntentId: string }
@@ -49,20 +51,36 @@ export class SmartsiteBillingConfigError extends Error {
   }
 }
 
-export function assertTestModeKey(key: string | undefined): string {
+export function readStripeMode(raw: string | undefined): StripeMode {
+  const m = raw?.trim().toLowerCase();
+  if (m === "live" || m === "test") return m;
+  throw new SmartsiteBillingConfigError("stripe_mode_not_set");
+}
+
+/** The key, if and only if its prefix agrees with the declared mode. */
+export function assertStripeKey(key: string | undefined, mode: StripeMode): string {
   const k = key?.trim();
   if (!k) throw new SmartsiteBillingConfigError("stripe_not_configured");
-  if (SMARTSITE_BILLING_TEST_MODE_ONLY && !k.startsWith("sk_test_")) {
-    throw new SmartsiteBillingConfigError("stripe_live_key_refused_test_mode_only");
-  }
+  const keyMode: StripeMode | null = /^(sk|rk)_live_/.test(k) ? "live" : /^(sk|rk)_test_/.test(k) ? "test" : null;
+  if (keyMode === null) throw new SmartsiteBillingConfigError("stripe_key_not_recognised");
+  if (keyMode !== mode) throw new SmartsiteBillingConfigError(`stripe_key_mode_mismatch_${keyMode}_key_in_${mode}_mode`);
   return k;
 }
 
 type Fetch = typeof globalThis.fetch;
 
-export function makeStripePort(opts: { secretKey?: string; fetchImpl?: Fetch } = {}): StripePort {
+/** Is this Stripe price exactly a one-time, active USD price of `amountCents`? Returns the refusal name, or null. */
+export function creditPriceProblem(price: Record<string, any>, amountCents: number): string | null {
+  if (price.active === false) return "stripe_credit_price_inactive";
+  if (price.type !== "one_time" || price.recurring) return "stripe_credit_price_not_one_time";
+  if (String(price.currency ?? "").toLowerCase() !== "usd") return "stripe_credit_price_not_usd";
+  if (price.unit_amount !== amountCents || price.billing_scheme === "tiered") return "stripe_credit_price_wrong_amount";
+  return null;
+}
+
+export function makeStripePort(opts: { secretKey?: string; mode?: string; creditPriceId?: string; fetchImpl?: Fetch } = {}): StripePort {
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
-  const key = () => assertTestModeKey(opts.secretKey ?? process.env.STRIPE_SECRET_KEY);
+  const key = () => assertStripeKey(opts.secretKey ?? process.env.STRIPE_SECRET_KEY, readStripeMode(opts.mode ?? process.env.STRIPE_MODE));
 
   async function call(method: "GET" | "POST", path: string, body?: URLSearchParams, idempotencyKey?: string) {
     const headers: Record<string, string> = { authorization: `Bearer ${key()}` };
@@ -73,14 +91,33 @@ export function makeStripePort(opts: { secretKey?: string; fetchImpl?: Fetch } =
     return { ok: res.ok, status: res.status, json };
   }
 
+  // Optional: a real Stripe price (so Stripe shows a "Smart Site credit" product). Checked once per
+  // process, at the first checkout, and refused unless it is a one-time $10.00 USD price.
+  let verifiedPriceId: string | null = null;
+  async function creditPrice(amountCents: number): Promise<string | null> {
+    const id = (opts.creditPriceId ?? process.env.STRIPE_SS_CREDIT_PRICE_ID)?.trim();
+    if (!id) return null;
+    if (verifiedPriceId === id) return id;
+    const r = await call("GET", `/prices/${encodeURIComponent(id)}`);
+    if (!r.ok) throw new Error("stripe_credit_price_unreadable");
+    const problem = creditPriceProblem(r.json, amountCents);
+    if (problem) throw new Error(problem);
+    verifiedPriceId = id;
+    return id;
+  }
+
   return {
     async createContinueCheckout(i) {
       const b = new URLSearchParams();
       b.set("mode", "payment");
       b.set("line_items[0][quantity]", "1");
-      b.set("line_items[0][price_data][currency]", "usd");
-      b.set("line_items[0][price_data][unit_amount]", String(i.amountCents));
-      b.set("line_items[0][price_data][product_data][name]", "Smart Site credit");
+      const priceId = await creditPrice(i.amountCents);
+      if (priceId) b.set("line_items[0][price]", priceId);
+      else {
+        b.set("line_items[0][price_data][currency]", "usd");
+        b.set("line_items[0][price_data][unit_amount]", String(i.amountCents));
+        b.set("line_items[0][price_data][product_data][name]", "Smart Site credit");
+      }
       b.set("payment_intent_data[setup_future_usage]", "off_session");
       if (i.customerId) b.set("customer", i.customerId);
       else {
