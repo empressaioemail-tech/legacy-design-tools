@@ -1443,10 +1443,40 @@ router.get(
  * body scopes the unlock check. Terrain is NOT here: terrain export is
  * gated PE-BFF-side off `/entitlement` tier and stays Pro-only.
  */
+/**
+ * Spends the property lookup for a brief. Returns null after writing the 402 when the
+ * ledger refuses (out of credit, or a card is needed after the free $10). Otherwise
+ * `giveBack` reverses THIS charge only (nothing when the lookup was already paid inside
+ * its 30 days, or the caller is the dev role), so a refresh never charges twice and a
+ * brief that fails is never paid for.
+ */
+async function chargeBriefLookup(
+  req: Request,
+  res: Response,
+  parcelNodeId: string,
+): Promise<{ giveBack: () => Promise<void> } | null> {
+  const owner = resolvePeOwnerUserId(req);
+  if (!owner) {
+    res.status(401).json({ error: "authentication_required" });
+    return null;
+  }
+  const ref = `lookup:${parcelNodeId}:brief:${randomUUID()}`;
+  const paid = await chargeOrRefuse(
+    res,
+    { owner, action: "lookup", parcelNodeId, ref, note: "research/brief" },
+    () => hasPeDevPaidBypass(owner),
+  );
+  if (!paid) return null;
+  return {
+    giveBack: async () => {
+      if (paid.charged) await reverseCharge(owner, ref, "brief not served");
+    },
+  };
+}
+
 router.post(
   "/property-explorer/v1/research/brief",
   requirePeAuthenticated,
-  requirePePaidOrPropertyUnlocked(),
   async (req: Request, res: Response) => {
     const parsed = parseSmartSiteBriefRequest(req.body ?? {});
     if (!parsed.ok) {
@@ -1518,16 +1548,30 @@ router.post(
         res.json(stubRead.stub);
         return;
       }
-      const outcome = await assembleNodeBriefOneDoor(
-        parcelNodeId,
-        await grantsCadRollValuationFor(parcelNodeId),
-      );
+      // The full read spends the property lookup (100 credits, once per property per 30
+      // days) from the caller's credit, here, server-side. Free credit pays for it; the
+      // operator dev role pays nothing; a refusal is the 402 the screens turn into the
+      // real out-of-credit message. A brief that is not served gives the charge back.
+      const lookup = await chargeBriefLookup(req, res, parcelNodeId);
+      if (!lookup) return;
+      let outcome: Awaited<ReturnType<typeof assembleNodeBriefOneDoor>>;
+      try {
+        outcome = await assembleNodeBriefOneDoor(
+          parcelNodeId,
+          await grantsCadRollValuationFor(parcelNodeId),
+        );
+      } catch (err) {
+        await lookup.giveBack();
+        throw err;
+      }
       if (outcome.kind === "parcel-not-found") {
+        await lookup.giveBack();
         // ONE DOOR `on`: the reader's own distinct 404 (§2), not a bake miss.
         res.status(404).json({ error: "parcel_not_found", parcelNodeId, parcelExists: false });
         return;
       }
       if (!outcome.body) {
+        await lookup.giveBack();
         await sendBriefMiss(res, parcelNodeId);
         return;
       }
@@ -1543,6 +1587,17 @@ router.post(
     const parcels: unknown[] = [];
     const notFound: string[] = [];
     const stubProbe = newStubModeProbe();
+    // Node depth spends one lookup per property, in order; the first refusal is the 402 and
+    // what was already charged stays paid for its 30 days. Stub depth is free.
+    const charged = new Map<string, { giveBack: () => Promise<void> }>();
+    if (parsed.depth === "node") {
+      for (const id of parsed.ids) {
+        if (!isValidParcelNodeId(id)) continue;
+        const lookup = await chargeBriefLookup(req, res, id);
+        if (!lookup) return;
+        charged.set(id, lookup);
+      }
+    }
     const results = await Promise.all(
       parsed.ids.map(async (id) => {
         if (!isValidParcelNodeId(id)) {
@@ -1572,6 +1627,7 @@ router.post(
     for (const item of results) {
       if (item.row) parcels.push(item.row);
       else {
+        await charged.get(item.id)?.giveBack();
         notFound.push(item.id);
         notFoundReasons[item.id] = !isValidParcelNodeId(item.id)
           ? { reason: "invalid_parcel_node_id", parcelExists: false }

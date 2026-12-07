@@ -31,6 +31,8 @@ import {
   charge,
   grantFree,
   grantPaid,
+  isLookupPaid,
+  readState,
 } from "@workspace/db/smartsite-credits";
 import { mintSessionToken } from "../lib/sessionToken";
 import { DEFAULT_TENANT_ID } from "../middlewares/session";
@@ -461,7 +463,7 @@ describe("GET /entitlement without a parcel (P-98 account scope)", () => {
 });
 
 describe("paid-OR-property-unlocked gate on report routes", () => {
-  it("free user still 402s on research/brief", async () => {
+  it("a free user with no credit granted is refused by the ledger (add_card), not by a lookup gate", async () => {
     const res = await asUser(
       request(getApp())
         .post("/api/property-explorer/v1/research/brief")
@@ -469,8 +471,8 @@ describe("paid-OR-property-unlocked gate on report routes", () => {
       USER_FREE,
     );
     expect(res.status).toBe(402);
-    expect(res.body.error).toBe("lookup_not_paid");
-    expect(res.body.property).toEqual({ parcelNodeId: PARCEL, unlocked: false });
+    expect(res.body.error).toBe("add_card");
+    expect(res.body.button).toBe("add_card");
   });
 
   it("the stub read is not the lookup: a free user is not walled on depth stub", async () => {
@@ -525,15 +527,18 @@ describe("paid-OR-property-unlocked gate on report routes", () => {
     expect(res.body.parcelNodeId).toBe(PARCEL);
   });
 
-  it("property-unlocked user is still walled off OTHER parcels", async () => {
+  it("a lookup paid for one property does not open another for free: the other spends its own lookup, given back when no brief is served", async () => {
+    const before = (await readState(ctx.schema!.pool, USER_UNLOCKED)).balance;
     const res = await asUser(
       request(getApp())
         .post("/api/property-explorer/v1/research/brief")
         .send({ parcelNodeId: OTHER_PARCEL }),
       USER_UNLOCKED,
     );
-    expect(res.status).toBe(402);
-    expect(res.body.error).toBe("lookup_not_paid");
+    // Nothing seeded for OTHER_PARCEL: the honest absent 404, and the charge is reversed.
+    expect(res.status).toBe(404);
+    expect((await readState(ctx.schema!.pool, USER_UNLOCKED)).balance).toBe(before);
+    expect(await isLookupPaid(ctx.schema!.pool, USER_UNLOCKED, OTHER_PARCEL)).toBe(false);
   });
 
   it("paid user clears the gate where the lookup is paid (no parcel row, no snapshot: honest absent 404)", async () => {
@@ -763,40 +768,6 @@ describe("research/brief CAD dollar rails co-gate with owner info via Property U
     );
   }
 
-  async function seedBriefSnapshot(parcelNodeId: string, contentHash: string) {
-    await db.insert(placeLayerSnapshots).values({
-      placeKey: placeKeyForNode(parcelNodeId),
-      adapterKey: TIER1_ADAPTER_KEY,
-      latRounded: "29.88000",
-      lngRounded: "-97.68000",
-      payloadJson: {
-        facetSchemaVersion: "node-facets-tier1-v1",
-        tier: 1,
-        parcelNodeId,
-        countyFips: "48055",
-        countyName: "Caldwell",
-        baseFacts: {
-          apn: parcelNodeId.split(":")[1],
-          situsAddress: "1 UNLOCK TEST RD",
-          situsState: "TX",
-          acreage: { value: 1, sqft: 43560, method: "shoelace-wgs84" },
-          cadRoll: {
-            marketValue: { v: 250000, source: "cad_property", vintage: "2025", valueBasis: "county-assessed" },
-            assessedValue: { v: 250000, source: "cad_property", vintage: "2025", valueBasis: "county-assessed" },
-            landValue: { v: 60000, source: "cad_property", vintage: "2025", valueBasis: "county-assessed" },
-            improvementValue: { v: 190000, source: "cad_property", vintage: "2025", valueBasis: "county-assessed" },
-            livingAreaSqft: { v: 1800, source: "cad_property", vintage: "2025" },
-          },
-        },
-        zoning: null,
-        envelope: { status: "declined", confidence: 0, provisional: true },
-        facetCoverage: { baseFacts: true, landUse: false, acreage: true, zoning: false, envelope: false },
-        provenance: { parcelSource: "txgio", landUseGateBlocked: false },
-        bakedAt: "2026-09-05T00:00:00.000Z",
-      },
-      contentHash,
-    });
-  }
 
   it("PARCEL (the unlocked one) GRANTS the CAD dollar fields to USER_UNLOCKED via onRecord", async () => {
     await seedBriefSnapshot(PARCEL, "test-hash-brief-cadroll-unlocked-parcel");
@@ -821,7 +792,7 @@ describe("research/brief CAD dollar rails co-gate with owner info via Property U
     });
   });
 
-  it("OTHER_PARCEL (never unlocked for this user) is walled off entirely for a Property-Unlock-only user — the outer paywall (requirePePaidOrPropertyUnlocked), not yet even reaching the CAD co-gate", async () => {
+  it("OTHER_PARCEL (never opened by this user) spends its own lookup, then serves", async () => {
     await seedBriefSnapshot(OTHER_PARCEL, "test-hash-brief-cadroll-other-parcel");
     const res = await asUser(
       request(getApp())
@@ -829,10 +800,11 @@ describe("research/brief CAD dollar rails co-gate with owner info via Property U
         .send({ parcelNodeId: OTHER_PARCEL }),
       USER_UNLOCKED,
     );
-    expect(res.status).toBe(402);
+    expect(res.status).toBe(200);
+    expect(await isLookupPaid(ctx.schema!.pool, USER_UNLOCKED, OTHER_PARCEL)).toBe(true);
   });
 
-  it("a batch opens only when EVERY property's lookup is paid: a list is never a way around the per-property price", async () => {
+  it("a batch spends one lookup per property, so a list is never a way around the per-property price", async () => {
     const batchUser = "user-pp-batch-cadroll";
     await db.insert(users).values({ id: batchUser, displayName: "Batch User" });
     await payFirstTen(batchUser);
@@ -845,15 +817,16 @@ describe("research/brief CAD dollar rails co-gate with owner info via Property U
       request(getApp()).post("/api/property-explorer/v1/research/brief").send(body),
       batchUser,
     );
-    expect(refused.status).toBe(402);
-    expect(refused.body.error).toBe("lookup_not_paid");
-
-    await payLookup(batchUser, OTHER_PARCEL);
+    expect(refused.status).toBe(200);
+    expect(await isLookupPaid(ctx.schema!.pool, batchUser, OTHER_PARCEL)).toBe(true);
+    const balanceAfterFirst = (await readState(ctx.schema!.pool, batchUser)).balance;
     const res = await asUser(
       request(getApp()).post("/api/property-explorer/v1/research/brief").send(body),
       batchUser,
     );
     expect(res.status).toBe(200);
+    // The second open of the same two properties inside 30 days charges nothing more.
+    expect((await readState(ctx.schema!.pool, batchUser)).balance).toBe(balanceAfterFirst);
     const forParcel = res.body.parcels.find(
       (p: { parcelNodeId: string }) => p.parcelNodeId === PARCEL,
     );
@@ -863,7 +836,7 @@ describe("research/brief CAD dollar rails co-gate with owner info via Property U
     });
   });
 
-  it("a user with the first $10 paid but this property's lookup unpaid is refused: no plan opens a property", async () => {
+  it("a user with the first $10 paid and this property's lookup unpaid: the brief spends the lookup", async () => {
     const paidUser = "user-pp-paid-no-lookup";
     await db.insert(users).values({ id: paidUser, displayName: "Paid No Lookup" });
     await payFirstTen(paidUser);
@@ -874,8 +847,110 @@ describe("research/brief CAD dollar rails co-gate with owner info via Property U
         .send({ parcelNodeId: PARCEL }),
       paidUser,
     );
+    expect(res.status).toBe(200);
+    expect(await isLookupPaid(ctx.schema!.pool, paidUser, PARCEL)).toBe(true);
+  });
+});
+
+async function seedBriefSnapshot(parcelNodeId: string, contentHash: string) {
+  await db.insert(placeLayerSnapshots).values({
+    placeKey: placeKeyForNode(parcelNodeId),
+    adapterKey: TIER1_ADAPTER_KEY,
+    latRounded: "29.88000",
+    lngRounded: "-97.68000",
+    payloadJson: {
+      facetSchemaVersion: "node-facets-tier1-v1",
+      tier: 1,
+      parcelNodeId,
+      countyFips: "48055",
+      countyName: "Caldwell",
+      baseFacts: {
+        apn: parcelNodeId.split(":")[1],
+        situsAddress: "1 UNLOCK TEST RD",
+        situsState: "TX",
+        acreage: { value: 1, sqft: 43560, method: "shoelace-wgs84" },
+        cadRoll: {
+          marketValue: { v: 250000, source: "cad_property", vintage: "2025", valueBasis: "county-assessed" },
+          assessedValue: { v: 250000, source: "cad_property", vintage: "2025", valueBasis: "county-assessed" },
+          landValue: { v: 60000, source: "cad_property", vintage: "2025", valueBasis: "county-assessed" },
+          improvementValue: { v: 190000, source: "cad_property", vintage: "2025", valueBasis: "county-assessed" },
+          livingAreaSqft: { v: 1800, source: "cad_property", vintage: "2025" },
+        },
+      },
+      zoning: null,
+      envelope: { status: "declined", confidence: 0, provisional: true },
+      facetCoverage: { baseFacts: true, landUse: false, acreage: true, zoning: false, envelope: false },
+      provenance: { parcelSource: "txgio", landUseGateBlocked: false },
+      bakedAt: "2026-09-05T00:00:00.000Z",
+    },
+    contentHash,
+  });
+}
+
+describe("research/brief spends the property lookup (server-side, no extra click)", () => {
+  const open = (userId: string, parcel = PARCEL) =>
+    asUser(request(getApp()).post("/api/property-explorer/v1/research/brief").send({ parcelNodeId: parcel }), userId);
+  const balance = async (userId: string) => (await readState(ctx.schema!.pool, userId)).balance;
+  async function newUser(id: string, opts: { free?: boolean } = { free: true }) {
+    await db.insert(users).values({ id, displayName: id });
+    if (opts.free !== false) await grantFree(ctx.schema!.pool, { owner: id, email: `${id}@example.test`, emailVerified: true });
+  }
+
+  it("the first open charges 100 credits, paid from the free balance, and serves the brief", async () => {
+    await newUser("user-bl-first");
+    await seedBriefSnapshot(PARCEL, "test-hash-bl-first");
+    expect(await balance("user-bl-first")).toBe(1000);
+    const res = await open("user-bl-first");
+    expect(res.status).toBe(200);
+    expect(await balance("user-bl-first")).toBe(900);
+    expect(await isLookupPaid(ctx.schema!.pool, "user-bl-first", PARCEL)).toBe(true);
+  });
+
+  it("a second open (a refresh) within 30 days does not charge again", async () => {
+    await newUser("user-bl-second");
+    await seedBriefSnapshot(PARCEL, "test-hash-bl-second");
+    await open("user-bl-second");
+    const again = await open("user-bl-second");
+    expect(again.status).toBe(200);
+    expect(await balance("user-bl-second")).toBe(900);
+  });
+
+  it("an exhausted free balance is refused with the ledger reason the screen turns into the out-of-credit message", async () => {
+    await newUser("user-bl-empty");
+    await seedBriefSnapshot(PARCEL, "test-hash-bl-empty");
+    const spent = await charge(ctx.schema!.pool, { owner: "user-bl-empty", action: "feasibility_study", parcelNodeId: OTHER_PARCEL, ref: "test-spend-all" });
+    expect(spent.ok).toBe(true);
+    expect(await balance("user-bl-empty")).toBe(0);
+    const res = await open("user-bl-empty");
     expect(res.status).toBe(402);
-    expect(res.body.error).toBe("lookup_not_paid");
+    expect(res.body).toMatchObject({ error: "add_card", button: "add_card", neededCredits: 100, balanceCredits: 0 });
+    expect(await isLookupPaid(ctx.schema!.pool, "user-bl-empty", PARCEL)).toBe(false);
+  });
+
+  it("the operator dev role pays nothing", async () => {
+    await newUser("user-bl-dev", { free: false });
+    await db.insert(peUserEntitlements).values({ ownerUserId: "user-bl-dev", tenantId: DEFAULT_TENANT_ID, accessTier: "free", devRole: true });
+    await seedBriefSnapshot(PARCEL, "test-hash-bl-dev");
+    const res = await open("user-bl-dev");
+    expect(res.status).toBe(200);
+    expect(await balance("user-bl-dev")).toBe(0);
+  });
+
+  it("a brief that is not served is not charged", async () => {
+    await newUser("user-bl-fail");
+    // Nothing seeded for this parcel: the honest 404.
+    const res = await open("user-bl-fail", "48055:30011");
+    expect(res.status).toBe(404);
+    expect(await balance("user-bl-fail")).toBe(1000);
+    expect(await isLookupPaid(ctx.schema!.pool, "user-bl-fail", "48055:30011")).toBe(false);
+  });
+
+  it("the stub read stays free", async () => {
+    await newUser("user-bl-stub");
+    await open("user-bl-stub");
+    const res = await asUser(request(getApp()).post("/api/property-explorer/v1/research/brief").send({ parcelNodeId: PARCEL, depth: "stub" }), "user-bl-stub");
+    expect(res.status).not.toBe(402);
+    expect(await balance("user-bl-stub")).toBe(1000);
   });
 });
 
