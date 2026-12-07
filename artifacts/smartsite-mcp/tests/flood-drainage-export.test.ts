@@ -24,6 +24,7 @@ function engine(routes: {
   status?: (n: number) => unknown;
   refresh?: () => Response;
   download?: () => Response;
+  csv?: () => Response;
 }) {
   const calls: Call[] = [];
   let statusCalls = 0;
@@ -40,6 +41,7 @@ function engine(routes: {
       return routes.refresh();
     }
     if (url.pathname === `${BASE}/download`) {
+      if (url.searchParams.get("format") === "csv-flood-drainage" && routes.csv) return routes.csv();
       if (!routes.download) throw new Error(`unexpected download: ${path}`);
       return routes.download();
     }
@@ -102,7 +104,7 @@ describe("flood-drainage-export (Flood and Drainage, async like the web app's st
     expect(body.download.contentType).toBe("application/pdf");
     expect(Buffer.from(body.download.base64, "base64").toString()).toBe("%PDF");
     expect(e.calls.some((c) => c.path.endsWith("/refresh"))).toBe(false);
-    expect(e.calls.at(-1)!.path).toBe(`${BASE}/download?format=pdf-flood-drainage`);
+    expect(e.calls.filter((c) => c.path.includes("/download")).map((c) => c.path)).toContain(`${BASE}/download?format=pdf-flood-drainage`);
   });
 
   it("with file links configured the result is a short-lived link, not megabytes of base64", async () => {
@@ -116,6 +118,40 @@ describe("flood-drainage-export (Flood and Drainage, async like the web app's st
     expect(body.download.url).toMatch(/\/files\/flood\//);
     expect(body.download.base64).toBeUndefined();
     expect(body.download.byteCount).toBe(4);
+  });
+
+  it("offers the data table CSV with a link when the engine has it, and says nothing about it when it does not", async () => {
+    process.env.SMARTSITE_FILE_LINK_SECRET = "test-secret";
+    const csv = () => new Response("section,figure,value", { status: 200, headers: { "content-type": "text/csv; charset=utf-8" } });
+    const withTable = engine({
+      status: () => ({ state: "ready", completedAt: new Date().toISOString() }),
+      download: () => pdf({ "content-length": "4" }),
+      csv,
+    });
+    const ok = parse(await executeFloodDrainageExport(ARGS, { ...FAST, fetchImpl: withTable.fetchImpl }));
+    expect(ok.dataCsv).toMatchObject({ format: "csv-flood-drainage", contentType: "text/csv" });
+    expect(ok.dataCsv.url).toMatch(/\/files\/flood-data\//);
+    expect(withTable.calls.some((c) => c.path === `${BASE}/download?format=csv-flood-drainage`)).toBe(true);
+
+    // A study saved before the table existed: the engine answers 404 data_table_unavailable. No dataCsv, PDF unaffected.
+    const old = engine({
+      status: () => ({ state: "ready", completedAt: new Date().toISOString() }),
+      download: () => pdf({ "content-length": "4" }),
+      csv: () => json({ error: "data_table_unavailable" }, 404),
+    });
+    const r = parse(await executeFloodDrainageExport(ARGS, { ...FAST, fetchImpl: old.fetchImpl }));
+    expect(r.download.url).toMatch(/\/files\/flood\//);
+    expect(r.dataCsv).toBeUndefined();
+  });
+
+  it("without file links the CSV text rides inline", async () => {
+    const e = engine({
+      status: () => ({ state: "ready", completedAt: new Date().toISOString() }),
+      download: () => pdf(),
+      csv: () => new Response("section,figure,value", { status: 200, headers: { "content-type": "text/csv" } }),
+    });
+    const body = parse(await executeFloodDrainageExport(ARGS, { ...FAST, fetchImpl: e.fetchImpl }));
+    expect(body.dataCsv.csv).toBe("section,figure,value");
   });
 
   it("nothing requested yet: refreshes ONCE, polls, and returns the PDF when the job becomes ready inside the budget", async () => {

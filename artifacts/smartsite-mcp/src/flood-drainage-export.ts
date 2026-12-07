@@ -42,6 +42,8 @@ import { engineRefreshBody, type DescriptorResolver } from "./export-descriptor.
 /** Same package id the web app's flood BFF sends, so engine logs line up. */
 export const FLOOD_DRAINAGE_PACKAGE_ID = "flood-drainage-report";
 export const FLOOD_DRAINAGE_FORMAT = "pdf-flood-drainage";
+/** The data table of every figure, as a CSV (engine 2026-12-07). Offered next to the PDF only when the engine has it. */
+export const FLOOD_DRAINAGE_CSV_FORMAT = "csv-flood-drainage";
 const TOOL = "export_instrument";
 const KIND = "flood";
 
@@ -279,6 +281,9 @@ async function downloadReady(
     format: FLOOD_DRAINAGE_FORMAT,
   };
 
+  // The data table CSV rides along when the engine has it (a 404 data_table_unavailable, or any failure, leaves it off).
+  const csv = await probeDataCsv(path, headers, config, fetchImpl, timeoutMs);
+
   // A short-lived link instead of ~MBs of base64, when links are configured.
   const link = mintFileLink("flood", parcelNodeId);
   if (link) {
@@ -297,6 +302,7 @@ async function downloadReady(
               expiresAt: link.expiresAt,
               ...(Number.isFinite(length) && length > 0 ? { byteCount: length } : {}),
             },
+            ...(csv ? { dataCsv: csvDownload(parcelNodeId, csv) } : {}),
             ...(generatedAt ? { generatedAt } : {}),
           }),
         },
@@ -318,12 +324,43 @@ async function downloadReady(
             base64: Buffer.from(buf).toString("base64"),
             byteCount: buf.byteLength,
           },
+          ...(csv ? { dataCsv: csvDownload(parcelNodeId, csv) } : {}),
           ...(generatedAt ? { generatedAt } : {}),
         }),
       },
     ],
     isError: false,
   };
+}
+
+/** The CSV, or null when the engine has none for this study. Bounded by the same timeout; never throws. */
+async function probeDataCsv(
+  path: string,
+  headers: Record<string, string>,
+  config: EngineApiConfig,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<string | null> {
+  const t = timeoutSignal(timeoutMs);
+  try {
+    const res = await fetchImpl(`${config.baseUrl}${path}/download?format=${FLOOD_DRAINAGE_CSV_FORMAT}`, { headers, signal: t.signal });
+    if (!res.ok || !/csv/i.test(res.headers.get("content-type") ?? "")) {
+      await res.body?.cancel().catch(() => undefined);
+      return null;
+    }
+    return await res.text();
+  } catch {
+    return null;
+  } finally {
+    t.clear();
+  }
+}
+
+/** A short-lived link when links are configured, else the CSV text inline (one row per figure, so small). */
+function csvDownload(parcelNodeId: string, text: string): Record<string, unknown> {
+  const link = mintFileLink("flood-data", parcelNodeId);
+  const base = { format: FLOOD_DRAINAGE_CSV_FORMAT, contentType: "text/csv", byteCount: Buffer.byteLength(text, "utf8") };
+  return link ? { ...base, url: link.url, expiresAt: link.expiresAt } : { ...base, csv: text };
 }
 
 function inProgress(state: unknown, jobRef: string | undefined, pollAfterMs: unknown): ToolResult {

@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 
 import { buildEngineGateHeaders, loadEngineApiConfig } from "./engine-client.js";
 import { FEASIBILITY_PACKAGE_ID } from "./feasibility-export.js";
-import { FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID } from "./flood-drainage-export.js";
+import { FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_CSV_FORMAT, FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID } from "./flood-drainage-export.js";
 import { verifyFileLink } from "./file-links.js";
 import { SMARTSITE_INSTRUCTIONS } from "./voice.js";
 
@@ -113,6 +113,7 @@ export function createSmartsiteMcpApp(
       enginePath: (id: string) => `/v1/property-nodes/${encodeURIComponent(id)}/feasibility-export/download`,
       packageId: FEASIBILITY_PACKAGE_ID,
       credentialId: undefined as string | undefined,
+      contentType: "application/pdf",
       filename: (id: string) => `feasibility-${id}.pdf`,
     },
     {
@@ -121,7 +122,18 @@ export function createSmartsiteMcpApp(
         `/v1/property-nodes/${encodeURIComponent(id)}/flood-drainage/download?format=${FLOOD_DRAINAGE_FORMAT}`,
       packageId: FLOOD_DRAINAGE_PACKAGE_ID,
       credentialId: FLOOD_DRAINAGE_CREDENTIAL_ID as string | undefined,
+      contentType: "application/pdf",
       filename: (id: string) => `flood-and-drainage-${id}.pdf`,
+    },
+    {
+      // The data table behind the Flood and Drainage report (every figure, its source and state).
+      kind: "flood-data",
+      enginePath: (id: string) =>
+        `/v1/property-nodes/${encodeURIComponent(id)}/flood-drainage/download?format=${FLOOD_DRAINAGE_CSV_FORMAT}`,
+      packageId: FLOOD_DRAINAGE_PACKAGE_ID,
+      credentialId: FLOOD_DRAINAGE_CREDENTIAL_ID as string | undefined,
+      contentType: "text/csv; charset=utf-8",
+      filename: (id: string) => `flood-and-drainage-data-${id}.csv`,
     },
   ] as const;
   for (const route of FILE_ROUTES) {
@@ -148,7 +160,7 @@ export function createSmartsiteMcpApp(
           res.status(upstream.status === 410 ? 410 : 502).json({ error: "file_unavailable", upstreamStatus: upstream.status });
           return;
         }
-        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Type", route.contentType);
         res.setHeader(
           "Content-Disposition",
           `attachment; filename="${route.filename(verified.parcelNodeId.replace(/[^0-9A-Za-z_-]/g, "_"))}"`,
