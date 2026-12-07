@@ -202,6 +202,10 @@ describe("lib/db schema integration", () => {
         // (`j` < `k`) per `ORDER BY tablename`.
         "jurisdiction_registry_row_mirror",
         "knowledge_atoms",
+        // Licensed data meter (0120): events, account turn-on, per-user hide. Sort after `knowledge_atoms`, before `manifest_*`.
+        "licensed_data_account_modules",
+        "licensed_data_events",
+        "licensed_data_user_prefs",
         // feat/manifest-observability-tables (0072) — dual commitment vs
         // lifetime cost per county. Sorts after `knowledge_atoms` and before
         // `manifest_run` (`_j` < `_r`) per `ORDER BY tablename`.
