@@ -74,6 +74,7 @@ import peAccountRouter from "./peAccount";
 import peWatchingRouter from "./peWatching";
 import propertyExplorerRouter from "./propertyExplorer";
 import smartsiteCreditsRouter from "./smartsiteCredits";
+import licensedDataRouter from "./licensedData";
 import smartsiteReportRunsRouter from "./smartsiteReportRuns";
 import affiliatesRouter from "./affiliates";
 import liveEasementGisCheckRouter from "./liveEasementGisCheck";
@@ -91,6 +92,7 @@ router.use(peAccountRouter);
 router.use(peWatchingRouter);
 router.use(propertyExplorerRouter);
 router.use(smartsiteCreditsRouter);
+router.use(licensedDataRouter);
 router.use(smartsiteReportRunsRouter);
 router.use(affiliatesRouter);
 // Read-only, service-token: confirms the live easement reader returns features (no write).
