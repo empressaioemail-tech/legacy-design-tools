@@ -1,0 +1,652 @@
+[
+ {
+  "propId": "10008",
+  "taxYear": 2026,
+  "legalAcres": "235.8300",
+  "yearBuilt": 1990,
+  "livingAreaSqft": 672,
+  "situsParts": {
+   "number": "20200",
+   "prefix": "E",
+   "street": "FM 791",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78064"
+  },
+  "legalDescription": "ABS A00002 ED GARNER SV-10,235.83 ACRES",
+  "propertyUseCode": "D2",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10013",
+  "taxYear": 2026,
+  "legalAcres": "9.4200",
+  "yearBuilt": 1985,
+  "livingAreaSqft": 2135,
+  "situsParts": {
+   "number": "19515",
+   "prefix": null,
+   "street": "FM 791 EAST",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78064"
+  },
+  "legalDescription": "ABS A00002 ED GARNER SV-10,9.42 ACRES",
+  "propertyUseCode": "D2",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10017",
+  "taxYear": 2026,
+  "legalAcres": "69.6700",
+  "yearBuilt": 1980,
+  "livingAreaSqft": 600,
+  "situsParts": {
+   "number": null,
+   "prefix": "E",
+   "street": "FM 791",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78064"
+  },
+  "legalDescription": "ABS A00002 ED GARNER SV-10,69.67 ACRES",
+  "propertyUseCode": "E4",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10024",
+  "taxYear": 2026,
+  "legalAcres": "0.4247",
+  "yearBuilt": 1958,
+  "livingAreaSqft": 1980,
+  "situsParts": {
+   "number": "500",
+   "prefix": null,
+   "street": "SCHOOL",
+   "suffix": "DR",
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,.4247 ACRES",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10028",
+  "taxYear": 2026,
+  "legalAcres": "5.0000",
+  "yearBuilt": 1980,
+  "livingAreaSqft": 1812,
+  "situsParts": {
+   "number": "7600",
+   "prefix": "N",
+   "street": "HWY 16",
+   "suffix": null,
+   "unit": null,
+   "city": "POTEET",
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,5. ACRES",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10030",
+  "taxYear": 2026,
+  "legalAcres": "36.3100",
+  "yearBuilt": 2006,
+  "livingAreaSqft": 1740,
+  "situsParts": {
+   "number": "911",
+   "prefix": null,
+   "street": "BRIONES",
+   "suffix": "RD",
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,36.31 ACRES",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10031",
+  "taxYear": 2026,
+  "legalAcres": "5.0000",
+  "yearBuilt": 1951,
+  "livingAreaSqft": 1247,
+  "situsParts": {
+   "number": "911",
+   "prefix": null,
+   "street": "BRIONES",
+   "suffix": "RD",
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,5.0 ACRES",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10033",
+  "taxYear": 2026,
+  "legalAcres": "2.0000",
+  "yearBuilt": 1989,
+  "livingAreaSqft": 1098,
+  "situsParts": {
+   "number": "684",
+   "prefix": null,
+   "street": "BRIONES",
+   "suffix": "RD",
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,TAX DEFERRED,2. ACRES TAX DEFERRED",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10034",
+  "taxYear": 2026,
+  "legalAcres": "2.9400",
+  "yearBuilt": 1997,
+  "livingAreaSqft": 1618,
+  "situsParts": {
+   "number": "638",
+   "prefix": null,
+   "street": "BRIONES RD",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,2.94 ACRES",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10036",
+  "taxYear": 2026,
+  "legalAcres": "3.1460",
+  "yearBuilt": 1945,
+  "livingAreaSqft": 1260,
+  "situsParts": {
+   "number": "1440",
+   "prefix": null,
+   "street": "SCHOOL",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,3.146 ACRES",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10037",
+  "taxYear": 2026,
+  "legalAcres": "2.0000",
+  "yearBuilt": 2000,
+  "livingAreaSqft": 3079,
+  "situsParts": {
+   "number": "620",
+   "prefix": null,
+   "street": "AMPHION",
+   "suffix": "RD",
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,2.0 ACRES",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10047",
+  "taxYear": 2026,
+  "legalAcres": "6.3700",
+  "yearBuilt": 1980,
+  "livingAreaSqft": 9072,
+  "situsParts": {
+   "number": "8000",
+   "prefix": "N",
+   "street": "HWY 16",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,6.37 ACRES",
+  "propertyUseCode": "F1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10048",
+  "taxYear": 2026,
+  "legalAcres": "1.4700",
+  "yearBuilt": 1990,
+  "livingAreaSqft": 7242,
+  "situsParts": {
+   "number": "181",
+   "prefix": null,
+   "street": "SCHOOL",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,1.47 ACRES",
+  "propertyUseCode": "B1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10051",
+  "taxYear": 2026,
+  "legalAcres": "5.2300",
+  "yearBuilt": 1954,
+  "livingAreaSqft": 848,
+  "situsParts": {
+   "number": "111",
+   "prefix": null,
+   "street": "ROYS",
+   "suffix": "DR",
+   "unit": null,
+   "city": "POTEET",
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,5.23 ACRES",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10053",
+  "taxYear": 2026,
+  "legalAcres": "4.5900",
+  "yearBuilt": 1950,
+  "livingAreaSqft": 1140,
+  "situsParts": {
+   "number": "1101",
+   "prefix": null,
+   "street": "HORTON",
+   "suffix": "LN",
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,4.59 ACRES",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10054",
+  "taxYear": 2026,
+  "legalAcres": "3.7130",
+  "yearBuilt": 2011,
+  "livingAreaSqft": 2508,
+  "situsParts": {
+   "number": "500",
+   "prefix": null,
+   "street": "AVENUE K",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,3.713 ACRES",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10055",
+  "taxYear": 2026,
+  "legalAcres": "10.8670",
+  "yearBuilt": 1980,
+  "livingAreaSqft": 4908,
+  "situsParts": {
+   "number": "654",
+   "prefix": null,
+   "street": "LOOP 282",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1",
+  "propertyUseCode": "B2",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10057",
+  "taxYear": 2026,
+  "legalAcres": "0.7500",
+  "yearBuilt": 2005,
+  "livingAreaSqft": 2200,
+  "situsParts": {
+   "number": "380",
+   "prefix": null,
+   "street": "BRIONES",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,.75 ACRES",
+  "propertyUseCode": "A1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10060",
+  "taxYear": 2026,
+  "legalAcres": "0.8480",
+  "yearBuilt": 2010,
+  "livingAreaSqft": 960,
+  "situsParts": {
+   "number": "2895",
+   "prefix": "E",
+   "street": "FM 476",
+   "suffix": null,
+   "unit": null,
+   "city": "POTEET",
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,.848 ACRES,HUD# NTA1535069",
+  "propertyUseCode": "E4",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10062",
+  "taxYear": 2026,
+  "legalAcres": "16.5000",
+  "yearBuilt": 1950,
+  "livingAreaSqft": 400,
+  "situsParts": {
+   "number": "391",
+   "prefix": null,
+   "street": "GARCIA/ESTRADA RD",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,16.5 ACRES",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10063",
+  "taxYear": 2026,
+  "legalAcres": "1.3800",
+  "yearBuilt": 1980,
+  "livingAreaSqft": 1308,
+  "situsParts": {
+   "number": "2949",
+   "prefix": "E",
+   "street": "FM 476",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,1.38 ACRES",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10066",
+  "taxYear": 2026,
+  "legalAcres": "0.7400",
+  "yearBuilt": 1950,
+  "livingAreaSqft": 962,
+  "situsParts": {
+   "number": "2962",
+   "prefix": "E",
+   "street": "FM 476",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,.74 ACRES",
+  "propertyUseCode": "E4",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10071",
+  "taxYear": 2026,
+  "legalAcres": "16.1800",
+  "yearBuilt": 1950,
+  "livingAreaSqft": 870,
+  "situsParts": {
+   "number": "291",
+   "prefix": null,
+   "street": "GARCIA/ESTRADA RD",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,16.18 ACRES",
+  "propertyUseCode": "E1",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10072",
+  "taxYear": 2026,
+  "legalAcres": "10.3000",
+  "yearBuilt": 1980,
+  "livingAreaSqft": 1064,
+  "situsParts": {
+   "number": "805",
+   "prefix": null,
+   "street": "HOLLEY",
+   "suffix": "RD",
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,10.3 ACRES",
+  "propertyUseCode": "E4",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ },
+ {
+  "propId": "10075",
+  "taxYear": 2026,
+  "legalAcres": "1.3800",
+  "yearBuilt": 1980,
+  "livingAreaSqft": 1008,
+  "situsParts": {
+   "number": "3019",
+   "prefix": "E",
+   "street": "FM 476",
+   "suffix": null,
+   "unit": null,
+   "city": null,
+   "zip": "78065"
+  },
+  "legalDescription": "ABS A00003 J DE LA GARZA SV-1,1.38 ACRES",
+  "propertyUseCode": "E4",
+  "factSources": {
+   "legalAcres": "per-county-record",
+   "yearBuilt": "per-county-record",
+   "livingAreaSqft": "per-county-record",
+   "situsAddress": "per-county-record",
+   "legalDescription": "per-county-record",
+   "propertyUseCode": "per-county-record"
+  }
+ }
+]

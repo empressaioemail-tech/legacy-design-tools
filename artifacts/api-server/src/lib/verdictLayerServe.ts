@@ -14,7 +14,8 @@ import type {
 } from "@workspace/cad-ingest/city-limits";
 import texasCountyRoster from "../../data/texas_county_roster_v1.json";
 
-type CadSourceTier = "cad-export" | "stratmap-roll";
+// Mirrors lib/cad-ingest/src/tier.ts CadSourceTier (county-published added by the county-published roll tier).
+type CadSourceTier = "cad-export" | "stratmap-roll" | "county-published";
 
 export const LAYER_ABSENCE_VERDICTS = [
   "absent-verified",

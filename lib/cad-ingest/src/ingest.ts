@@ -105,99 +105,99 @@ export async function upsertCadProperties(
           ownerName: sql`CASE
             WHEN excluded.owner_name IS NULL THEN ${cadProperty.ownerName}
             WHEN ${cadProperty.ownerName} IS NULL THEN excluded.owner_name
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.owner_name
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.ownerName}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.owner_name
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.ownerName}
             ELSE excluded.owner_name
           END`,
           ownerMailingAddress: sql`CASE
             WHEN excluded.owner_mailing_address IS NULL THEN ${cadProperty.ownerMailingAddress}
             WHEN ${cadProperty.ownerMailingAddress} IS NULL THEN excluded.owner_mailing_address
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.owner_mailing_address
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.ownerMailingAddress}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.owner_mailing_address
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.ownerMailingAddress}
             ELSE excluded.owner_mailing_address
           END`,
           situsAddress: sql`CASE
             WHEN excluded.situs_address IS NULL THEN ${cadProperty.situsAddress}
             WHEN ${cadProperty.situsAddress} IS NULL THEN excluded.situs_address
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.situs_address
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.situsAddress}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.situs_address
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.situsAddress}
             ELSE excluded.situs_address
           END`,
           situsCity: sql`CASE
             WHEN excluded.situs_city IS NULL THEN ${cadProperty.situsCity}
             WHEN ${cadProperty.situsCity} IS NULL THEN excluded.situs_city
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.situs_city
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.situsCity}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.situs_city
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.situsCity}
             ELSE excluded.situs_city
           END`,
           situsZip: sql`CASE
             WHEN excluded.situs_zip IS NULL THEN ${cadProperty.situsZip}
             WHEN ${cadProperty.situsZip} IS NULL THEN excluded.situs_zip
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.situs_zip
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.situsZip}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.situs_zip
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.situsZip}
             ELSE excluded.situs_zip
           END`,
           legalDescription: sql`CASE
             WHEN excluded.legal_description IS NULL THEN ${cadProperty.legalDescription}
             WHEN ${cadProperty.legalDescription} IS NULL THEN excluded.legal_description
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.legal_description
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.legalDescription}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.legal_description
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.legalDescription}
             ELSE excluded.legal_description
           END`,
           exemptionCodes: sql`CASE
             WHEN excluded.exemption_codes IS NULL THEN ${cadProperty.exemptionCodes}
             WHEN ${cadProperty.exemptionCodes} IS NULL THEN excluded.exemption_codes
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.exemption_codes
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.exemptionCodes}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.exemption_codes
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.exemptionCodes}
             ELSE excluded.exemption_codes
           END`,
           landValue: sql`CASE
             WHEN excluded.land_value IS NULL THEN ${cadProperty.landValue}
             WHEN ${cadProperty.landValue} IS NULL THEN excluded.land_value
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.land_value
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.landValue}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.land_value
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.landValue}
             ELSE excluded.land_value
           END`,
           improvementValue: sql`CASE
             WHEN excluded.improvement_value IS NULL THEN ${cadProperty.improvementValue}
             WHEN ${cadProperty.improvementValue} IS NULL THEN excluded.improvement_value
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.improvement_value
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.improvementValue}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.improvement_value
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.improvementValue}
             ELSE excluded.improvement_value
           END`,
           marketValue: sql`CASE
             WHEN excluded.market_value IS NULL THEN ${cadProperty.marketValue}
             WHEN ${cadProperty.marketValue} IS NULL THEN excluded.market_value
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.market_value
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.marketValue}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.market_value
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.marketValue}
             ELSE excluded.market_value
           END`,
           assessedValue: sql`CASE
             WHEN excluded.assessed_value IS NULL THEN ${cadProperty.assessedValue}
             WHEN ${cadProperty.assessedValue} IS NULL THEN excluded.assessed_value
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.assessed_value
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.assessedValue}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.assessed_value
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.assessedValue}
             ELSE excluded.assessed_value
           END`,
           landAcres: sql`CASE
             WHEN excluded.land_acres IS NULL THEN ${cadProperty.landAcres}
             WHEN ${cadProperty.landAcres} IS NULL THEN excluded.land_acres
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.land_acres
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.landAcres}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.land_acres
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.landAcres}
             ELSE excluded.land_acres
           END`,
           legalAcres: sql`CASE
             WHEN excluded.legal_acres IS NULL THEN ${cadProperty.legalAcres}
             WHEN ${cadProperty.legalAcres} IS NULL THEN excluded.legal_acres
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.legal_acres
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.legalAcres}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.legal_acres
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.legalAcres}
             ELSE excluded.legal_acres
           END`,
           propertyUseCode: sql`CASE
             WHEN excluded.property_use_code IS NULL THEN ${cadProperty.propertyUseCode}
             WHEN ${cadProperty.propertyUseCode} IS NULL THEN excluded.property_use_code
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.property_use_code
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.propertyUseCode}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.property_use_code
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.propertyUseCode}
             ELSE excluded.property_use_code
           END`,
           // CTX-HAYS-REBIND. COALESCE incoming-first like before this change, which for THESE
@@ -210,15 +210,15 @@ export async function upsertCadProperties(
           yearBuilt: sql`CASE
             WHEN NULLIF(excluded.year_built, 0) IS NULL THEN NULLIF(${cadProperty.yearBuilt}, 0)
             WHEN NULLIF(${cadProperty.yearBuilt}, 0) IS NULL THEN NULLIF(excluded.year_built, 0)
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN NULLIF(excluded.year_built, 0)
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN NULLIF(${cadProperty.yearBuilt}, 0)
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN NULLIF(excluded.year_built, 0)
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN NULLIF(${cadProperty.yearBuilt}, 0)
             ELSE NULLIF(excluded.year_built, 0)
           END`,
           livingAreaSqft: sql`CASE
             WHEN excluded.living_area_sqft IS NULL THEN ${cadProperty.livingAreaSqft}
             WHEN ${cadProperty.livingAreaSqft} IS NULL THEN excluded.living_area_sqft
-            WHEN excluded.source_vintage LIKE 'tier:cad-export;%' THEN excluded.living_area_sqft
-            WHEN ${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' THEN ${cadProperty.livingAreaSqft}
+            WHEN (excluded.source_vintage LIKE 'tier:cad-export;%' OR excluded.source_vintage LIKE 'tier:county-published;%') THEN excluded.living_area_sqft
+            WHEN (${cadProperty.sourceVintage} LIKE 'tier:cad-export;%' OR ${cadProperty.sourceVintage} LIKE 'tier:county-published;%') THEN ${cadProperty.livingAreaSqft}
             ELSE excluded.living_area_sqft
           END`,
           sourceFile: sql`excluded.source_file`,
