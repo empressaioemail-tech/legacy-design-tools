@@ -541,6 +541,12 @@ export async function handleStripeWebhook(
     // are routed by `metadata.checkout_kind`. The amount is fixed by us in the
     // ledger module, never read from the event; a replay grants once.
     if (isSmartsiteCheckoutKind(obj.metadata && (obj.metadata as Record<string, unknown>).checkout_kind)) {
+      // An event from the other Stripe mode never grants: STRIPE_MODE says which one this deploy is.
+      const declaredMode = process.env.STRIPE_MODE?.trim().toLowerCase();
+      if (event.livemode !== undefined && declaredMode && event.livemode !== (declaredMode === "live")) {
+        logger.error({ livemode: event.livemode, declaredMode }, "stripe: smart site credits event from the other mode refused");
+        return { handled: false, reason: "smartsite_credits_wrong_stripe_mode" };
+      }
       const applied = await applyCheckoutCompleted(pool, smartsiteStripePort(), obj);
       if (!applied.ok) {
         logger.error({ error: applied.error }, "stripe: smart site credits checkout refused");
