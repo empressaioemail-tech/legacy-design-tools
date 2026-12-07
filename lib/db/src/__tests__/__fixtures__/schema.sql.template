@@ -1115,6 +1115,57 @@ CREATE TABLE @@SCHEMA@@.knowledge_atoms (
 );
 
 
+-- Name: licensed_data_account_modules; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE @@SCHEMA@@.licensed_data_account_modules (
+    account_id text NOT NULL,
+    module text NOT NULL,
+    enabled boolean NOT NULL,
+    accepted_by_user_id text NOT NULL,
+    accepted_at timestamp with time zone NOT NULL,
+    terms_version text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+-- Name: licensed_data_events; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE @@SCHEMA@@.licensed_data_events (
+    event_id uuid DEFAULT gen_random_uuid() NOT NULL,
+    account_id text NOT NULL,
+    user_id text NOT NULL,
+    provider text NOT NULL,
+    module text NOT NULL,
+    property_id text NOT NULL,
+    product text NOT NULL,
+    provider_call_kind text NOT NULL,
+    call_seq integer NOT NULL,
+    provider_cost_cents numeric(12,4) NOT NULL,
+    markup numeric(8,4) NOT NULL,
+    price_credits bigint NOT NULL,
+    billed boolean NOT NULL,
+    failure_reason text,
+    request_id text NOT NULL,
+    ledger_ref text,
+    period text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT licensed_data_events_call_seq_chk CHECK ((call_seq >= 0)),
+    CONSTRAINT licensed_data_events_cost_chk CHECK (((provider_cost_cents >= (0)::numeric) AND (price_credits >= 0) AND (markup >= (0)::numeric))),
+    CONSTRAINT licensed_data_events_failure_chk CHECK ((billed OR (failure_reason IS NOT NULL)))
+);
+
+
+-- Name: licensed_data_user_prefs; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE @@SCHEMA@@.licensed_data_user_prefs (
+    account_id text NOT NULL,
+    user_id text NOT NULL,
+    module text NOT NULL,
+    hidden boolean DEFAULT false NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
 -- Name: manifest_jurisdiction_cost; Type: TABLE; Schema: public; Owner: -
 
 CREATE TABLE @@SCHEMA@@.manifest_jurisdiction_cost (
@@ -3365,6 +3416,24 @@ ALTER TABLE ONLY @@SCHEMA@@.knowledge_atoms
     ADD CONSTRAINT knowledge_atoms_pkey PRIMARY KEY (id);
 
 
+-- Name: licensed_data_account_modules licensed_data_account_modules_account_id_module_pk; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.licensed_data_account_modules
+    ADD CONSTRAINT licensed_data_account_modules_account_id_module_pk PRIMARY KEY (account_id, module);
+
+
+-- Name: licensed_data_events licensed_data_events_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.licensed_data_events
+    ADD CONSTRAINT licensed_data_events_pkey PRIMARY KEY (event_id);
+
+
+-- Name: licensed_data_user_prefs licensed_data_user_prefs_account_id_user_id_module_pk; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.licensed_data_user_prefs
+    ADD CONSTRAINT licensed_data_user_prefs_account_id_user_id_module_pk PRIMARY KEY (account_id, user_id, module);
+
+
 -- Name: manifest_jurisdiction_cost manifest_jurisdiction_cost_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY @@SCHEMA@@.manifest_jurisdiction_cost
@@ -4451,6 +4520,21 @@ CREATE INDEX knowledge_atoms_knowledge_at_idx ON @@SCHEMA@@.knowledge_atoms USIN
 CREATE INDEX knowledge_atoms_subject_claim_idx ON @@SCHEMA@@.knowledge_atoms USING btree (subject_id, claim_type);
 
 
+-- Name: licensed_data_events_account_created_idx; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX licensed_data_events_account_created_idx ON @@SCHEMA@@.licensed_data_events USING btree (account_id, created_at);
+
+
+-- Name: licensed_data_events_billed_uidx; Type: INDEX; Schema: public; Owner: -
+
+CREATE UNIQUE INDEX licensed_data_events_billed_uidx ON @@SCHEMA@@.licensed_data_events USING btree (account_id, request_id, call_seq) WHERE billed;
+
+
+-- Name: licensed_data_events_recon_idx; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX licensed_data_events_recon_idx ON @@SCHEMA@@.licensed_data_events USING btree (provider, period, provider_call_kind) WHERE billed;
+
+
 -- Name: manifest_run_active_heavy_slot_uniq; Type: INDEX; Schema: public; Owner: -
 
 CREATE UNIQUE INDEX manifest_run_active_heavy_slot_uniq ON @@SCHEMA@@.manifest_run USING btree (holds_heavy_slot) WHERE ((holds_heavy_slot = true) AND (status = 'running'::text));
@@ -5465,6 +5549,24 @@ ALTER TABLE ONLY @@SCHEMA@@.findings
 
 ALTER TABLE ONLY @@SCHEMA@@.findings
     ADD CONSTRAINT findings_submission_id_submissions_id_fk FOREIGN KEY (submission_id) REFERENCES @@SCHEMA@@.submissions(id) ON DELETE CASCADE;
+
+
+-- Name: licensed_data_account_modules licensed_data_account_modules_account_id_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.licensed_data_account_modules
+    ADD CONSTRAINT licensed_data_account_modules_account_id_users_id_fk FOREIGN KEY (account_id) REFERENCES @@SCHEMA@@.users(id) ON DELETE CASCADE;
+
+
+-- Name: licensed_data_events licensed_data_events_account_id_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.licensed_data_events
+    ADD CONSTRAINT licensed_data_events_account_id_users_id_fk FOREIGN KEY (account_id) REFERENCES @@SCHEMA@@.users(id) ON DELETE CASCADE;
+
+
+-- Name: licensed_data_user_prefs licensed_data_user_prefs_account_id_users_id_fk; Type: FK CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.licensed_data_user_prefs
+    ADD CONSTRAINT licensed_data_user_prefs_account_id_users_id_fk FOREIGN KEY (account_id) REFERENCES @@SCHEMA@@.users(id) ON DELETE CASCADE;
 
 
 -- Name: manifest_jurisdiction_cost manifest_jurisdiction_cost_first_acquisition_run_id_manifest_ru; Type: FK CONSTRAINT; Schema: public; Owner: -
