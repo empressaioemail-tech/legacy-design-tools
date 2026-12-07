@@ -162,7 +162,34 @@ export const CAD_COUNTIES: Record<string, CadCounty> = {
  * EMPTY until a discovery + validation run lands one (hauska-factory COUNTY_PUBLISHED_SOURCES is the
  * mirror; the two lists are changed together). Never add a county whose terms are not terms_permit.
  */
-export const COUNTY_PUBLISHED_COUNTIES: Record<string, CadCounty> = {};
+export const COUNTY_PUBLISHED_COUNTIES: Record<string, CadCounty> = {
+  // 48339 Montgomery (MCAD). The district's own 2026 certified roll, a free public download on
+  // https://mcad-tx.org/appraisal-data-exports (Drive-hosted zip, PACS 8.0.33, "Certified Appraisal Roll 2026 - 11252026.zip").
+  // No terms are stated on the page. Declared `published_download` under operator ruling 2026-12-07 ("published free
+  // download, no terms stated, used with attribution"). CAVEAT: the county GIS hub's separate "MCAD Abstract" layer
+  // states "Redistribution or commercial use of this data is prohibited without prior authorization from the Montgomery
+  // Central Appraisal District" (https://www.arcgis.com/sharing/rest/content/items/fe5124070d024c0fa07ab9976de059dc?f=json);
+  // it is a different dataset and the roll page carries no such text, noted here rather than ignored.
+  // Generic PACS shape: no PACS_EXPORT_DECLARATIONS row is needed, the zip's "2026-11-24_2026_APPRAISAL_INFO.TXT" and
+  // "..._APPRAISAL_IMPROVEMENT_DETAIL.TXT" members match the generic `*APPRAISAL_INFO.TXT` / `*APPRAISAL_IMPROVEMENT_DETAIL.TXT`
+  // patterns, and Montgomery's main-area codes (MA, MA2.0, MAF, MAM, MAF2) are all "Main Area ..." descriptions.
+  // Declared together with hauska-factory's COUNTY_PUBLISHED_SOURCES["48339"], after its validation run passes.
+  "48339": {
+    fips: "48339",
+    name: "Montgomery",
+    cad: "MCAD",
+    format: "pacs",
+    bulkPage: "https://mcad-tx.org/appraisal-data-exports",
+    tier: "county-published",
+    attribution: {
+      text: "Source: Montgomery Central Appraisal District appraisal records, 2026 certified roll",
+      label: "per Montgomery appraisal district records",
+      sourceUrl: "https://drive.google.com/file/d/1lEns8GOonlUyrixsq4Wx2DfaslETwD8P/view?usp=sharing",
+      districtName: "Montgomery Central Appraisal District",
+      year: 2026,
+    },
+  },
+};
 
 /** A county-published entry without attribution cannot be declared (published downloads are usable WITH attribution). */
 export function assertCountyPublishedEntry(c: CadCounty): CadCounty {
