@@ -22,6 +22,7 @@ import { startTerrainJobsSweep } from "./lib/terrainGenerationJobsSweep";
 import { startAdapterCacheSweepWorker } from "./lib/adapterCache";
 import { startLifecycleDrain } from "./lib/peLifecycleDrain";
 import { startWatchDetector } from "./lib/peWatching";
+import { startReportRunsSweep } from "./lib/smartsiteReportRunsSweep";
 
 // Start the code-atom fetch queue drainer at module load. Polls every
 // CODE_ATOM_QUEUE_TICK_MS (default 10s) for pending entries.
@@ -63,6 +64,12 @@ startLifecycleDrain(logger);
 // tick; each saved parcel is claimed per row, so every instance can run it.
 // WATCH_DETECT_TICK_MS=0 disables it. See lib/peWatching.ts.
 startWatchDetector(logger);
+
+// Smart Site report push: poll open report runs on the engine every 10 s, push the
+// result to the owner's devices, and give the credits back when a run fails. One
+// winner per tick across instances (cluster lock). REPORT_RUNS_SWEEP_TICK_MS=0
+// disables it. See lib/smartsiteReportRunsSweep.ts.
+startReportRunsSweep(logger);
 
 const app: Express = express();
 

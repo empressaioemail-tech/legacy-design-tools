@@ -69,9 +69,16 @@ export function buildEngineGateHeaders(opts: {
   callerTier: "public-free" | "public-paid";
   /** Names this caller in gate-front logs. Each report passes its own. */
   credentialId?: string;
+  /**
+   * Smart Site credits: the ONE parcel whose property lookup is paid for this
+   * caller. The engine opens owner of record and the dollar rails on this, not
+   * on a plan tier. Omit when the lookup is not paid: the sections stay closed.
+   */
+  lookupPaidParcel?: string;
 }): Record<string, string> {
   const requestId = opts.requestId?.trim() || randomUUID();
   return {
+    ...(opts.lookupPaidParcel ? { "x-hauska-lookup-paid": opts.lookupPaidParcel } : {}),
     "x-hauska-product": "cortex",
     "x-hauska-tenant-id": "public-catalog",
     "x-hauska-package-id": opts.packageId,

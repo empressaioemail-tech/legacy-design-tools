@@ -21,21 +21,36 @@ vi.mock("../src/cortex-client.js", () => ({
 }));
 
 /**
- * Property Unlock (P-119, A-103) is a real DB lookup in production
- * (property-unlock.ts, mirroring api-server's hasPePropertyUnlock). Mocked
- * here the same way cortex-client is mocked above, so export_instrument's
- * gate tests never touch a real database — default false (no unlock)
- * unless a test explicitly grants one via mockResolvedValueOnce(true).
+ * Credits (Dec 6): every priced call is charged through api-server's ledger
+ * routes before it runs (credits.ts). The tool tests drive the tools, not the
+ * ledger, so the charge is stubbed here: by default the call is charged and
+ * the property's lookup is paid. The charging itself is proven in
+ * credits-charge.test.ts against the real credits.ts.
  */
-const mockHasPropertyUnlock = vi.fn<() => Promise<boolean>>(() => Promise.resolve(false));
-vi.mock("../src/property-unlock.js", () => ({
-  hasPropertyUnlock: (...args: unknown[]) =>
-    mockHasPropertyUnlock(...(args as [string, string])),
-}));
+const mockBeginCharge = vi.fn();
+const mockSettleCharge = vi.fn();
+const PAID_CHARGE = { ok: true, charge: { refs: ["ref-1"], lookupPaid: true, paidParcels: [] as string[] } };
+vi.mock("../src/credits.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/credits.js")>();
+  return {
+    ...actual,
+    beginToolCharge: (...args: unknown[]) => mockBeginCharge(...args),
+    settleToolCharge: (...args: unknown[]) => mockSettleCharge(...args),
+  };
+});
 
-afterEach(() => {
-  mockHasPropertyUnlock.mockReset();
-  mockHasPropertyUnlock.mockResolvedValue(false);
+beforeEach(() => {
+  mockBeginCharge.mockReset();
+  mockSettleCharge.mockReset();
+  mockBeginCharge.mockImplementation(async (input: { tool: string; args: Record<string, unknown> }) => ({
+    ok: true,
+    charge: {
+      refs: ["ref-1"],
+      lookupPaid: true,
+      paidParcels: typeof input.args.parcelNodeId === "string" ? [input.args.parcelNodeId] : [],
+    },
+  }));
+  mockSettleCharge.mockResolvedValue(undefined);
 });
 
 const defaultAuth: SmartsiteAuthContext = {
@@ -90,9 +105,6 @@ function namesMissingReadOnlyHint(tools: readonly ListedTool[]): string[] {
     .map((tool) => tool.name);
 }
 
-/** What a free account sees on a plan refusal that carries no sentence of its own. */
-const FREE_REFUSAL_TEXT =
-  "You are signed in as free@example.com on the Free plan. Reading this property needs Solo or above, or a 30-day unlock on this property ($15). Plans: https://smartsite.cloud/?plans=1";
 
 const READ_ONLY_BY_NAME: Record<string, boolean> = {
   find_parcel: true,
@@ -100,19 +112,14 @@ const READ_ONLY_BY_NAME: Record<string, boolean> = {
   find_nearest_parcels: true,
   get_smart_site: true,
   list_my_properties: true,
-  run_report: true,
   my_account: true,
-  check_request: true,
   ask_the_map: true,
   export_instrument: false,
-  request_records: false,
   create_screen: false,
   add_to_screen: false,
   list_screens: true,
   save_property: false,
   set_property_status: false,
-  list_purchased_records: true,
-  read_purchased_record: true,
 };
 
 /** The exact tool list a client sees, in registration order. Changing it is a deliberate edit here. */
@@ -122,7 +129,6 @@ const EXPECTED_LISTED_TOOL_NAMES = [
   "find_nearest_parcels",
   "get_smart_site",
   "list_my_properties",
-  "run_report",
   "my_account",
   "export_instrument",
   "create_screen",
@@ -133,7 +139,7 @@ const EXPECTED_LISTED_TOOL_NAMES = [
 ];
 
 describe("smartsite-mcp tools/list", () => {
-  it("lists exactly these thirteen tools, with my_account read-only and export_instrument never naming the retired kinds", async () => {
+  it("lists exactly these twelve tools, with my_account read-only and export_instrument never naming the retired kinds", async () => {
     await withTestClient(async (client) => {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).toEqual(EXPECTED_LISTED_TOOL_NAMES);
@@ -143,8 +149,8 @@ describe("smartsite-mcp tools/list", () => {
       const kindEnum = (
         exp?.inputSchema as { properties?: { kind?: { enum?: string[] } } }
       ).properties?.kind?.enum;
-      expect(kindEnum).toEqual(["xray", "flood", "terrain", "feasibility", "siteplan"]);
-      expect(JSON.stringify(tools)).not.toMatch(/dossier|kind_not_available/i);
+      expect(kindEnum).toEqual(["flood", "terrain", "feasibility", "siteplan"]);
+      expect(JSON.stringify(tools)).not.toMatch(/dossier|kind_not_available|xray|x-ray/i);
     });
   });
 
@@ -211,45 +217,12 @@ describe("smartsite-mcp tool honesty", () => {
     vi.restoreAllMocks();
   });
 
-  // Words C6: "dossier" is the one hidden alias of "xray", accepted forever and
-  // never listed. Same gate, same path: with no export service configured it
-  // reaches the same degraded answer as xray. "brief" is NOT an alias.
-  it.each(["xray", "dossier"] as const)(
-    "export_instrument kind %s behaves as the X-ray: gate cleared, same degraded not-configured answer",
-    async (kind) => {
-      const fetchSpy = vi
-        .spyOn(globalThis, "fetch")
-        .mockImplementation(async (input) => {
-          throw new Error(`unexpected fetch: ${String(input)}`);
-        });
-      await withTestClient(async (client) => {
-        const result = await client.callTool({
-          name: "export_instrument",
-          arguments: { parcelNodeId: "4813500100100100100", kind },
-        });
-        expect(result.isError).toBe(true);
-        const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
-        expect(parsed).toMatchObject({
-          status: "degraded",
-          tool: "export_instrument",
-          reason: "export_unavailable",
-        });
-        expect(parsed.message).toBe(
-          "PDF export is temporarily unavailable. Everything else still works. Try again in a minute.",
-        );
-        expect(JSON.stringify(parsed)).not.toMatch(/Hauska MCP/);
-        expect(fetchSpy).not.toHaveBeenCalled();
-        expect(mockCortexFetch).not.toHaveBeenCalled();
-      });
-    },
-  );
-
-  it("export_instrument: tools/list shows the five-kind enum and no retired name", async () => {
+  it("export_instrument: tools/list shows the four-kind enum and no removed name", async () => {
     await withTestClient(async (client) => {
       const listed = (await client.listTools()).tools.find((t) => t.name === "export_instrument")!;
       const kind = (listed.inputSchema.properties as Record<string, { enum?: string[] }>).kind!;
-      expect(kind.enum).toEqual(["xray", "flood", "terrain", "feasibility", "siteplan"]);
-      expect(JSON.stringify(listed)).not.toMatch(/dossier|brief/i);
+      expect(kind.enum).toEqual(["flood", "terrain", "feasibility", "siteplan"]);
+      expect(JSON.stringify(listed)).not.toMatch(/dossier|brief|xray|x-ray/i);
     });
   });
 
@@ -263,7 +236,7 @@ describe("smartsite-mcp tool honesty", () => {
         arguments: { parcelNodeId: "48021:34137", kind: "brief" },
       });
       expect(result.isError).toBe(true);
-      expect((result.content?.[0] as { text: string }).text).toMatch(/xray/);
+      expect((result.content?.[0] as { text: string }).text).toMatch(/flood/);
       expect(fetchSpy).not.toHaveBeenCalled();
       expect(mockCortexFetch).not.toHaveBeenCalled();
     });
@@ -277,8 +250,8 @@ describe("smartsite-mcp tool honesty", () => {
       });
       expect(result.isError).toBe(true);
       const text = (result.content?.[0] as { text: string }).text;
-      expect(text).toMatch(/xray/);
-      expect(text).not.toMatch(/dossier/i);
+      expect(text).toMatch(/flood/);
+      expect(text).not.toMatch(/dossier|xray/i);
     });
   });
 
@@ -304,40 +277,6 @@ describe("smartsite-mcp tool honesty", () => {
       });
       expect(parsed.status).not.toBe("upgrade_required");
       expect(mockCortexFetch).not.toHaveBeenCalled();
-    });
-  });
-
-  it("run_report flattens brief with synchronous honesty fields", async () => {
-    const cortexBody = {
-      runId: "r1-test",
-      reportFamily: "R1",
-      mode: "baked-facet-intel-v1",
-      parcelNodeId: "4813500100100100100",
-      brief: { sections: [], disclosure: [] },
-      source: "baked-snapshot",
-    };
-    mockCortexFetch.mockResolvedValue(
-      new Response(JSON.stringify(cortexBody), { status: 200 }),
-    );
-
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "run_report",
-        arguments: { parcelNodeId: "4813500100100100100" },
-      });
-      expect(result.isError).toBe(false);
-      const text = result.content?.[0];
-      const parsed = JSON.parse((text as { text: string }).text);
-      expect(parsed).toMatchObject({
-        reportKind: "R1-baked-snapshot",
-        reportReadMode: "baked-snapshot-read",
-        async: false,
-        parcelNodeId: "4813500100100100100",
-        runId: "r1-test",
-        mode: "baked-facet-intel-v1",
-        brief: { sections: [], disclosure: [] },
-      });
-      expect(parsed.brief).not.toHaveProperty("brief");
     });
   });
 
@@ -430,12 +369,6 @@ describe("smartsite-mcp tool honesty", () => {
     });
   });
 
-  it("run_report description does not promise async jobs", () => {
-    const runReport = SMARTSITE_MCP_TOOLS.find((t) => t.name === "run_report");
-    const desc = runReport?.description.toLowerCase() ?? "";
-    expect(desc).not.toMatch(/start an async|job id when|returns started/);
-    expect(desc).toContain("right away");
-  });
 });
 
 const ASK_THE_MAP_LEAK_TOKENS = [
@@ -490,7 +423,7 @@ describe("ask_the_map leak closed (P-91 item 10) and blocked (P-91 item 34)", ()
     await withTestClient(async (client) => {
       const { tools } = await client.listTools();
       const names = tools.map((t) => t.name);
-      for (const parked of ["ask_the_map", "request_records", "check_request", "list_purchased_records", "read_purchased_record"]) {
+      for (const parked of ["run_report", "ask_the_map", "request_records", "check_request", "list_purchased_records", "read_purchased_record"]) {
         expect(names).not.toContain(parked);
         let failed = false;
         try {
@@ -543,440 +476,6 @@ describe("ask_the_map leak closed (P-91 item 10) and blocked (P-91 item 34)", ()
     });
   });
 
-});
-
-describe("smartsite-mcp tier gates (P-87 item 11)", () => {
-  beforeEach(() => {
-    mockAuth = { ...defaultAuth };
-    mockCortexFetch.mockReset();
-  });
-
-  it("free session cannot run run_report (deep gate)", async () => {
-    mockAuth = {
-      userId: "user-free",
-      email: "free@example.com",
-      accessTier: "free",
-      subscriptionTier: null,
-      devRole: false,
-    };
-
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "run_report",
-        arguments: { parcelNodeId: "4813500100100100100" },
-      });
-      expect(result.isError).toBe(true);
-      const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
-      expect(parsed).toMatchObject({
-        status: "upgrade_required",
-        reason: "property_export",
-        tier: "free",
-      });
-      expect(mockCortexFetch).not.toHaveBeenCalled();
-    });
-  });
-
-  it("run_report (X-ray summary): free with a property unlock on this parcel reads; free without one is refused", async () => {
-    mockAuth = {
-      userId: "user-free",
-      email: "free@example.com",
-      accessTier: "free",
-      subscriptionTier: null,
-      devRole: false,
-    };
-    mockCortexFetch.mockResolvedValue(
-      new Response(JSON.stringify({ runId: "r1", brief: {} }), { status: 200 }),
-    );
-    mockHasPropertyUnlock.mockResolvedValue(true);
-    await withTestClient(async (client) => {
-      const ok = await client.callTool({ name: "run_report", arguments: { parcelNodeId: "48021:34137" } });
-      expect(ok.isError).toBe(false);
-      expect(mockHasPropertyUnlock).toHaveBeenCalledWith("user-free", "48021:34137");
-      expect(mockCortexFetch).toHaveBeenCalled();
-    });
-    mockCortexFetch.mockClear();
-    mockHasPropertyUnlock.mockResolvedValue(false);
-    await withTestClient(async (client) => {
-      const refused = await client.callTool({ name: "run_report", arguments: { parcelNodeId: "48021:34137" } });
-      expect(refused.isError).toBe(true);
-      const parsed = JSON.parse((refused.content?.[0] as { text: string }).text);
-      expect(parsed).toMatchObject({ status: "upgrade_required", reason: "property_export", tier: "free" });
-      expect(parsed.reasonDisplayText).toMatch(/The X-ray summary needs Solo or above, or a 30-day unlock on this property/);
-      expect(mockCortexFetch).not.toHaveBeenCalled();
-    });
-  });
-
-  it("studio session can run run_report", async () => {
-    mockCortexFetch.mockResolvedValue(
-      new Response(JSON.stringify({ runId: "r1", brief: {} }), { status: 200 }),
-    );
-
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "run_report",
-        arguments: { parcelNodeId: "4813500100100100100" },
-      });
-      expect(result.isError).toBe(false);
-      expect(mockCortexFetch).toHaveBeenCalled();
-    });
-  });
-
-  // P-119 / OPS-16 A-103 full coverage matrix. The operator's final package
-  // table: X-ray (dossier) is Solo+ or a property unlock (row 1 and the
-  // Property Unlock row); site plan/terrain/feasibility are Studio/Team OR
-  // a property unlock (Studio+Team rows and the Property Unlock row, which
-  // lists all three). This corrects the connector's old, backwards dossier
-  // gate (Studio/Team-only here while the web app has only ever required
-  // Solo+ — A-068/A-074/A-099) and adds the Property Unlock door that
-  // neither this connector nor (as of this fix) the web app's site-plan/
-  // terrain/feasibility BFF routes had wired yet.
-  function authFor(
-    tier: "free" | "solo" | "studio" | "team",
-  ): SmartsiteAuthContext {
-    if (tier === "free") {
-      return {
-        userId: `user-${tier}`,
-        email: `${tier}@example.com`,
-        accessTier: "free",
-        subscriptionTier: null,
-        devRole: false,
-      };
-    }
-    return {
-      userId: `user-${tier}`,
-      email: `${tier}@example.com`,
-      accessTier: "paid",
-      subscriptionTier: tier,
-      devRole: false,
-    };
-  }
-
-  /** True once the gate has cleared: never the declared upgrade_required envelope. */
-  function expectGateCleared(result: { isError?: boolean; content?: unknown }): void {
-    const parsed = JSON.parse((result.content as { text: string }[])[0].text);
-    expect(parsed.status).not.toBe("upgrade_required");
-  }
-
-  function expectUpgradeRequired(
-    result: { isError?: boolean; content?: unknown },
-    reason: "studio_report" | "property_export",
-  ): void {
-    expect(result.isError).toBe(true);
-    const parsed = JSON.parse((result.content as { text: string }[])[0].text);
-    expect(parsed).toMatchObject({ status: "upgrade_required", reason });
-  }
-
-  describe("site plan / terrain / feasibility: Studio/Team OR a property unlock", () => {
-    it.each(["siteplan", "terrain", "feasibility"] as const)(
-      "%s: free refuses studio_report, never consults property-unlock or upstream",
-      async (kind) => {
-        mockAuth = authFor("free");
-        await withTestClient(async (client) => {
-          const result = await client.callTool({
-            name: "export_instrument",
-            arguments: { parcelNodeId: "48021:34137", kind },
-          });
-          expectUpgradeRequired(result, "studio_report");
-          expect(mockHasPropertyUnlock).toHaveBeenCalledWith("user-free", "48021:34137");
-          expect(mockCortexFetch).not.toHaveBeenCalled();
-        });
-      },
-    );
-
-    it.each(["siteplan", "terrain", "feasibility"] as const)(
-      "%s: Solo ALONE (no unlock) still refuses studio_report — Solo is not Studio",
-      async (kind) => {
-        mockAuth = authFor("solo");
-        mockHasPropertyUnlock.mockResolvedValue(false);
-        await withTestClient(async (client) => {
-          const result = await client.callTool({
-            name: "export_instrument",
-            arguments: { parcelNodeId: "48021:34137", kind },
-          });
-          expectUpgradeRequired(result, "studio_report");
-          expect(mockHasPropertyUnlock).toHaveBeenCalledWith("user-solo", "48021:34137");
-        });
-      },
-    );
-
-    it.each(["siteplan", "terrain", "feasibility"] as const)(
-      "%s: Studio clears the gate without ever querying property-unlock (cheap path first)",
-      async (kind) => {
-        mockAuth = authFor("studio");
-        await withTestClient(async (client) => {
-          const result = await client.callTool({
-            name: "export_instrument",
-            arguments: { parcelNodeId: "48021:34137", kind },
-          });
-          expectGateCleared(result);
-          expect(mockHasPropertyUnlock).not.toHaveBeenCalled();
-        });
-      },
-    );
-
-    it.each(["siteplan", "terrain", "feasibility"] as const)(
-      "%s: Team clears the gate without ever querying property-unlock",
-      async (kind) => {
-        mockAuth = authFor("team");
-        await withTestClient(async (client) => {
-          const result = await client.callTool({
-            name: "export_instrument",
-            arguments: { parcelNodeId: "48021:34137", kind },
-          });
-          expectGateCleared(result);
-          expect(mockHasPropertyUnlock).not.toHaveBeenCalled();
-        });
-      },
-    );
-
-    it.each(["siteplan", "terrain", "feasibility"] as const)(
-      "%s: Solo WITH a property unlock on this exact parcel clears the gate — the Property Unlock row (P-119)",
-      async (kind) => {
-        mockAuth = authFor("solo");
-        mockHasPropertyUnlock.mockResolvedValue(true);
-        await withTestClient(async (client) => {
-          const result = await client.callTool({
-            name: "export_instrument",
-            arguments: { parcelNodeId: "48021:34137", kind },
-          });
-          expectGateCleared(result);
-          expect(mockHasPropertyUnlock).toHaveBeenCalledWith("user-solo", "48021:34137");
-        });
-      },
-    );
-
-    it.each(["siteplan", "terrain", "feasibility"] as const)(
-      "%s: free WITH a property unlock on this exact parcel clears the gate too — unlock alone is sufficient, no subscription required",
-      async (kind) => {
-        mockAuth = authFor("free");
-        mockHasPropertyUnlock.mockResolvedValue(true);
-        await withTestClient(async (client) => {
-          const result = await client.callTool({
-            name: "export_instrument",
-            arguments: { parcelNodeId: "48021:34137", kind },
-          });
-          expectGateCleared(result);
-        });
-      },
-    );
-  });
-
-  describe("dossier (X-ray): Solo+ OR a property unlock — corrected to match the web app (P-119, A-103)", () => {
-    it("free refuses property_export, never studio_report — the corrected reason for this weaker gate", async () => {
-      mockAuth = authFor("free");
-      await withTestClient(async (client) => {
-        const result = await client.callTool({
-          name: "export_instrument",
-          arguments: { parcelNodeId: "48021:34137", kind: "dossier" },
-        });
-        expectUpgradeRequired(result, "property_export");
-        expect(mockHasPropertyUnlock).toHaveBeenCalledWith("user-free", "48021:34137");
-      });
-    });
-
-    it("Solo clears the gate on its own — the divergence this fix closes (was Studio-only)", async () => {
-      mockAuth = authFor("solo");
-      await withTestClient(async (client) => {
-        const result = await client.callTool({
-          name: "export_instrument",
-          arguments: { parcelNodeId: "48021:34137", kind: "dossier" },
-        });
-        expectGateCleared(result);
-        // Solo is already "paid" (canRunDeepReport): no need to consult
-        // property-unlock at all for this caller.
-        expect(mockHasPropertyUnlock).not.toHaveBeenCalled();
-      });
-    });
-
-    it("Studio clears the gate (a strict superset of Solo)", async () => {
-      mockAuth = authFor("studio");
-      await withTestClient(async (client) => {
-        const result = await client.callTool({
-          name: "export_instrument",
-          arguments: { parcelNodeId: "48021:34137", kind: "dossier" },
-        });
-        expectGateCleared(result);
-      });
-    });
-
-    it("free WITH a property unlock clears the gate — the R1 line, matching resolveDossierExportAuth on the web", async () => {
-      mockAuth = authFor("free");
-      mockHasPropertyUnlock.mockResolvedValue(true);
-      await withTestClient(async (client) => {
-        const result = await client.callTool({
-          name: "export_instrument",
-          arguments: { parcelNodeId: "48021:34137", kind: "dossier" },
-        });
-        expectGateCleared(result);
-      });
-    });
-  });
-
-  /**
-   * P-220. get_smart_site and run_report both compose their response from
-   * `/research/brief`, the same upstream body brokerageNodeFacets.ts's
-   * `/node/:id/facets` route already strips ownerFact from correctly. This
-   * server's own tool descriptions state twice that owner data is a separate
-   * Studio/Team-gated read never carried at any depth; it was not stripped —
-   * ownerFact rode through verbatim regardless of caller tier. Fixture is
-   * the real shape measured live on Bastrop 48021:34137, 2026-09-15/16.
-   */
-  describe("get_smart_site / run_report ownerFact co-gate — Studio/Team OR a property unlock (P-220)", () => {
-    const OWNER_FACT = {
-      state: "present",
-      source: "owner-fact",
-      taxYear: 2025,
-      ownerName: "SMITH, RICHARD P & SUSAN J",
-      ownerMailingAddress: "908 PINE ST, BASTROP, TX 78602",
-      exemptionFlags: {
-        homestead: true,
-        seniorOrDisability: true,
-        agricultural: false,
-        veteran: false,
-      },
-    };
-
-    function mockOwnerBearingBrief(): void {
-      mockCortexFetch.mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            runId: "r1-owner-test",
-            parcelNodeId: "48021:34137",
-            brief: { sections: [], disclosure: [] },
-            structuralFact: { state: "present", taxYear: 2025, yearBuilt: 1910 },
-            ownerFact: OWNER_FACT,
-          }),
-          { status: 200 },
-        ),
-      );
-    }
-
-    it.each(["free", "solo"] as const)(
-      "%s tier, no property unlock: get_smart_site node depth never carries ownerFact",
-      async (tier) => {
-        mockAuth = authFor(tier);
-        mockOwnerBearingBrief();
-        await withTestClient(async (client) => {
-          const result = await client.callTool({
-            name: "get_smart_site",
-            arguments: { parcelNodeId: "48021:34137", depth: "node" },
-          });
-          // P-243: content[0] is now shaped prose, not raw JSON; the full
-          // record (including ownerFact) lives in structuredContent.
-          const text = (result.content?.[0] as { text: string }).text;
-          expect(text).not.toContain("SMITH, RICHARD");
-          expect(text).not.toContain("908 PINE ST");
-          expect(text).not.toContain("seniorOrDisability");
-          const parsed = (result as { structuredContent?: Record<string, unknown> }).structuredContent as {
-            ownerFact?: { state?: string; code?: string };
-          };
-          if (parsed.ownerFact) {
-            expect(parsed.ownerFact).toMatchObject({ state: "refused", code: "studio-gated" });
-          }
-          // Sibling fact with an unrelated taxYear of its own must survive.
-          expect(parsed).toMatchObject({ structuralFact: { taxYear: 2025, yearBuilt: 1910 } });
-        });
-      },
-    );
-
-    it.each(["studio", "team"] as const)(
-      "%s tier: get_smart_site node depth keeps ownerFact (entitled caller, unlock never queried)",
-      async (tier) => {
-        mockAuth = authFor(tier);
-        mockOwnerBearingBrief();
-        await withTestClient(async (client) => {
-          const result = await client.callTool({
-            name: "get_smart_site",
-            arguments: { parcelNodeId: "48021:34137", depth: "node" },
-          });
-          // P-243: shaping never renders owner data in content[0] at any
-          // tier (a deliberate choice, not a gate -- the co-gate above is
-          // the actual security boundary and is untouched); it still lives
-          // in structuredContent for an entitled caller.
-          const text = (result.content?.[0] as { text: string }).text;
-          expect(text).not.toContain("SMITH, RICHARD");
-          const parsed = (result as { structuredContent?: Record<string, unknown> }).structuredContent as {
-            ownerFact?: unknown;
-          };
-          expect(parsed.ownerFact).toEqual(OWNER_FACT);
-          expect(mockHasPropertyUnlock).not.toHaveBeenCalled();
-        });
-      },
-    );
-
-    it("solo WITH a property unlock on this exact parcel: get_smart_site keeps ownerFact — parity with the server-side co-gate", async () => {
-      mockAuth = authFor("solo");
-      mockHasPropertyUnlock.mockResolvedValue(true);
-      mockOwnerBearingBrief();
-      await withTestClient(async (client) => {
-        const result = await client.callTool({
-          name: "get_smart_site",
-          arguments: { parcelNodeId: "48021:34137", depth: "node" },
-        });
-        const parsed = (result as { structuredContent?: Record<string, unknown> }).structuredContent as {
-          ownerFact?: unknown;
-        };
-        expect(parsed.ownerFact).toEqual(OWNER_FACT);
-        expect(mockHasPropertyUnlock).toHaveBeenCalledWith("user-solo", "48021:34137");
-      });
-    });
-
-    it("solo tier, no unlock: run_report never carries ownerFact", async () => {
-      mockAuth = authFor("solo");
-      mockOwnerBearingBrief();
-      await withTestClient(async (client) => {
-        const result = await client.callTool({
-          name: "run_report",
-          arguments: { parcelNodeId: "48021:34137" },
-        });
-        const text = (result.content?.[0] as { text: string }).text;
-        expect(text).not.toContain("SMITH, RICHARD");
-        const parsed = JSON.parse(text);
-        expect(parsed.ownerFact).toMatchObject({ state: "refused", code: "studio-gated" });
-      });
-    });
-
-    it("studio tier: run_report keeps ownerFact", async () => {
-      mockAuth = authFor("studio");
-      mockOwnerBearingBrief();
-      await withTestClient(async (client) => {
-        const result = await client.callTool({
-          name: "run_report",
-          arguments: { parcelNodeId: "48021:34137" },
-        });
-        const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
-        expect(parsed.ownerFact).toEqual(OWNER_FACT);
-      });
-    });
-
-    it("solo, no unlock: a node-depth BATCH read never carries ownerFact on any row (account-wide narrowness, documented)", async () => {
-      mockAuth = authFor("solo");
-      mockCortexFetch.mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            parcels: [
-              { parcelNodeId: "48021:34137", brief: { sections: [] }, ownerFact: OWNER_FACT },
-              { parcelNodeId: "48453:289990", brief: { sections: [] }, ownerFact: OWNER_FACT },
-            ],
-            notFound: [],
-          }),
-          { status: 200 },
-        ),
-      );
-      await withTestClient(async (client) => {
-        const result = await client.callTool({
-          name: "get_smart_site",
-          arguments: { parcelNodeId: ["48021:34137", "48453:289990"], depth: "node" },
-        });
-        const text = (result.content?.[0] as { text: string }).text;
-        expect(text).not.toContain("SMITH, RICHARD");
-        const parsed = JSON.parse(text) as { parcels: Array<{ ownerFact?: { state?: string } }> };
-        for (const row of parsed.parcels) {
-          expect(row.ownerFact).toMatchObject({ state: "refused", code: "studio-gated" });
-        }
-      });
-    });
-  });
 });
 
 const GOLD_DRAW = {
@@ -1452,54 +951,7 @@ describe("get_smart_site non-OK wire contract (P-91 build plan 4.1)", () => {
     expectMissShape(res.text, ID, "baked_snapshot_not_found", "unmeasured");
   });
 
-  it("402 upgrade_required on one id is a refused row with isError false", async () => {
-    mockAuth = { ...defaultAuth, email: "free@example.com", accessTier: "free", subscriptionTier: null };
-    const res = await callSingle(402, {
-      error: "upgrade_required",
-      message: "Unlock this property or go Pro to run this report",
-      tier: "free",
-      property: { parcelNodeId: ID, unlocked: false },
-    });
-    expect(res.isError).toBe(false);
-    expect(JSON.parse(res.text)).toEqual({
-      parcels: [],
-      notFound: [],
-      refused: [{ parcelNodeId: ID, reason: "upgrade_required", reasonDisplayText: FREE_REFUSAL_TEXT, plansUrl: "https://smartsite.cloud/?plans=1" }],
-      reasonDisplayText: FREE_REFUSAL_TEXT,
-      plansUrl: "https://smartsite.cloud/?plans=1",
-    });
-    expect(res.text).not.toContain("go Pro");
-  });
 
-  it("402 upgrade_required on an array refuses every id", async () => {
-    mockAuth = { ...defaultAuth, email: "free@example.com", accessTier: "free", subscriptionTier: null };
-    const ids = ["48021:34137", "48021:34169", "48021:34121"];
-    mockCortexFetch.mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          error: "upgrade_required",
-          message: "Paid deep access required for this route",
-          tier: "free",
-        }),
-        { status: 402 },
-      ),
-    );
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "get_smart_site",
-        arguments: { parcelNodeId: ids, depth: "stub" },
-      });
-      expect(result.isError).toBe(false);
-      const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
-      expect(parsed).toEqual({
-        parcels: [],
-        notFound: [],
-        refused: ids.map((id) => ({ parcelNodeId: id, reason: "upgrade_required", reasonDisplayText: FREE_REFUSAL_TEXT, plansUrl: "https://smartsite.cloud/?plans=1" })),
-        reasonDisplayText: FREE_REFUSAL_TEXT,
-        plansUrl: "https://smartsite.cloud/?plans=1",
-      });
-    });
-  });
 
   it("404 on an array is not rewritten into per-id absences", async () => {
     const ids = ["48021:34137", "48021:900099"];
@@ -1566,92 +1018,6 @@ describe("get_smart_site non-OK wire contract (P-91 build plan 4.1)", () => {
     expect(() =>
       expectMissShape(stripped, ID, "parcel_not_found", false),
     ).toThrow();
-  });
-});
-
-describe("run_report honesty stamp only on res.ok (deep dive 4.1 row 4)", () => {
-  beforeEach(() => {
-    mockAuth = { ...defaultAuth };
-    mockCortexFetch.mockReset();
-  });
-
-  it("cortex 402 returns status error with the upstream body and no read stamp", async () => {
-    mockCortexFetch.mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          error: "upgrade_required",
-          message: "Unlock this property or go Pro to run this report",
-          tier: "free",
-          property: { parcelNodeId: "48021:34137", unlocked: false },
-        }),
-        { status: 402 },
-      ),
-    );
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "run_report",
-        arguments: { parcelNodeId: "48021:34137" },
-      });
-      expect(result.isError).toBe(true);
-      const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
-      expect(parsed.status).toBe("error");
-      expect(parsed.reason).toBe("upgrade_required");
-      expect(parsed.upstreamStatus).toBe(402);
-      expect(parsed.error).toBe("upgrade_required");
-      expect(parsed.tier).toBe("free");
-      expect(parsed).not.toHaveProperty("reportKind");
-      expect(parsed).not.toHaveProperty("reportReadMode");
-      expect(parsed).not.toHaveProperty("async");
-    });
-  });
-
-  it("cortex 404 returns status error and no read stamp", async () => {
-    mockCortexFetch.mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          error: "baked_snapshot_not_found",
-          message: "No baked facet snapshot exists for this parcel node.",
-          parcelNodeId: "48021:900099",
-        }),
-        { status: 404 },
-      ),
-    );
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "run_report",
-        arguments: { parcelNodeId: "48021:900099" },
-      });
-      expect(result.isError).toBe(true);
-      const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
-      expect(parsed).toEqual({
-        status: "error",
-        reason: "baked_snapshot_not_found",
-        upstreamStatus: 404,
-        error: "baked_snapshot_not_found",
-        message: "No baked facet snapshot exists for this parcel node.",
-        parcelNodeId: "48021:900099",
-      });
-    });
-  });
-
-  it("non-JSON non-OK body lands under brief with status error", async () => {
-    mockCortexFetch.mockResolvedValue(
-      new Response("upstream unavailable", { status: 502 }),
-    );
-    await withTestClient(async (client) => {
-      const result = await client.callTool({
-        name: "run_report",
-        arguments: { parcelNodeId: "48021:34137" },
-      });
-      expect(result.isError).toBe(true);
-      const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
-      expect(parsed).toEqual({
-        status: "error",
-        reason: "upstream_non_json",
-        upstreamStatus: 502,
-        brief: "upstream unavailable",
-      });
-    });
   });
 });
 
@@ -2399,21 +1765,6 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
     expect(mockCortexFetch).not.toHaveBeenCalled();
   });
 
-  it("upgradeRequiredResult carries status upgrade_required and a gate reason", async () => {
-    mockAuth = { ...defaultAuth, accessTier: "free", subscriptionTier: null };
-    const report = JSON.parse((await callRaw("run_report", { parcelNodeId: "48021:34137" })).text);
-    expectDeclared(report);
-    expect(report).toMatchObject({ status: "upgrade_required", reason: "property_export" });
-    // P-110: export_instrument is live again and reaches the Studio gate
-    // exactly like run_report above (readiness no longer short-circuits it).
-    const studio = JSON.parse(
-      (await callRaw("export_instrument", { parcelNodeId: "48021:34137", kind: "siteplan" })).text,
-    );
-    expectDeclared(studio);
-    expect(studio).toMatchObject({ status: "upgrade_required", reason: "studio_report" });
-    expect(mockCortexFetch).not.toHaveBeenCalled();
-  });
-
   /** Every cortex-backed tool with legal arguments. */
   const CORTEX_CALLS: Array<[string, Record<string, unknown>]> = [
     ["find_parcel", { query: "908 Pine" }],
@@ -2426,7 +1777,6 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
     ["get_smart_site", { parcelNodeId: "48021:34137" }],
     ["get_smart_site", { parcelNodeId: ["48021:34137", "48021:34169"], depth: "stub" }],
     ["list_my_properties", {}],
-    ["run_report", { parcelNodeId: "48021:34137" }],
     ["create_screen", { queries: ["111 Rainmaker Cv"], source: "pasted" }],
     ["add_to_screen", { screenId: "scr-1", parcelNodeId: "48021:34137", source: "walk" }],
     ["list_screens", {}],
@@ -2538,27 +1888,6 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
       rows: [],
       cardContract: "screen-board",
     });
-  });
-
-  // P-110. Was: "a Hauska non-OK pass-through is declared", exercised
-  // against a MOCK of POST /tools/export_instrument, a route that exists in
-  // no server; the fixture was the only thing keeping that contract looking
-  // real. The tool is live again against the real two-hop contract, but
-  // "brief" still has no upstream counterpart, so its declared body is
-  // kind_not_available and no upstream is reached at all.
-  it("export_instrument: the hidden alias dossier reaches the declared degraded body, never a bare error", async () => {
-    process.env.HAUSKA_MCP_BASE_URL = "https://hauska-mcp.test";
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockImplementation(async () => {
-        throw new Error("unexpected fetch");
-      });
-    const res = await callRaw("export_instrument", { parcelNodeId: "48021:34137", kind: "dossier" });
-    expect(res.isError).toBe(true);
-    const parsed = JSON.parse(res.text);
-    expectDeclared(parsed);
-    expect(parsed).toMatchObject({ tool: "export_instrument" });
-    expect(fetchSpy).toHaveBeenCalled();
   });
 
   // P-110: a real kind, reachable Hauska, both hops succeed — proving the
@@ -2751,8 +2080,6 @@ describe("Flood and Drainage export and my_account through the public MCP surfac
   beforeEach(() => {
     mockAuth = { ...defaultAuth };
     mockCortexFetch.mockReset();
-    mockHasPropertyUnlock.mockReset();
-    mockHasPropertyUnlock.mockResolvedValue(false);
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -2773,51 +2100,7 @@ describe("Flood and Drainage export and my_account through the public MCP surfac
     return out;
   }
 
-  it("free, no unlock: Flood and Drainage is refused with the account, the plan, what is needed, and the link", async () => {
-    mockAuth = authOf("free");
-    const r = await call("export_instrument", { parcelNodeId: "48021:34137", kind: "flood" });
-    expect(r.isError).toBe(true);
-    expect(r.body).toMatchObject({ status: "upgrade_required", reason: "property_export", plansUrl: "https://smartsite.cloud/?plans=1" });
-    expect(r.body.reasonDisplayText).toBe(
-      "You are signed in as free@example.com on the Free plan. The Flood and Drainage study needs Solo or above, or a 30-day unlock on this property ($15). Plans: https://smartsite.cloud/?plans=1",
-    );
-    expect(mockHasPropertyUnlock).toHaveBeenCalledWith("user-free", "48021:34137");
-  });
 
-  it("free refusal for Terrain names Studio; Solo refusal for Terrain names the Solo plan", async () => {
-    mockAuth = authOf("solo");
-    const r = await call("export_instrument", { parcelNodeId: "48021:34137", kind: "terrain" });
-    expect(r.body.reasonDisplayText).toBe(
-      "You are signed in as solo@example.com on the Solo plan. The Terrain export needs Studio or Team, or a 30-day unlock on this property ($15). Plans: https://smartsite.cloud/?plans=1",
-    );
-  });
-
-  it("the retired name dossier is refused exactly like xray, naming the X-ray", async () => {
-    mockAuth = authOf("free");
-    const a = await call("export_instrument", { parcelNodeId: "48021:34137", kind: "dossier" });
-    const b = await call("export_instrument", { parcelNodeId: "48021:34137", kind: "xray" });
-    expect(a.body).toEqual(b.body);
-    expect(a.body.reasonDisplayText).toContain("The X-ray needs Solo or above");
-  });
-
-  it("Solo clears the gate for flood and reaches the study (engine not configured here: declared degraded, never upgrade_required)", async () => {
-    mockAuth = authOf("solo");
-    const prev = { u: process.env.HAUSKA_ENGINE_API_URL, k: process.env.HAUSKA_ENGINE_API_KEY, a: process.env.ENGINE_API_URL, g: process.env.ENGINE_API_GATE_TOKEN };
-    delete process.env.HAUSKA_ENGINE_API_URL;
-    delete process.env.HAUSKA_ENGINE_API_KEY;
-    delete process.env.ENGINE_API_URL;
-    delete process.env.ENGINE_API_GATE_TOKEN;
-    try {
-      const r = await call("export_instrument", { parcelNodeId: "48021:34137", kind: "flood" });
-      expect(r.body).toMatchObject({ status: "degraded", kind: "flood", reason: "engine_api_not_configured" });
-      expect(mockHasPropertyUnlock).not.toHaveBeenCalled();
-    } finally {
-      if (prev.u !== undefined) process.env.HAUSKA_ENGINE_API_URL = prev.u;
-      if (prev.k !== undefined) process.env.HAUSKA_ENGINE_API_KEY = prev.k;
-      if (prev.a !== undefined) process.env.ENGINE_API_URL = prev.a;
-      if (prev.g !== undefined) process.env.ENGINE_API_GATE_TOKEN = prev.g;
-    }
-  });
 
   function withEngineEnv<T>(fn: () => Promise<T>): Promise<T> {
     const prev = { u: process.env.HAUSKA_ENGINE_API_URL, k: process.env.HAUSKA_ENGINE_API_KEY, l: process.env.SMARTSITE_FILE_LINK_SECRET };
@@ -2832,30 +2115,6 @@ describe("Flood and Drainage export and my_account through the public MCP surfac
     });
   }
 
-  it("free WITH a property unlock clears the flood gate and gets the study file (success shape, not only 'not refused')", async () => {
-    mockAuth = authOf("free");
-    mockHasPropertyUnlock.mockResolvedValue(true);
-    const paths: string[] = [];
-    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-      const url = new URL(String(input));
-      paths.push(url.pathname);
-      if (url.pathname.endsWith("/download")) {
-        return new Response(new Uint8Array([0x25, 0x50, 0x44, 0x46]), { status: 200, headers: { "content-type": "application/pdf" } });
-      }
-      return new Response(JSON.stringify({ state: "ready", completedAt: new Date().toISOString() }), { status: 200 });
-    });
-    const r = await withEngineEnv(() => call("export_instrument", { parcelNodeId: "48021:34137", kind: "flood" }));
-    expect(r.isError).toBe(false);
-    expect(r.body).toMatchObject({
-      status: "ok",
-      tool: "export_instrument",
-      kind: "flood",
-      parcelNodeId: "48021:34137",
-      download: { format: "pdf-flood-drainage", contentType: "application/pdf", base64: "JVBERg==", byteCount: 4 },
-    });
-    expect(mockHasPropertyUnlock).toHaveBeenCalledWith("user-free", "48021:34137");
-    expect(paths.some((p) => p.endsWith("/refresh"))).toBe(false);
-  });
 
   it("a fresh Flood and Drainage study is started with the property's address and county, read as the caller", async () => {
     mockAuth = authOf("solo");
@@ -2893,17 +2152,19 @@ describe("Flood and Drainage export and my_account through the public MCP surfac
     });
   });
 
-  it("my_account answers for the signed-in caller from the auth context, reading the three routes as that user", async () => {
+  it("my_account answers for the signed-in caller from the auth context, reading the credit routes as that user", async () => {
     mockAuth = authOf("solo");
     mockCortexFetch.mockImplementation(async (_c: unknown, path: string) => {
-      if (path.endsWith("/subscription"))
-        return new Response(JSON.stringify({ hasSubscription: true, currentPeriodEnd: "2026-12-23T15:00:00Z", cancelAtPeriodEnd: false }), { status: 200 });
-      if (path.endsWith("/entitlement/unlocks")) return new Response(JSON.stringify({ unlocks: [] }), { status: 200 });
+      if (path.endsWith("/credits"))
+        return new Response(
+          JSON.stringify({ balanceCredits: 640, monthUseCredits: 360, owedCredits: 0, nextBillDate: "2026-12-31", hasCard: true, hasPaidFirstTenDollars: true, paused: false }),
+          { status: 200 },
+        );
       return new Response(JSON.stringify({ connections: [] }), { status: 200 });
     });
     const r = await call("my_account", {});
     expect(r.isError).toBe(false);
-    expect(r.body).toMatchObject({ status: "ok", tool: "my_account", plan: "Solo", renews: "Dec 23, 2026" });
+    expect(r.body).toMatchObject({ status: "ok", tool: "my_account", balanceCredits: 640, monthUseCredits: 360 });
     expect((r.body.account as { email: string }).email).toBe("solo@example.com");
     for (const c of mockCortexFetch.mock.calls) {
       expect((c[2] as { userId: string }).userId).toBe("user-solo");

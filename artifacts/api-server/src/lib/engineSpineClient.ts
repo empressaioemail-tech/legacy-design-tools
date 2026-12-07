@@ -245,3 +245,51 @@ export function validateEngineSpineEnvAtBoot(): void {
     "engine spine: cortex-api BFF — all reasoning via engine-api",
   );
 }
+
+export interface SpineGetOptions {
+  path: string;
+  /** Gate-front headers for the package the route belongs to (the BFF's own set for that report). */
+  headers: Record<string, string>;
+  timeoutMs?: number;
+}
+
+/**
+ * One GET against engine-api with the service bearer. Returns the HTTP status
+ * and parsed JSON body without judging either: callers that poll job state need
+ * a 404 or a declared wait as data, not as an exception. Only a transport
+ * failure or a missing ENGINE_API_URL throws.
+ */
+export async function getEngineSpine(
+  options: SpineGetOptions,
+): Promise<{ status: number; body: unknown }> {
+  const base = engineApiBaseUrl();
+  if (!base) {
+    throw new EngineSpineError("engine_api_not_configured", "ENGINE_API_URL is not set");
+  }
+  const url = `${base}${options.path.startsWith("/") ? options.path : `/${options.path}`}`;
+  const token = engineApiGateToken();
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        ...options.headers,
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
+    });
+    const text = await res.text();
+    let body: unknown = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = null;
+    }
+    return { status: res.status, body };
+  } catch (err) {
+    throw new EngineSpineError(
+      "engine_api_unreachable",
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+}

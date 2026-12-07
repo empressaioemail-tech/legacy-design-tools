@@ -36,6 +36,11 @@ import { browserProxyEndUserMiddleware } from "../middlewares/browserProxyEndUse
  * add a new table that a route writes to, add it here too.
  */
 export const TRUNCATE_TABLES: readonly string[] = [
+  // Smart Site credits (Dec 6): the ledger and accounts the credit gates read.
+  "smartsite_credit_ledger",
+  "smartsite_credit_accounts",
+  // Smart Site report push (0119): the runs the sweep tracks.
+  "smartsite_report_runs",
   "engagements",
   // Phase 2 shell experience — server-persisted workspace spaces. A standalone
   // table with NO FK to engagements, so the engagements CASCADE does not clear

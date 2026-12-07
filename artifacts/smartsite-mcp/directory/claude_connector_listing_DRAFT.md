@@ -81,7 +81,7 @@ Human titles match WDLL P-87 item 12. MCP tool names in backticks.
 
 3. **List my properties** (`list_my_properties`) — List parcels the user has saved (id, parcel node id, label, updatedAt only — no chat or notes).
 
-4. **Run a report** (`run_report`) — Read the R1 property intelligence report for a parcel from the baked facet snapshot. Returns synchronously; no async job is started.
+4. **Run a report** (`run_report`) — Read the R1 property intelligence report for a parcel from the property's saved record. Returns synchronously; no async job is started.
 
 5. **Ask the map** (`ask_the_map`) — Ask a natural-language question about the current parcel and visible map context.
 

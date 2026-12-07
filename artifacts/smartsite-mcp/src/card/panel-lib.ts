@@ -32,7 +32,10 @@ export const STATE_WORDS = {
   refused: "refused",
   unread: "unread",
 } as const;
+/** The shared atom-contract copy; the card paints OPEN_THE_LOOKUP below instead (no plans). */
 export const UPGRADE_TO_OPEN = "Upgrade to open this parcel";
+/** What the card says when a parcel needs its lookup opened (credits build, no plans). */
+export const OPEN_THE_LOOKUP = "Open the lookup to see this parcel";
 
 /** Human line for the withheld-envelope reason. The machine token must not
  * appear in the served page (htmlContractViolations: machine_envelope_reason). */
@@ -321,7 +324,7 @@ export type ScreenDegraded = { timedOut?: string[]; duplicates?: ScreenDuplicate
 /** B3: one row of the bare list_screens summary; rowCount only when the wire carries a whole number. */
 export type ScreenSummary = { id: string; name: string; rowCount?: number; updatedAt: string | null; createdAt: string | null };
 /** H1: the top-level status words the p558 server emits on a body that names its own state. */
-export const DECLARED_STATUSES = ["error", "refused", "not_implemented", "degraded", "not_ready", "upgrade_required"] as const;
+export const DECLARED_STATUSES = ["error", "refused", "not_implemented", "degraded", "not_ready", "credit_required"] as const;
 export type DeclaredStatus = (typeof DECLARED_STATUSES)[number];
 export type DeclaredBody = {
   status: DeclaredStatus;
@@ -410,7 +413,7 @@ export type OwnerPanelDisplay =
   | { kind: "words"; words: string };
 
 export const OWNER_DETAIL_HEADING = "Owner of record, county appraisal roll";
-export const OWNER_GATED_VALUE = "Studio plan";
+export const OWNER_GATED_VALUE = "Paid lookup";
 
 export type InlineFactModel = { label: string; value: string; state: string; detail?: string };
 export type InlineItemModel = {
@@ -1658,8 +1661,8 @@ export function multiGroundReasonWords(reason: string): string {
         return "No parcel matched this lookup, so there is no map to draw.";
       case "map_located_unbound":
         return "An address was found but no parcel is bound to it yet, so there is no parcel map.";
-      case "map_upgrade_required":
-        return "The map panel is not included in this plan for this parcel; a plan upgrade or a 30-day unlock on the parcel opens it.";
+      case "map_credit_required":
+        return "The full read for this parcel opens with its property lookup ($1, good for 30 days).";
       case "map_wiring_failed":
         return "The parcel list could not be loaded for the map panel.";
       default:
@@ -3001,7 +3004,7 @@ export function httpsUrlOrNull(value: unknown): string | null {
 
 export const PLANS_LINK_LABEL = "See plans";
 /** Used only where the wire names an upgrade but carries no link of its own (a refused row, the map-panel note). */
-export const DEFAULT_PLANS_URL = "https://smartsite.cloud/?plans=1";
+export const DEFAULT_PLANS_URL = "https://smartsite.cloud/?account=credits";
 /** A real link on an upgrade card: plain words, new tab, https only. Empty when the url is not https. */
 export function plansLinkHtml(url: unknown): string {
   const safe = httpsUrlOrNull(url);
@@ -3083,7 +3086,7 @@ export function declaredLineHtml(d: DeclaredBody): string {
   const bits: string[] = [];
   let head = "";
   if (
-    (d.status === "upgrade_required" || d.status === "error") &&
+    (d.status === "credit_required" || d.status === "error") &&
     d.reason === UPGRADE_SCREENS_REASON
   ) {
     /* OPS-16 A-101: create_screen/add_to_screen now reshape a recognised
@@ -3117,7 +3120,7 @@ export function declaredLineHtml(d: DeclaredBody): string {
   } else if (d.status === "not_ready") {
     head = `${escapeHtml(d.tool ? d.tool : "This tool")} ${NOT_READY_INFIX}: ${escapeHtml(reason)}`;
   } else {
-    head = UPGRADE_TO_OPEN;
+    head = OPEN_THE_LOOKUP;
     bits.push(reasonLineHtml("reason", reason));
     if (d.tier) bits.push(reasonLineHtml("tier", d.tier));
     if (d.plansUrl) bits.push(plansLinkHtml(d.plansUrl));
@@ -3568,7 +3571,7 @@ export function refusedRowsFrom(rec: Record<string, unknown>): RefusedRow[] | nu
     const plansUrl =
       httpsUrlOrNull(r.plansUrl) ??
       httpsUrlOrNull(rec.plansUrl) ??
-      (reason === "upgrade_required" ? DEFAULT_PLANS_URL : null);
+      (reason === "credit_required" ? DEFAULT_PLANS_URL : null);
     out.push({ parcelNodeId: r.parcelNodeId, reason, ...(plansUrl ? { plansUrl } : {}) });
   }
   return out.length > 0 ? out : null;
@@ -3752,7 +3755,7 @@ function parseToolResultInner(text: string): PanelModel {
         state: reason,
         headline: mapPanelNote,
         detail: null,
-        ...(/upgrade/i.test(reason) ? plansFrom(rec.plansUrl ?? DEFAULT_PLANS_URL) : {}),
+        ...(/credit/i.test(reason) ? plansFrom(rec.plansUrl ?? DEFAULT_PLANS_URL) : {}),
       },
     };
   }

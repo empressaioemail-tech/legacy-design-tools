@@ -17,7 +17,7 @@ import {
   readParcelAnchor,
   readParcelAnchorsForBatch,
 } from "./parcel-anchor.js";
-import { normalizeGetSmartSiteResponseText } from "./tool-honesty.js";
+import { isCreditRefusalToken, normalizeGetSmartSiteResponseText } from "./tool-honesty.js";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -73,14 +73,14 @@ type BriefWire =
 
 /**
  * The brief route is gated (requirePePaidOrPropertyUnlocked). Its 402
- * upgrade_required is a declared plan refusal, not a load failure, and the
+ * A credit refusal (lookup not paid, add a card, out of credit) is a declared refusal, not a load failure, and the
  * panel must say so instead of "could not be loaded".
  */
 function isUpgradeRequired(status: number, bodyText: string): boolean {
   if (status !== 402) return false;
   try {
     const parsed = JSON.parse(bodyText) as { error?: unknown } | null;
-    return parsed !== null && typeof parsed === "object" && parsed.error === "upgrade_required";
+    return parsed !== null && typeof parsed === "object" && isCreditRefusalToken(parsed.error);
   } catch {
     return false;
   }
@@ -88,7 +88,7 @@ function isUpgradeRequired(status: number, bodyText: string): boolean {
 
 /** mapWiring for a failed wire: "refused" for a declared plan refusal, "failed" otherwise. */
 function wiringState(reason: string): "refused" | "failed" {
-  return reason === "map_upgrade_required" ? "refused" : "failed";
+  return reason === "map_credit_required" ? "refused" : "failed";
 }
 
 async function fetchNodeBriefWire(
@@ -102,7 +102,9 @@ async function fetchNodeBriefWire(
   // Multi-hit find_parcel (street/radius) map wiring reads stub depth so the
   // panel gets rail dispositions without the full node brief + anchor burst,
   // which exceeded the connector's wall clock on bare-street searches (P-496).
-  const briefDepth = capIds.length === 1 ? "node" : "stub";
+  // The full (node) read is the paid lookup: find_parcel is candidates only (2c), so the
+  // panel reads the node brief only when this caller's lookup is already paid.
+  const briefDepth = capIds.length === 1 && canSeeOwner ? "node" : "stub";
   const res = await cortexFetch(config, `/api/property-explorer/v1/research/brief`, {
     method: "POST",
     userId,
@@ -113,7 +115,7 @@ async function fetchNodeBriefWire(
   });
   const body = await res.text();
   if (!res.ok) {
-    if (isUpgradeRequired(res.status, body)) return { ok: false, reason: "map_upgrade_required" };
+    if (isUpgradeRequired(res.status, body)) return { ok: false, reason: "map_credit_required" };
     return { ok: false, reason: "map_wiring_failed", httpStatus: res.status };
   }
   const normalized = normalizeGetSmartSiteResponseText(

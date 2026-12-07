@@ -58,7 +58,7 @@ The project is structured as a pnpm monorepo containing multiple packages:
 - **Monorepo:** pnpm workspaces
 - **Backend:** Node.js 24, Express 5, Pino, Zod, Drizzle ORM, node-postgres, esbuild (for server bundle), tsx (for seed scripts).
 - **Frontend:** React 18, Vite 7, TanStack Query, Zustand, Wouter, Tailwind CSS, Lucide.
-- **AI:** Anthropic SDK (proxied via Replit AI Integrations).
+- **AI:** Anthropic SDK (direct to api.anthropic.com).
 - **API Codegen:** Orval.
 - **Testing:** Vitest (unit), Playwright (end-to-end).
 
@@ -78,7 +78,7 @@ The project is structured as a pnpm monorepo containing multiple packages:
 ## External Dependencies
 
 - **PostgreSQL:** Primary database for persistent storage (Replit-managed Postgres).
-- **Anthropic AI:** Used for AI chat and briefing generation (accessed via Replit AI Integrations).
+- **Anthropic AI:** Used for AI chat and briefing generation (direct to api.anthropic.com).
 - **Revit:** External design tool that posts snapshots to the API.
 - **Google Cloud Storage (GCS):** Used for object storage (e.g., avatar uploads).
 - **Federal Data Sources (via Adapters):** FEMA NFHL, USGS NED, EPA EJScreen, FCC National Broadband Map.

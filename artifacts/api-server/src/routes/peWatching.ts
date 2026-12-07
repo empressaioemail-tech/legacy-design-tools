@@ -6,6 +6,8 @@
  *   GET  /api/watching/push/key        -> {publicKey}
  *   POST /api/watching/push/subscribe  {subscription}      -> {ok}
  *   POST /api/watching/push/unsubscribe {endpoint?}        -> {ok, removed}
+ *   GET  /api/watching/push/prefs?endpoint=...             -> {subscribed, reports, watching}
+ *   POST /api/watching/push/prefs {endpoint, reports?, watching?} -> {ok, reports, watching}
  *   POST /api/watching/internal/detect {userId?, force?}   service token only
  *
  * Auth: a live Smart Site session TOKEN (T1-A server-validated sessions: the
@@ -196,6 +198,67 @@ router.post("/watching/push/unsubscribe", async (req: Request, res: Response) =>
         DELETE FROM pe_push_subscriptions WHERE owner_user_id = ${userId} AND endpoint = ${endpoint}`)
     : await db.execute(sql`DELETE FROM pe_push_subscriptions WHERE owner_user_id = ${userId}`);
   res.json({ ok: true, removed: r.rowCount ?? 0 });
+});
+
+const PrefsQuery = z.object({ endpoint: z.string().max(2048).optional() });
+
+/**
+ * The two toggles under the one push permission, PER DEVICE (the subscription
+ * row): "Report ready" and "Watching changes". A device that is not subscribed
+ * (or an unknown endpoint) reads as both on, `subscribed:false`.
+ */
+router.get("/watching/push/prefs", async (req: Request, res: Response) => {
+  const userId = sessionUser(req, res);
+  if (!userId) return;
+  const parsed = PrefsQuery.safeParse(req.query ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "invalid_input" });
+    return;
+  }
+  const endpoint = parsed.data.endpoint;
+  const r = endpoint
+    ? await db.execute<{ notify_reports: boolean; notify_watching: boolean }>(sql`
+        SELECT notify_reports, notify_watching FROM pe_push_subscriptions
+         WHERE owner_user_id = ${userId} AND endpoint = ${endpoint}`)
+    : { rows: [] as Array<{ notify_reports: boolean; notify_watching: boolean }> };
+  const row = r.rows[0];
+  res.json({
+    subscribed: Boolean(row),
+    reports: row ? row.notify_reports : true,
+    watching: row ? row.notify_watching : true,
+  });
+});
+
+const PrefsSchema = z
+  .object({
+    endpoint: z.string().url().max(2048),
+    reports: z.boolean().optional(),
+    watching: z.boolean().optional(),
+  })
+  .refine((v) => v.reports !== undefined || v.watching !== undefined, "nothing to change");
+
+router.post("/watching/push/prefs", async (req: Request, res: Response) => {
+  const userId = sessionUser(req, res);
+  if (!userId) return;
+  const parsed = PrefsSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    res.status(400).json({ error: "invalid_input" });
+    return;
+  }
+  const { endpoint, reports, watching } = parsed.data;
+  const r = await db.execute<{ notify_reports: boolean; notify_watching: boolean }>(sql`
+    UPDATE pe_push_subscriptions
+       SET notify_reports = coalesce(${reports ?? null}::boolean, notify_reports),
+           notify_watching = coalesce(${watching ?? null}::boolean, notify_watching)
+     WHERE owner_user_id = ${userId} AND endpoint = ${endpoint}
+    RETURNING notify_reports, notify_watching`);
+  const row = r.rows[0];
+  if (!row) {
+    // Not this person's device (or already unsubscribed): the same answer either way.
+    res.status(404).json({ error: "not_subscribed" });
+    return;
+  }
+  res.json({ ok: true, reports: row.notify_reports, watching: row.notify_watching });
 });
 
 const DetectSchema = z.object({ userId: z.string().min(1).max(256).optional(), force: z.boolean().optional() });

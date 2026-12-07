@@ -122,7 +122,7 @@ function absentValue(state: InlineFactState): string {
   if (state === "refused") return "Refused";
   if (state === "unknown") return "unknown";
   if (state === "not-read") return "Not read";
-  if (state === "gated") return "Solo plan";
+  if (state === "gated") return "Paid lookup";
   return "absent, verified";
 }
 
@@ -280,7 +280,7 @@ function stampFact(host: Record<string, unknown>, id: (typeof FACT_ORDER)[number
   const code = str(refusal?.code);
   let next = fact;
   if (code === "studio-gated" || code === "gated") {
-    next = { ...fact, state: "gated", value: "Solo plan" };
+    next = { ...fact, state: "gated", value: "Paid lookup" };
   }
   return { ...next, detail: factDetail(sec, next.state) };
 }
@@ -289,7 +289,7 @@ function stampFact(host: Record<string, unknown>, id: (typeof FACT_ORDER)[number
 // ONE DOOR `on` (WP-L). Every inline fact is the reader's: a value rendered
 // from the section's data, or the reader's `words` verbatim. No local absence
 // wording ("absent, verified", "Not on this result"), no local plan name
-// ("Solo plan"), no local land-use code table. A fact the reader did not
+// ("Paid lookup"), no local land-use code table. A fact the reader did not
 // return is omitted rather than worded here.
 // ---------------------------------------------------------------------------
 
@@ -556,7 +556,7 @@ const DECLARED_ERROR_STATUS = new Set([
   "not_implemented",
   "degraded",
   "not_ready",
-  "upgrade_required",
+  "credit_required",
 ]);
 
 export function composeInlineCard(

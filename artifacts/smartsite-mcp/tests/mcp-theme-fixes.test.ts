@@ -18,9 +18,8 @@ import {
   cardViewFromToolPayload,
 } from "../src/card-contract.js";
 import {
-  applyPlanRefusalWording,
-  withPlanRefusalWording,
-  type RefusalAccount,
+  applyCreditRefusalWording,
+  withCreditRefusalWording,
 } from "../src/plan-refusal.js";
 import { ensureStructuredContent } from "../src/host-tier-result.js";
 import { parcelIdsFromMatched } from "../src/map-tool-wire.js";
@@ -314,86 +313,45 @@ describe("4. card contract names the card the app paints", () => {
   });
 });
 
-describe("5. one plan-refusal wording", () => {
-  const url = "https://smartsite.cloud/?plans=1";
-  const FREE: RefusalAccount = {
-    email: "sample@example.com",
-    entitlement: { tier: "free", subscriptionTier: null, devRole: false },
-  };
-  const SOLO: RefusalAccount = {
-    email: "sample@example.com",
-    entitlement: { tier: "paid", subscriptionTier: "solo", devRole: false },
-  };
-  const NEED_GENERIC = "This needs a higher plan, or a 30-day unlock on this property ($15).";
+describe("5. one credit-refusal wording", () => {
+  const url = "https://smartsite.cloud/?account=credits";
+  const NEED = "Open this property's lookup first ($1, good for 30 days) to see it.";
 
-  it("get_smart_site, create_screen and the find_parcel map panel name the account and plan, what is needed, and the link", () => {
-    const parcel = withPlanRefusalWording(
-      { parcels: [], notFound: [], refused: [{ parcelNodeId: "48021:1", reason: "upgrade_required" }] },
-      FREE,
-    )!;
-    const screen = withPlanRefusalWording(
-      { status: "upgrade_required", reason: "studio_screens", message: "Studio or Team is required to build a screen." },
-      SOLO,
-    )!;
-    const map = withPlanRefusalWording(
-      {
-        hits: [],
-        mapPanelReason: "map_upgrade_required",
-        mapPanelNote: "The map panel is not included in this plan for this parcel; a plan upgrade or a 30-day unlock on the parcel opens it.",
-      },
-      FREE,
-    )!;
-    const freeText = `You are signed in as sample@example.com on the Free plan. ${NEED_GENERIC} Plans: ${url}`;
-    // A parcel read names what the parcel read needs; the map panel has no
-    // need of its own, so it uses the generic sentence.
-    const parcelText = `You are signed in as sample@example.com on the Free plan. Reading this property needs Solo or above, or a 30-day unlock on this property ($15). Plans: ${url}`;
-    expect(parcel.reasonDisplayText).toBe(parcelText);
-    expect(map.reasonDisplayText).toBe(freeText);
-    expect(map.mapPanelNote).toBe(freeText);
-    expect((parcel.refused as Array<Record<string, unknown>>)[0]!.reasonDisplayText).toBe(parcelText);
-    expect(screen.reasonDisplayText).toBe(
-      `You are signed in as sample@example.com on the Solo plan. Checking a list of addresses needs Studio or Team. Plans: ${url}`,
-    );
-    for (const b of [parcel, screen, map]) expect(b.plansUrl).toBe(url);
-    expect(screen.message).toBe("Studio or Team is required to build a screen.");
+  it("a refused parcel row, a gate refusal and the map panel all carry one sentence and the one link", () => {
+    const parcel = withCreditRefusalWording({
+      parcels: [],
+      notFound: [],
+      refused: [{ parcelNodeId: "48021:1", reason: "credit_required" }],
+    })!;
+    const gate = withCreditRefusalWording({
+      status: "credit_required",
+      reason: "out_of_credit",
+      message: "You've used your free $10. Add a card and $10 of credit to keep going.",
+    })!;
+    const map = withCreditRefusalWording({ hits: [], mapPanelReason: "map_credit_required", mapPanelNote: "x" })!;
+    expect(parcel.reasonDisplayText).toBe(`${NEED} ${url}`);
+    expect(map.reasonDisplayText).toBe(`${NEED} ${url}`);
+    expect(map.mapPanelNote).toBe(`${NEED} ${url}`);
+    expect((parcel.refused as Array<Record<string, unknown>>)[0]!.reasonDisplayText).toBe(`${NEED} ${url}`);
+    expect(gate.reasonDisplayText).toBe(`You've used your free $10. Add a card and $10 of credit to keep going. ${url}`);
+    for (const b of [parcel, gate, map]) expect(b.creditsUrl).toBe(url);
   });
 
-  it("a gate refusal's own message is the need; without an email it says your Smart Site account", () => {
-    const r = withPlanRefusalWording(
-      {
-        status: "upgrade_required",
-        reason: "studio_report",
-        message: "The Terrain export needs Studio or Team, or a 30-day unlock on this property ($15).",
-      },
-      { email: null, entitlement: FREE.entitlement },
-    )!;
-    expect(r.reasonDisplayText).toBe(
-      `You are signed in to your Smart Site account on the Free plan. The Terrain export needs Studio or Team, or a 30-day unlock on this property ($15). Plans: ${url}`,
-    );
-  });
-
-  it("with no auth context at all it still names no one and invents no plan", () => {
-    const r = withPlanRefusalWording({ status: "upgrade_required", reason: "deep_report", message: "This report needs Solo or above." })!;
-    expect(r.reasonDisplayText).toBe(
-      `You are signed in to your Smart Site account. This report needs Solo or above. Plans: ${url}`,
-    );
+  it("names no plan and never says upgrade", () => {
+    const r = withCreditRefusalWording({ status: "credit_required", message: "Add credit to keep going." })!;
+    expect(String(r.reasonDisplayText)).not.toMatch(/plan|upgrade|Solo|Studio|\$15/i);
   });
 
   it("leaves other bodies alone, and rewrites structuredContent too", () => {
-    expect(withPlanRefusalWording({ hits: [] })).toBeNull();
-    const r = applyPlanRefusalWording(
-      {
-        content: [{ type: "text", text: JSON.stringify({ status: "upgrade_required" }) }],
-        structuredContent: { status: "upgrade_required" },
-        isError: true,
-      },
-      FREE,
-    );
+    expect(withCreditRefusalWording({ hits: [] })).toBeNull();
+    const r = applyCreditRefusalWording({
+      content: [{ type: "text", text: JSON.stringify({ status: "credit_required" }) }],
+      structuredContent: { status: "credit_required" },
+      isError: true,
+    });
     const text = JSON.parse((r.content[0] as { text: string }).text);
-    expect(text.plansUrl).toBe(url);
-    expect(r.structuredContent?.reasonDisplayText).toBe(
-      `You are signed in as sample@example.com on the Free plan. ${NEED_GENERIC} Plans: ${url}`,
-    );
+    expect(text.creditsUrl).toBe(url);
+    expect(r.structuredContent?.reasonDisplayText).toBe(`${NEED} ${url}`);
   });
 });
 

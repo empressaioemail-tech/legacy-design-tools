@@ -102,6 +102,8 @@ export * from "./peUserEntitlementHistory";
 export * from "./peAccountActivations";
 export * from "./peSavedProperties";
 export * from "./peWatching";
+export * from "./smartsiteCredits";
+export * from "./smartsiteReportRuns";
 export * from "./peScreens";
 export * from "./peParcelConstraintIndex";
 export * from "./pePropertyUnlocks";

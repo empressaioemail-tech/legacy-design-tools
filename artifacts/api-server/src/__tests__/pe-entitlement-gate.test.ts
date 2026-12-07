@@ -7,6 +7,7 @@ import request, { type Test } from "supertest";
 import type { Express } from "express";
 import { eq } from "drizzle-orm";
 import { ctx } from "./test-context";
+import { payFirstTen, payLookup } from "./creditsFixtures";
 import {
   db,
   peUserEntitlements,
@@ -52,6 +53,11 @@ vi.mock("@workspace/db", async () => {
         throw new Error("pe-entitlement-gate: ctx.schema not set");
       }
       return ctx.schema.db;
+    },
+    // The credits ledger reads through the raw pool; point it at the test schema.
+    get pool() {
+      if (!ctx.schema) throw new Error("ctx.schema not set");
+      return ctx.schema.pool;
     },
   };
 });
@@ -149,7 +155,7 @@ describe("PE entitlement gate", () => {
       USER_FREE,
     );
     expect(res.status).toBe(402);
-    expect(res.body.error).toBe("upgrade_required");
+    expect(res.body.error).toBe("lookup_not_paid");
   });
 
   it("allows a DB dev_role user through deep routes (env allowlist retired)", async () => {
@@ -172,7 +178,8 @@ describe("PE entitlement gate", () => {
     expect(res.body.parcelNodeId).toBe(BAKED_NODE_ID);
   });
 
-  it("authed paid user receives a cited baked R1 brief and manifest", async () => {
+  it("authed user whose lookup is paid receives a cited baked R1 brief and manifest", async () => {
+    await payLookup(ctx.schema!.pool, USER_PAID, BAKED_NODE_ID);
     await db.insert(placeLayerSnapshots).values([
       {
         placeKey: `node:${BAKED_NODE_ID}`,

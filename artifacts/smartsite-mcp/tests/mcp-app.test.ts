@@ -21,7 +21,7 @@ import {
   NO_BAKED_SNAPSHOT_PREFIX,
   OPEN_SENT,
   RESULT_NOT_READABLE,
-  UPGRADE_TO_OPEN,
+  OPEN_THE_LOOKUP,
   COUNTY_BY_FIPS,
   OPEN_DEAD_MS,
   OPEN_DID_NOT_REACH_ME,
@@ -269,7 +269,7 @@ describe("mcp-app contracts", () => {
       OPEN_SENT,
       NOT_ON_FILE_PREFIX,
       NO_BAKED_SNAPSHOT_PREFIX,
-      UPGRADE_TO_OPEN,
+      OPEN_THE_LOOKUP,
       RESULT_NOT_READABLE,
       NOTHING_TO_OPEN,
     ]) {
@@ -538,7 +538,7 @@ describe("Wave J honesty", () => {
     expect(html).toContain(OPEN_SENT);
     expect(html).toContain(NOT_ON_FILE_PREFIX);
     expect(html).toContain(NO_BAKED_SNAPSHOT_PREFIX);
-    expect(html).toContain(UPGRADE_TO_OPEN);
+    expect(html).toContain(OPEN_THE_LOOKUP);
     expect(html).toContain(RESULT_NOT_READABLE);
     expect(html).not.toContain("Waiting for a screen or a parcel.");
     expect(html).not.toContain("Not on file in Bastrop");
@@ -547,7 +547,7 @@ describe("Wave J honesty", () => {
       OPEN_SENT,
       NOT_ON_FILE_PREFIX,
       NO_BAKED_SNAPSHOT_PREFIX,
-      UPGRADE_TO_OPEN,
+      OPEN_THE_LOOKUP,
       RESULT_NOT_READABLE,
       NOTHING_TO_OPEN,
     ];
@@ -715,10 +715,10 @@ describe("Wave J honesty", () => {
     expect(legacy.kind).toBe("board");
     expect(legacy.rows[0]).toMatchObject({ query: "48021:900099", parcelNodeId: null, resolution: "unresolved" });
     const refused = parseToolResult(
-      JSON.stringify({ parcels: [], notFound: [], refused: [{ parcelNodeId: "48021:34137", reason: "upgrade_required" }] }),
+      JSON.stringify({ parcels: [], notFound: [], refused: [{ parcelNodeId: "48021:34137", reason: "credit_required" }] }),
     );
     expect(refused.kind).toBe("refused");
-    expect(refused.refused).toEqual([{ parcelNodeId: "48021:34137", reason: "upgrade_required", plansUrl: "https://smartsite.cloud/?plans=1" }]);
+    expect(refused.refused).toEqual([{ parcelNodeId: "48021:34137", reason: "credit_required", plansUrl: "https://smartsite.cloud/?account=credits" }]);
     expect(refused.rows).toEqual([]);
     expect(parseToolResult("not json").kind).toBe("unreadable");
     expect(parseToolResult("[1,2]").kind).toBe("unreadable");
@@ -730,7 +730,7 @@ describe("Wave J honesty", () => {
       parseToolContent({
         content: [
           { type: "image", data: "AAAA", mimeType: "image/png" },
-          { type: "text", text: JSON.stringify({ parcels: [], refused: [{ parcelNodeId: "48021:1", reason: "upgrade_required" }] }) },
+          { type: "text", text: JSON.stringify({ parcels: [], refused: [{ parcelNodeId: "48021:1", reason: "credit_required" }] }) },
         ],
       }).kind,
     ).toBe("refused");
@@ -1416,7 +1416,7 @@ const S8_DECLARED = {
   cortex: { status: "degraded", reason: "cortex_not_configured", message: "Smart Site MCP cannot reach the workbench backend." },
   exportDown: { status: "degraded", tool: "export_instrument", reason: "export_unavailable", dependency: "export-service", message: "PDF export is temporarily unavailable. Everything else still works. Try again in a minute.", exportService: { state: "down" } },
   notReady: { status: "not_ready", tool: "export_instrument", reason: "P-87 export honesty", message: "export_instrument is not available on Smart Site MCP yet." },
-  upgrade: { status: "upgrade_required", reason: "deep_report", tier: "free", subscriptionTier: null, message: "Deep report needs Solo or above." },
+  upgrade: { status: "credit_required", reason: "deep_report", tier: "free", subscriptionTier: null, message: "Deep report needs Solo or above." },
 };
 
 describe("P-91 v2 board (exported twins)", () => {
@@ -1619,13 +1619,13 @@ describe("P-91 v2 board (exported twins)", () => {
     expect(parse(S8_DECLARED.cortex).declared).toEqual({ status: "degraded", reason: "cortex_not_configured", message: "Smart Site MCP cannot reach the workbench backend." });
     expect(parse(S8_DECLARED.exportDown).declared).toEqual({ status: "degraded", reason: "export_unavailable", tool: "export_instrument", message: "PDF export is temporarily unavailable. Everything else still works. Try again in a minute." });
     expect(parse(S8_DECLARED.notReady).declared).toEqual({ status: "not_ready", reason: "P-87 export honesty", tool: "export_instrument", message: "export_instrument is not available on Smart Site MCP yet." });
-    expect(parse(S8_DECLARED.upgrade).declared).toEqual({ status: "upgrade_required", reason: "deep_report", tier: "free", message: "Deep report needs Solo or above." });
+    expect(parse(S8_DECLARED.upgrade).declared).toEqual({ status: "credit_required", reason: "deep_report", tier: "free", message: "Deep report needs Solo or above." });
     /* a brief outside upstream_non_json is not shown; junk fields are not carried; a status off the enum is not declared */
     expect(parse({ status: "error", reason: "x", brief: "y", cap: "25", upstreamStatus: "502", tool: 4 }).declared).toEqual({ status: "error", reason: "x" });
     expect(parse({ status: "error" }).declared).toEqual({ status: "error", reason: null });
     expect(parse({ status: "weird", reason: "x" }).kind).toBe("empty");
     expect(parse({ status: "ok", rows: [{ query: "q", parcelNodeId: "48021:1" }] }).kind).toBe("board");
-    expect(DECLARED_STATUSES).toEqual(["error", "refused", "not_implemented", "degraded", "not_ready", "upgrade_required"]);
+    expect(DECLARED_STATUSES).toEqual(["error", "refused", "not_implemented", "degraded", "not_ready", "credit_required"]);
     const line = (b: unknown) => declaredLineHtml(parse(b).declared!);
     expect(line(S8_DECLARED.errorJson)).toBe(`<div class="miss" data-declared="error" data-reason="not_found"><b>${NOT_RETURNED}: not_found</b><span class="mono" data-upstream-status="404">upstream 404</span></div>`);
     const unmeasured = line(S8_DECLARED.errorUnmeasured);
@@ -1655,7 +1655,7 @@ describe("P-91 v2 board (exported twins)", () => {
     expect(line(S8_DECLARED.notReady)).toContain(`<b>export_instrument ${NOT_READY_INFIX}: P-87 export honesty</b>`);
     expect(line({ status: "not_ready", reason: "x" })).toContain(`<b>This tool ${NOT_READY_INFIX}: x</b>`);
     const up = line(S8_DECLARED.upgrade);
-    expect(up).toContain(`<b>${UPGRADE_TO_OPEN}</b>`);
+    expect(up).toContain(`<b>${OPEN_THE_LOOKUP}</b>`);
     expect(up).toContain('<span class="key">reason</span> <span class="reason">deep_report</span>');
     expect(up).toContain('<span class="key">tier</span> <span class="reason">free</span>');
     expect(up).toContain("Deep report needs Solo or above.");
