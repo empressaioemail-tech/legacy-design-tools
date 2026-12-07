@@ -2,11 +2,13 @@
  * The Stripe calls Smart Site credits make, behind one small interface so the
  * billing logic is tested against a fake and the real calls are one file.
  *
- * TEST MODE ONLY. {@link SMARTSITE_BILLING_TEST_MODE_ONLY} is true until Nick
- * rules otherwise: a key that is not `sk_test_...` is refused by name.
+ * LIVE OR TEST IS AN EXPLICIT SETTING. `STRIPE_MODE` must be `live` or `test` and the
+ * secret key's prefix must agree with it (`sk_live_` / `rk_live_` for live,
+ * `sk_test_` / `rk_test_` for test). Anything else is refused by name, so a live key
+ * can never be used by accident, and a test key can never run in a live deploy.
  */
 
-export const SMARTSITE_BILLING_TEST_MODE_ONLY = true;
+export type StripeMode = "live" | "test";
 
 export type OffSessionChargeResult =
   | { ok: true; paymentIntentId: string }
@@ -49,20 +51,27 @@ export class SmartsiteBillingConfigError extends Error {
   }
 }
 
-export function assertTestModeKey(key: string | undefined): string {
+export function readStripeMode(raw: string | undefined): StripeMode {
+  const m = raw?.trim().toLowerCase();
+  if (m === "live" || m === "test") return m;
+  throw new SmartsiteBillingConfigError("stripe_mode_not_set");
+}
+
+/** The key, if and only if its prefix agrees with the declared mode. */
+export function assertStripeKey(key: string | undefined, mode: StripeMode): string {
   const k = key?.trim();
   if (!k) throw new SmartsiteBillingConfigError("stripe_not_configured");
-  if (SMARTSITE_BILLING_TEST_MODE_ONLY && !k.startsWith("sk_test_")) {
-    throw new SmartsiteBillingConfigError("stripe_live_key_refused_test_mode_only");
-  }
+  const keyMode: StripeMode | null = /^(sk|rk)_live_/.test(k) ? "live" : /^(sk|rk)_test_/.test(k) ? "test" : null;
+  if (keyMode === null) throw new SmartsiteBillingConfigError("stripe_key_not_recognised");
+  if (keyMode !== mode) throw new SmartsiteBillingConfigError(`stripe_key_mode_mismatch_${keyMode}_key_in_${mode}_mode`);
   return k;
 }
 
 type Fetch = typeof globalThis.fetch;
 
-export function makeStripePort(opts: { secretKey?: string; fetchImpl?: Fetch } = {}): StripePort {
+export function makeStripePort(opts: { secretKey?: string; mode?: string; fetchImpl?: Fetch } = {}): StripePort {
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch;
-  const key = () => assertTestModeKey(opts.secretKey ?? process.env.STRIPE_SECRET_KEY);
+  const key = () => assertStripeKey(opts.secretKey ?? process.env.STRIPE_SECRET_KEY, readStripeMode(opts.mode ?? process.env.STRIPE_MODE));
 
   async function call(method: "GET" | "POST", path: string, body?: URLSearchParams, idempotencyKey?: string) {
     const headers: Record<string, string> = { authorization: `Bearer ${key()}` };
