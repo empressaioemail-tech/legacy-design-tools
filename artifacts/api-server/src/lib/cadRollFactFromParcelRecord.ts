@@ -45,6 +45,7 @@
  *     carry no `valueBasis` in that case.
  */
 
+import { noRollAccountWords } from "./noRollAccountWords";
 import {
   loadParcelRecordCell,
   type ParcelRecordCellRefusal,
@@ -124,6 +125,8 @@ export function parcelRecordRefusalFromCell(
 
 function reasonFromBasis(basis: string | Record<string, unknown> | null): string {
   if (typeof basis === "string") return basis;
+  const noRoll = noRollAccountWords(basis);
+  if (noRoll) return noRoll;
   if (basis && typeof basis === "object") {
     const finding = (basis as Record<string, unknown>).finding;
     if (typeof finding === "string" && finding.trim()) return finding;
