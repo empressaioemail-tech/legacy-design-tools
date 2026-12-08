@@ -49,6 +49,14 @@ describe("resolveDeclaredCadVintage", () => {
     });
   });
 
+  it("returns Montgomery (48339) declared county-published/2026 (store-truth read 2026-12-08) — threw FAIL CLOSED before this entry", () => {
+    expect(resolveDeclaredCadVintage("48339")).toEqual({
+      countyFips: "48339",
+      taxYear: 2026,
+      tier: "county-published",
+    });
+  });
+
   it("fails closed on unknown county", () => {
     expect(() => resolveDeclaredCadVintage("48999")).toThrow(/FAIL CLOSED/);
   });
