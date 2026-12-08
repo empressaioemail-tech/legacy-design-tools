@@ -69,6 +69,13 @@ export const DECLARED_CAD_VINTAGES: Readonly<
   "48209": { taxYear: 2026, tier: "cad-export" },
   "48257": { taxYear: 2025, tier: "stratmap-roll" },
   "48309": { taxYear: 2025, tier: "stratmap-roll" },
+  // 48339 Montgomery (MCAD) — store-truth read 2026-12-08 (read-only, direct host, default_transaction_read_only=on,
+  // factory-mont-cortex-ro1/ro2 against cad_property): 400,618 rows, 400,618 distinct prop_id, 100% tax_year 2026,
+  // source_vintage tier:county-published, source_file mcad-48339-roll-2026-11252026.zip — the district's own 2026
+  // certified PACS export, loaded 2026-12-07 on the operator's go (counties.ts MONTGOMERY, tier "county-published").
+  // Read off the loaded rows, never assumed (the 48053 precedent). Mirrors: hauska-engine
+  // packages/engine-core/src/cad-vintage/resolve-declared-cad-vintage.ts and hauska-factory src/config/cad-declared-vintages.mjs.
+  "48339": { taxYear: 2026, tier: "county-published" },
   "48439": { taxYear: 2026, tier: "cad-export" },
   "48453": { taxYear: 2026, tier: "cad-export" },
   "48491": { taxYear: 2026, tier: "cad-export" },
