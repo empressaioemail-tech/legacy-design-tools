@@ -32,6 +32,7 @@ import { loadParcelRecordCell } from "./parcelRecordCellRead";
 import type { ParcelRecordCompanionRow } from "./parcelRecordCellRead";
 import { parseParcelNodeId } from "./parcelNodeId";
 import { nonNegativeDollarOrNull } from "./cadRollValue";
+import { noRollAccountWords } from "./noRollAccountWords";
 import {
   VALUE_HISTORY_FACT_SOURCE,
   VALUE_HISTORY_RAIL_KEY,
@@ -50,6 +51,8 @@ function asNullableString(value: unknown): string | null {
 
 function reasonFromBasis(basis: string | Record<string, unknown> | null): string {
   if (typeof basis === "string") return basis;
+  const noRoll = noRollAccountWords(basis);
+  if (noRoll) return noRoll;
   const rec = asRecord(basis);
   if (rec) {
     const finding = asNullableString(rec.finding);
