@@ -265,6 +265,10 @@ jobs:
           # pin when the pgvector image moves to 14.25.
           docker exec -u root -e PIN="3.7.0+dfsg-1.pgdg12+1" "$CONTAINER_ID" bash -ec '
             apt-get update
+            # 2026-12-11: apt-archive.postgresql.org (CloudFront) now 301s http to https, and this image ships
+            # without ca-certificates, so the archive fallback failed "certificate issuer is unknown". Install the
+            # CA bundle (from the plain-http Debian mirror) before any archive read.
+            apt-get install -y ca-certificates
             if ! apt-get install -y "postgresql-14-postgis-3=$PIN" "postgresql-14-postgis-3-scripts=$PIN"; then
               SRC=$(grep -l apt.postgresql.org /etc/apt/sources.list.d/*.list | head -n1)
               sed -e "s#apt.postgresql.org/pub/repos/apt#apt-archive.postgresql.org/pub/repos/apt#" -e "s#bookworm-pgdg #bookworm-pgdg-archive #" "$SRC" > /etc/apt/sources.list.d/pgdg-archive.list
