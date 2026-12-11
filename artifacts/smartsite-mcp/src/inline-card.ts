@@ -11,6 +11,7 @@ import {
   landUseCustomerName,
   landUseNameFromCode,
   oneDoorLandUseValue,
+  plainHeldWords,
 } from "./card/panel-lib.js";
 import { customerBriefReason, isMachineCustomerString } from "./customer-brief-reason.js";
 
@@ -79,6 +80,7 @@ export function safeCustomer(text: string, fallback: string): string {
   if (/\b[a-z][a-z0-9]*_[a-z0-9_]+\b/.test(s)) return fallback;
   if (/\b(adapter|degraded|provenance)\b/i.test(s)) return fallback;
   if (/\d{4}-\d{2}-\d{2}T/.test(s)) return fallback;
+  if (/@empressaio\//i.test(s)) return fallback;
   if (/\b\d{5}:[A-Za-z0-9]/.test(s)) return fallback;
   const reasoned = customerBriefReason(s);
   if (!reasoned || isMachineCustomerString(reasoned)) return fallback;
@@ -377,9 +379,11 @@ export function oneDoorFacts(host: Record<string, unknown>): InlineFact[] {
     const oneDoor = asRecord(sec?.oneDoor);
     const state = str(oneDoor?.state);
     if (!sec || !oneDoor || !state) continue;
-    const words = typeof oneDoor.words === "string" ? oneDoor.words : "";
+    const rawWords = typeof oneDoor.words === "string" ? oneDoor.words : "";
+    const words = state === "held" ? plainHeldWords(rawWords) : rawWords;
     const value = state === "value" ? oneDoorValueText(id, asRecord(sec.data)) : null;
-    const text = value ?? words;
+    /* A land-use value that is only a bare county code is "Not on record", never the code. */
+    const text = value ?? (state === "value" && id === "land-use" && !words ? NOT_ON_RECORD : words);
     if (!text) continue;
     const detail = oneDoorDetail(oneDoor, sec);
     out.push({

@@ -348,6 +348,8 @@ export type DeclaredBody = {
 
 export type PanelModel = {
   kind: PanelKind;
+  /** True when an empty result is a screen (a screen object or a rows array): only then does the screening-board empty copy apply. */
+  screenResult?: boolean;
   screenId?: string;
   /** P-437: screening board title when the wire carries a screen name. */
   screenName?: string;
@@ -1367,6 +1369,10 @@ export function groundPct(value: number, span: number): string {
  * The mosaic. Percentages of the wrapper, whose box is the svg's box, whose
  * aspect ratio is the viewBox's, so a percentage here is a viewBox unit there.
  */
+/** A tile the host will not load hides the whole ground layer: the outline then sits on a plain ground, never a broken-image icon. */
+export const TILE_ONERROR =
+  "this.style.display='none';var g=this.parentNode;if(g){g.style.display='none';var w=g.parentNode;if(w&&w.setAttribute)w.setAttribute('data-ground','off');}";
+
 export function groundLayerHtml(plan: GroundPlan): string {
   const fit = plan.fit;
   let imgs = "";
@@ -1383,7 +1389,7 @@ export function groundLayerHtml(plan: GroundPlan): string {
       ";height:" +
       groundPct(t.size, fit.h);
     imgs +=
-      `<img class="gt" alt="" draggable="false" decoding="async" referrerpolicy="origin" data-tile="${t.z}/${t.x}/${t.y}"` +
+      `<img class="gt" alt="" draggable="false" decoding="async" referrerpolicy="origin" data-tile="${t.z}/${t.x}/${t.y}" onerror="${TILE_ONERROR}"` +
       ` src="${escapeHtml(t.url)}" style="${style}">`;
   }
   return `<div class="ground" aria-hidden="true" data-ground-z="${plan.z}" data-ground-tiles="${plan.tiles.length}">${imgs}</div>`;
@@ -2350,16 +2356,21 @@ export function sectionReasonText(s: Pick<BriefSection, "reason" | "refusal" | "
   return s.reason ? s.reason : s.refusal && s.refusal.reason ? s.refusal.reason : null;
 }
 
+/** The reader's internal "held" sentence, said plainly. Other reader sentences pass through verbatim. */
+export const HELD_PLAIN = "Not confirmed yet";
+export function plainHeldWords(words: string): string {
+  return !words.trim() || /held while we verify|verify this source/i.test(words) ? HELD_PLAIN : words;
+}
+
 /**
  * ONE DOOR `on`: land use as the reader has it -- the description when on
- * record, else the code, verbatim. No local code table.
+ * record. No local code table, and never a bare code: with no description the
+ * value is null and the card says "Not on record".
  */
 export function oneDoorLandUseValue(data: Record<string, unknown> | null | undefined): string | null {
   if (!data) return null;
   const description = typeof data.landUseDescription === "string" ? data.landUseDescription.trim() : "";
-  if (description) return description;
-  const code = typeof data.landUseCode === "string" ? data.landUseCode.trim() : "";
-  return code || null;
+  return description || null;
 }
 
 /** F1: one control per https citation, posting ui/open-link on click; degraded prints the text and never a link. */
@@ -2471,7 +2482,11 @@ export function customerSource(source: string | null | undefined): string | null
   if (!source) return null;
   if (/^https:\/\//i.test(source)) return source;
   if (/^cad-property-owner-v1$/i.test(source.trim())) return "County appraisal roll";
+  if (/^cad-roll-address-join$/i.test(source.trim())) return "County appraisal roll";
+  if (/setback-corpus/i.test(source)) return "City setback table";
   if (/adapter|fixture|parcel_record|_/i.test(source)) return null;
+  /* An internal package id ("@scope/pkg") is never a customer name. */
+  if (/^@/.test(source.trim()) || /@empressaio\//i.test(source)) return null;
   return source;
 }
 
@@ -2523,14 +2538,20 @@ export function landUseNameFromCode(rawCode: string): string | null {
   }
 }
 
+/**
+ * The one land-use resolver: the card, the one-door card and the text table all call it.
+ * A description wins. A code is named only when it is a state PTAD code (a letter, optionally one digit and a letter or digit);
+ * a county's own code with no published table (Burnet "FC") is never shown bare, so it resolves to null.
+ */
 export function landUseCustomerName(data: Record<string, unknown> | null | undefined): string | null {
   if (!data) return null;
-  // The card facts carry landUseLabel/landUseCode; the brief's land-use section carries description/code.
+  // The card facts carry landUseLabel/landUseCode; the brief's land-use section carries description/code; the one door carries landUseDescription.
   const pick = (k: string) => (typeof data[k] === "string" ? (data[k] as string).trim() : "");
-  const label = pick("landUseLabel") || pick("description");
+  const label = pick("landUseLabel") || pick("landUseDescription") || pick("description");
   if (label) return label;
   const code = pick("landUseCode") || pick("code");
   if (!code) return null;
+  if (!/^[A-Za-z](?:\d[A-Za-z0-9]?)?$/.test(code)) return null;
   return landUseNameFromCode(code);
 }
 
@@ -3240,7 +3261,7 @@ export function sectionsFromBrief(host: Record<string, unknown>): BriefSection[]
     const oneDoorState = oneDoor ? stringOrNull(oneDoor.state) : null;
     if (oneDoor && oneDoorState) {
       section.oneDoorState = oneDoorState;
-      if (oneDoorState !== "value" && typeof oneDoor.words === "string") section.words = oneDoor.words;
+      if (oneDoorState !== "value" && typeof oneDoor.words === "string") section.words = oneDoorState === "held" ? plainHeldWords(oneDoor.words) : oneDoor.words;
       section.oneDoorSource = stringOrNull(asRecord(oneDoor.source)?.adapter);
     }
     const reason = stringOrNull(rec.reason);
@@ -3994,6 +4015,9 @@ function parseToolResultInner(text: string): PanelModel {
       return model;
     }
   }
+  if (asRecord(rec.screen) || Array.isArray(rec.rows) || Array.isArray(rec.screens)) {
+    return { ...emptyModel("empty"), screenResult: true };
+  }
   return emptyModel("empty");
 }
 
@@ -4326,6 +4350,13 @@ export const OPEN_TURN_INSTRUCTION =
 
 export const EMPTY_BOARD_TITLE = "No parcels on this screen yet";
 export const EMPTY_BOARD_BODY = "Paste addresses in the chat to add rows.";
+/** A result with nothing to draw that did not come from a screen tool: never the screening-board copy. */
+export const EMPTY_RESULT_TITLE = "Nothing to draw for this result";
+export const EMPTY_RESULT_BODY = "Ask again with a street address or a parcel id.";
+/** Screen tools are the only results the screening-board empty copy belongs to. */
+export function isScreenTool(tool: string | null | undefined): boolean {
+  return typeof tool === "string" && /screen/i.test(tool);
+}
 /** Shown before the host delivers the first tool result; not the screening-board empty state. */
 export const LOADING_PANEL_TITLE = "Smart Site";
 export const LOADING_PANEL_BODY = "Reading this tool result.";

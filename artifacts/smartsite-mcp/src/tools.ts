@@ -9,6 +9,7 @@ import {
 } from "./cortex-client.js";
 import { canRunStudioReport, snapshotFromAuth } from "./entitlement.js";
 import { customerBriefReason } from "./customer-brief-reason.js";
+import { landUseCustomerName } from "./card/panel-lib.js";
 import {
   ANCHOR_TIMEOUT_MS,
   anchorFromFacetsBody,
@@ -925,7 +926,7 @@ function briefSectionValue(section: BriefSection): string {
     case "flood":
       return mono(`${d.floodZone ?? "?"}${d.floodway ? " (floodway)" : ""}`);
     case "land-use":
-      return mono(d.landUseLabel ? `${d.landUseCode} - ${d.landUseLabel}` : `${d.landUseCode ?? "?"}`);
+      return mono(landUseCustomerName(d) ?? "Not on record");
     default:
       return mono(JSON.stringify(d));
   }
