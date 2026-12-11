@@ -27,16 +27,17 @@ import {
 
 const ENVELOPE_AREA_UNSTATED = "Modelled from the setback table on record. The area is not stated.";
 
+/* The logo is the app's mark (hauska-map Wordmark.tsx): charcoal tile, white crosshair, orange dot. It is the only gold on the card. */
 const LOGO =
   `<div class="ss-brand" data-wordmark="1">` +
-  `<svg class="ss-mark" width="16" height="16" viewBox="0 0 76 76" fill="none" aria-hidden="true">` +
-  `<circle cx="38" cy="38" r="26" stroke="currentColor" stroke-width="6"></circle>` +
-  `<line x1="38" y1="2" x2="38" y2="16" stroke="currentColor" stroke-width="6"></line>` +
-  `<line x1="38" y1="60" x2="38" y2="74" stroke="currentColor" stroke-width="6"></line>` +
-  `<line x1="2" y1="38" x2="16" y2="38" stroke="currentColor" stroke-width="6"></line>` +
-  `<line x1="60" y1="38" x2="74" y2="38" stroke="currentColor" stroke-width="6"></line>` +
-  `<circle cx="38" cy="38" r="7" fill="#E8963B" stroke="none"></circle>` +
-  `</svg>` +
+  `<svg class="ss-mark" width="18" height="18" viewBox="0 0 76 76" aria-hidden="true" focusable="false">` +
+  `<rect width="76" height="76" rx="18" fill="var(--ss-logo-tile)"></rect>` +
+  `<g transform="translate(14 14)" stroke="var(--ss-on-logo-tile)" stroke-width="3.5" stroke-linecap="round" fill="none">` +
+  `<circle cx="24" cy="24" r="14"></circle>` +
+  `<line x1="24" y1="2" x2="24" y2="10"></line><line x1="24" y1="38" x2="24" y2="46"></line>` +
+  `<line x1="2" y1="24" x2="10" y2="24"></line><line x1="38" y1="24" x2="46" y2="24"></line>` +
+  `<circle cx="24" cy="24" r="3" fill="var(--ss-logo-dot)" stroke="none"></circle>` +
+  `</g></svg>` +
   `<span class="ss-smart">SMART</span> <span class="ss-site">SITE</span>` +
   `</div>`;
 

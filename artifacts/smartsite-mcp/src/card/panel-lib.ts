@@ -1042,7 +1042,7 @@ export function ringSvg(ring: RingPt[], edges: DrawEdge[], cues?: DrawCues): str
       }`
     : "";
   const envelopePoly = envelope
-    ? `<polygon class="envelope" data-envelope="modelled" points="${envelope.map(pt).join(" ")}" fill="rgba(111,193,184,.16)" stroke="#6FC1B8" stroke-width="1.5" stroke-dasharray="6 4"/>`
+    ? `<polygon class="envelope" data-envelope="modelled" points="${envelope.map(pt).join(" ")}" fill="var(--ss-ok)" fill-opacity=".16" stroke="var(--ss-ok)" stroke-width="1.5" stroke-dasharray="6 4"/>`
     : "";
   const hits = quiet
     ? ""

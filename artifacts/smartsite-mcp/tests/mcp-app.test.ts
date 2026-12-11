@@ -136,14 +136,16 @@ describe("mcp-app contracts", () => {
     expect(html).toContain("node unresolved");
     expect(html).not.toContain('data-act="listing" disabled');
     expect(html).not.toMatch(/#F3F5F1|#F5F5F0/);
-    expect(html).toContain("--ss-ink:var(--color-background-primary)");
-    expect(html).toContain("--ss-blue:#86ADDF");
-    expect(html).toContain("--ss-atom:#6FC1B8");
-    expect(html).toContain("--bg:var(--color-background-primary)");
-    expect(html).toContain("--ss-fs-meta:12.5px");
-    expect(html).toContain("--ss-fs-body:14.5px");
-    expect(html).toContain("--ss-r-tip:12px");
-    expect(html).toContain("--ss-ui:");
+    /* the card's names are aliases of the web app's tokens (vendored ss-tokens.css) */
+    expect(html).toContain("--ss-ink:var(--ss-panel)");
+    expect(html).toContain("--ss-blue:var(--ss-accent-ink)");
+    expect(html).toContain("--ss-atom:var(--ss-ok)");
+    expect(html).toContain("--bg:var(--ss-panel)");
+    expect(html).toContain("--ss-fs-meta:var(--ss-fs-12)");
+    expect(html).toContain("--ss-fs-body:var(--ss-fs-14)");
+    expect(html).toContain("--ss-r-tip:var(--ss-r-12)");
+    expect(html).toContain("--ss-ui:var(--ss-font)");
+    expect(html).toMatch(/--ss-accent:\s+#A8C7FA/);
     expect(html).not.toMatch(/#8fde5d|#e8c36a|#b08ad4/);
     expect(html).not.toContain(".btn.primary{background:#fff");
     expect(html).not.toMatch(/font-size:\s*10px|font:\s*10px|font-size:\s*13px|font:\s*13px|font-size:\s*26px|font:\s*26px|font-size:\s*32px|font:\s*32px/);
