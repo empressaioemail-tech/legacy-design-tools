@@ -133,7 +133,7 @@ export function answerFirstSingleHtml(model: PanelModel): string {
   const card = model.inlineCard;
   if (!card) return "";
   /* A public owner is never shown as a buildable lot: no envelope is drawn for it. */
-  const publicOwner = card.facts.some((f) => f.label === "Public owner");
+  const publicOwner = card.facts.some((f) => f.label === "Publicly owned");
   const overlays = publicOwner ? model.overlays.filter((o) => o.id !== "envelope" && o.draw !== "inset-fill") : model.overlays;
   const aerial = aerialHtml(model.ring ?? [], model.anchor, model.anchorRead, overlays, false);
   /* When the one parcel drawn is a neighbour of a named subject, the subject stays the headline. */
