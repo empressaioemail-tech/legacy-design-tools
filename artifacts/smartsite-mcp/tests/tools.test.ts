@@ -1146,6 +1146,30 @@ describe("find_parcel hits carry parcel records only (P-91 QA 2026-08-30 D1)", (
     expect(out.missClass).toBe("located-unbound");
   });
 
+  /**
+   * find_parcel QA 2026-12-11. A coverage-check timeout (coverage_check_unavailable, reason "coverage
+   * endpoint did not answer within 2500ms") reached the caller as bare hits: [], which an agent reads
+   * as "no match" even though Bastrop is a covered county. The result must say plainly that coverage
+   * could not be confirmed, and tell the agent not to report a no-match.
+   */
+  it("words a coverage-check timeout as could-not-confirm, never as no match", () => {
+    const body = JSON.stringify({
+      hits: [],
+      missClass: "coverage_check_unavailable",
+      coverageCheckUnavailableReason: "coverage endpoint did not answer within 2500ms",
+    });
+    const out = JSON.parse(splitFindParcelHits(body)) as Record<string, unknown>;
+    expect(out.missClass).toBe("coverage_check_unavailable");
+    expect(String(out.missClassDisplayText)).toMatch(/couldn.t confirm coverage/i);
+    expect(String(out.missClassDisplayText)).not.toMatch(/no match/i);
+    expect(String(out.agentGuidance)).toMatch(/NOT a no-match/);
+  });
+
+  it("leaves a plain no-hit unenriched", () => {
+    const out = JSON.parse(splitFindParcelHits(JSON.stringify({ hits: [], missClass: "no-hit" }))) as Record<string, unknown>;
+    expect(out).toEqual({ hits: [], missClass: "no-hit" });
+  });
+
   it("keeps a cortex missClass and passes non-JSON through", () => {
     const budget = JSON.stringify({ hits: [], missClass: "situs-search-budget" });
     expect(JSON.parse(splitFindParcelHits(budget))).toEqual({
