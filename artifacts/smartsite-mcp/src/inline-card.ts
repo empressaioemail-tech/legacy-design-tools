@@ -152,18 +152,30 @@ function httpsCitationLabel(sec: Record<string, unknown>): string | null {
   return null;
 }
 
+/**
+ * A refusal reason in plain words. An engine reason can lead with a machine clause ("zoningDistrict rail refused for this
+ * place_key: Not read: the city's ..."); when the whole line is not customer-safe, its plain tail after the first ": " is.
+ */
+function customerReason(raw: string): string {
+  const whole = safeCustomer(raw, "");
+  if (whole) return whole;
+  const i = raw.indexOf(": ");
+  return i > 0 ? safeCustomer(raw.slice(i + 2), "") : "";
+}
+
 function factDetail(sec: Record<string, unknown> | null, state: InlineFactState): string {
   if (!sec) return "Source is not on this result.";
   const data = asRecord(sec.data);
   const refusal = asRecord(sec.refusal);
   const sourceRaw = str(data?.sourceAdapter) || str(refusal?.producer) || str(data?.provenance);
+  const vintageRaw = str(sec.asOf) || str(data?.asOf) || str(data?.sourceVintage) || str(data?.vintage);
   const source =
-    httpsCitationLabel(sec) ?? (sourceRaw ? customerSource(sourceRaw) : null);
-  const dated = dateLong(
-    customerDate(str(sec.asOf) || str(data?.asOf) || str(data?.sourceVintage) || str(data?.vintage)) || "",
-  );
+    httpsCitationLabel(sec) ??
+    (sourceRaw ? customerSource(sourceRaw) : null) ??
+    (vintageRaw && /^NFHL_/i.test(vintageRaw) ? "FEMA flood map" : null);
+  const dated = dateLong(customerDate(vintageRaw) || "");
   const reasonRaw = str(sec.reason) || str(refusal?.declineReason) || str(refusal?.reason);
-  const reason = reasonRaw ? safeCustomer(reasonRaw, "") : "";
+  const reason = reasonRaw ? customerReason(reasonRaw) : "";
   const bits: string[] = [];
   if (source) bits.push(source);
   if (dated) bits.push(dated);

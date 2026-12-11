@@ -247,3 +247,65 @@ describe("near mode count (fix register B2)", () => {
     expect(card?.moreCount).toBe(7);
   });
 });
+
+describe("live 12-11 shape (48491:R012163): the card's rows say what the result already holds", () => {
+  const live = (): Record<string, unknown> => ({
+    parcelNodeId: "48491:R012163",
+    onRecord: { countyName: "Williamson" },
+    cityLimitsFact: { cityName: "Jarrell" },
+    brief: {
+      sections: [
+        {
+          id: "zoning",
+          title: "Zoning",
+          disposition: "refused",
+          data: null,
+          reason: "Not read: the city's adopted zoning map (2024-03-05) shows no district for this parcel.",
+        },
+        {
+          id: "setbacks-envelope",
+          title: "Setbacks and buildable envelope",
+          disposition: "refused",
+          data: null,
+          reason:
+            "zoningDistrict rail refused for this place_key: Not read: the city's adopted zoning map (2024-03-05) shows no district for this parcel.",
+        },
+        {
+          id: "flood",
+          title: "Flood",
+          disposition: "present",
+          asOf: "NFHL_48491C_20261028",
+          data: { state: "value", source: "parcel_record", floodZone: "X", sourceVintage: "NFHL_48491C_20261028" },
+        },
+        {
+          id: "land-use",
+          title: "Land use",
+          disposition: "present",
+          asOf: "property",
+          data: { code: "A1", source: "cad-roll-address-join", vintage: "property", description: "Single-family residential" },
+        },
+      ],
+    },
+  });
+  type Fact = { label: string; value: string; detail: string };
+  const facts = () => (attachInlineCard(live(), null).inlineCard as { facts: Fact[] }).facts;
+  const row = (label: string) => facts().find((f) => f.label === label) as Fact;
+
+  it("land use reads the section's description, not 'Not named on this result'", () => {
+    expect(row("Land use").value).toBe("Single-family residential");
+  });
+  it("a setback refusal led by a machine clause keeps its plain reason", () => {
+    expect(row("Setbacks").detail).toMatch(/adopted zoning map .* shows no district/);
+    expect(row("Setbacks").detail).not.toMatch(/place_key|rail/);
+  });
+  it("flood names the FEMA map and its date from an NFHL vintage with a lettered DFIRM id", () => {
+    expect(row("Flood").detail).toMatch(/FEMA flood map/);
+    expect(row("Flood").detail).toMatch(/Oct 28, 2026/);
+  });
+  it("no row leaks a machine string", () => {
+    for (const f of facts()) {
+      expect(f.value).not.toMatch(MACHINE);
+      expect(f.detail).not.toMatch(MACHINE);
+    }
+  });
+});
