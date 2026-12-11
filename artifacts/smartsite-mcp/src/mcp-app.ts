@@ -922,6 +922,10 @@ svg.ring.set .pll{stroke:var(--ss-t6);stroke-width:1;stroke-dasharray:2 2;pointe
 .ss-v2{min-height:0}
 .ss-body{padding:20px;display:flex;flex-direction:column;gap:16px}
 .ss-address{margin:0;font-size:14px;line-height:20px;color:var(--color-text-secondary)}
+.ss-headline{margin:0;font-size:18px;line-height:24px;font-weight:650;color:var(--color-text-primary);overflow-wrap:anywhere}
+.ss-brandrow{padding:16px 20px 0}
+.ss-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0 0 10px;font-size:12px;line-height:16px;color:var(--color-text-secondary)}
+.ss-legend span{display:inline-flex;align-items:center;gap:6px}
 .ss-owner-name,.ss-owner-mail{margin:0 0 6px;font-size:14px;line-height:20px;color:var(--color-text-primary)}
 .ss-owner-meta{margin:0 0 10px;font-size:12px;line-height:16px;color:var(--color-text-secondary)}
 .ss-owner-row{display:flex;align-items:center;gap:8px;font-size:14px;line-height:20px}

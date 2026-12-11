@@ -36,12 +36,13 @@ const { attachInlineCard } = await import(pathToFileURL(bundle("src/inline-card.
 const plainPath = fs.existsSync(path.join(pkgRoot, "src/plain-codes.ts")) ? bundle("src/plain-codes.ts", "plain") : null;
 const plain = plainPath ? await import(pathToFileURL(plainPath).href) : null;
 
-const { jarrell, board, refused } = await import(pathToFileURL(path.join(here, "fixtures.mjs")).href);
+const { jarrell, jarrellPublicOwner, board, refused } = await import(pathToFileURL(path.join(here, "fixtures.mjs")).href);
 
 const share = "https://smartsite.cloud/card#board";
 const cases = [
   { id: "single-outline", record: attachInlineCard(jarrell({ ring: true }), share) },
   { id: "single-nooutline", record: attachInlineCard(jarrell({ ring: false }), share) },
+  { id: "single-publicowner", record: attachInlineCard(jarrellPublicOwner({ ring: true }), share) },
   { id: "results", record: board },
   { id: "error", record: refused, tool: "find_parcels", toolText: true },
 ];
@@ -92,7 +93,7 @@ const notes = [];
 for (const c of cases) {
   for (const width of widths) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
-    const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+    const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
     await page.route("**/*", (route) => {
       const url = route.request().url();
       if (/mapbox|digitaloceanspaces/i.test(url)) return route.fulfill({ status: 200, contentType: "image/png", body: PNG });

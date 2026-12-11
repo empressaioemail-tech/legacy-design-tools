@@ -90,9 +90,9 @@ import {
   NOT_IMPLEMENTED_PREFIX,
   NOT_READY_INFIX,
   NOT_RETURNED,
+  RAIL_STATE_WORDS,
   refusalHeadline,
   NO_SCREENS_YET,
-  REFUSED_PREFIX,
   STUB_READ_NOTE,
   UNRESOLVED_GROUP,
   USE_THIS_LABEL,
@@ -518,11 +518,7 @@ describe("Wave I look up", () => {
 describe("Wave J honesty", () => {
   it("binds legend words and refuses a hatch labeled unread", () => {
     const html = buildAppHtml();
-    expect(html).toContain(" present</span>");
-    expect(html).toContain(" absent, verified</span>");
-    expect(html).toContain(" unknown</span>");
-    expect(html).toContain(" refused</span>");
-    expect(html).toContain(" unread</span>");
+    for (const word of Object.values(RAIL_STATE_WORDS)) expect(html).toContain(word);
     expect(html).not.toContain("Not read yet");
     expect(htmlContractViolations(html)).toEqual([]);
     expect(htmlContractViolations(html + "Not read yet")).toContain("hatch_labeled_unread");
@@ -1639,12 +1635,12 @@ describe("P-91 v2 board (exported twins)", () => {
     expect(nonJson).not.toContain("<html>");
     expect(nonJson).not.toContain("data-brief");
     const cap = line(S8_DECLARED.cap);
-    expect(cap).toContain(`<b>${REFUSED_PREFIX}: Too many parcels in one request.</b>`);
+    expect(cap).toContain(`<b>Too many parcels in one request.</b>`);
     expect(cap).not.toContain("parcel_batch_cap</b>");
     expect(cap).toContain('data-cap="25">limit 25</span> <span class="mono" data-received="30">received 30</span>');
     expect(cap).toContain('data-received="30">received 30</span>');
     expect(cap).toContain('<span class="key">depth</span> <span class="reason">node</span>');
-    expect(line(S8_DECLARED.screenId)).toBe(`<div class="miss" data-declared="refused" data-reason="screen_id_not_accepted"><b>${REFUSED_PREFIX}: ${refusalHeadline("screen_id_not_accepted")}</b></div>`);
+    expect(line(S8_DECLARED.screenId)).toBe(`<div class="miss" data-declared="refused" data-reason="screen_id_not_accepted"><b>${refusalHeadline("screen_id_not_accepted")}</b></div>`);
     expect(line(S8_DECLARED.hop1)).toBe(`<div class="miss" data-declared="not_implemented" data-reason="depth_not_implemented"><b>${NOT_IMPLEMENTED_PREFIX}: hop1</b></div>`);
     expect(line({ status: "not_implemented", reason: "x" })).toContain(`<b>${NOT_IMPLEMENTED_PREFIX}: x</b>`);
     const cortex = line(S8_DECLARED.cortex);
