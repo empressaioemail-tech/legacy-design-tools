@@ -28,7 +28,6 @@ import {
   grantFree,
 } from "@workspace/db/smartsite-credits";
 import { logger } from "./logger";
-import { hasPeDevPaidBypass } from "./peEntitlement";
 
 export { CREDIT_ACTIONS, mcpToolCost };
 
@@ -118,11 +117,25 @@ export function respondRefused(res: Response, result: Extract<ChargeResult, { ok
 }
 
 /** For the entitlement body: the meter and the numbers a screen shows. */
+/**
+ * The dev-role flag, read through the same pool as the ledger. No import of peEntitlement (that module loads the identity and
+ * session code, and brokerageStripe pulls this file in at load, so a heavier import here reaches every brokerage test), and it
+ * can never hold the credits read: a slow or failed read answers false after 2 s.
+ */
+async function readDevRole(userId: string): Promise<boolean> {
+  const read = pool
+    .query(`SELECT dev_role FROM pe_user_entitlements WHERE owner_user_id = $1 LIMIT 1`, [userId])
+    .then((r) => r.rows[0]?.dev_role === true)
+    .catch(() => false);
+  const limit = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2000).unref?.());
+  return Promise.race([read, limit]);
+}
+
 export async function creditsBlock(userId: string) {
   const s = await accountSummary(pool, userId);
   return {
     /** The operator dev role: paid actions run without a ledger spend, so the balance never moves. A screen says so (QA 12-11 Q12). */
-    devRole: await hasPeDevPaidBypass(userId),
+    devRole: await readDevRole(userId),
     balanceCredits: s.balance,
     owedCredits: s.owedUnbilled + s.unpaidBillCredits,
     meter: s.meter,
