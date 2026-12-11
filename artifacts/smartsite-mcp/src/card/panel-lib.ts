@@ -2444,7 +2444,8 @@ export function customerDate(value: string | null | undefined): string | null {
   const iso = /^(\d{4}-\d{2}-\d{2})(?:$|T)/.exec(trimmed);
   if (iso?.[1]) return iso[1];
   if (/^\d{4}-\d{2}$/.test(trimmed)) return trimmed;
-  const nfhl = /^NFHL_\d+_(\d{4})(\d{2})(\d{2})$/.exec(trimmed);
+  // The DFIRM id carries a letter (NFHL_48491C_20261028), so the middle part is alphanumeric.
+  const nfhl = /^NFHL_[0-9A-Z]+_(\d{4})(\d{2})(\d{2})$/i.exec(trimmed);
   if (nfhl) return `${nfhl[1]}-${nfhl[2]}-${nfhl[3]}`;
   return null;
 }
@@ -2507,9 +2508,11 @@ export function landUseNameFromCode(rawCode: string): string | null {
 
 export function landUseCustomerName(data: Record<string, unknown> | null | undefined): string | null {
   if (!data) return null;
-  const label = typeof data.landUseLabel === "string" ? data.landUseLabel.trim() : "";
+  // The card facts carry landUseLabel/landUseCode; the brief's land-use section carries description/code.
+  const pick = (k: string) => (typeof data[k] === "string" ? (data[k] as string).trim() : "");
+  const label = pick("landUseLabel") || pick("description");
   if (label) return label;
-  const code = typeof data.landUseCode === "string" ? data.landUseCode : "";
+  const code = pick("landUseCode") || pick("code");
   if (!code) return null;
   return landUseNameFromCode(code);
 }
