@@ -75,3 +75,54 @@ process.env.SNAPSHOT_SECRET = "test-snapshot-secret";
 if (!process.env.SESSION_SECRET?.trim()) {
   process.env.SESSION_SECRET = "test-session-secret";
 }
+
+// Offline by default. The api-server suite is meant to run with no network,
+// but a route that reaches a live county GIS or civic host through an
+// un-mocked `fetch` (e.g. captureParcelKey -> resolveCountyApnByPoint, or
+// resolvePointCountyByPip -> countyArcGisContainsPoint against
+// maps.co.bastrop.tx.us) silently depends on that host answering. When the
+// host stops answering quickly (blackholed instead of refused), every such
+// call waits out its own 10s upstream timeout, per retry, and the brokerage
+// route tests blow their 20s testTimeout (2026-12-11, no code change).
+//
+// Reject any non-loopback request immediately, the way a refused connection
+// would look, so adapters take their real degrade path in milliseconds.
+// Loopback is untouched (supertest servers, local fakes). Tests that stub
+// `fetch` themselves (vi.stubGlobal / vi.spyOn) replace this wrapper and are
+// unaffected. Opt out with TEST_ALLOW_NETWORK=1 (live smoke runs) — the Land
+// Use smoke already sets SMOKE_OPENAI_API_KEY, which also opts out.
+if (
+  process.env.TEST_ALLOW_NETWORK !== "1" &&
+  !process.env.SMOKE_OPENAI_API_KEY &&
+  typeof globalThis.fetch === "function"
+) {
+  const realFetch = globalThis.fetch.bind(globalThis);
+  const isLoopback = (host: string): boolean =>
+    host === "localhost" ||
+    host === "127.0.0.1" ||
+    host === "[::1]" ||
+    host === "::1" ||
+    host.endsWith(".localhost");
+  globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    let host = "";
+    let url = "";
+    try {
+      url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      host = new URL(url).hostname;
+    } catch {
+      return realFetch(input, init);
+    }
+    if (isLoopback(host)) return realFetch(input, init);
+    const err = new TypeError("fetch failed");
+    (err as TypeError & { cause?: unknown }).cause = Object.assign(
+      new Error(`connect ECONNREFUSED ${host} (api-server tests are offline)`),
+      { code: "ECONNREFUSED" },
+    );
+    return Promise.reject(err);
+  }) as typeof fetch;
+}
