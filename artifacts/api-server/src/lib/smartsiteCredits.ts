@@ -28,6 +28,7 @@ import {
   grantFree,
 } from "@workspace/db/smartsite-credits";
 import { logger } from "./logger";
+import { hasPeDevPaidBypass } from "./peEntitlement";
 
 export { CREDIT_ACTIONS, mcpToolCost };
 
@@ -120,6 +121,8 @@ export function respondRefused(res: Response, result: Extract<ChargeResult, { ok
 export async function creditsBlock(userId: string) {
   const s = await accountSummary(pool, userId);
   return {
+    /** The operator dev role: paid actions run without a ledger spend, so the balance never moves. A screen says so (QA 12-11 Q12). */
+    devRole: await hasPeDevPaidBypass(userId),
     balanceCredits: s.balance,
     owedCredits: s.owedUnbilled + s.unpaidBillCredits,
     meter: s.meter,

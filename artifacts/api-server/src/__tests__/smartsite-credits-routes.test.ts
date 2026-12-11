@@ -28,6 +28,7 @@ vi.mock("@workspace/db", async () => {
 const { setupRouteTests } = await import("./setup");
 const { handleStripeWebhook } = await import("../lib/brokerageStripe");
 const { setSmartsiteStripePortForTest } = await import("../lib/smartsiteCredits");
+import { eq } from "drizzle-orm";
 import { peUserEntitlements, peUserIdentities, users } from "@workspace/db";
 import { readState } from "@workspace/db/smartsite-credits";
 import type { StripePort } from "@workspace/db/smartsite-credits";
@@ -225,5 +226,26 @@ describe("the entitlement body and the gates read the ledger", () => {
   it("the month-end job needs the service key", async () => {
     const r = await request(getApp()).post("/api/property-explorer/v1/internal/credits/month-end");
     expect([401, 403]).toContain(r.status);
+  });
+});
+
+describe("QA 12-11 Q12: a dev-role account says so, because its balance never moves", () => {
+  it("GET /credits carries devRole false for a normal account and true for the dev role; a dev-role run writes no spend", async () => {
+    const plain = await asUser(request(getApp()).get("/api/property-explorer/v1/credits"));
+    expect(plain.status).toBe(200);
+    expect(plain.body.devRole).toBe(false);
+
+    await ctx.schema!.db.update(peUserEntitlements).set({ devRole: true }).where(eq(peUserEntitlements.ownerUserId, USER));
+    const dev = await asUser(request(getApp()).get("/api/property-explorer/v1/credits"));
+    expect(dev.body.devRole).toBe(true);
+
+    const before = (await readState(ctx.schema!.pool, USER)).balance;
+    const run = await asUser(
+      request(getApp()).post("/api/property-explorer/v1/credits/charge").send({ action: "flood_drainage", parcelNodeId: PARCEL, runId: "web-1" }),
+    );
+    expect(run.status).toBe(200);
+    expect(run.body.charged).toBe(false);
+    expect(run.body.reason).toBe("dev_role");
+    expect((await readState(ctx.schema!.pool, USER)).balance).toBe(before);
   });
 });
