@@ -20,24 +20,26 @@ vi.mock("../../lib/peEntitlement", () => ({
 import planSearchRouter from "../planSearch";
 
 const TOKEN = "tok_ROUTE_SECRET";
+const ENV = "SMART_FILES_PLAN_SEARCH_TOKEN";
 const FIT = { fit: { maxWidthFt: 94, maxDepthFt: 45 } };
 const realFetch = globalThis.fetch;
 const app = express().use(express.json()).use("/api", planSearchRouter);
 
 beforeEach(() => {
   auth.signedIn = true;
+  delete process.env[ENV];
   delete process.env.SMART_FILES_SERVICE_TOKEN;
-  delete process.env.SMART_FILES_SERVICE_TOKENS;
 });
 afterEach(() => {
   globalThis.fetch = realFetch;
+  delete process.env[ENV];
   delete process.env.SMART_FILES_SERVICE_TOKEN;
 });
 
 describe("plan search route", () => {
   it("requires PE auth, and does not call the store without it", async () => {
     auth.signedIn = false;
-    process.env.SMART_FILES_SERVICE_TOKEN = TOKEN;
+    process.env[ENV] = TOKEN;
     const f = vi.fn();
     globalThis.fetch = f as never;
     const r = await request(app).post("/api/property-explorer/v1/plans/search").send(FIT);
@@ -54,8 +56,17 @@ describe("plan search route", () => {
     expect(f).not.toHaveBeenCalled();
   });
 
-  it("with a token: forwards only whitelisted fields and the token is nowhere in the response", async () => {
+  it("only the retired SMART_FILES_SERVICE_TOKEN set: still not-available", async () => {
     process.env.SMART_FILES_SERVICE_TOKEN = TOKEN;
+    const f = vi.fn();
+    globalThis.fetch = f as never;
+    const r = await request(app).post("/api/property-explorer/v1/plans/search").send(FIT);
+    expect(r.status).toBe(503);
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("with a token: forwards only whitelisted fields and the token is nowhere in the response", async () => {
+    process.env[ENV] = TOKEN;
     const f = vi.fn(async () => new Response(JSON.stringify({ totalFit: 0, totalPlansInStore: 0, plans: [], nextCursor: null }), { status: 200 }));
     globalThis.fetch = f as never;
     const r = await request(app)

@@ -12,7 +12,7 @@ import {
 } from "../planStoreProxy";
 
 const TOKEN = "tok_SECRET_123";
-const env = { SMART_FILES_SERVICE_TOKEN: TOKEN };
+const env = { SMART_FILES_PLAN_SEARCH_TOKEN: TOKEN };
 const FIT = { fit: { maxWidthFt: 94, maxDepthFt: 45, allowMirror: true } };
 const storeOk = { totalFit: 1, totalPlansInStore: 3, plans: [{ offerId: "o1", title: "The Cedar" }], nextCursor: null };
 
@@ -70,18 +70,17 @@ describe("sanitizePlanSearchRequest", () => {
 });
 
 describe("resolvePlanStoreToken", () => {
-  it("reads SMART_FILES_SERVICE_TOKEN", () => {
-    expect(resolvePlanStoreToken({ SMART_FILES_SERVICE_TOKEN: " t1 " })).toBe("t1");
+  it("reads SMART_FILES_PLAN_SEARCH_TOKEN, trimmed", () => {
+    expect(resolvePlanStoreToken({ SMART_FILES_PLAN_SEARCH_TOKEN: " t1 " })).toBe("t1");
   });
-  it("else the named entry in SMART_FILES_SERVICE_TOKENS", () => {
-    const tokens = JSON.stringify([{ name: "other", token: "o" }, { name: "smartsite", token: "s" }]);
-    expect(resolvePlanStoreToken({ SMART_FILES_SERVICE_TOKENS: tokens })).toBe("s");
-    expect(resolvePlanStoreToken({ SMART_FILES_SERVICE_TOKENS: tokens, SMART_FILES_PLAN_TOKEN_NAME: "other" })).toBe("o");
-  });
-  it("FALSIFIER: nothing configured, junk or a missing name is null", () => {
+  it("FALSIFIER: nothing set, or blank, is null", () => {
     expect(resolvePlanStoreToken({})).toBeNull();
-    expect(resolvePlanStoreToken({ SMART_FILES_SERVICE_TOKENS: "not json" })).toBeNull();
-    expect(resolvePlanStoreToken({ SMART_FILES_SERVICE_TOKENS: JSON.stringify([{ name: "x", token: "t" }]) })).toBeNull();
+    expect(resolvePlanStoreToken({ SMART_FILES_PLAN_SEARCH_TOKEN: "  " })).toBeNull();
+  });
+  it("FALSIFIER: the old env names are ignored", () => {
+    expect(resolvePlanStoreToken({ SMART_FILES_SERVICE_TOKEN: "old" })).toBeNull();
+    const named = JSON.stringify([{ name: "smartsite", token: "s" }]);
+    expect(resolvePlanStoreToken({ SMART_FILES_SERVICE_TOKENS: named, SMART_FILES_PLAN_TOKEN_NAME: "smartsite" })).toBeNull();
   });
 });
 
@@ -118,6 +117,21 @@ describe("searchPlansViaStore", () => {
 
   it.each([401, 403, 404, 405, 500, 502, 503])("store HTTP %i is not-available", async (s) => {
     expect(await searchPlansViaStore(FIT, { env, fetchImpl: reply(s, { ok: false, error: "x" }) })).toEqual(NOT_AVAILABLE);
+  });
+
+  it("only the old SMART_FILES_SERVICE_TOKEN set: not-available, and the store is not called", async () => {
+    const f = vi.fn(reply(200, storeOk));
+    const a = await searchPlansViaStore(FIT, { env: { SMART_FILES_SERVICE_TOKEN: TOKEN }, fetchImpl: f as never });
+    expect(a).toEqual(NOT_AVAILABLE);
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it("store 503 search_unconfigured is not-available, same as no token", async () => {
+    const a = await searchPlansViaStore(FIT, { env, fetchImpl: reply(503, { ok: false, error: "search_unconfigured", message: `no ${TOKEN}` }) });
+    expect(a).toEqual(NOT_AVAILABLE);
+    expect(JSON.stringify(a)).not.toContain(TOKEN);
+    const b = await searchPlansViaStore(FIT, { env, fetchImpl: reply(200, { ok: false, error: "search_unconfigured" }) });
+    expect(b).toEqual(NOT_AVAILABLE);
   });
 
   it("an unauthorized code, junk body or network failure is not-available", async () => {

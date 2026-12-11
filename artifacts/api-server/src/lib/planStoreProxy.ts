@@ -3,7 +3,8 @@
  * (SITE_TO_HOUSE_CONTRACT_1211.md section 2).
  *
  * The browser asks this API; this API asks the store, server to server, with a
- * service token that is read from env and never leaves the process. Nothing
+ * bearer token (SMART_FILES_PLAN_SEARCH_TOKEN) that is read from env and never
+ * leaves the process. Nothing
  * here returns the token, an upstream header or an upstream message.
  *
  * Request: only the contract's numbers and filters pass (a whitelist, at every
@@ -77,24 +78,12 @@ export function sanitizePlanSearchRequest(body: unknown): SanitizeResult {
 }
 
 /**
- * The service token. SMART_FILES_SERVICE_TOKEN, else the entry named by
- * SMART_FILES_PLAN_TOKEN_NAME (default "smartsite") in SMART_FILES_SERVICE_TOKENS
- * when that is a JSON array of { name, token }. Null when none is configured.
+ * The one plain secret: SMART_FILES_PLAN_SEARCH_TOKEN, sent as a bearer token.
+ * Null when it is not set. No other env name is read.
  */
 export function resolvePlanStoreToken(env: Record<string, string | undefined> = process.env): string | null {
-  const direct = env.SMART_FILES_SERVICE_TOKEN?.trim();
-  if (direct) return direct;
-  const raw = env.SMART_FILES_SERVICE_TOKENS;
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return null;
-    const name = env.SMART_FILES_PLAN_TOKEN_NAME?.trim() || "smartsite";
-    const hit = parsed.find((e) => isObj(e) && e.name === name && typeof e.token === "string" && e.token);
-    return hit ? String((hit as { token: string }).token) : null;
-  } catch {
-    return null;
-  }
+  const t = env.SMART_FILES_PLAN_SEARCH_TOKEN?.trim();
+  return t ? t : null;
 }
 
 /** Store validation codes that pass through to the caller, with fixed copy. */
@@ -151,7 +140,7 @@ export async function searchPlansViaStore(body: unknown, deps: ProxyDeps = {}): 
     if (!isObj(upstream)) return NOT_AVAILABLE;
     if (upstream.ok === false || !res.ok) {
       const code = typeof upstream.error === "string" ? upstream.error : "";
-      if (code === "unauthorized") return NOT_AVAILABLE;
+      if (code === "unauthorized" || code === "search_unconfigured") return NOT_AVAILABLE;
       return PASS_CODES[code] ? codeAnswer(code) : NOT_AVAILABLE;
     }
     if (!Array.isArray(upstream.plans)) return NOT_AVAILABLE;
