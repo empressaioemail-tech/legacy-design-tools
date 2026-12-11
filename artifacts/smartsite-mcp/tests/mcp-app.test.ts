@@ -90,9 +90,9 @@ import {
   NOT_IMPLEMENTED_PREFIX,
   NOT_READY_INFIX,
   NOT_RETURNED,
+  RAIL_STATE_WORDS,
   refusalHeadline,
   NO_SCREENS_YET,
-  REFUSED_PREFIX,
   STUB_READ_NOTE,
   UNRESOLVED_GROUP,
   USE_THIS_LABEL,
@@ -136,14 +136,16 @@ describe("mcp-app contracts", () => {
     expect(html).toContain("node unresolved");
     expect(html).not.toContain('data-act="listing" disabled');
     expect(html).not.toMatch(/#F3F5F1|#F5F5F0/);
-    expect(html).toContain("--ss-ink:var(--color-background-primary)");
-    expect(html).toContain("--ss-blue:#86ADDF");
-    expect(html).toContain("--ss-atom:#6FC1B8");
-    expect(html).toContain("--bg:var(--color-background-primary)");
-    expect(html).toContain("--ss-fs-meta:12.5px");
-    expect(html).toContain("--ss-fs-body:14.5px");
-    expect(html).toContain("--ss-r-tip:12px");
-    expect(html).toContain("--ss-ui:");
+    /* the card's names are aliases of the web app's tokens (vendored ss-tokens.css) */
+    expect(html).toContain("--ss-ink:var(--ss-panel)");
+    expect(html).toContain("--ss-blue:var(--ss-accent-ink)");
+    expect(html).toContain("--ss-atom:var(--ss-ok)");
+    expect(html).toContain("--bg:var(--ss-panel)");
+    expect(html).toContain("--ss-fs-meta:var(--ss-fs-12)");
+    expect(html).toContain("--ss-fs-body:var(--ss-fs-14)");
+    expect(html).toContain("--ss-r-tip:var(--ss-r-12)");
+    expect(html).toContain("--ss-ui:var(--ss-font)");
+    expect(html).toMatch(/--ss-accent:\s+#A8C7FA/);
     expect(html).not.toMatch(/#8fde5d|#e8c36a|#b08ad4/);
     expect(html).not.toContain(".btn.primary{background:#fff");
     expect(html).not.toMatch(/font-size:\s*10px|font:\s*10px|font-size:\s*13px|font:\s*13px|font-size:\s*26px|font:\s*26px|font-size:\s*32px|font:\s*32px/);
@@ -518,11 +520,7 @@ describe("Wave I look up", () => {
 describe("Wave J honesty", () => {
   it("binds legend words and refuses a hatch labeled unread", () => {
     const html = buildAppHtml();
-    expect(html).toContain(" present</span>");
-    expect(html).toContain(" absent, verified</span>");
-    expect(html).toContain(" unknown</span>");
-    expect(html).toContain(" refused</span>");
-    expect(html).toContain(" unread</span>");
+    for (const word of Object.values(RAIL_STATE_WORDS)) expect(html).toContain(word);
     expect(html).not.toContain("Not read yet");
     expect(htmlContractViolations(html)).toEqual([]);
     expect(htmlContractViolations(html + "Not read yet")).toContain("hatch_labeled_unread");
@@ -1639,12 +1637,12 @@ describe("P-91 v2 board (exported twins)", () => {
     expect(nonJson).not.toContain("<html>");
     expect(nonJson).not.toContain("data-brief");
     const cap = line(S8_DECLARED.cap);
-    expect(cap).toContain(`<b>${REFUSED_PREFIX}: Too many parcels in one request.</b>`);
+    expect(cap).toContain(`<b>Too many parcels in one request.</b>`);
     expect(cap).not.toContain("parcel_batch_cap</b>");
     expect(cap).toContain('data-cap="25">limit 25</span> <span class="mono" data-received="30">received 30</span>');
     expect(cap).toContain('data-received="30">received 30</span>');
     expect(cap).toContain('<span class="key">depth</span> <span class="reason">node</span>');
-    expect(line(S8_DECLARED.screenId)).toBe(`<div class="miss" data-declared="refused" data-reason="screen_id_not_accepted"><b>${REFUSED_PREFIX}: ${refusalHeadline("screen_id_not_accepted")}</b></div>`);
+    expect(line(S8_DECLARED.screenId)).toBe(`<div class="miss" data-declared="refused" data-reason="screen_id_not_accepted"><b>${refusalHeadline("screen_id_not_accepted")}</b></div>`);
     expect(line(S8_DECLARED.hop1)).toBe(`<div class="miss" data-declared="not_implemented" data-reason="depth_not_implemented"><b>${NOT_IMPLEMENTED_PREFIX}: hop1</b></div>`);
     expect(line({ status: "not_implemented", reason: "x" })).toContain(`<b>${NOT_IMPLEMENTED_PREFIX}: x</b>`);
     const cortex = line(S8_DECLARED.cortex);

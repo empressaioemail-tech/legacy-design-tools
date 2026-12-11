@@ -474,6 +474,23 @@ export function glyphClass(state: CellState): string {
   return `g-${state}`;
 }
 
+/** What each status glyph means, in plain words. Printed above the results list, next to the glyphs it explains. */
+export const RAIL_STATE_WORDS: Record<CellState, string> = {
+  present: "On record",
+  "absent-verified": "Not on record",
+  unknown: "Not confirmed",
+  refused: "Could not be read",
+  unread: "Not available yet",
+};
+
+export function railLegendHtml(): string {
+  const order: CellState[] = ["present", "absent-verified", "unknown", "refused", "unread"];
+  const items = order
+    .map((s) => `<span data-legend-state="${s}"><span class="g ${glyphClass(s)}" aria-hidden="true"></span>${RAIL_STATE_WORDS[s]}</span>`)
+    .join("");
+  return `<div class="ss-legend" data-legend="1">${items}</div>`;
+}
+
 export function looksLikeParcelNodeId(query: string): boolean {
   return /^\d{5}:[A-Za-z0-9][A-Za-z0-9._-]*$/.test(query.trim());
 }
@@ -1025,7 +1042,7 @@ export function ringSvg(ring: RingPt[], edges: DrawEdge[], cues?: DrawCues): str
       }`
     : "";
   const envelopePoly = envelope
-    ? `<polygon class="envelope" data-envelope="modelled" points="${envelope.map(pt).join(" ")}" fill="rgba(111,193,184,.16)" stroke="#6FC1B8" stroke-width="1.5" stroke-dasharray="6 4"/>`
+    ? `<polygon class="envelope" data-envelope="modelled" points="${envelope.map(pt).join(" ")}" fill="var(--ss-ok)" fill-opacity=".16" stroke="var(--ss-ok)" stroke-width="1.5" stroke-dasharray="6 4"/>`
     : "";
   const hits = quiet
     ? ""
@@ -3172,7 +3189,8 @@ export function declaredLineHtml(d: DeclaredBody): string {
     if (typeof d.upstreamStatus === "number") bits.push(`<span class="mono" data-upstream-status="${d.upstreamStatus}">${UPSTREAM_KEY} ${d.upstreamStatus}</span>`);
     if (d.tool) bits.push(reasonLineHtml("tool", d.tool));
   } else if (d.status === "refused") {
-    head = `${REFUSED_PREFIX}: ${escapeHtml(refusalHeadline(d.reason, d.reasonDisplayText))}`;
+    // D8 (Nick 12-11, card board): the plain sentence alone, no "Refused:" prefix.
+    head = escapeHtml(refusalHeadline(d.reason, d.reasonDisplayText));
     if (typeof d.cap === "number") bits.push(`<span class="mono" data-cap="${d.cap}">limit ${d.cap}</span>`);
     if (typeof d.received === "number") bits.push(`<span class="mono" data-received="${d.received}">received ${d.received}</span>`);
     if (d.depth) bits.push(reasonLineHtml("depth", d.depth));

@@ -103,9 +103,9 @@ describe("P-448 inline card", () => {
       facts: { value: string; state: string }[];
       expandUrl: string | null;
     };
-    expect(card.facts[0]).toMatchObject({ value: "Refused", state: "refused" });
-    expect(card.facts[1]).toMatchObject({ value: "absent, verified", state: "absent" });
-    expect(card.facts[2]).toMatchObject({ value: "unknown", state: "unknown" });
+    expect(card.facts[0]).toMatchObject({ value: "Not available yet", state: "refused" });
+    expect(card.facts[1]).toMatchObject({ value: "Not on record", state: "absent" });
+    expect(card.facts[2]).toMatchObject({ value: "Not available yet", state: "unknown" });
     expect(card.expandUrl).toBeNull();
   });
 
@@ -152,9 +152,9 @@ describe("P-448 inline card", () => {
     expect(card.layout).toBe("carousel");
     expect(card.items).toHaveLength(5);
     expect(card.items[0]?.answer).toContain("1 Pine St, Bastrop, TX");
-    expect(card.items[0]?.answer).toContain("Zoning on file");
-    expect(card.items[0]?.answer).toContain("Land use not verified");
-    expect(card.items[0]?.answer).toContain("Flood not on file");
+    expect(card.items[0]?.answer).toContain("Zoning on record");
+    expect(card.items[0]?.answer).toContain("Land use not available yet");
+    expect(card.items[0]?.answer).toContain("Flood not on record");
     expect(card.items[0]?.answer).not.toMatch(/\d{5}:/);
   });
 

@@ -118,12 +118,14 @@ function stateOf(dispositionWord: string): InlineFactState {
   return "absent";
 }
 
+/** Plain words, one wording rule: "Not on record" when a fact was read and is absent; "Not available yet" when it was not read or could not be. */
+export const NOT_ON_RECORD = "Not on record";
+export const NOT_AVAILABLE_YET = "Not available yet";
+
 function absentValue(state: InlineFactState): string {
-  if (state === "refused") return "Refused";
-  if (state === "unknown") return "unknown";
-  if (state === "not-read") return "Not read";
   if (state === "gated") return "Paid lookup";
-  return "absent, verified";
+  if (state === "absent-verified" || state === "absent") return NOT_ON_RECORD;
+  return NOT_AVAILABLE_YET;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -152,6 +154,8 @@ function httpsCitationLabel(sec: Record<string, unknown>): string | null {
   return null;
 }
 
+const SOURCE_NOT_ON_RECORD = "Source not on record.";
+
 /**
  * A refusal reason in plain words. An engine reason can lead with a machine clause ("zoningDistrict rail refused for this
  * place_key: Not read: the city's ..."); when the whole line is not customer-safe, its plain tail after the first ": " is.
@@ -164,7 +168,7 @@ function customerReason(raw: string): string {
 }
 
 function factDetail(sec: Record<string, unknown> | null, state: InlineFactState): string {
-  if (!sec) return "Source is not on this result.";
+  if (!sec) return SOURCE_NOT_ON_RECORD;
   const data = asRecord(sec.data);
   const refusal = asRecord(sec.refusal);
   const sourceRaw = str(data?.sourceAdapter) || str(refusal?.producer) || str(data?.provenance);
@@ -180,11 +184,11 @@ function factDetail(sec: Record<string, unknown> | null, state: InlineFactState)
   if (source) bits.push(source);
   if (dated) bits.push(dated);
   if (reason) bits.push(reason);
-  if (bits.length) return safeCustomer(bits.join(". "), "Source is not on this result.");
+  if (bits.length) return safeCustomer(bits.join(". "), SOURCE_NOT_ON_RECORD);
   if (state === "unknown" || state === "refused" || state === "not-read" || state === "gated") {
-    return "This result does not say why.";
+    return SOURCE_NOT_ON_RECORD;
   }
-  return "Source is not on this result.";
+  return SOURCE_NOT_ON_RECORD;
 }
 
 function districtCode(data: Record<string, unknown> | null): string | null {
@@ -212,26 +216,26 @@ function zoningFact(host: Record<string, unknown>): InlineFact {
         ? safeCustomer(reason, absentValue(state))
         : sec
           ? absentValue(state)
-          : "Not on this result";
+          : NOT_AVAILABLE_YET;
     return { label: "Zoning", value, state: sec ? state : "absent" };
   }
   const data = asRecord(sec.data);
   const code = districtCode(data);
   const city = cityName(host);
-  const value = code ? (city ? `${code} in ${city}` : code) : "Not named on this result";
-  return { label: "Zoning", value: safeCustomer(value, "Not named on this result"), state: "present" };
+  const value = code ? (city ? `${code} in ${city}` : code) : NOT_ON_RECORD;
+  return { label: "Zoning", value: safeCustomer(value, NOT_ON_RECORD), state: "present" };
 }
 
 function landUseFact(host: Record<string, unknown>): InlineFact {
   const sec = section(host, "land-use");
   const state = stateOf(disposition(sec));
   if (!sec || state !== "present") {
-    return { label: "Land use", value: sec ? absentValue(state) : "Not on this result", state: sec ? state : "absent" };
+    return { label: "Land use", value: sec ? absentValue(state) : NOT_AVAILABLE_YET, state: sec ? state : "absent" };
   }
   const data = asRecord(sec.data);
   const named = data ? landUseCustomerName(data) : null;
-  const value = (named && cleanAddress(named)) || "Not named on this result";
-  return { label: "Land use", value: safeCustomer(value, "Not named on this result"), state: "present" };
+  const value = (named && cleanAddress(named)) || NOT_ON_RECORD;
+  return { label: "Land use", value: safeCustomer(value, NOT_ON_RECORD), state: "present" };
 }
 
 function floodZoneCode(data: Record<string, unknown> | null): string | null {
@@ -245,12 +249,12 @@ function floodFact(host: Record<string, unknown>): InlineFact {
   const sec = section(host, "flood");
   const state = stateOf(disposition(sec));
   if (!sec || state !== "present") {
-    return { label: "Flood", value: sec ? absentValue(state) : "Not on this result", state: sec ? state : "absent" };
+    return { label: "Flood", value: sec ? absentValue(state) : NOT_AVAILABLE_YET, state: sec ? state : "absent" };
   }
   const data = asRecord(sec.data);
   const zone = floodZoneCode(data);
   if (!zone) {
-    return { label: "Flood", value: "Not named on this result", state: "present" };
+    return { label: "Flood", value: NOT_ON_RECORD, state: "present" };
   }
   const method = str(data?.method);
   const point = method === "point-on-surface" ? ", read at a point on the parcel" : "";
@@ -269,7 +273,7 @@ function setbackFact(host: Record<string, unknown>): InlineFact {
   if (!sec || state !== "present") {
     return {
       label: "Setbacks",
-      value: sec ? absentValue(state) : "Not on this result",
+      value: sec ? absentValue(state) : NOT_AVAILABLE_YET,
       state: sec ? state : "absent",
     };
   }
@@ -279,11 +283,11 @@ function setbackFact(host: Record<string, unknown>): InlineFact {
   const rear = feet(data?.rearFt);
   const corner = feet(data?.cornerFt);
   if (!front && !side && !rear && !corner) {
-    return { label: "Setbacks", value: "Not named on this result", state: "present" };
+    return { label: "Setbacks", value: NOT_ON_RECORD, state: "present" };
   }
   const part = (n: string | null, word: string) => (n ? `${n} ft ${word}` : `${word} not stated`);
   const value = [part(front, "front"), part(side, "side"), part(rear, "rear"), part(corner, "corner")].join(", ");
-  return { label: "Setbacks", value: safeCustomer(value, "Not named on this result"), state: "present" };
+  return { label: "Setbacks", value: safeCustomer(value, NOT_ON_RECORD), state: "present" };
 }
 
 function stampFact(host: Record<string, unknown>, id: (typeof FACT_ORDER)[number], fact: InlineFact): InlineFact {
@@ -399,6 +403,30 @@ export function fourFacts(host: Record<string, unknown>): InlineFact[] {
   return FACT_ORDER.map((id) => stampFact(host, id, byId[id]));
 }
 
+/**
+ * Optional full-read facts (engine facts.lotDimensions / facts.publicOwner). Shown only
+ * from the value's own display string; nothing is computed here. publicOwner is
+ * positive-only: it is set when the owner is a public body, and absent otherwise.
+ */
+function displayOf(host: Record<string, unknown>, key: string): string | null {
+  const v = asRecord(asRecord(asRecord(host.facts)?.[key])?.value);
+  const d = str(v?.display);
+  return d ? safeCustomer(d, "") || null : null;
+}
+
+export function lotDimensionsFact(host: Record<string, unknown>): InlineFact | null {
+  const d = displayOf(host, "lotDimensions");
+  return d ? { label: "Lot size", value: d, state: "present" } : null;
+}
+
+export function publicOwnerFact(host: Record<string, unknown>): InlineFact | null {
+  const d = displayOf(host, "publicOwner");
+  return d ? { label: PUBLIC_OWNER_LABEL, value: d, state: "present" } : null;
+}
+
+// Nick 12-11: "Publicly owned is fine."
+export const PUBLIC_OWNER_LABEL = "Publicly owned";
+
 function factsForQuestion(host: Record<string, unknown>): InlineFact[] {
   const all = fourFacts(host);
   const question = str(host.question);
@@ -424,8 +452,8 @@ function addressOf(host: Record<string, unknown>): string {
   if (fromDraw) return fromDraw;
   const fromLabel = cleanAddress(str(host.label));
   if (fromLabel) return fromLabel;
-  const county = cleanAddress(str(asRecord(host.onRecord)?.countyName));
-  if (county) return `Parcel in ${county} County`;
+  const id = str(host.parcelNodeId);
+  if (id) return `Parcel ${id}`;
   return "This parcel";
 }
 
@@ -438,13 +466,23 @@ export function answerLineFromHost(host: Record<string, unknown>): string {
     return bits.length ? `${addressOf(host)}. ${bits.join(". ")}.` : `${addressOf(host)}.`;
   }
   const facts = fourFacts(host).filter((f) => f.label !== "Setbacks");
-  const bits = facts.map((f) => `${f.label} ${f.value}`);
+  const bits = facts.map((f) => `${f.label}: ${f.value}`);
+  const owner = publicOwnerFact(host);
+  if (owner) bits.push(`Owner: ${owner.value}`);
   const line = `${addressOf(host)}. ${bits.join(". ")}.`;
   return safeCustomer(line, `${addressOf(host)}.`);
 }
 
 function parcelId(host: Record<string, unknown>): string | null {
   return str(host.parcelNodeId);
+}
+
+/** A public owner is never a buildable lot: the setback tile goes, and the public-owner line leads. */
+function withExtraFacts(host: Record<string, unknown>, base: InlineFact[]): InlineFact[] {
+  const owner = publicOwnerFact(host);
+  const lot = lotDimensionsFact(host);
+  const core = owner ? base.filter((f) => f.label !== "Setbacks") : base;
+  return [...(owner ? [owner] : []), ...core, ...(lot ? [lot] : [])];
 }
 
 function singleCard(
@@ -456,7 +494,7 @@ function singleCard(
     layout: "single",
     title: address,
     answer: answerLineFromHost(host),
-    facts: factsForQuestion(host),
+    facts: withExtraFacts(host, factsForQuestion(host)),
     expandUrl: shareUrl,
     shareUrl,
     items: [],
@@ -473,12 +511,10 @@ const RAIL_WORDS: Record<string, string> = {
 
 function railPhrase(name: string, raw: unknown): string {
   const label = RAIL_WORDS[name] ?? name;
-  if (raw === "present") return `${label} on file`;
-  if (raw === "absent" || raw === "absent-verified") return `${label} not on file`;
-  if (raw === "refused") return `${label} refused`;
-  if (raw === "unknown") return `${label} not verified`;
-  if (raw === "unread") return `${label} not read`;
-  return `${label} not read`;
+  if (raw === "present") return `${label} on record`;
+  if (raw === "absent" || raw === "absent-verified") return `${label} not on record`;
+  if (raw === "refused" || raw === "unknown" || raw === "unread") return `${label} not available yet`;
+  return `${label} not available yet`;
 }
 
 function rowHost(row: Record<string, unknown>): { id: string | null; answer: string } {

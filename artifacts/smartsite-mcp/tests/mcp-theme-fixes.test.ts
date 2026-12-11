@@ -52,16 +52,9 @@ const SURFACES = [
   "--color-background-tertiary",
   "--ss-raised",
 ];
-const ACCENT_TEXT = [
-  "--ss-blue",
-  "--ss-gold",
-  "--ss-atom",
-  "--ss-slate",
-  "--ss-warn",
-  "--ss-amber",
-  "--ss-brand-site",
-];
-const ON_ACCENT_BG = ["--ss-blue", "--ss-gold", "--ss-atom", "--ss-slate"];
+/* The app's own names: blue accent as ink, and the ok/warn/err statuses. */
+const ACCENT_TEXT = ["--ss-accent-ink", "--ss-ok", "--ss-warn", "--ss-err", "--ss-text-3"];
+const ON_ACCENT_BG = ["--ss-accent"];
 
 /** Everything a palette must satisfy; returns the list of problems. */
 function paletteProblems(tokens: ThemeTokens): string[] {
@@ -100,7 +93,7 @@ function styleOf(html: string): string {
 /** Literal colours in a stylesheet once the token blocks are removed. */
 function literalColours(css: string): string[] {
   let rest = css;
-  for (const line of buildThemeCss().split("\n")) rest = rest.split(line).join("");
+  rest = rest.split(buildThemeCss()).join("");
   return rest.match(/#[0-9A-Fa-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)/g) ?? [];
 }
 
@@ -132,10 +125,12 @@ describe("1. theme: one token set, both palettes", () => {
 
   it("the light palette applies by host flag and by prefers-color-scheme, and dark is the default", () => {
     const css = buildThemeCss();
-    expect(css).toContain(':root[data-scheme="light"]{');
-    expect(css).toContain('@media (prefers-color-scheme:light){:root:not([data-scheme="dark"]){');
-    expect(css.split("\n")[0]).toContain("--color-background-primary:#30302E");
-    expect(css).toContain("--color-background-primary:#FFFFFF");
+    expect(css).toContain(':root[data-theme="light"] {');
+    expect(css).toContain("@media (prefers-color-scheme: light) {\n  :root:not([data-theme=\"dark\"]) {");
+    /* the values are the web app's, read from the vendored token file: dark panel and light panel */
+    expect(DARK_TOKENS["--color-background-primary"]).toBe("#1E1F20");
+    expect(LIGHT_TOKENS["--color-background-primary"]).toBe("#FFFFFF");
+    expect(css).toContain("--color-background-primary:var(--ss-panel)");
   });
 
   it("every surface reads the token, not a fallback literal", () => {
@@ -184,18 +179,26 @@ describe("1. theme: the script applies what the host sends", () => {
     "--color-text-secondary": "#444444",
   };
 
-  it("takes the theme flag and the full variable set from the initialize reply", () => {
+  it("takes the theme flag from the initialize reply and applies none of the host's colours", () => {
     const r = run();
     r.send(r.parent, { result: { hostContext: { theme: "light", styles: { variables: CORE } } } });
-    expect(r.attrs["data-scheme"]).toBe("light");
-    expect(r.style["--color-background-primary"]).toBe("#ffffff");
-    expect(r.style["--color-background-secondary"]).toContain("color-mix");
+    expect(r.attrs["data-theme"]).toBe("light");
+    expect(Object.keys(r.style)).toEqual([]);
+  });
+
+  it("with no theme flag, reads the mode off the host's background colour", () => {
+    const r = run();
+    r.send(r.parent, { result: { hostContext: { styles: { variables: CORE } } } });
+    expect(r.attrs["data-theme"]).toBe("light");
+    const d = run();
+    d.send(d.parent, { result: { hostContext: { styles: { variables: { ...CORE, "--color-background-primary": "#141413" } } } } });
+    expect(d.attrs["data-theme"]).toBe("dark");
   });
 
   it("follows a later host-context-changed", () => {
     const r = run();
     r.send(r.parent, { method: "ui/notifications/host-context-changed", params: { theme: "dark" } });
-    expect(r.attrs["data-scheme"]).toBe("dark");
+    expect(r.attrs["data-theme"]).toBe("dark");
   });
 
   it("ignores a partial variable set, which would clash with the accents", () => {
@@ -204,13 +207,13 @@ describe("1. theme: the script applies what the host sends", () => {
       result: { hostContext: { theme: "dark", styles: { variables: { "--color-text-primary": "#fff" } } } },
     });
     expect(r.style["--color-text-primary"]).toBeUndefined();
-    expect(r.attrs["data-scheme"]).toBe("dark");
+    expect(r.attrs["data-theme"]).toBe("dark");
   });
 
   it("ignores a message that is not from the host window, and names outside the colour and font set", () => {
     const r = run();
     r.send({ id: "other" }, { result: { hostContext: { theme: "light", styles: { variables: CORE } } } });
-    expect(r.attrs["data-scheme"]).toBeUndefined();
+    expect(r.attrs["data-theme"]).toBeUndefined();
     r.send(r.parent, {
       result: { hostContext: { styles: { variables: { ...CORE, "--evil": "x", "--color-x;y": "z" } } } },
     });
