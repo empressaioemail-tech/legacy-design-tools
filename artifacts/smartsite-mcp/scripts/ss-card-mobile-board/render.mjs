@@ -16,6 +16,9 @@ import { chromium } from "playwright-core";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pkgRoot = path.resolve(here, "../..");
 const [outDir, tag] = process.argv.slice(2);
+/* THEME=light|dark: what the host reports in hostContext.theme, and the colour of the host page behind the card. Default dark. */
+const THEME = process.env.THEME === "light" ? "light" : "dark";
+const HOST_BG = THEME === "light" ? "#FFFFFF" : "#141413";
 if (!outDir || !tag) { console.error("usage: render.mjs <outDir> <tag>"); process.exit(2); }
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -46,7 +49,7 @@ const cases = [
   { id: "results", record: board },
   { id: "error", record: refused, tool: "find_parcels", toolText: true },
 ];
-const widths = [390, 360, 700];
+const widths = process.env.WIDTHS ? process.env.WIDTHS.split(",").map(Number) : [390, 360, 700];
 
 const ELEMENTS = {
   headline: ".ss-address,.af-answer,.ss-headline",
@@ -60,7 +63,7 @@ const ELEMENTS = {
 
 function hostPage(record, width, tool) {
   const result = { content: [{ type: "text", text: JSON.stringify(record) }], structuredContent: record };
-  return `<!doctype html><html><body style="margin:0;background:#141413">
+  return `<!doctype html><html><body style="margin:0;background:${HOST_BG}">
 <iframe id="f" sandbox="allow-scripts allow-same-origin" style="width:${width}px;height:300px;border:0;display:block"></iframe>
 <script>
 const result=${JSON.stringify(result)};
@@ -70,7 +73,7 @@ window.addEventListener("message",(e)=>{
   if(e.source!==f.contentWindow) return;
   const m=e.data;
   if(m&&m.method==="ui/initialize"&&m.id!=null){
-    f.contentWindow.postMessage({jsonrpc:"2.0",id:m.id,result:{protocolVersion:"2026-01-26",hostInfo:{name:"board",version:"0"},hostCapabilities:{},hostContext:{theme:"dark",displayMode:"inline",safeAreaInsets:{top:0,right:0,bottom:0,left:0}}}},"*");
+    f.contentWindow.postMessage({jsonrpc:"2.0",id:m.id,result:{protocolVersion:"2026-01-26",hostInfo:{name:"board",version:"0"},hostCapabilities:{},hostContext:{theme:${JSON.stringify(THEME)},displayMode:"inline",safeAreaInsets:{top:0,right:0,bottom:0,left:0}}}},"*");
   }
   if(m&&m.method==="ui/notifications/size-changed"){ window.__sizes.push(m.params.height); f.style.height=m.params.height+"px"; }
   if(m&&m.method==="ui/notifications/initialized"){
@@ -92,7 +95,7 @@ const browser = await chromium.launch({ executablePath: chrome(), headless: true
 const notes = [];
 for (const c of cases) {
   for (const width of widths) {
-    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: THEME });
     const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
     await page.route("**/*", (route) => {
       const url = route.request().url();
