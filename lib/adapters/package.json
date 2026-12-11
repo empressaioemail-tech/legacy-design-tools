@@ -37,6 +37,7 @@
     "./setbacks/gate": "./src/local/setbacks/gate.ts",
     "./setbacks/burnet-parcel": "./src/local/setbacks/burnet-parcel-setbacks.ts",
     "./arcgis": "./src/arcgis.ts",
+    "./hostBreaker": "./src/hostBreaker.ts",
     "./txCountyApn": "./src/txCountyApn.ts"
   },
   "scripts": {

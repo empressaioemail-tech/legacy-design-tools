@@ -12,6 +12,8 @@
 export {
   COUNTY_APN_SOURCES,
   resolveCountyApnSource,
+  countySourcesContainingPoint,
+  COUNTY_HOST_GUARD,
   resolveCountyApnByPoint,
   type CountyApnSource,
   type CountyApnResolution,

@@ -67,6 +67,7 @@ import {
   type ArcGisGeoJsonFeatureCollection,
 } from "@workspace/adapters/arcgis";
 import { AdapterRunError } from "@workspace/adapters/types";
+import { COUNTY_HOST_GUARD } from "@workspace/adapters/txCountyApn";
 import { tileKey, getTxParcelTile, putTxParcelTile } from "./brokerageGisCache";
 import {
   queryTxgioParcelsGeoJson,
@@ -642,6 +643,7 @@ export async function countyArcGisContainsPoint(input: {
       resultRecordCount: 1,
       upstreamLabel: txCountyProviderLabel(input.county),
       fetchImpl: input.fetchImpl,
+      hostGuard: COUNTY_HOST_GUARD,
     });
     return res.features.length > 0
       ? { state: "contains" }
@@ -1018,6 +1020,7 @@ export async function queryTxCountyParcelsGeoJson(input: {
       outFields: "*",
       upstreamLabel: label,
       fetchImpl: input.fetchImpl,
+      hostGuard: COUNTY_HOST_GUARD,
     });
   }
 
