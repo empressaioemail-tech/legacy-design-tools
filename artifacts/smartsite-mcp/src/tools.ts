@@ -70,6 +70,7 @@ import type { McpRenderHostKey } from "./mcp-host-key.js";
 import { hostKeyFromSession } from "./host-ui-capability.js";
 import { applyHostTierToResult, ensureStructuredContent } from "./host-tier-result.js";
 import { applyCreditRefusalWording } from "./plan-refusal.js";
+import { plainifyResult } from "./plain-codes.js";
 import {
   recordMapRenderNoMap,
   recordMapRenderSent,
@@ -870,9 +871,12 @@ function attachStandingVocabBlock(
         shaped = withVocab;
       }
     }
-    return ensureStructuredContent(
-      applyHostTierToResult(toolName, shaped, hostSession, auth.userId),
-      [STANDING_VOCAB_CONTENT_PART.text],
+    // Codes stay in structuredContent; the text the assistant reads carries one plain sentence.
+    return plainifyResult(
+      ensureStructuredContent(
+        applyHostTierToResult(toolName, shaped, hostSession, auth.userId),
+        [STANDING_VOCAB_CONTENT_PART.text],
+      ),
     );
   };
 }

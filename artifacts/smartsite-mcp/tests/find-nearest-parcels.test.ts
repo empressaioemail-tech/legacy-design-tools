@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { plainSentenceForCode } from "../src/plain-codes.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -205,7 +206,7 @@ describe("find_nearest_parcels tools/list and handler", () => {
       expect(result.isError).toBe(true);
       const parsed = firstJson(result);
       expect(parsed.status).toBe("refused");
-      expect(parsed.reason).toBe("nearest_county_out_of_scope");
+      expect(parsed.reason).toBe(plainSentenceForCode("nearest_county_out_of_scope"));
       expect(String(parsed.message)).toMatch(/48113|Dallas/i);
       expect(parsed).not.toHaveProperty("parcels");
     });

@@ -24,6 +24,7 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { plainSentenceForCode } from "../src/plain-codes.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -128,7 +129,7 @@ describe("screens are charged by the route, not gated here", () => {
       // body (no generic `error` or `upstreamStatus` key).
       expect(parsed).toMatchObject({
         status: "credit_required",
-        reason: "add_card",
+        reason: plainSentenceForCode("add_card"),
         message: "You've used your free $10. Add a card and $10 of credit to keep going.",
         creditsUrl: "https://smartsite.cloud/?account=credits",
       });
@@ -156,7 +157,7 @@ describe("screens are charged by the route, not gated here", () => {
       const parsed = JSON.parse(textOf(result));
       expect(parsed).toMatchObject({
         status: "credit_required",
-        reason: "add_card",
+        reason: plainSentenceForCode("add_card"),
       });
       expect(parsed).not.toHaveProperty("screenId");
       expect(parsed).not.toHaveProperty("upstreamStatus");
@@ -169,7 +170,7 @@ describe("screens are charged by the route, not gated here", () => {
     // `reason` the ledger never emits. mapScreensGateNonOk must decline
     // rather than guess a message it never read.
     mockCortexFetch.mockResolvedValue(
-      new Response(JSON.stringify({ error: "some_other_error", reason: "some_other_gate" }), {
+      new Response(JSON.stringify({ error: "some_other_error", reason: plainSentenceForCode("some_other_gate") }), {
         status: 402,
       }),
     );
@@ -185,7 +186,7 @@ describe("screens are charged by the route, not gated here", () => {
       // falling back is honest about what it actually read.
       expect(parsed).toMatchObject({
         status: "error",
-        reason: "some_other_gate",
+        reason: plainSentenceForCode("some_other_gate"),
         upstreamStatus: 402,
       });
     });

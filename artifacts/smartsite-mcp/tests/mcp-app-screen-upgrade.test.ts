@@ -36,6 +36,7 @@ import {
   htmlContractViolations,
   parseToolResult,
   NOT_RETURNED,
+  refusalHeadline,
   UPGRADE_SCREENS_REASON,
   OPEN_THE_LOOKUP,
   UPGRADE_TO_SCREEN,
@@ -129,7 +130,7 @@ describe("P-101 item 10: a screens refusal paints an upgrade prompt, not a failu
       ),
     );
     expect(other).toBe(
-      `<div class="miss" data-declared="error" data-reason="not_found"><b>${NOT_RETURNED}: not_found</b><span class="mono" data-upstream-status="404">upstream 404</span></div>`,
+      `<div class="miss" data-declared="error" data-reason="not_found"><b>${NOT_RETURNED}: ${refusalHeadline("not_found")}</b><span class="mono" data-upstream-status="404">upstream 404</span></div>`,
     );
 
     // A parcel-level credit_required still says "open this parcel".

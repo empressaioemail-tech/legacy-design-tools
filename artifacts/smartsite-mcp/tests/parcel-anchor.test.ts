@@ -769,6 +769,7 @@ describe("M-1 anchor: scope", () => {
     expect(parsed).toEqual({
       status: "refused",
       reason: "parcel_batch_cap",
+      code: "parcel_batch_cap",
       cap: 25,
       received: 26,
       depth: "node",

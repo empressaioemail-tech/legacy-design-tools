@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { plainSentenceForCode } from "../src/plain-codes.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -273,7 +274,7 @@ describe("smartsite-mcp tool honesty", () => {
       expect(parsed).toMatchObject({
         status: "degraded",
         tool: "export_instrument",
-        reason: "export_unavailable",
+        reason: plainSentenceForCode("export_unavailable"),
       });
       expect(parsed.status).not.toBe("upgrade_required");
       expect(mockCortexFetch).not.toHaveBeenCalled();
@@ -701,7 +702,7 @@ describe("get_smart_site batch and depth (P-91 items 3–5)", () => {
       expect(hop.isError).toBe(true);
       expect(JSON.parse((hop.content?.[0] as { text: string }).text)).toEqual({
         status: "not_implemented",
-        reason: "depth_not_implemented",
+        reason: plainSentenceForCode("depth_not_implemented"),
         depth: "hop1",
       });
       const sub = await client.callTool({
@@ -710,7 +711,7 @@ describe("get_smart_site batch and depth (P-91 items 3–5)", () => {
       });
       expect(JSON.parse((sub.content?.[0] as { text: string }).text)).toEqual({
         status: "not_implemented",
-        reason: "depth_not_implemented",
+        reason: plainSentenceForCode("depth_not_implemented"),
         depth: "subgraph",
       });
       expect(mockCortexFetch).not.toHaveBeenCalled();
@@ -783,8 +784,7 @@ describe("P-91 Wave B screen/save tools", () => {
       const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
       expect(parsed).toEqual({
         status: "refused",
-        reason: "screen_id_not_accepted",
-        error: "screen_id_not_accepted",
+        reason: plainSentenceForCode("screen_id_not_accepted"),
       });
     });
     expect(mockCortexFetch).not.toHaveBeenCalled();
@@ -970,9 +970,9 @@ describe("get_smart_site non-OK wire contract (P-91 build plan 4.1)", () => {
       expect(result.isError).toBe(true);
       const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
       expect(parsed).toEqual({
-        ...body,
+        message: body.message,
         status: "error",
-        reason: "baked_snapshot_not_found",
+        reason: plainSentenceForCode("baked_snapshot_not_found"),
         upstreamStatus: 404,
       });
       expect(parsed).not.toHaveProperty("notFound");
@@ -994,7 +994,7 @@ describe("get_smart_site non-OK wire contract (P-91 build plan 4.1)", () => {
     expect(html.isError).toBe(true);
     expect(JSON.parse(html.text)).toEqual({
       status: "error",
-      reason: "upstream_non_json",
+      reason: plainSentenceForCode("upstream_non_json"),
       upstreamStatus: 502,
       brief: "<html>bad gateway</html>",
     });
@@ -1002,9 +1002,8 @@ describe("get_smart_site non-OK wire contract (P-91 build plan 4.1)", () => {
     const auth = await callSingle(401, { error: "authentication_required" });
     expect(auth.isError).toBe(true);
     expect(JSON.parse(auth.text)).toEqual({
-      error: "authentication_required",
       status: "error",
-      reason: "authentication_required",
+      reason: plainSentenceForCode("authentication_required"),
       upstreamStatus: 401,
     });
   });
@@ -1314,7 +1313,7 @@ describe("find_parcel near/street (P-91 v3 Q1)", () => {
     expect(res.isError).toBe(true);
     expect(JSON.parse(res.text)).toEqual({
       status: "error",
-      reason: "upstream_non_json",
+      reason: plainSentenceForCode("upstream_non_json"),
       upstreamStatus: 502,
       brief: "<html>bad gateway</html>",
     });
@@ -1328,10 +1327,10 @@ describe("find_parcel near/street (P-91 v3 Q1)", () => {
     const parsed = JSON.parse(res.text);
     expect(parsed).toMatchObject({
       status: "refused",
-      reason: "near_center_absent",
+      reason: plainSentenceForCode("near_center_absent"),
       parcelNodeId: "48021:34137",
     });
-    expect(parsed.anchorRead).toMatchObject({ status: "absent", reason: "city_limits_fact_absent" });
+    expect(parsed.anchorRead).toMatchObject({ status: "absent", reason: plainSentenceForCode("city_limits_fact_absent") });
     expect(mockCortexFetch).toHaveBeenCalledTimes(1);
   });
 
@@ -1364,7 +1363,7 @@ describe("find_parcel near/street (P-91 v3 Q1)", () => {
     expect(res.isError).toBe(true);
     const parsed = JSON.parse(res.text);
     expect(parsed.status).toBe("refused");
-    expect(parsed.reason).toBe("radius_unbounded");
+    expect(parsed.reason).toBe(plainSentenceForCode("radius_unbounded"));
     expect(parsed.message).toContain("Candidate set exceeded 2000");
     expect(typeof parsed.reasonDisplayText).toBe("string");
     expect(parsed.reasonDisplayText.length).toBeGreaterThan(0);
@@ -1384,7 +1383,7 @@ describe("find_parcel near/street (P-91 v3 Q1)", () => {
     expect(res.isError).toBe(true);
     const parsed = JSON.parse(res.text);
     expect(parsed.status).toBe("error");
-    expect(parsed.reason).toBe("invalid_request");
+    expect(parsed.reason).toBe(plainSentenceForCode("invalid_request"));
     expect(parsed.upstreamStatus).toBe(400);
   });
 
@@ -1418,7 +1417,7 @@ describe("find_parcel near/street (P-91 v3 Q1)", () => {
     expect(res.isError).toBe(true);
     const parsed = JSON.parse(res.text);
     expect(parsed.status).toBe("refused");
-    expect(parsed.reason).toBe("bare_street_unbounded");
+    expect(parsed.reason).toBe(plainSentenceForCode("bare_street_unbounded"));
     expect(typeof parsed.reasonDisplayText).toBe("string");
   });
 
@@ -1441,7 +1440,7 @@ describe("find_parcel near/street (P-91 v3 Q1)", () => {
     // caught by literally running this exact mutation. `status` and
     // `reasonDisplayText` are what only the correct path produces.
     expect(parsed.status).toBe("refused");
-    expect(parsed.reason).toBe("bare_street_not_a_street");
+    expect(parsed.reason).toBe(plainSentenceForCode("bare_street_not_a_street"));
     expect(typeof parsed.reasonDisplayText).toBe("string");
     expect(parsed.reasonDisplayText.length).toBeGreaterThan(0);
   });
@@ -1463,7 +1462,7 @@ describe("find_parcel near/street (P-91 v3 Q1)", () => {
     expect(res.isError).toBe(true);
     expect(JSON.parse(res.text)).toEqual({
       status: "refused",
-      reason: "find_parcel_mode_missing",
+      reason: plainSentenceForCode("find_parcel_mode_missing"),
       message: "Provide one of query, near, or street.",
     });
     expect(mockCortexFetch).not.toHaveBeenCalled();
@@ -1480,7 +1479,7 @@ describe("find_parcel near/street (P-91 v3 Q1)", () => {
       expect(res.isError, JSON.stringify(args)).toBe(true);
       expect(JSON.parse(res.text)).toEqual({
         status: "refused",
-        reason: "find_parcel_mode_ambiguous",
+        reason: plainSentenceForCode("find_parcel_mode_ambiguous"),
         message: "Provide exactly one of query, near, or street, not more than one.",
       });
     }
@@ -1517,7 +1516,7 @@ describe("find_parcel near/street (P-91 v3 Q1)", () => {
     expect(mockCortexFetch).toHaveBeenCalledTimes(2);
     const parsed = JSON.parse(res.text);
     expect(parsed.status).toBe("refused");
-    expect(parsed.reason).toBe("radius_exceeds_max");
+    expect(parsed.reason).toBe(plainSentenceForCode("radius_exceeds_max"));
   });
 
   it("plain query is unaffected: still hits situs-search and still splits address-point hits (regression)", async () => {
@@ -1598,7 +1597,7 @@ describe("H2: node-depth array cap 25", () => {
     expect(res.isError).toBe(true);
     expect(JSON.parse(res.text)).toEqual({
       status: "refused",
-      reason: "parcel_batch_cap",
+      reason: plainSentenceForCode("parcel_batch_cap"),
       cap: 25,
       received: 26,
       depth: "node",
@@ -1720,7 +1719,7 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
       expect(res.isError).toBe(true);
       const parsed = JSON.parse(res.text);
       expectDeclared(parsed);
-      expect(parsed).toEqual({ status: "not_implemented", reason: "depth_not_implemented", depth });
+      expect(parsed).toEqual({ status: "not_implemented", reason: plainSentenceForCode("depth_not_implemented"), depth });
     }
     expect(mockCortexFetch).not.toHaveBeenCalled();
   });
@@ -1735,7 +1734,7 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
     expectDeclared(parsed);
     expect(parsed).toMatchObject({
       status: "refused",
-      reason: "parcel_batch_cap",
+      reason: plainSentenceForCode("parcel_batch_cap"),
       cap: 25,
       received: 26,
       depth: "node",
@@ -1749,8 +1748,7 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
     expectDeclared(parsed);
     expect(parsed).toEqual({
       status: "refused",
-      reason: "screen_id_not_accepted",
-      error: "screen_id_not_accepted",
+      reason: plainSentenceForCode("screen_id_not_accepted"),
     });
   });
 
@@ -1760,7 +1758,7 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
     expect(res.isError).toBe(true);
     const parsed = JSON.parse(res.text);
     expectDeclared(parsed);
-    expect(parsed).toMatchObject({ status: "degraded", reason: "cortex_not_configured" });
+    expect(parsed).toMatchObject({ status: "degraded", reason: plainSentenceForCode("cortex_not_configured") });
     expect(typeof parsed.message).toBe("string");
     expect(mockCortexFetch).not.toHaveBeenCalled();
   });
@@ -1809,7 +1807,7 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
       expectDeclared(parsed);
       expect(parsed, name).toEqual({
         status: "error",
-        reason: "upstream_non_json",
+        reason: plainSentenceForCode("upstream_non_json"),
         upstreamStatus: 502,
         brief: "<html>bad gateway</html>",
       });
@@ -1859,7 +1857,7 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
     const parsed = JSON.parse((await callRaw("list_screens", {})).text);
     expect(parsed).toEqual({
       status: "error",
-      reason: "rate_limited",
+      reason: plainSentenceForCode("rate_limited"),
       upstreamStatus: 429,
       upstreamBodyStatus: "queued",
     });
@@ -1871,7 +1869,7 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
     expect(res.isError).toBe(true);
     expect(JSON.parse(res.text)).toEqual({
       status: "error",
-      reason: "upstream_non_json",
+      reason: plainSentenceForCode("upstream_non_json"),
       upstreamStatus: 200,
       brief: "<html>login</html>",
     });
@@ -2026,7 +2024,7 @@ describe("P-91 v3 V2: standing vocabulary block and resource", () => {
     await withTestClient(async (client) => {
       const result = await client.callTool({ name: "find_parcel", arguments: { query: "1301 Water St, Bastrop, TX" } });
       const first = JSON.parse((result.content?.[0] as { text: string }).text);
-      expect(first).toMatchObject({ status: "degraded", reason: "upstream_timeout" });
+      expect(first).toMatchObject({ status: "degraded", reason: plainSentenceForCode("upstream_timeout") });
     });
   });
 
