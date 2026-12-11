@@ -103,7 +103,7 @@ if (
     host === "[::1]" ||
     host === "::1" ||
     host.endsWith(".localhost");
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     let host = "";
     let url = "";
     try {
