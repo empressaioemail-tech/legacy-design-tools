@@ -38,7 +38,19 @@
  * exists here and none is fabricated.
  */
 
-import { arcgisPointQuery } from "./arcgis";
+import { arcgisPointQuery, type ArcGisHostGuard } from "./arcgis";
+import { COUNTY_POINT_BUDGET_MS, countyHostBreaker } from "./hostBreaker";
+
+/**
+ * Bounded wait + per-host breaker for every county ArcGIS point lookup:
+ * a county host that stops accepting connections costs one short budget,
+ * then fails fast for the cool-down instead of holding the request ~30 s.
+ */
+export const COUNTY_HOST_GUARD: ArcGisHostGuard = {
+  breaker: countyHostBreaker,
+  budgetMs: COUNTY_POINT_BUDGET_MS,
+  maxAttempts: 2,
+};
 import type { ParcelGeometryPointLookup } from "./types";
 
 export interface CountyApnSource {
@@ -194,6 +206,21 @@ export function resolveCountyApnSource(
   return best;
 }
 
+/** Every supported county whose routing bbox contains the point (a superset at county lines). */
+export function countySourcesContainingPoint(
+  latitude: number,
+  longitude: number,
+): CountyApnSource[] {
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
+  return COUNTY_APN_SOURCES.filter(
+    (c) =>
+      longitude >= c.bbox.westLng &&
+      longitude <= c.bbox.eastLng &&
+      latitude >= c.bbox.southLat &&
+      latitude <= c.bbox.northLat,
+  );
+}
+
 export interface CountyApnResolution {
   apn: string;
   countyFips: string;
@@ -223,8 +250,10 @@ function readApn(
  * Resolve the APN + county FIPS for a point, or null when the point is
  * outside the supported counties or the county returns no parcel there.
  * Upstream failures (HTTP, ArcGIS error envelope) propagate as
- * `AdapterRunError` — the parcel-key capture path catches and falls
- * through to the geo key, so a dark county service never fails capture.
+ * `AdapterRunError`; a host that hangs or refuses connections throws
+ * `HostUnavailableError` (a subclass) within the short budget, and fast
+ * while its breaker is open. The parcel-key capture path catches, names the
+ * degradation in its response and resolves the county without the host.
  *
  * `parcelPointLookup` is the injected self-hosted-geometry lookup for
  * the "txgio-store" counties (see the module docstring). When a
@@ -268,6 +297,7 @@ export async function resolveCountyApnByPoint(input: {
     returnGeometry: false,
     fetchImpl: input.fetchImpl,
     signal: input.signal,
+    hostGuard: COUNTY_HOST_GUARD,
     upstreamLabel: `${county.name} County GIS parcels`,
   });
 

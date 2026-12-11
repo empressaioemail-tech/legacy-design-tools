@@ -14,6 +14,13 @@
  *   4. Geo key — `geo:<lat-5dp>,<lng-5dp>`, always available once the
  *      input geocodes or carries coordinates.
  *
+ * DEGRADATION IS DECLARED. When the county host fails (hangs, refuses, or is
+ * being skipped by its circuit breaker) the capture does NOT silently become
+ * a geo key with a null county: it answers within the short county budget,
+ * resolves the county WITHOUT the host (our own TxGIO parcel store by
+ * point-in-polygon, else the static county routing table) and returns
+ * `degraded: { reason, host, ... }` so the caller can tell.
+ *
  * Existing stored bare-CLIP keys remain valid; `parcelKeyKind` classifies
  * any stored key. Component fields (clip / apn / countyFips / lat / lng /
  * address) ride alongside the key so a later re-key or merge is possible.
@@ -28,7 +35,13 @@ import {
   type CotalityClipContext,
 } from "@workspace/adapters/national/cotalityClient";
 import { geocodeAddress } from "@workspace/site-context/server";
-import { resolveCountyApnByPoint } from "./brokerageParcelApn";
+import {
+  resolveCountyApnByPoint,
+  resolveCountyApnSource,
+  countySourcesContainingPoint,
+} from "./brokerageParcelApn";
+import { HostUnavailableError } from "@workspace/adapters/hostBreaker";
+import type { ParcelGeometryPointLookup } from "@workspace/adapters/types";
 import { makeTxgioParcelPointLookup } from "./txgioParcelStore";
 
 export type ParcelKeySource =
@@ -55,6 +68,43 @@ export interface ParcelKeyCaptureInput {
   source?: ParcelKeySource;
 }
 
+/**
+ * Declared degradation on a parcel-key answer (additive: absent when the
+ * county lookup ran normally).
+ *   - COUNTY_HOST_UNAVAILABLE : the county host timed out, refused the
+ *     connection, or was skipped because its breaker is open (`hostReason`
+ *     says which).
+ *   - COUNTY_LOOKUP_FAILED    : the host answered with an error (HTTP 5xx,
+ *     ArcGIS error envelope, bad JSON).
+ */
+export interface ParcelKeyDegraded {
+  reason: "COUNTY_HOST_UNAVAILABLE" | "COUNTY_LOOKUP_FAILED";
+  /** Host that failed, e.g. `maps.co.bastrop.tx.us`; null when unknown. */
+  host: string | null;
+  /** For COUNTY_HOST_UNAVAILABLE: BREAKER_OPEN | TIMEOUT | CONNECT_FAILED. */
+  hostReason: "BREAKER_OPEN" | "TIMEOUT" | "CONNECT_FAILED" | null;
+  /** What the answer was built from instead. */
+  fallback:
+    | "txgio-store-apn"
+    | "txgio-store-county"
+    | "routing-table-county"
+    | "none";
+  message: string;
+}
+
+/** How `countyFips` was determined when it was not by the live county host. */
+export type CountyResolvedBy =
+  | "county-gis"
+  | "txgio-store-pip"
+  | "routing-table-estimate";
+
+export interface ParcelKeyCaptureDeps {
+  fetchImpl?: typeof fetch;
+  parcelPointLookup?: ParcelGeometryPointLookup;
+  /** Bound on our own store lookup (ms). Default 2500. */
+  storeLookupTimeoutMs?: number;
+}
+
 export interface ParcelKeyCaptureResult {
   /** Canonical join key: bare CLIP, `apn:<fips>:<apn>`, or `geo:<lat>,<lng>`. */
   parcelKey: string;
@@ -74,6 +124,14 @@ export interface ParcelKeyCaptureResult {
   county: string | null;
   censusTractFips: string | null;
   provenance: ParcelKeyProvenance;
+  /**
+   * Present only when the county lookup failed or was skipped. Additive:
+   * existing clients ignore it; new clients MUST read it before trusting
+   * a null `apn`.
+   */
+  degraded?: ParcelKeyDegraded;
+  /** Present when `countyFips` is set: which source decided the county. */
+  countyResolvedBy?: CountyResolvedBy;
 }
 
 const CLIP_RE = /^\d{10,}$/;
@@ -142,8 +200,97 @@ async function tryResolveClip(args: {
   }
 }
 
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  return Promise.race([p.catch(() => null), timeout]).finally(() =>
+    clearTimeout(timer),
+  );
+}
+
+interface CountyWithoutHost {
+  countyFips: string;
+  countyName: string;
+  countyResolvedBy: CountyResolvedBy;
+  apn: { apn: string; sourceUrl: string } | null;
+}
+
+/**
+ * Resolve the county (and an APN when our own store has the parcel) for a
+ * point WITHOUT the county host. Candidates are every routed county whose
+ * bbox contains the point (at most a handful, bounded); each is asked, in
+ * parallel and under one timeout, whether our TxGIO store holds a parcel
+ * polygon containing the point. Exactly one yes is authoritative. Otherwise
+ * the county falls back to the static routing table (nearest centroid) and
+ * is labelled an ESTIMATE; no APN is invented.
+ */
+async function resolveCountyWithoutHost(
+  lat: number,
+  lon: number,
+  deps: ParcelKeyCaptureDeps,
+): Promise<CountyWithoutHost | null> {
+  const lookup = deps.parcelPointLookup ?? makeTxgioParcelPointLookup();
+  const timeoutMs = deps.storeLookupTimeoutMs ?? 2500;
+  const candidates = countySourcesContainingPoint(lat, lon).slice(0, 4);
+  const hits = await Promise.all(
+    candidates.map(async (c) => ({
+      county: c,
+      hit: await withTimeout(lookup(c.fips, lat, lon), timeoutMs),
+    })),
+  );
+  const containing = hits.filter((h) => h.hit);
+  if (containing.length === 1) {
+    const { county, hit } = containing[0]!;
+    return {
+      countyFips: county.fips,
+      countyName: county.name,
+      countyResolvedBy: "txgio-store-pip",
+      apn: hit ? { apn: hit.propId, sourceUrl: hit.sourceUrl || county.serviceUrl } : null,
+    };
+  }
+  const routed = resolveCountyApnSource(lat, lon);
+  if (!routed) return null;
+  return {
+    countyFips: routed.fips,
+    countyName: routed.name,
+    countyResolvedBy: "routing-table-estimate",
+    apn: null,
+  };
+}
+
+function describeDegradation(
+  err: unknown,
+  lat: number,
+  lon: number,
+): Pick<ParcelKeyDegraded, "reason" | "host" | "hostReason" | "message"> {
+  if (err instanceof HostUnavailableError) {
+    return {
+      reason: "COUNTY_HOST_UNAVAILABLE",
+      host: err.host,
+      hostReason: err.reason,
+      message: err.message,
+    };
+  }
+  const county = resolveCountyApnSource(lat, lon);
+  let host: string | null = null;
+  try {
+    host = county && county.lookup === "arcgis" ? new URL(county.serviceUrl).host : null;
+  } catch {
+    host = null;
+  }
+  return {
+    reason: "COUNTY_LOOKUP_FAILED",
+    host,
+    hostReason: null,
+    message: err instanceof Error ? err.message : String(err),
+  };
+}
+
 export async function captureParcelKey(
   input: ParcelKeyCaptureInput,
+  deps: ParcelKeyCaptureDeps = {},
 ): Promise<ParcelKeyCaptureResult> {
   const pastedClip = input.clip?.trim() ?? "";
   if (pastedClip && CLIP_RE.test(pastedClip)) {
@@ -230,13 +377,15 @@ export async function captureParcelKey(
   }
 
   // 2. County-GIS APN — public-record neutral key.
+  let degradedCause: ReturnType<typeof describeDegradation> | null = null;
   try {
     const apnHit = await resolveCountyApnByPoint({
       latitude: lat!,
       longitude: lon!,
+      fetchImpl: deps.fetchImpl,
       // Store-backed counties (Hays/Comal): resolve against the
       // self-hosted TxGIO parcel geometry.
-      parcelPointLookup: makeTxgioParcelPointLookup(),
+      parcelPointLookup: deps.parcelPointLookup ?? makeTxgioParcelPointLookup(),
     });
     if (apnHit) {
       return {
@@ -248,6 +397,7 @@ export async function captureParcelKey(
         countyFips: apnHit.countyFips,
         county: apnHit.countyName,
         censusTractFips: null,
+        countyResolvedBy: apnHit.provider === "txgio" ? "txgio-store-pip" : "county-gis",
         provenance: {
           provider: apnHit.provider,
           sourceUrl: apnHit.sourceUrl,
@@ -255,8 +405,66 @@ export async function captureParcelKey(
         },
       };
     }
-  } catch {
-    // County upstream failure — fall through to the geo key.
+  } catch (err) {
+    // County upstream failure — never silent: resolve without the host and
+    // DECLARE the degradation on the answer.
+    degradedCause = describeDegradation(err, lat!, lon!);
+  }
+
+  if (degradedCause) {
+    let fb: CountyWithoutHost | null = null;
+    try {
+      fb = await resolveCountyWithoutHost(lat!, lon!, deps);
+    } catch {
+      fb = null;
+    }
+    const degraded = (
+      fallback: ParcelKeyDegraded["fallback"],
+    ): ParcelKeyDegraded => ({ ...degradedCause!, fallback });
+    if (fb?.apn) {
+      // Our own parcel store holds the parcel: a real APN, provenance
+      // says "txgio" (self-hosted TxGIO/StratMap), NOT county GIS.
+      return {
+        ...base,
+        parcelKey: formatApnParcelKey(fb.countyFips, fb.apn.apn),
+        keyKind: "apn",
+        clip: null,
+        apn: fb.apn.apn,
+        countyFips: fb.countyFips,
+        county: fb.countyName,
+        censusTractFips: null,
+        countyResolvedBy: fb.countyResolvedBy,
+        degraded: degraded("txgio-store-apn"),
+        provenance: {
+          provider: "txgio",
+          sourceUrl: fb.apn.sourceUrl,
+          retrievedAt: new Date().toISOString(),
+        },
+      };
+    }
+    return {
+      ...base,
+      parcelKey: formatGeoParcelKey(lat!, lon!),
+      keyKind: "geo",
+      clip: null,
+      apn: null,
+      countyFips: fb?.countyFips ?? null,
+      county: fb?.countyName ?? null,
+      censusTractFips: null,
+      ...(fb ? { countyResolvedBy: fb.countyResolvedBy } : {}),
+      degraded: degraded(
+        !fb
+          ? "none"
+          : fb.countyResolvedBy === "txgio-store-pip"
+            ? "txgio-store-county"
+            : "routing-table-county",
+      ),
+      provenance: {
+        provider: "geocode",
+        sourceUrl: null,
+        retrievedAt: new Date().toISOString(),
+      },
+    };
   }
 
   // 3. Geo key — always available once coordinates exist.

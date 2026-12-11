@@ -14,6 +14,7 @@ import { eq } from "drizzle-orm";
 import { db, brokerageUserProfiles } from "@workspace/db";
 import { resolveJurisdiction } from "@workspace/adapters";
 import { AdapterRunError } from "@workspace/adapters/types";
+import { HostUnavailableError } from "@workspace/adapters/hostBreaker";
 import { logger } from "../lib/logger";
 import { installIdFromRequest } from "../lib/brokerageInstallId";
 import { resolveRequestJurisdictionTenant } from "../lib/gateFrontSeam";
@@ -523,8 +524,30 @@ brokerageMapDataRouter.post("/gis-layer", async (req: Request, res: Response) =>
       // surface the provider's honesty fields when present.
       ...(result.notSurveyGrade ? { notSurveyGrade: true } : {}),
       ...(result.disclaimer ? { disclaimer: result.disclaimer } : {}),
+      // Declared degradation (additive): the county host was down/skipped and
+      // our self-hosted parcel store answered; `provider` names the store.
+      ...(result.degraded
+        ? {
+            degraded: true,
+            degradedReason: result.degradedReason,
+            degradedDetail: result.degradedDetail,
+          }
+        : {}),
     }));
   } catch (err) {
+    if (err instanceof HostUnavailableError) {
+      // Fail fast and SAY WHY: the host timed out / refused / is being
+      // skipped by its breaker. 503, not a proxy-timeout hang.
+      res.status(503).json({
+        error: "upstream_unavailable",
+        message: err.message,
+        layer: parsed.data.layer,
+        degraded: true,
+        degradedReason: "COUNTY_HOST_UNAVAILABLE",
+        degradedDetail: { host: err.host, hostReason: err.reason, fallback: null },
+      });
+      return;
+    }
     if (err instanceof AdapterRunError) {
       const status = err.code === "no-coverage" ? 404 : 502;
       res.status(status).json({

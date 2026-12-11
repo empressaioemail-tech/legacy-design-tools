@@ -67,11 +67,14 @@ import {
   type ArcGisGeoJsonFeatureCollection,
 } from "@workspace/adapters/arcgis";
 import { AdapterRunError } from "@workspace/adapters/types";
+import { COUNTY_HOST_GUARD } from "@workspace/adapters/txCountyApn";
+import { HostUnavailableError } from "@workspace/adapters/hostBreaker";
 import { tileKey, getTxParcelTile, putTxParcelTile } from "./brokerageGisCache";
 import {
   queryTxgioParcelsGeoJson,
   queryTxgioParcelByPropId,
   countyStoreContainsPoint,
+  txgioSourceUrl,
   TXGIO_PARCEL_DISCLAIMER,
   type TxgioStoreDb,
 } from "./txgioParcelStore";
@@ -642,6 +645,7 @@ export async function countyArcGisContainsPoint(input: {
       resultRecordCount: 1,
       upstreamLabel: txCountyProviderLabel(input.county),
       fetchImpl: input.fetchImpl,
+      hostGuard: COUNTY_HOST_GUARD,
     });
     return res.features.length > 0
       ? { state: "contains" }
@@ -942,6 +946,23 @@ export interface TxCountyParcelsResult {
    */
   queryMode: "pin" | "bbox" | "identity";
   truncated?: boolean;
+  /**
+   * Set ONLY when the county's own host was down/skipped and the features
+   * came from our self-hosted TxGIO store instead. `provider`/`serviceUrl`
+   * then name the store (honest provenance), `degraded` follows the
+   * `GisLayerEndpoint` pattern, and `degradedDetail` names the host.
+   */
+  degraded?: boolean;
+  degradedReason?: string;
+  degradedDetail?: CountyHostDegradedDetail;
+  provider?: string;
+  serviceUrl?: string;
+}
+
+export interface CountyHostDegradedDetail {
+  host: string;
+  hostReason: "BREAKER_OPEN" | "TIMEOUT" | "CONNECT_FAILED";
+  fallback: "txgio-store-parcels";
 }
 
 /**
@@ -995,6 +1016,7 @@ export async function queryTxCountyParcelsGeoJson(input: {
   }
 
   let upstream: ArcGisGeoJsonFeatureCollection & { truncated?: boolean };
+  try {
   if (isBbox && input.bbox) {
     upstream = await arcgisEnvelopeQueryGeoJson({
       serviceUrl: county.serviceUrl,
@@ -1003,6 +1025,7 @@ export async function queryTxCountyParcelsGeoJson(input: {
       pageSize: TX_PARCEL_PAGE_SIZE,
       upstreamLabel: label,
       fetchImpl: input.fetchImpl,
+      hostGuard: { ...COUNTY_HOST_GUARD, budgetMs: COUNTY_HOST_GUARD.budgetMs * 2 },
     });
   } else {
     if (!Number.isFinite(input.latitude) || !Number.isFinite(input.longitude)) {
@@ -1018,7 +1041,38 @@ export async function queryTxCountyParcelsGeoJson(input: {
       outFields: "*",
       upstreamLabel: label,
       fetchImpl: input.fetchImpl,
+      hostGuard: COUNTY_HOST_GUARD,
     });
+  }
+  } catch (err) {
+    if (!(err instanceof HostUnavailableError)) throw err;
+    // The county host is down or being skipped. Serve OUR OWN parcel
+    // geometry (self-hosted TxGIO/StratMap store) and SAY SO; if the store
+    // has nothing here, fail with the host-unavailable error, never a hang.
+    let stored: Awaited<ReturnType<typeof queryTxgioParcelsGeoJson>>;
+    try {
+      stored = await queryTxgioParcelsGeoJson({
+        countyFips: county.fips,
+        countyName: county.name,
+        bbox: input.bbox,
+        latitude: input.latitude,
+        longitude: input.longitude,
+      });
+    } catch {
+      throw err;
+    }
+    return {
+      ...stored,
+      provider: `${county.name} County parcels (TxGIO/StratMap, self-hosted; county GIS host unavailable)`,
+      serviceUrl: txgioSourceUrl(county.fips),
+      degraded: true,
+      degradedReason: "COUNTY_HOST_UNAVAILABLE",
+      degradedDetail: {
+        host: err.host,
+        hostReason: err.reason,
+        fallback: "txgio-store-parcels",
+      },
+    };
   }
 
   let truncated = Boolean(upstream.truncated);

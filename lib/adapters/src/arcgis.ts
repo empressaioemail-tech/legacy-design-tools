@@ -25,6 +25,20 @@
 
 import { AdapterRunError } from "./types";
 import { fetchWithRetry } from "./retry";
+import { withHostGuard, type HostBreaker } from "./hostBreaker";
+
+/**
+ * Opt-in bound for a point query against a host that may stop answering:
+ * one wall-clock budget for ALL attempts plus a per-host circuit breaker.
+ * See `hostBreaker.ts`. When omitted the helper behaves exactly as before.
+ */
+export interface ArcGisHostGuard {
+  breaker: HostBreaker;
+  /** Total wall-clock budget (ms) across every attempt. */
+  budgetMs: number;
+  /** Attempts inside the budget. Default 2. */
+  maxAttempts?: number;
+}
 
 /** Minimal GeoJSON FeatureCollection for ArcGIS `f=geojson` responses. */
 export type ArcGisGeoJsonFeatureCollection = {
@@ -62,6 +76,8 @@ export interface ArcGisEnvelopeQueryInput {
   outSpatialReference?: number;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
+  /** Bounded wait + circuit breaker; the budget covers ALL pages. Optional. */
+  hostGuard?: ArcGisHostGuard;
   upstreamLabel?: string;
 }
 
@@ -84,6 +100,8 @@ export interface ArcGisPointQueryInput {
   outSpatialReference?: number;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
+  /** Bounded wait + circuit breaker for hosts that can hang. Optional. */
+  hostGuard?: ArcGisHostGuard;
   /**
    * Friendly upstream label used in retry / failure messages — e.g.
    * "FEMA NFHL" or "Grand County, UT GIS parcels". Defaults to
@@ -103,6 +121,48 @@ export interface ArcGisQueryResult {
   fields?: ReadonlyArray<{ name: string; type: string }>;
   /** Raw envelope for debugging — adapters should not depend on this. */
   raw: unknown;
+}
+
+const POINT_QUERY_HEADERS = {
+  "User-Agent": ARC_GIS_USER_AGENT,
+  Accept: "application/json, */*;q=0.1",
+};
+
+/** fetchWithRetry for the point queries, optionally under a host guard. */
+function pointFetch(
+  url: string,
+  input: ArcGisPointQueryInput,
+  label: string,
+): ReturnType<typeof fetchWithRetry> {
+  const run = (fetchImpl: typeof fetch | undefined, signal: AbortSignal | undefined, maxAttempts?: number) =>
+    fetchWithRetry(
+      url,
+      { signal, headers: POINT_QUERY_HEADERS },
+      {
+        fetchImpl,
+        signal,
+        upstreamLabel: label,
+        captureThrowsAsResult: true,
+        ...(maxAttempts ? { maxAttempts } : {}),
+      },
+    );
+  const guard = input.hostGuard;
+  if (!guard) return run(input.fetchImpl, input.signal);
+  return withHostGuard({
+    url,
+    breaker: guard.breaker,
+    budgetMs: guard.budgetMs,
+    fetchImpl: input.fetchImpl,
+    signal: input.signal,
+    work: async (b) => {
+      const out = await run(b.fetchImpl, b.signal, guard.maxAttempts ?? 2);
+      // A synthesized 599 means the fetch threw (connect failure): count it.
+      if (out.throwExcerpt) {
+        throw new AdapterRunError("network-error", out.throwExcerpt);
+      }
+      return out;
+    },
+  });
 }
 
 /**
@@ -145,34 +205,7 @@ export async function arcgisPointQuery(
     attempts,
     bodyExcerpt,
     throwExcerpt,
-  } = await fetchWithRetry(
-    url.toString(),
-    {
-      signal: input.signal,
-      // Several upstream ArcGIS hosts (Grand County, Lemhi County, the
-      // FCC NBM tile server, EJScreen broker) sit behind Apache front
-      // doors that 406 requests without a recognized `User-Agent` and
-      // a permissive `Accept`. Send both explicitly so Node's fetch
-      // doesn't trigger that gate in production.
-      headers: {
-        "User-Agent": ARC_GIS_USER_AGENT,
-        Accept: "application/json, */*;q=0.1",
-      },
-    },
-    {
-      fetchImpl: input.fetchImpl,
-      signal: input.signal,
-      upstreamLabel: label,
-      // QA-22 reopen follow-on — let `fetchWithRetry` collapse a
-      // fetch-throw (DNS / TLS / ECONNREFUSED / ECONNRESET) into the
-      // `!res.ok` branch below so the failure pill can name the
-      // actual network failure mode. cortex-api-00020-85n showed
-      // Grand County requests failing with "fetch failed" + no
-      // body — operator can't tell DNS-from-firewall apart without
-      // this.
-      captureThrowsAsResult: true,
-    },
-  );
+  } = await pointFetch(url.toString(), input, label);
   if (!res.ok) {
     if (throwExcerpt) {
       // The request never got a response back — DNS resolution, TLS
@@ -281,22 +314,7 @@ export async function arcgisPointQueryGeoJson(
     attempts,
     bodyExcerpt,
     throwExcerpt,
-  } = await fetchWithRetry(
-    url.toString(),
-    {
-      signal: input.signal,
-      headers: {
-        "User-Agent": ARC_GIS_USER_AGENT,
-        Accept: "application/json, */*;q=0.1",
-      },
-    },
-    {
-      fetchImpl: input.fetchImpl,
-      signal: input.signal,
-      upstreamLabel: label,
-      captureThrowsAsResult: true,
-    },
-  );
+  } = await pointFetch(url.toString(), input, label);
   if (!res.ok) {
     if (throwExcerpt) {
       throw new AdapterRunError(
@@ -471,6 +489,23 @@ const DEFAULT_ENVELOPE_PAGE_SIZE = 500;
 export async function arcgisEnvelopeQueryGeoJson(
   input: ArcGisEnvelopeQueryInput,
 ): Promise<ArcGisGeoJsonFeatureCollection & { truncated?: boolean }> {
+  if (input.hostGuard) {
+    const guard = input.hostGuard;
+    return withHostGuard({
+      url: input.serviceUrl,
+      breaker: guard.breaker,
+      budgetMs: guard.budgetMs,
+      fetchImpl: input.fetchImpl,
+      signal: input.signal,
+      work: (b) =>
+        arcgisEnvelopeQueryGeoJson({
+          ...input,
+          hostGuard: undefined,
+          fetchImpl: b.fetchImpl,
+          signal: b.signal,
+        }),
+    });
+  }
   const sr = input.inSpatialReference ?? 4326;
   const outSr = input.outSpatialReference ?? 4326;
   const label = input.upstreamLabel ?? "ArcGIS";
