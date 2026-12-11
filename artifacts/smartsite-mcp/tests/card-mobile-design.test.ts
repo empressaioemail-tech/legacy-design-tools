@@ -81,6 +81,6 @@ describe("public owner and lot size (fixture only)", () => {
   });
   it("is silent about owner type when the fact is absent", () => {
     const { html } = render(jarrell({ ring: true }));
-    expect(text(html)).not.toContain("Public owner");
+    expect(text(html)).not.toContain("Publicly owned");
   });
 });
