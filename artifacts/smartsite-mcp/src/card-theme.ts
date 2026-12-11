@@ -1,120 +1,106 @@
 /**
- * Card colour system. ONE token set drives every surface of the MCP App card,
- * so the card can never be half dark and half light.
+ * Card colour system. ONE token set drives every surface of the MCP App card, and it is the
+ * Smart Site web app's token set: ss-tokens.css from hauska-map, vendored (never hand-copied)
+ * into ./card/ss-tokens.generated.ts by scripts/sync-ss-tokens.mjs, which also checks for drift.
+ * One look everywhere: blue accent, gold only in the logo, Inter type, the app's corners and heights.
  *
- * What hosts actually send (primary docs, read 2026-11):
- *  - MCP Apps (SEP-1865, spec 2026-01-26): the host answers `ui/initialize`
- *    with `hostContext.theme` ("light" | "dark") and optional
- *    `hostContext.styles.variables` (a map such as `--color-background-primary`).
- *    Hosts may send any subset or none, and later send
- *    `ui/notifications/host-context-changed` with a partial context. The app is
- *    expected to keep fallback values in `:root` and apply the host's values.
+ * What hosts send (primary docs, read 2026-11):
+ *  - MCP Apps (SEP-1865, spec 2026-01-26): the host answers `ui/initialize` with
+ *    `hostContext.theme` ("light" | "dark") and optional `hostContext.styles.variables`, and later
+ *    sends `ui/notifications/host-context-changed` with a partial context.
  *    https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx
- *    https://modelcontextprotocol.io/extensions/apps/overview
- *  - ChatGPT Apps SDK: `window.openai.theme` ("light" | "dark") with the
- *    `openai:set_globals` event. It documents no CSS variables.
+ *  - ChatGPT Apps SDK: `window.openai.theme` ("light" | "dark") with the `openai:set_globals` event.
  *    https://developers.openai.com/apps-sdk/reference
- *    https://developers.openai.com/apps-sdk/build/chatgpt-ui
  *
- * So: the fallback palette below is chosen by the host's theme flag when it
- * sends one, else by prefers-color-scheme. Host colour variables are applied
- * only when the host sends the core set (a partial set would clash with our
- * accents); the ones it leaves out are derived from the ones it sends.
+ * The card follows the host's LIGHT/DARK MODE only. It does not take the host's colours: the values
+ * are the app's, in both modes. The mode is written to <html data-theme>, the same attribute the app
+ * uses, so the vendored CSS applies unchanged; with no flag the device's prefers-color-scheme decides,
+ * and with neither the app's default (dark) applies.
  */
+import { SS_TOKENS_CSS } from "./card/ss-tokens.generated.js";
 
 export type ThemeTokens = Record<string, string>;
 
-export const DARK_TOKENS: ThemeTokens = {
-  "--color-background-primary": "#30302E",
-  "--color-background-secondary": "#262624",
-  "--color-background-tertiary": "#1C1C1B",
-  "--color-text-primary": "#FAF9F5",
-  "--color-text-secondary": "#C2C0B6",
-  "--color-text-tertiary": "#AAA8A0",
-  "--color-border-primary": "#6B6A64",
-  "--color-border-secondary": "#44433F",
-  "--color-border-tertiary": "#56554F",
-  "--color-background-inverse": "#FAF9F5",
-  "--color-text-inverse": "#141413",
-  "--ss-raised": "#3C3C39",
-  "--ss-blue": "#86ADDF",
-  "--ss-gold": "#E8963B",
-  "--ss-atom": "#6FC1B8",
-  "--ss-slate": "#A9ABAF",
-  "--ss-warn": "#CFB165",
-  "--ss-amber": "#D1A041",
-  "--ss-accent": "#86ADDF",
-  "--ss-record": "#6FC1B8",
-  "--ss-on-accent": "#1F1F1E",
-  "--ss-brand-site": "#F5B95C",
-  "--ss-atom-wash": "rgba(111,193,184,.12)",
-};
-
-export const LIGHT_TOKENS: ThemeTokens = {
-  "--color-background-primary": "#FFFFFF",
-  "--color-background-secondary": "#F5F4ED",
-  "--color-background-tertiary": "#EDECE4",
-  "--color-text-primary": "#141413",
-  "--color-text-secondary": "#4A4944",
-  "--color-text-tertiary": "#5E5D57",
-  "--color-border-primary": "#8F8D84",
-  "--color-border-secondary": "#E3E1D8",
-  "--color-border-tertiary": "#C9C6BA",
-  "--color-background-inverse": "#141413",
-  "--color-text-inverse": "#FAF9F5",
-  "--ss-raised": "#EDECE4",
-  "--ss-blue": "#1F5F94",
-  "--ss-gold": "#7F4B00",
-  "--ss-atom": "#176158",
-  "--ss-slate": "#55575B",
-  "--ss-warn": "#745000",
-  "--ss-amber": "#7F5300",
-  "--ss-accent": "#1F5F94",
-  "--ss-record": "#176158",
-  "--ss-on-accent": "#FFFFFF",
-  "--ss-brand-site": "#7F4B00",
-  "--ss-atom-wash": "rgba(23,97,88,.12)",
-};
-
-function block(tokens: ThemeTokens): string {
-  return Object.keys(tokens)
-    .map((k) => `${k}:${tokens[k]}`)
-    .join(";");
+/** The two palettes, read out of the vendored CSS (the :root block is dark, the forced-light block is light). */
+function propsOf(css: string, selector: RegExp): ThemeTokens {
+  const m = selector.exec(css);
+  if (!m) throw new Error("ss-tokens: palette block not found: " + selector);
+  const body = css.slice(m.index + m[0].length, css.indexOf("}", m.index));
+  const out: ThemeTokens = {};
+  for (const d of body.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)) out[d[1]!] = d[2]!.trim();
+  return out;
 }
 
-/** Names the rest of the stylesheet already uses, now aliases of the one token set. */
-const ALIASES =
-  "--ss-ink:var(--color-background-primary);--ss-void:var(--color-background-secondary);" +
-  "--ss-t3:var(--color-text-primary);--ss-t5:var(--color-text-secondary);--ss-t6:var(--color-text-tertiary);" +
-  "--ss-line-06:var(--color-border-secondary);--ss-line-14:var(--color-border-tertiary);" +
-  "--bg:var(--color-background-primary);" +
-  '--ss-ui:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;' +
-  "--ss-fs-meta:12.5px;--ss-fs-body:14.5px;--ss-r-tip:12px";
-
 /**
- * The token blocks. Dark is the default; light applies by the host's flag
- * (`data-scheme`) or, with no flag, by prefers-color-scheme.
+ * Names the card's stylesheet already used, now aliases of the app's tokens. Left side is the card's
+ * name, right side the app token it reads. Nothing here restates a value.
  */
+export const CARD_ALIASES: Record<string, string> = {
+  "--color-background-primary": "--ss-panel",
+  "--color-background-secondary": "--ss-sunken",
+  "--color-background-tertiary": "--ss-bg",
+  "--color-text-primary": "--ss-text",
+  "--color-text-secondary": "--ss-text-2",
+  "--color-text-tertiary": "--ss-text-3",
+  "--color-border-primary": "--ss-outline",
+  "--color-border-secondary": "--ss-line",
+  "--color-border-tertiary": "--ss-line",
+  "--color-background-inverse": "--ss-text",
+  "--color-text-inverse": "--ss-panel",
+  "--ss-ink": "--ss-panel",
+  "--ss-void": "--ss-sunken",
+  "--ss-t3": "--ss-text",
+  "--ss-t5": "--ss-text-2",
+  "--ss-t6": "--ss-text-3",
+  "--ss-line-06": "--ss-line",
+  "--ss-line-14": "--ss-line",
+  "--bg": "--ss-panel",
+  /* The accent is blue; the card's old gold/teal status colours map to the app's warn/ok. Gold is the logo only. */
+  "--ss-blue": "--ss-accent-ink",
+  "--ss-gold": "--ss-warn",
+  "--ss-amber": "--ss-warn",
+  "--ss-atom": "--ss-ok",
+  "--ss-record": "--ss-ok",
+  "--ss-atom-wash": "--ss-ok-bg",
+  "--ss-slate": "--ss-text-3",
+  "--ss-ui": "--ss-font",
+  "--ss-fs-meta": "--ss-fs-12",
+  "--ss-fs-body": "--ss-fs-14",
+  "--ss-r-tip": "--ss-r-12",
+};
+
+const DARK_BASE = propsOf(SS_TOKENS_CSS, /^:root \{/m);
+const LIGHT_BASE = propsOf(SS_TOKENS_CSS, /^:root\[data-theme="light"\] \{/m);
+
+function resolved(base: ThemeTokens): ThemeTokens {
+  const out: ThemeTokens = { ...base };
+  for (const [name, target] of Object.entries(CARD_ALIASES)) out[name] = base[target] ?? DARK_BASE[target] ?? "";
+  return out;
+}
+
+/** Every token the card reads, resolved to a value, per mode (for contrast checks and the board). */
+export const DARK_TOKENS: ThemeTokens = resolved(DARK_BASE);
+export const LIGHT_TOKENS: ThemeTokens = resolved({ ...DARK_BASE, ...LIGHT_BASE });
+
+const ALIAS_BLOCK =
+  ":root{" +
+  Object.entries(CARD_ALIASES)
+    .map(([k, v]) => `${k}:var(${v})`)
+    .join(";") +
+  "}";
+
+/** The vendored app tokens (dark default, light by prefers-color-scheme or data-theme="light") plus the card's aliases. */
 export function buildThemeCss(): string {
-  return [
-    `:root{color-scheme:dark;${block(DARK_TOKENS)};${ALIASES}}`,
-    `:root[data-scheme="light"]{color-scheme:light;${block(LIGHT_TOKENS)}}`,
-    `@media (prefers-color-scheme:light){:root:not([data-scheme="dark"]){color-scheme:light;${block(LIGHT_TOKENS)}}}`,
-  ].join("\n");
+  return SS_TOKENS_CSS.replace(/\s+$/, "") + "\n" + ALIAS_BLOCK;
 }
 
 /**
- * Applies the host theme. Runs after the card script so the card's own message
- * guard stays the first one in the page. No network, no eval.
+ * Applies the host's light/dark mode, and nothing else of the host's. Runs after the card script so
+ * the card's own message guard stays the first one in the page. No network, no eval.
  */
 export const THEME_SCRIPT = `(function(){
   var root=document.documentElement;
-  var CORE=["--color-background-primary","--color-text-primary","--color-text-secondary"];
-  var NAME=/^--(color|font)-[a-z0-9-]+$/;
   var ctx={};
-  var canMix=false;
-  try{canMix=!!(window.CSS&&CSS.supports&&CSS.supports("color","color-mix(in srgb,red 50%,blue)"));}catch(e){}
-  function mix(a,b,p){return "color-mix(in srgb,var("+a+") "+p+"%,var("+b+"))";}
   function lum(c){
     var m=/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c||"");var r,g,b;
     if(m){var h=m[1];if(h.length===3)h=h[0]+h[0]+h[1]+h[1]+h[2]+h[2];r=parseInt(h.slice(0,2),16);g=parseInt(h.slice(2,4),16);b=parseInt(h.slice(4,6),16);}
@@ -123,37 +109,14 @@ export const THEME_SCRIPT = `(function(){
   }
   function setScheme(t){
     if(t!=="light"&&t!=="dark")return;
-    root.setAttribute("data-scheme",t);
+    root.setAttribute("data-theme",t);
     root.style.colorScheme=t;
-  }
-  function applyVars(v){
-    if(!v||typeof v!=="object"||!canMix)return;
-    for(var i=0;i<CORE.length;i++){if(typeof v[CORE[i]]!=="string"||!v[CORE[i]])return;}
-    var P="--color-background-primary",T="--color-text-primary",S="--color-text-secondary";
-    var given={};
-    for(var k in v){
-      if(Object.prototype.hasOwnProperty.call(v,k)&&NAME.test(k)&&typeof v[k]==="string"&&v[k]){
-        root.style.setProperty(k,v[k]);given[k]=1;
-      }
-    }
-    var derive={
-      "--color-background-secondary":mix(P,T,94),
-      "--color-background-tertiary":mix(P,T,88),
-      "--color-text-tertiary":mix(S,P,72),
-      "--color-border-primary":mix(T,P,40),
-      "--color-border-secondary":mix(T,P,10),
-      "--color-border-tertiary":mix(T,P,22),
-      "--color-background-inverse":"var("+T+")",
-      "--color-text-inverse":"var("+P+")"
-    };
-    for(var d in derive){if(!given[d])root.style.setProperty(d,derive[d]);}
-    root.style.setProperty("--ss-raised",mix(P,T,86));
-    if(!ctx.theme){var l=lum(v[P]);if(l!==null)setScheme(l>0.5?"light":"dark");}
   }
   function take(c){
     if(!c||typeof c!=="object")return;
-    if(c.theme){ctx.theme=c.theme;setScheme(c.theme);}
-    if(c.styles&&c.styles.variables)applyVars(c.styles.variables);
+    if(c.theme){ctx.theme=c.theme;setScheme(c.theme);return;}
+    var v=c.styles&&c.styles.variables;
+    if(!ctx.theme&&v&&typeof v==="object"){var l=lum(v["--color-background-primary"]);if(l!==null)setScheme(l>0.5?"light":"dark");}
   }
   window.addEventListener("message",function(ev){
     if(ev.source!==window.parent)return;
