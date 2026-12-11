@@ -2240,14 +2240,14 @@ describe("P-91 v2 board (served)", () => {
 
   it("H1 every body has a sentence: each declared body paints its own line, never the empty copy; the brief is verbatim and escaped; upstream prints only when numeric; an isError reply to Open is a result; a status off the enum is not declared; the v1 refused shape still paints per parcel", () => {
     const cases: Array<[string, Record<string, unknown>, string[]]> = [
-      ["errorJson", DECLARED_S8.errorJson, [`${COPY3.notReturned}: not_found`, "upstream 404"]],
-      ["errorUnmeasured", DECLARED_S8.errorUnmeasured, [`${COPY3.notReturned}: export_failed`, "The export proxy did not answer."]],
+      ["errorJson", DECLARED_S8.errorJson, [`${COPY3.notReturned}: Smart Site could not run this request as asked.`, "upstream 404"]],
+      ["errorUnmeasured", DECLARED_S8.errorUnmeasured, [`${COPY3.notReturned}: The file could not be made. Try again in a minute.`, "The export proxy did not answer."]],
       ["nonJson", DECLARED_S8.nonJson, ["Smart Site could not reach the server"]],
       ["cap", DECLARED_S8.cap, [`${COPY3.refused}: Too many parcels in one request.`, "limit 25 received 30", "depth node"]],
-      ["screenId", DECLARED_S8.screenId, [`${COPY3.refused}: Smart Site could not run this request as asked.`]],
+      ["screenId", DECLARED_S8.screenId, [`${COPY3.refused}: This tool does not take a list id.`]],
       ["hop1", DECLARED_S8.hop1, [`${COPY3.notImplemented}: hop1`]],
-      ["cortex", DECLARED_S8.cortex, [`${COPY3.notReturned}: cortex_not_configured`, "Smart Site MCP cannot reach the workbench backend."]],
-      ["exportDown", DECLARED_S8.exportDown, [`${COPY3.notReturned}: export_unavailable`, "tool export_instrument", "PDF export is temporarily unavailable. Everything else still works. Try again in a minute."]],
+      ["cortex", DECLARED_S8.cortex, [`${COPY3.notReturned}: Smart Site's data source is not available right now.`, "Smart Site MCP cannot reach the workbench backend."]],
+      ["exportDown", DECLARED_S8.exportDown, [`${COPY3.notReturned}: That file is not available right now.`, "tool export_instrument", "PDF export is temporarily unavailable. Everything else still works. Try again in a minute."]],
       ["notReady", DECLARED_S8.notReady, [`export_instrument ${COPY3.notReady}: P-87 export honesty`, "export_instrument is not available on Smart Site MCP yet."]],
       ["upgrade", DECLARED_S8.upgrade, [COPY.refused, "reason deep_report", "tier free", "Deep report needs Solo or above."]],
     ];

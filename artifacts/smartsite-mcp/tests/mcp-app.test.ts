@@ -90,6 +90,7 @@ import {
   NOT_IMPLEMENTED_PREFIX,
   NOT_READY_INFIX,
   NOT_RETURNED,
+  refusalHeadline,
   NO_SCREENS_YET,
   REFUSED_PREFIX,
   STUB_READ_NOTE,
@@ -1627,9 +1628,9 @@ describe("P-91 v2 board (exported twins)", () => {
     expect(parse({ status: "ok", rows: [{ query: "q", parcelNodeId: "48021:1" }] }).kind).toBe("board");
     expect(DECLARED_STATUSES).toEqual(["error", "refused", "not_implemented", "degraded", "not_ready", "credit_required"]);
     const line = (b: unknown) => declaredLineHtml(parse(b).declared!);
-    expect(line(S8_DECLARED.errorJson)).toBe(`<div class="miss" data-declared="error" data-reason="not_found"><b>${NOT_RETURNED}: not_found</b><span class="mono" data-upstream-status="404">upstream 404</span></div>`);
+    expect(line(S8_DECLARED.errorJson)).toBe(`<div class="miss" data-declared="error" data-reason="not_found"><b>${NOT_RETURNED}: ${refusalHeadline("not_found")}</b><span class="mono" data-upstream-status="404">upstream 404</span></div>`);
     const unmeasured = line(S8_DECLARED.errorUnmeasured);
-    expect(unmeasured).toContain(`<b>${NOT_RETURNED}: export_failed</b>`);
+    expect(unmeasured).toContain(`<b>${NOT_RETURNED}: ${refusalHeadline("export_failed")}</b>`);
     expect(unmeasured).not.toContain("upstream");
     expect(unmeasured).toContain("The export proxy did not answer.");
     /* the same body painted straight through declaredLineHtml still never prints the page */
@@ -1643,14 +1644,14 @@ describe("P-91 v2 board (exported twins)", () => {
     expect(cap).toContain('data-cap="25">limit 25</span> <span class="mono" data-received="30">received 30</span>');
     expect(cap).toContain('data-received="30">received 30</span>');
     expect(cap).toContain('<span class="key">depth</span> <span class="reason">node</span>');
-    expect(line(S8_DECLARED.screenId)).toBe(`<div class="miss" data-declared="refused" data-reason="screen_id_not_accepted"><b>${REFUSED_PREFIX}: ${REFUSAL_GENERIC}</b></div>`);
+    expect(line(S8_DECLARED.screenId)).toBe(`<div class="miss" data-declared="refused" data-reason="screen_id_not_accepted"><b>${REFUSED_PREFIX}: ${refusalHeadline("screen_id_not_accepted")}</b></div>`);
     expect(line(S8_DECLARED.hop1)).toBe(`<div class="miss" data-declared="not_implemented" data-reason="depth_not_implemented"><b>${NOT_IMPLEMENTED_PREFIX}: hop1</b></div>`);
     expect(line({ status: "not_implemented", reason: "x" })).toContain(`<b>${NOT_IMPLEMENTED_PREFIX}: x</b>`);
     const cortex = line(S8_DECLARED.cortex);
-    expect(cortex).toContain(`<b>${NOT_RETURNED}: cortex_not_configured</b>`);
+    expect(cortex).toContain(`<b>${NOT_RETURNED}: ${escapeHtml(refusalHeadline("cortex_not_configured"))}</b>`);
     expect(cortex).toContain("Smart Site MCP cannot reach the workbench backend.");
     const exportDown = line(S8_DECLARED.exportDown);
-    expect(exportDown).toContain(`<b>${NOT_RETURNED}: export_unavailable</b>`);
+    expect(exportDown).toContain(`<b>${NOT_RETURNED}: ${refusalHeadline("export_unavailable")}</b>`);
     expect(exportDown).toContain('<span class="key">tool</span> <span class="reason">export_instrument</span>');
     expect(line(S8_DECLARED.notReady)).toContain(`<b>export_instrument ${NOT_READY_INFIX}: P-87 export honesty</b>`);
     expect(line({ status: "not_ready", reason: "x" })).toContain(`<b>This tool ${NOT_READY_INFIX}: x</b>`);
@@ -1659,7 +1660,7 @@ describe("P-91 v2 board (exported twins)", () => {
     expect(up).toContain('<span class="key">reason</span> <span class="reason">deep_report</span>');
     expect(up).toContain('<span class="key">tier</span> <span class="reason">free</span>');
     expect(up).toContain("Deep report needs Solo or above.");
-    expect(line({ status: "error" })).toContain(`<b>${NOT_RETURNED}: unstated</b>`);
+    expect(line({ status: "error" })).toContain(`<b>${NOT_RETURNED}: ${refusalHeadline(null)}</b>`);
     for (const b of Object.values(S8_DECLARED)) expect(declaredLineHtml(declaredFrom(b)!)).not.toContain(EMPTY_BOARD_TITLE);
   });
 

@@ -683,7 +683,7 @@ declare const __SS_CARD_DATA__: {
       }).join("");
       var note=model.stubsDegraded===true?'<p class="note">'+RAILS_PARTLY_UNREAD+"</p>":"";
       var boardShare=model.inlineCard&&model.inlineCard.shareUrl?'<button type="button" class="btn" data-act="share" data-url="'+esc(model.inlineCard.shareUrl)+'" onclick="window.__ss&&window.__ss.share(this)">Share</button>':"";
-      root.innerHTML=card(esc(boardCardTitle(model.screenName,model.search)),stateLines()+'<div class="well">'+searchSummaryHtml(model.search)+(model.rows.length===0?'<p class="empty"><b>No parcels matched.</b></p>':"")+'<div class="req">Rows<span class="sortc" data-k="completeness" data-sort-active="'+(sortKey==="completeness"?"1":"0")+'">'+SORT_COMPLETENESS_LABEL+'</span></div><table data-sort="'+esc(sortKey)+'" data-dir="'+sortDir+'"><thead>'+head+"</thead><tbody>"+body+"</tbody></table>"+degradedNotesHtml(model.degraded||null)+"</div>"+(model.nearestNeighbors&&model.nearestNeighbors.length?'<div class="well">'+nearestNeighborsListHtml(model.nearestSubjectParcelNodeId||null,model.nearestNeighbors)+"</div>":"")+note+
+      root.innerHTML=card(esc(boardCardTitle(model.screenName,model.search)),stateLines()+'<div class="well">'+searchSummaryHtml(model.search)+(model.rows.length===0?'<p class="empty"><b>No parcels matched.</b></p>':"")+'<div class="req">Rows <span class="sortc" data-k="completeness" data-sort-active="'+(sortKey==="completeness"?"1":"0")+'">'+SORT_COMPLETENESS_LABEL+'</span></div><table data-sort="'+esc(sortKey)+'" data-dir="'+sortDir+'"><thead>'+head+"</thead><tbody>"+body+"</tbody></table>"+degradedNotesHtml(model.degraded||null)+"</div>"+(model.nearestNeighbors&&model.nearestNeighbors.length?'<div class="well">'+nearestNeighborsListHtml(model.nearestSubjectParcelNodeId||null,model.nearestNeighbors)+"</div>":"")+note+
         '<div class="legend"><span>'+glyph("present")+" present</span><span>"+glyph("absent-verified")+' absent, verified</span><span>'+glyph("unknown")+" unknown</span><span>"+glyph("refused")+" refused</span><span>"+glyph("unread")+" unread</span></div>"+
         '<div class="af-acts"><button type="button" class="btn primary" data-act="board" onclick="window.__ss&&window.__ss.expand(this)">'+(model.search?"Expand results":"Open board")+'</button>'+boardShare+"</div>",false,"ss-board");
     } else if(model.kind==="parcel"){
@@ -739,7 +739,8 @@ declare const __SS_CARD_DATA__: {
     } else if(model.kind==="screens"){
       root.innerHTML=card("screens",stateLines()+'<div class="well"><div class="req">Screens</div>'+screensListHtml(model.screens||[])+"</div>");
     } else if(model.kind==="declared"){
-      root.innerHTML=card(esc(model.declared?model.declared.status:"result"),stateLines()+'<div class="well">'+(model.declared?declaredLineHtml(model.declared):"")+"</div>");
+      /* An inline card is as tall as its content: fit, so a short refusal is not padded to the 400px board height. */
+      root.innerHTML=card(esc(model.declared?model.declared.status:"result"),stateLines()+'<div class="well">'+(model.declared?declaredLineHtml(model.declared):"")+"</div>",true);
     } else if(model.kind==="unreadable"){
       root.innerHTML=card("result",'<p class="empty"><b>'+RESULT_NOT_READABLE+"</b>"+RESULT_NOT_READABLE_BODY+"</p>");
     } else if(!hasToolResult){
@@ -754,10 +755,21 @@ declare const __SS_CARD_DATA__: {
   function fitHost(){
     document.documentElement.style.height="";
     document.body.style.height="";
-    var measured=Math.ceil(Math.max(document.body.scrollHeight,document.documentElement.scrollHeight,420));
+    /* The 420px floor belongs to the full board. An inline card is as tall as its content, so a floor only adds blank space under it. */
+    var rootNow=document.getElementById("root");
+    var fit=!!(rootNow&&String(rootNow.innerHTML).indexOf("af-fit")>=0);
+    /* documentElement.scrollHeight is never below the frame's own height, so it can only grow a frame. An inline card measures its body and can also shrink. */
+    var measured=fit?Math.ceil(document.body.scrollHeight):Math.ceil(Math.max(document.body.scrollHeight,document.documentElement.scrollHeight,420));
     document.documentElement.style.height=measured+"px";
-    parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/size-changed",params:{height:measured}},"*");
+    if(measured!==lastSentHeight){ lastSentHeight=measured; parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/size-changed",params:{height:measured}},"*"); }
   }
+  var lastSentHeight=-1;
+  /* A host can resize the frame after first paint (rotation, a narrower column, fonts landing). Without this the frame kept its first height and the card scrolled inside it. */
+  if(typeof ResizeObserver==="function"){
+    var rootEl=document.getElementById("root");
+    if(rootEl) new ResizeObserver(function(){ requestAnimationFrame(function(){ fitHost(); }); }).observe(rootEl);
+  }
+  window.addEventListener("resize",function(){ fitHost(); });
   function armListing(btn){
     if(!btn||btn.getAttribute("data-listing-ack")==="1") return null;
     btn.textContent=LISTING_ACK_LABEL;

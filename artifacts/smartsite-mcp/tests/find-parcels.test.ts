@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import { plainSentenceForCode } from "../src/plain-codes.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -149,7 +150,7 @@ describe("find_parcels declared refusals", () => {
       });
       expect(firstText(result)).toMatchObject({
         status: "refused",
-        reason: "constraint_bound_missing",
+        reason: plainSentenceForCode("constraint_bound_missing"),
       });
       expect(mockCortexFetch).not.toHaveBeenCalled();
     });
@@ -163,7 +164,7 @@ describe("find_parcels declared refusals", () => {
       });
       expect(firstText(result)).toMatchObject({
         status: "refused",
-        reason: "constraint_filters_missing",
+        reason: plainSentenceForCode("constraint_filters_missing"),
       });
       expect(mockCortexFetch).not.toHaveBeenCalled();
     });
@@ -193,7 +194,7 @@ describe("find_parcels declared refusals", () => {
       const body = firstText(result);
       expect(body).toMatchObject({
         status: "refused",
-        reason: "constraint_single_address",
+        reason: plainSentenceForCode("constraint_single_address"),
       });
       expect(String(body.message)).toContain("find_parcel");
       expect(body.reasonDisplayText).toBe("That is a lookup, not a search");
@@ -229,7 +230,7 @@ describe("find_parcels declared refusals", () => {
         },
       });
       const body = firstText(result);
-      expect(body.reason).toBe("constraint_rail_unmeasured");
+      expect(body.reason).toBe("Smart Site has not read flood across Bastrop County yet, so a filter on it is not possible there.");
       // The number is the refusal. A threshold with the measurement stripped
       // out is an assertion.
       expect(body.detail).toMatchObject({ unmeasuredPct: 76.3, ceilingPct: 50 });

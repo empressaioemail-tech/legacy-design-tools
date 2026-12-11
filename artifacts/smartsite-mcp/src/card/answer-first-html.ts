@@ -147,7 +147,7 @@ export function answerFirstSingleHtml(model: PanelModel): string {
   const neighbourOnly = !!subject && !!model.parcelNodeId && subject !== model.parcelNodeId;
   const address = neighbourOnly
     ? `<p class="ss-address" data-subject="1">Parcels near ${escapeHtml(subject)}</p>`
-    : card.title
+    : card.title && !card.answer.startsWith(card.title)
       ? `<p class="ss-address">${escapeHtml(card.title)}</p>`
       : "";
   const nearest =

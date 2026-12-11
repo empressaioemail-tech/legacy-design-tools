@@ -3025,12 +3025,13 @@ function looksLikeToken(value: string): boolean {
 }
 
 /** Plain sentences for the refusal tokens the card can meet. Keyed by token; the token itself is never shown. */
-const REFUSAL_PLAIN: Record<string, string> = {
+export const REFUSAL_PLAIN: Record<string, string> = {
   radius_invalid: "That search distance could not be used.",
   radius_exceeds_max: "That search distance is larger than Smart Site can search.",
   radius_unbounded: "Smart Site needs a search distance to run this search.",
-  bare_street_unbounded: "That street name matches too much. Add a city, ZIP code or county.",
-  bare_street_not_a_street: "That looks like a street address, not a street name.",
+  bare_street_unbounded: "A street search needs a city, ZIP code or county.",
+  street_search_timeout: "That street search took too long. Add a ZIP code or county and try again.",
+  bare_street_not_a_street: "Give just the street name, without a house number, or look up the full address.",
   constraint_bound_missing: "Smart Site needs a county to run this search.",
   constraint_county_out_of_scope: "That county is not part of this search yet.",
   constraint_single_address: "That reads as one address. Look it up as an address instead.",
@@ -3038,12 +3039,70 @@ const REFUSAL_PLAIN: Record<string, string> = {
   constraint_rail_unknown: "One of those filters is not something Smart Site can search on.",
   constraint_op_unsupported: "One of those filters cannot be used that way.",
   constraint_cap_invalid: "That result limit could not be used.",
-  constraint_rail_unmeasured: "Too much of that county has not been measured to filter on it honestly.",
-  constraint_projection_missing: "The search index for that county is not ready yet.",
+  constraint_rail_unmeasured: "Smart Site has not read that field across the county yet, so a filter on it is not possible there.",
+  constraint_projection_missing: "Smart Site has not built its county-wide search for that county yet. I can still look up a specific address or parcel.",
   parcel_batch_cap: "Too many parcels in one request.",
   nearest_invalid_node: "Smart Site needs a parcel or an address to find neighbours.",
   nearest_subject_not_found: "Smart Site could not find that parcel to look for neighbours.",
   nearest_subject_ambiguous: "That address matches more than one parcel.",
+  invalid: "Smart Site could not use that input.",
+  upstream_error: "Smart Site could not reach its data source just now. Try again in a minute.",
+  upstream_non_json: "Smart Site's data source sent back something it could not read.",
+  no_identity_row: "Smart Site could not match this sign-in to an account.",
+  export_unavailable: "That file is not available right now.",
+  engine_api_not_configured: "That report is not available right now.",
+  engine_not_configured: "That report is not available right now.",
+  engine_unreachable: "That report service could not be reached just now.",
+  credit_required: "This needs credit on the account.",
+  tampered: "That link is not valid.",
+  expired: "That link has expired.",
+  email_mismatch: "That link belongs to a different sign-in.",
+  screen_id_not_accepted: "This tool does not take a list id.",
+  record_retired: "That parcel record has been retired.",
+  parcel_not_found: "Smart Site has no record for that parcel.",
+  map_wiring_failed: "The map could not be prepared for this result.",
+  map_no_parcel_hits: "No parcels came back to draw on a map.",
+  map_credit_required: "Drawing the map needs credit on the account.",
+  feasibility_export_failed: "The file could not be made. Try again in a minute.",
+  export_failed: "The file could not be made. Try again in a minute.",
+  export_kind_unknown: "That kind of file is not offered.",
+  depth_not_implemented: "That level of detail is not offered yet.",
+  billing_unavailable: "Billing could not be checked just now.",
+  baked_snapshot_not_found: "There is no saved snapshot for that parcel yet.",
+  anchor_read_stub_depth: "A short read does not include a map position.",
+  lookup_not_paid: "That needs the paid lookup first.",
+  unauthorized: "Sign in to continue.",
+  file_unavailable: "That file is not available.",
+  invalid_outcome: "That outcome is not one Smart Site accepts.",
+  correlation_id_required: "That report could not be matched to a card.",
+  unknown_correlation_id: "That report could not be matched to a card.",
+  seat_metrics_key_not_configured: "Sign-in is not available right now.",
+  authkit_metadata_unavailable: "Sign-in is not available right now.",
+  auth_not_configured: "Sign-in is not available right now.",
+  near_center_absent: "That parcel has no center point on file, so Smart Site cannot search around it.",
+  cortex_not_configured: "Smart Site's data source is not available right now.",
+  upstream_timeout: "Smart Site took too long to answer. Try again, or narrow the request.",
+  upstream_unreachable: "Smart Site could not reach its data source just now. Try again in a minute.",
+  rate_limited: "Smart Site is getting too many requests right now. Try again in a minute.",
+  invalid_request: "Smart Site could not use that request as given.",
+  nearest_county_out_of_scope: "Neighbour search does not cover that county yet.",
+  monthly_cap: "This month's spending cap has been reached.",
+  add_card: "A card is needed on the account to continue.",
+  no_map: "No map is available for this result.",
+  invalid_oauth_token: "Sign in again to continue.",
+  not_implemented: "That is not offered yet.",
+  not_ready: "That is not ready yet.",
+  find_parcel_mode_missing: "Give one of an address, a point to search around, or a street.",
+  find_parcel_mode_ambiguous: "Give only one of an address, a point to search around, or a street.",
+  city_limits_fact_absent: "That parcel has no map position on file.",
+  query_point_absent: "That parcel has no map position on file.",
+  query_point_not_numeric: "That parcel has no map position on file.",
+  query_point_zero_sentinel: "That parcel has no map position on file.",
+  anchor_read_batch_cap: "Map positions were read for the first parcels only.",
+  authentication_required: "Sign in to continue.",
+  serve_refused: "Smart Site declined that request.",
+  "studio-gated": "That part is in the paid lookup.",
+  gated: "That part is in the paid lookup.",
 };
 export const REFUSAL_GENERIC = "Smart Site could not run this request as asked.";
 
@@ -3052,6 +3111,7 @@ export function refusalHeadline(reason: string | null | undefined, displayText?:
   const text = typeof displayText === "string" ? displayText.trim() : "";
   if (text && !looksLikeToken(text) && !looksLikeHtml(text)) return text;
   const key = typeof reason === "string" ? reason.trim() : "";
+  if (key && /\s/.test(key) && !looksLikeHtml(key)) return key;
   return REFUSAL_PLAIN[key] ?? REFUSAL_GENERIC;
 }
 
@@ -3105,7 +3165,7 @@ export function declaredLineHtml(d: DeclaredBody): string {
     if (typeof d.upstreamStatus === "number") bits.push(`<span class="mono" data-upstream-status="${d.upstreamStatus}">${UPSTREAM_KEY} ${d.upstreamStatus}</span>`);
     if (d.tier) bits.push(reasonLineHtml("tier", d.tier));
   } else if (d.status === "error" || d.status === "degraded") {
-    head = `${NOT_RETURNED}: ${escapeHtml(reason)}`;
+    head = `${NOT_RETURNED}: ${escapeHtml(refusalHeadline(d.reason, d.reasonDisplayText))}`;
     if (typeof d.upstreamStatus === "number") bits.push(`<span class="mono" data-upstream-status="${d.upstreamStatus}">${UPSTREAM_KEY} ${d.upstreamStatus}</span>`);
     if (d.tool) bits.push(reasonLineHtml("tool", d.tool));
   } else if (d.status === "refused") {

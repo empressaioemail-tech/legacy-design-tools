@@ -1024,6 +1024,11 @@ svg.ring.set .pll{stroke:var(--ss-t6);stroke-width:1;stroke-dasharray:2 2;pointe
 .ss-skel-map{position:relative;aspect-ratio:5/2;background:var(--color-background-secondary)}
 .ss-skel-map .ss-brand{position:absolute;left:12px;top:12px;height:28px;padding:0 10px;border-radius:999px;background:var(--color-background-primary)}
 @media (max-width:480px){
+  /* Save property: the label on its own line, the four statuses as one even row, so they fit at 360 to 390px. */
+  .savegrp{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;width:100%}
+  .savegrp .key{grid-column:1/-1}
+  .ss-v2 .savegrp .btn,.savegrp .btn{padding:0 4px;min-width:0}
+  .acts[data-parcel-actions] .btn[data-act="listing"]{width:100%}
   .ss-detail{flex-direction:column;min-height:0}
   .ss-panel{width:100%;border-left:0;border-top:0.5px solid var(--color-border-tertiary);max-height:360px}
   .ss-detail[data-sheet="high"] .ss-panel{max-height:640px}
