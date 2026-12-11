@@ -56,3 +56,13 @@ export const refused = {
   reasonDisplayText: "The search index for that county is not ready yet.",
   errorClass: "serve_refused",
 };
+
+/** Engine #627 optional facts, fixture only (not deployed): lot dimensions and a positive-only public-owner flag. */
+export function jarrellPublicOwner({ ring }) {
+  const r = jarrell({ ring });
+  r.facts = {
+    lotDimensions: { value: { display: "about 44 × 467 ft" } },
+    publicOwner: { value: { display: "A city government (public body)" } },
+  };
+  return r;
+}

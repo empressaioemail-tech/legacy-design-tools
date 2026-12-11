@@ -74,16 +74,8 @@ function aerialHtml(
     flood,
     paintFlood: !!flood,
   });
-  if (!svg) {
-    return {
-      html:
-        `<div class="af-aerial af-aerial-none" data-aerial="absent">` +
-        LOGO +
-        `<p class="af-outline">Parcel outline not on this read</p>` +
-        `</div>`,
-      credited: false,
-    };
-  }
+  /* No outline on the result: nothing is drawn, no empty box, no apology. */
+  if (!svg) return { html: "", credited: false };
   const outcome = groundPlan(ring, anchor ?? null, anchorRead ?? null);
   const layer = outcome.plan ? groundLayerHtml(outcome.plan) : "";
   const fit = outcome.plan?.fit ?? ringFit(ring);
@@ -92,23 +84,22 @@ function aerialHtml(
   const chip = `<div class="ss-chip">${LOGO}</div>`;
   const gis = `<div class="ss-gis">GIS-approximate</div>`;
   const undrawn = !geom && envelopeNamed(overlays) ? `<div class="ss-mapnote" data-envelope="undrawn">No envelope drawn</div>` : "";
-  const credit = layer ? "" : `<p class="af-credit" data-aerial="absent">No aerial on this result</p>`;
   const env = geom
     ? `<p class="af-credit" data-envelope="modelled">${escapeHtml(drawn?.basisDisplayText || ENVELOPE_AREA_UNSTATED)}</p>`
     : "";
   return {
     html:
-      `<div class="${cls}" data-ground="${layer ? "on" : "off"}"${aspect}>${layer}${svg}${chip}${gis}${undrawn}</div>${credit}${env}`,
+      `<div class="${cls}" data-ground="${layer ? "on" : "off"}"${aspect}>${layer}${svg}${chip}${gis}${undrawn}</div>${env}`,
     credited: !!layer,
   };
 }
 
 function factsHtml(card: InlineCard): string {
-  const facts = card.facts.slice(0, 4);
+  const facts = card.facts.slice(0, 6);
   if (!facts.length) return "";
   const tiles = facts
     .map((f, i) => {
-      const detail = f.detail ? escapeHtml(f.detail) : "Source is not on this result.";
+      const detail = f.detail ? escapeHtml(f.detail) : "Source not on record.";
       return (
         `<button type="button" class="ss-tile" data-act="tile" data-i="${i}" data-state="${escapeHtml(f.state)}" onclick="window.__ss&&window.__ss.tile(this)">` +
         `<span class="ss-tile-k">${escapeHtml(f.label)}</span>` +
@@ -141,15 +132,20 @@ export function parcelActionsHtml(): string {
 export function answerFirstSingleHtml(model: PanelModel): string {
   const card = model.inlineCard;
   if (!card) return "";
-  const aerial = aerialHtml(model.ring ?? [], model.anchor, model.anchorRead, model.overlays, false);
+  /* A public owner is never shown as a buildable lot: no envelope is drawn for it. */
+  const publicOwner = card.facts.some((f) => f.label === "Public owner");
+  const overlays = publicOwner ? model.overlays.filter((o) => o.id !== "envelope" && o.draw !== "inset-fill") : model.overlays;
+  const aerial = aerialHtml(model.ring ?? [], model.anchor, model.anchorRead, overlays, false);
   /* When the one parcel drawn is a neighbour of a named subject, the subject stays the headline. */
   const subject = model.nearestSubjectParcelNodeId;
   const neighbourOnly = !!subject && !!model.parcelNodeId && subject !== model.parcelNodeId;
-  const address = neighbourOnly
-    ? `<p class="ss-address" data-subject="1">Parcels near ${escapeHtml(subject)}</p>`
-    : card.title && !card.answer.startsWith(card.title)
-      ? `<p class="ss-address">${escapeHtml(card.title)}</p>`
+  /* One headline: the address (or "Parcel <id>"), printed once. The facts below carry the rest in labelled rows. */
+  const headline = neighbourOnly
+    ? `<h2 class="ss-headline" data-subject="1" data-answer="1">Parcels near ${escapeHtml(subject)}</h2>`
+    : card.title
+      ? `<h2 class="ss-headline" data-answer="1">${escapeHtml(card.title)}</h2>`
       : "";
+  const brand = aerial.html ? "" : `<div class="ss-brandrow">${LOGO}</div>`;
   const nearest =
     model.nearestNeighbors && model.nearestNeighbors.length > 0
       ? nearestNeighborsListHtml(model.nearestSubjectParcelNodeId ?? model.parcelNodeId ?? null, model.nearestNeighbors)
@@ -157,11 +153,11 @@ export function answerFirstSingleHtml(model: PanelModel): string {
   return (
     `<div class="af" data-inline="1" data-layout="single">` +
     aerial.html +
+    brand +
     `<div class="ss-body">` +
-    address +
+    headline +
     searchSummaryHtml(model.search) +
-    `<p class="af-answer" data-answer="1">${escapeHtml(card.answer)}</p>` +
-    factsHtml(card) +
+    factsHtml(publicOwner ? { ...card, facts: card.facts.filter((f) => f.label !== "Setbacks") } : card) +
     nearest +
     `</div>` +
     actionButtons(card, true, model) +
@@ -178,11 +174,7 @@ export function answerFirstCarouselHtml(model: PanelModel): string {
       const parcel = parcelById(model, item.parcelNodeId);
       const aerial = parcel
         ? aerialHtml(parcel.ring, parcel.anchor, parcel.anchorRead, [], true)
-        : {
-            html:
-              `<div class="af-aerial af-aerial-none" data-aerial="absent"><p class="af-outline">Parcel outline not on this read</p></div>`,
-            credited: false,
-          };
+        : { html: "", credited: false };
       if (aerial.credited) anyCredit = true;
       const open = item.actionUrl
         ? `<button type="button" class="btn primary" data-act="open" data-url="${escapeHtml(item.actionUrl)}"${item.parcelNodeId ? ` data-node="${escapeHtml(item.parcelNodeId)}"` : ""} onclick="window.__ss&&window.__ss.open(this)">Open</button>`

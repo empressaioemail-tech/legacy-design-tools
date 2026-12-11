@@ -2067,7 +2067,7 @@ describe("P-91 v2 board (served)", () => {
     expect(html).toContain('data-duplicate="48021:8720522"');
     expect(html).toContain('data-timed-out="500 Slow Ln"');
     expect(html.indexOf("data-duplicate=")).toBeGreaterThan(html.indexOf("</table>"));
-    expect(html.indexOf("data-duplicate=")).toBeLessThan(html.indexOf('<div class="legend"'));
+    expect(html.indexOf("data-duplicate=")).toBeLessThan(html.indexOf('<div class="af-acts"'));
     expect(html.indexOf("data-timed-out=")).toBeGreaterThan(html.indexOf("</table>"));
     /* the errored read: every rail unread despite the stub's claim, and the read state named on the row */
     expect(rowGlyphs(html, 'data-node="48021:8720522"')).toEqual(ALL_UNREAD);
@@ -2080,7 +2080,7 @@ describe("P-91 v2 board (served)", () => {
     expect(f.text()).toContain(COPY.railsPartlyUnread);
     expect((f.text().match(/Some rails/g) ?? []).length).toBe(1);
     expect(html.indexOf(COPY.railsPartlyUnread)).toBeGreaterThan(html.indexOf("</table>"));
-    expect(html.indexOf(COPY.railsPartlyUnread)).toBeLessThan(html.indexOf('<div class="legend"'));
+    expect(html.indexOf(COPY.railsPartlyUnread)).toBeLessThan(html.indexOf('<div class="af-acts"'));
     expect(f.text()).not.toContain(COPY.empty);
     expect(f.openButtons()).toBe(2);
     /* a skipped read names skipped; a screen with no degraded block paints no note */
@@ -2243,8 +2243,8 @@ describe("P-91 v2 board (served)", () => {
       ["errorJson", DECLARED_S8.errorJson, [`${COPY3.notReturned}: Smart Site could not run this request as asked.`, "upstream 404"]],
       ["errorUnmeasured", DECLARED_S8.errorUnmeasured, [`${COPY3.notReturned}: The file could not be made. Try again in a minute.`, "The export proxy did not answer."]],
       ["nonJson", DECLARED_S8.nonJson, ["Smart Site could not reach the server"]],
-      ["cap", DECLARED_S8.cap, [`${COPY3.refused}: Too many parcels in one request.`, "limit 25 received 30", "depth node"]],
-      ["screenId", DECLARED_S8.screenId, [`${COPY3.refused}: This tool does not take a list id.`]],
+      ["cap", DECLARED_S8.cap, ["Too many parcels in one request.", "limit 25 received 30", "depth node"]],
+      ["screenId", DECLARED_S8.screenId, ["This tool does not take a list id."]],
       ["hop1", DECLARED_S8.hop1, [`${COPY3.notImplemented}: hop1`]],
       ["cortex", DECLARED_S8.cortex, [`${COPY3.notReturned}: Smart Site's data source is not available right now.`, "Smart Site MCP cannot reach the workbench backend."]],
       ["exportDown", DECLARED_S8.exportDown, [`${COPY3.notReturned}: That file is not available right now.`, "tool export_instrument", "PDF export is temporarily unavailable. Everything else still works. Try again in a minute."]],
@@ -2281,7 +2281,7 @@ describe("P-91 v2 board (served)", () => {
     expect(f.armed(OPEN_DEAD_MS)).toBe(1);
     f.deliver({ jsonrpc: "2.0", id: msg?.id, result: { isError: true, content: [{ type: "text", text: JSON.stringify(DECLARED_S8.cap) }] } });
     expect(f.boot.textContent).toContain("reply=isError");
-    expect(f.text()).toContain(`${COPY3.refused}: Too many parcels in one request.`);
+    expect(f.text()).toContain("Too many parcels in one request.");
     expect(f.armed(OPEN_DEAD_MS)).toBe(0);
     expect(f.fire(OPEN_DEAD_MS)).toBe(0);
     expect(f.text()).not.toContain(COPY.dead);
@@ -3390,8 +3390,8 @@ describe("card-side findings (MCP UI library review)", () => {
       message: "radiusFt 90000 is over the ceiling",
       reasonDisplayText: "That search area is too large to search honestly",
     });
-    expect(f.text()).toContain("Refused: That search area is too large to search honestly");
-    expect(f.root.innerHTML).toContain("<b>Refused: That search area is too large to search honestly</b>");
+    expect(f.text()).toContain("That search area is too large to search honestly");
+    expect(f.root.innerHTML).toContain("<b>That search area is too large to search honestly</b>");
     expect(f.root.innerHTML).not.toMatch(/<b>[^<]*radius_exceeds_max/);
 
     const rail = fresh();
@@ -3410,11 +3410,11 @@ describe("card-side findings (MCP UI library review)", () => {
     const keyed = fresh();
     keyed.init();
     keyed.toolResult({ status: "refused", reason: "radius_exceeds_max" });
-    expect(keyed.root.innerHTML).toContain("<b>Refused: That search distance is larger than Smart Site can search.</b>");
+    expect(keyed.root.innerHTML).toContain("<b>That search distance is larger than Smart Site can search.</b>");
     const unknown = fresh();
     unknown.init();
     unknown.toolResult({ status: "refused", reason: "some_new_token", reasonDisplayText: "some_new_token" });
-    expect(unknown.root.innerHTML).toContain("<b>Refused: Smart Site could not run this request as asked.</b>");
+    expect(unknown.root.innerHTML).toContain("<b>Smart Site could not run this request as asked.</b>");
     expect(unknown.root.innerHTML).not.toMatch(/<b>[^<]*some_new_token/);
   });
 
@@ -3541,7 +3541,7 @@ describe("card-side findings (MCP UI library review)", () => {
     f.init();
     f.toolResult(attachInlineCardForFindings(rec, "https://smartsite.cloud/card#abc"));
     const html = f.root.innerHTML;
-    expect(html).toContain('data-subject="1">Parcels near 48021:100');
+    expect(html).toContain('data-subject="1" data-answer="1">Parcels near 48021:100');
     expect(html).not.toMatch(/ss-address">1305 FAYETTE/);
     expect(f.text()).toContain("85 ft");
   });

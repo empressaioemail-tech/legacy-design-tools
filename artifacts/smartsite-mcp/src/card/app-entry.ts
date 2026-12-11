@@ -5,6 +5,8 @@ import {
   singleGroundNoteHtml,
   asRecord,
   railState,
+  railLegendHtml,
+  RAIL_STATE_WORDS,
   numberOrNull,
   stringOrNull,
   stringList,
@@ -618,7 +620,7 @@ declare const __SS_CARD_DATA__: {
   function queryCell(r){ return boardQueryCellHtml(r); }
   function glyph(state){
     var s=railState(state);
-    return '<span class="g g-'+esc(s)+'" title="'+esc(s)+'"></span>';
+    return '<span class="g g-'+esc(s)+'" title="'+esc(RAIL_STATE_WORDS[s])+'"></span>';
   }
   function idLine(id){ return '<span class="pn atom">'+esc(id)+"</span>"; }
   function reasonLine(reason){ return '<span class="why"><span class="key">reason</span> <span class="reason">'+esc(reason)+"</span></span>"; }
@@ -683,8 +685,7 @@ declare const __SS_CARD_DATA__: {
       }).join("");
       var note=model.stubsDegraded===true?'<p class="note">'+RAILS_PARTLY_UNREAD+"</p>":"";
       var boardShare=model.inlineCard&&model.inlineCard.shareUrl?'<button type="button" class="btn" data-act="share" data-url="'+esc(model.inlineCard.shareUrl)+'" onclick="window.__ss&&window.__ss.share(this)">Share</button>':"";
-      root.innerHTML=card(esc(boardCardTitle(model.screenName,model.search)),stateLines()+'<div class="well">'+searchSummaryHtml(model.search)+(model.rows.length===0?'<p class="empty"><b>No parcels matched.</b></p>':"")+'<div class="req">Rows <span class="sortc" data-k="completeness" data-sort-active="'+(sortKey==="completeness"?"1":"0")+'">'+SORT_COMPLETENESS_LABEL+'</span></div><table data-sort="'+esc(sortKey)+'" data-dir="'+sortDir+'"><thead>'+head+"</thead><tbody>"+body+"</tbody></table>"+degradedNotesHtml(model.degraded||null)+"</div>"+(model.nearestNeighbors&&model.nearestNeighbors.length?'<div class="well">'+nearestNeighborsListHtml(model.nearestSubjectParcelNodeId||null,model.nearestNeighbors)+"</div>":"")+note+
-        '<div class="legend"><span>'+glyph("present")+" present</span><span>"+glyph("absent-verified")+' absent, verified</span><span>'+glyph("unknown")+" unknown</span><span>"+glyph("refused")+" refused</span><span>"+glyph("unread")+" unread</span></div>"+
+      root.innerHTML=card(esc(boardCardTitle(model.screenName,model.search)),stateLines()+'<div class="well">'+searchSummaryHtml(model.search)+(model.rows.length===0?'<p class="empty"><b>No parcels matched.</b></p>':"")+railLegendHtml()+'<div class="req">Rows <span class="sortc" data-k="completeness" data-sort-active="'+(sortKey==="completeness"?"1":"0")+'">'+SORT_COMPLETENESS_LABEL+'</span></div><table data-sort="'+esc(sortKey)+'" data-dir="'+sortDir+'"><thead>'+head+"</thead><tbody>"+body+"</tbody></table>"+degradedNotesHtml(model.degraded||null)+"</div>"+(model.nearestNeighbors&&model.nearestNeighbors.length?'<div class="well">'+nearestNeighborsListHtml(model.nearestSubjectParcelNodeId||null,model.nearestNeighbors)+"</div>":"")+note+
         '<div class="af-acts"><button type="button" class="btn primary" data-act="board" onclick="window.__ss&&window.__ss.expand(this)">'+(model.search?"Expand results":"Open board")+'</button>'+boardShare+"</div>",false,"ss-board");
     } else if(model.kind==="parcel"){
       var ov=model.overlays.map(function(o,i){return overlayRowHtml(o,i)}).join("");
