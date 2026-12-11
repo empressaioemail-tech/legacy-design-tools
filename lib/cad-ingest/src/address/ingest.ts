@@ -51,6 +51,14 @@ import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { txgioAddress } from "@workspace/db/schema";
 import type { TxgioAddressRecord } from "./parse";
+import {
+  ADDRESS_WRITER,
+  assertCount,
+  judgeSwap,
+  measureSwapLoss,
+  type SwapJudgement,
+  type SwapMeasure,
+} from "../swapGuard";
 
 /** Minimal structural slice of a drizzle node-postgres database. */
 export type AddressIngestDb = Pick<
@@ -498,11 +506,61 @@ export interface AddressSwapOptions {
    * duplicating the lock/timeout wiring in a separate test-only code path.
    */
   lockTimeoutOverride?: string;
+  /**
+   * Operator authorisation token (`writer:scope:affected/population`),
+   * normally from the CLI flag or DESTRUCTIVE_WRITE_AUTHORISATION. Absent
+   * means no override: a swap losing more than 5% of the county refuses.
+   */
+  blastRadiusOverride?: string | null;
+}
+
+/**
+ * Stable identity of an address row for the P-328 loss measurement:
+ * normalised (full_addr, unit). NEVER object_id -- the publisher
+ * renumbers OBJECTID between releases, so an OBJECTID comparison would
+ * call a whole renumbered county "lost" (or, worse, call a short read
+ * "kept").
+ */
+export function addressKey(fullAddr: string, unit: string | null | undefined): string {
+  const norm = (v: string) => v.replace(/\s+/g, " ").trim().toUpperCase();
+  return `${norm(fullAddr)}|${norm(unit ?? "")}`;
+}
+
+export interface AddressIncomingScan {
+  rows: number;
+  keys: Set<string>;
+}
+
+export function scanAddressIncoming(records: readonly TxgioAddressRecord[]): AddressIncomingScan {
+  const keys = new Set<string>();
+  for (const r of records) keys.add(addressKey(r.fullAddr, r.unit));
+  return { rows: records.length, keys };
+}
+
+/** Existing rows grouped by stable key, then the P-328 loss measurement. Read-only. */
+export async function measureAddressCountySwap(
+  db: AddressIngestDb,
+  countyFips: string,
+  scan: AddressIncomingScan,
+): Promise<SwapMeasure> {
+  const result = (await db.execute(
+    sql`SELECT full_addr AS a, unit AS u, count(*)::int AS n FROM ${txgioAddress}
+        WHERE ${txgioAddress.countyFips} = ${countyFips} GROUP BY full_addr, unit`,
+  )) as unknown as { rows: Array<{ a: string; u: string | null; n: unknown }> };
+  const merged = new Map<string, number>();
+  for (const r of result.rows ?? []) {
+    const k = addressKey(r.a, r.u);
+    merged.set(k, (merged.get(k) ?? 0) + Number(r.n));
+  }
+  const groups = [...merged].map(([key, rows]) => ({ key, rows }));
+  return measureSwapLoss(groups, scan.keys, 0, scan.rows);
 }
 
 export interface AddressSwapSummary {
   /** Rows the county held before this swap (all deleted). */
   rowsDeleted: number;
+  /** P-328 measurement the guard judged. */
+  guard: SwapJudgement;
   rowsInserted: number;
   batches: number;
   /** Wall-clock time of the DELETE statement alone (2026-10-12 W3 review —
@@ -622,10 +680,24 @@ export async function swapCountyAddresses(
     await tx.execute(sql.raw(`SET LOCAL statement_timeout = '${ADDRESS_SWAP_STATEMENT_TIMEOUT}'`));
     await tx.execute(sql.raw(`SET LOCAL lock_timeout = '${lockTimeout}'`));
     await takeAddressSwapLock(tx, countyFips);
-    const rowsDeleted = await countCountyAddresses(tx, countyFips);
+    // P-328: measure what this swap would lose, and refuse BEFORE the
+    // delete if it exceeds the share (a throw here rolls back; nothing
+    // has been written).
+    const measure = await measureAddressCountySwap(tx, countyFips, scanAddressIncoming(records));
+    const guard = judgeSwap({
+      writer: ADDRESS_WRITER,
+      scope: countyFips,
+      measure,
+      override: opts.blastRadiusOverride ?? null,
+    });
+    if (guard.refusal) throw guard.refusal;
+    const rowsDeleted = measure.existing;
 
     const deleteStartedAt = Date.now();
-    await deleteCountyAddresses(tx, countyFips);
+    const del = (await tx.execute(
+      sql`DELETE FROM ${txgioAddress} WHERE ${txgioAddress.countyFips} = ${countyFips}`,
+    )) as unknown as { rowCount?: number | null };
+    assertCount("txgio_address rows deleted", del.rowCount ?? -1, measure.existing);
     const deleteMs = Date.now() - deleteStartedAt;
 
     const insertStartedAt = Date.now();
@@ -638,7 +710,12 @@ export async function swapCountyAddresses(
           `but ${records.length} were buffered -- rolling back the whole swap.`,
       );
     }
+    assertCount(
+      "txgio_address rows stored for county",
+      await countCountyAddresses(tx, countyFips),
+      records.length,
+    );
     await opts.onBeforeCommit?.();
-    return { rowsDeleted, rowsInserted, batches, deleteMs, insertMs };
+    return { rowsDeleted, guard, rowsInserted, batches, deleteMs, insertMs };
   });
 }

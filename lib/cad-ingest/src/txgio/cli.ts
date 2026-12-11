@@ -98,7 +98,8 @@ import {
 } from "./parse";
 import type { SupportedSourceCrs } from "./reproject";
 import {
-  countCountyParcels,
+  measureTxgioCountySwap,
+  scanTxgioIncoming,
   listLoadedCountyFips,
   replaceCountyParcels,
   storeListLoadState,
@@ -118,6 +119,14 @@ import {
   type ResolvedShapefile,
 } from "./shapefile-discover";
 import { newCounters, summarizeDeclines, type ParseCounters } from "../types";
+import {
+  BlastRadiusRefusal,
+  TXGIO_PARCEL_WRITER,
+  guardReportLines,
+  judgeSwap,
+  overrideFromEnv,
+  refusalEvent,
+} from "../swapGuard";
 import { isClusterJobExecution, LAPTOP_WRITE_FROZEN, LAPTOP_WRITE_FROZEN_MESSAGE } from "../jobPlane";
 
 /**
@@ -239,6 +248,7 @@ async function main(): Promise<void> {
       reproject: { type: "string" },
       "multi-shp": { type: "string" },
       "declined-out": { type: "string" },
+      "blast-radius-override": { type: "string" },
     },
   });
   const declinedOut = values["declined-out"];
@@ -540,24 +550,38 @@ async function main(): Promise<void> {
   // `null` means the dry run had no DATABASE_URL and could not count.
   let rowsExisting: number | null = null;
 
+  // P-328 guard state, printed in the summary on both paths.
+  let guardLines: string[] | null = null;
+  const blastRadiusOverride = overrideFromEnv(values["blast-radius-override"]);
+
   if (dryRun) {
     // Parse the real archive and PREDICT the apply: features that would
     // load, rows that would be inserted (one per intersecting grid
-    // cell, exactly as the loader counts them), and rows the replace
-    // would delete. Read-only — no transaction, no write, and the
-    // connection is opened only to run one count(*).
+    // cell, exactly as the loader counts them), rows the replace would
+    // delete, and the P-328 blast-radius verdict (existing rows whose
+    // prop_id is absent from the incoming read). Read-only -- no
+    // transaction, no write, and the connection runs two SELECTs only.
     let pool: pg.Pool | undefined;
     try {
+      const scan = await scanTxgioIncoming(records);
+      featuresLoaded = scan.features;
+      rowsInserted = scan.rows;
       if (databaseUrl) {
         pool = new Pool({ connectionString: databaseUrl });
-        rowsExisting = await countCountyParcels(
+        const measure = await measureTxgioCountySwap(
           drizzle(pool) as unknown as TxgioTransactionalDb,
           county.fips,
+          scan,
         );
-      }
-      for await (const rec of records) {
-        featuresLoaded += 1;
-        rowsInserted += rec.tileKeys.length;
+        rowsExisting = measure.existing;
+        guardLines = guardReportLines(
+          judgeSwap({
+            writer: TXGIO_PARCEL_WRITER,
+            scope: county.fips,
+            measure,
+            override: blastRadiusOverride,
+          }),
+        );
       }
     } finally {
       await pool?.end();
@@ -566,21 +590,46 @@ async function main(): Promise<void> {
     const pool = new Pool({ connectionString: databaseUrl });
     try {
       const db = drizzle(pool) as unknown as TxgioTransactionalDb;
-      rowsExisting = await countCountyParcels(db, county.fips);
       log(
-        `replacing existing ${county.fips} rows (${rowsExisting} present) ` +
-          "— delete + load run in ONE transaction",
+        `replacing existing ${county.fips} rows -- measure + guard + delete + load run in ONE transaction`,
       );
-      const summary = await replaceCountyParcels(db, county.fips, records, {
-        sourceFile,
-        sourceVintage: vintage,
-        batchSize,
-        onBatch: (total) => {
-          if (total % 25_000 < batchSize) {
-            log(`inserted ${total} rows...`);
-          }
-        },
-      });
+      // Two-pass source: the first call is a key-only measuring pass (its
+      // own scratch counters), the second is the load pass that feeds the
+      // real counters and the decline ceilings.
+      let pass = 0;
+      const source = () =>
+        readTxgioFeatures(
+          county.fips,
+          layers,
+          pass++ === 0 ? newCounters() : counters,
+          limit,
+          reprojectFrom,
+        );
+      let summary;
+      try {
+        summary = await replaceCountyParcels(db, county.fips, source, {
+          sourceFile,
+          sourceVintage: vintage,
+          batchSize,
+          blastRadiusOverride,
+          onBatch: (total) => {
+            if (total % 25_000 < batchSize) {
+              log(`inserted ${total} rows...`);
+            }
+          },
+        });
+      } catch (err) {
+        if (err instanceof BlastRadiusRefusal) {
+          console.error(JSON.stringify(refusalEvent("txgio-ingest.refused", err)));
+          console.error(
+            `[txgio-ingest] REFUSED ${err.code}: NOTHING WAS WRITTEN (transaction rolled back). ${err.message}`,
+          );
+          process.exit(2);
+        }
+        throw err;
+      }
+      rowsExisting = summary.rowsDeleted;
+      guardLines = guardReportLines(summary.guard);
       featuresLoaded = summary.featuresLoaded;
       rowsInserted = summary.rowsInserted;
     } finally {
@@ -639,6 +688,7 @@ async function main(): Promise<void> {
         `only in --declined-out)`,
     );
   }
+  for (const l of guardLines ?? ["guard verdict:    unknown (no DATABASE_URL, existing rows not measured)"]) log(l);
   log(`duration:         ${seconds}s`);
   // The durable artifact: the full identified roster on disk, so a
   // declined parcel is answerable long after the run's stdout is gone.

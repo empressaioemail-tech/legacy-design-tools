@@ -26,6 +26,14 @@ import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { txgioParcel } from "@workspace/db/schema";
 import type { TxgioParcelRecord } from "./parse";
+import {
+  TXGIO_PARCEL_WRITER,
+  judgeSwap,
+  measureSwapLoss,
+  assertCount,
+  type SwapJudgement,
+  type SwapMeasure,
+} from "../swapGuard";
 
 /** Minimal structural slice of a drizzle node-postgres database. */
 export type TxgioIngestDb = Pick<
@@ -291,36 +299,177 @@ export async function upsertTxgioParcels(
 export interface TxgioReplaceSummary extends TxgioUpsertSummary {
   /** Rows the county held before the replace (all deleted). */
   rowsDeleted: number;
+  /** P-328 measurement the guard judged. */
+  guard: SwapJudgement;
+}
+
+export interface TxgioReplaceOptions extends TxgioUpsertOptions {
+  /**
+   * Operator authorisation token (`writer:scope:affected/population`),
+   * normally from the CLI flag or DESTRUCTIVE_WRITE_AUTHORISATION. Absent
+   * means no override: a swap losing more than 5% of the county refuses.
+   */
+  blastRadiusOverride?: string | null;
+  /**
+   * TEST-ONLY. Overrides `TXGIO_SWAP_LOCK_TIMEOUT` for this call (same
+   * knob and validation as the address swap's).
+   */
+  lockTimeoutOverride?: string;
+  /**
+   * TEST-ONLY. Invoked after the load is verified, BEFORE commit, to hold
+   * the transaction open deterministically.
+   */
+  onBeforeCommit?: () => Promise<void>;
+}
+
+/** Namespace prefix for the swap's transaction-scoped advisory lock (per writer + county). */
+export const TXGIO_SWAP_LOCK_NAMESPACE_PREFIX = "txgio_parcel|";
+
+/**
+ * Fail FAST on a peer's lock rather than queueing behind a county-sized
+ * swap; mirrors `ADDRESS_SWAP_LOCK_TIMEOUT`.
+ */
+export const TXGIO_SWAP_LOCK_TIMEOUT = "10s";
+
+/**
+ * Transaction-scoped, blocking advisory lock on (writer, county): two
+ * swaps of one county SERIALIZE, so each measures the state the other left,
+ * never a state it is about to change. Same schema-qualified hashing idiom
+ * as the address swap. Released by COMMIT/ROLLBACK/connection loss.
+ */
+async function takeTxgioSwapLock(tx: TxgioIngestDb, countyFips: string): Promise<void> {
+  const namespace = `${TXGIO_SWAP_LOCK_NAMESPACE_PREFIX}${countyFips}`;
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${namespace} || '|' || current_schema(), 0))`,
+  );
+}
+
+type TxgioRecords = AsyncIterable<TxgioParcelRecord> | Iterable<TxgioParcelRecord>;
+
+/**
+ * Source of incoming records. A plain iterable is BUFFERED before the
+ * delete (single pass, memory = the county). A factory is called twice --
+ * a key-only measuring pass, then the load pass -- so a large county is
+ * never held in memory (a fat-polygon county OOMs if buffered).
+ */
+export type TxgioRecordSource = TxgioRecords | (() => TxgioRecords);
+
+/** Stable identity of a parcel row: trimmed prop_id; null when absent or the publisher's "0". */
+export function txgioParcelKey(propId: string | null | undefined): string | null {
+  const k = (propId ?? "").trim();
+  return k === "" || k === "0" ? null : k;
+}
+
+export interface TxgioIncomingScan {
+  features: number;
+  rows: number;
+  keys: Set<string>;
+  unkeyedRows: number;
+}
+
+/** Drains a record stream into counts and the key set (no geometry retained). */
+export async function scanTxgioIncoming(records: TxgioRecords): Promise<TxgioIncomingScan> {
+  const scan: TxgioIncomingScan = { features: 0, rows: 0, keys: new Set(), unkeyedRows: 0 };
+  for await (const rec of records) {
+    scan.features += 1;
+    const n = rec.tileKeys.length;
+    scan.rows += n;
+    const key = txgioParcelKey(rec.propId);
+    if (key === null) scan.unkeyedRows += n;
+    else scan.keys.add(key);
+  }
+  return scan;
+}
+
+/** Existing rows grouped by stable key, then the P-328 loss measurement. */
+export async function measureTxgioCountySwap(
+  db: TxgioIngestDb,
+  countyFips: string,
+  scan: TxgioIncomingScan,
+): Promise<SwapMeasure> {
+  const result = (await db.execute(
+    sql`SELECT prop_id AS k, count(*)::int AS n FROM ${txgioParcel}
+        WHERE ${txgioParcel.countyFips} = ${countyFips} GROUP BY prop_id`,
+  )) as unknown as { rows: Array<{ k: string | null; n: unknown }> };
+  // Normalise in JS so grouping keys collapse exactly the way incoming keys do.
+  const merged = new Map<string | null, number>();
+  for (const r of result.rows ?? []) {
+    const key = txgioParcelKey(r.k);
+    merged.set(key, (merged.get(key) ?? 0) + Number(r.n));
+  }
+  const groups = [...merged].map(([key, rows]) => ({ key, rows }));
+  return measureSwapLoss(groups, scan.keys, scan.unkeyedRows, scan.rows);
 }
 
 /**
- * Replace one county's parcel rows ATOMICALLY: delete the county's
- * existing rows and stream the new ones inside a single transaction.
+ * Replace one county's parcel rows ATOMICALLY: measure, guard, delete and
+ * stream the new ones inside a single transaction.
  *
- * This is the write path the CLI uses, and the transaction is the whole
- * point. Delete-then-load outside a transaction leaves a window in
- * which a county is deleted with nothing loaded — a county that dies on
- * feature 900 of 30,000 ends up EMPTY rather than merely stale, which
- * is strictly worse than not having run at all. With the transaction, a
- * throw anywhere in parse or insert rolls the delete back and the
- * county keeps its previous vintage.
+ * P-328 (2026-12): BEFORE the delete the county's existing rows are keyed
+ * by prop_id and compared to the incoming set. Existing rows whose key is
+ * absent from the incoming read are "lost"; if they exceed 5% of the
+ * county the swap refuses (BLAST_RADIUS_EXCEEDED, transaction rolled back,
+ * nothing written) unless the exact override token is supplied. After the
+ * delete the deleted count must equal the measured existing count; after
+ * the insert the inserted count, and the county's stored row count, must
+ * equal the incoming row count. Any mismatch rolls back.
  *
- * Note the parse work happens lazily inside the transaction, since
- * `records` is consumed by `upsertTxgioParcels`. That is deliberate: a
- * projection error raised by `normalizeTxgioFeature` mid-stream must
- * roll back the delete, so it has to be inside the transaction
- * boundary, not before it.
+ * Parse work still happens inside the transaction: a projection error from
+ * `normalizeTxgioFeature` mid-stream rolls the delete back.
  */
 export async function replaceCountyParcels(
   db: TxgioTransactionalDb,
   countyFips: string,
-  records: AsyncIterable<TxgioParcelRecord> | Iterable<TxgioParcelRecord>,
-  opts: TxgioUpsertOptions,
+  source: TxgioRecordSource,
+  opts: TxgioReplaceOptions,
 ): Promise<TxgioReplaceSummary> {
   return await db.transaction(async (tx) => {
-    const rowsDeleted = await countCountyParcels(tx, countyFips);
-    await deleteCountyParcels(tx, countyFips);
-    const summary = await upsertTxgioParcels(tx, records, opts);
-    return { ...summary, rowsDeleted };
+    const lockTimeout = opts.lockTimeoutOverride ?? TXGIO_SWAP_LOCK_TIMEOUT;
+    if (!/^\d+(ms|s|min|h|d)?$/.test(lockTimeout)) {
+      throw new Error(`replaceCountyParcels: invalid lockTimeoutOverride ${JSON.stringify(lockTimeout)}`);
+    }
+    await tx.execute(sql.raw(`SET LOCAL lock_timeout = '${lockTimeout}'`));
+    // Lock BEFORE measuring: the count/keys below are only meaningful while
+    // no peer can change this county.
+    await takeTxgioSwapLock(tx, countyFips);
+
+    // Resolve the incoming set BEFORE touching the table.
+    let loadFrom: () => TxgioRecords;
+    let scan: TxgioIncomingScan;
+    if (typeof source === "function") {
+      scan = await scanTxgioIncoming(source());
+      loadFrom = source;
+    } else {
+      const buffered: TxgioParcelRecord[] = [];
+      for await (const rec of source) buffered.push(rec);
+      scan = await scanTxgioIncoming(buffered);
+      loadFrom = () => buffered;
+    }
+
+    const measure = await measureTxgioCountySwap(tx, countyFips, scan);
+    const guard = judgeSwap({
+      writer: TXGIO_PARCEL_WRITER,
+      scope: countyFips,
+      measure,
+      override: opts.blastRadiusOverride ?? null,
+    });
+    if (guard.refusal) throw guard.refusal;
+
+    const del = (await tx.execute(
+      sql`DELETE FROM ${txgioParcel} WHERE ${txgioParcel.countyFips} = ${countyFips}`,
+    )) as unknown as { rowCount?: number | null };
+    const rowsDeleted = del.rowCount ?? -1;
+    assertCount("txgio_parcel rows deleted", rowsDeleted, measure.existing);
+
+    const summary = await upsertTxgioParcels(tx, loadFrom(), opts);
+    assertCount("txgio_parcel rows inserted", summary.rowsInserted, scan.rows);
+    assertCount("txgio_parcel features loaded", summary.featuresLoaded, scan.features);
+    assertCount(
+      "txgio_parcel rows stored for county",
+      await countCountyParcels(tx, countyFips),
+      scan.rows,
+    );
+    await opts.onBeforeCommit?.();
+    return { ...summary, rowsDeleted, guard };
   });
 }

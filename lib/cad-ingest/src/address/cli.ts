@@ -69,10 +69,20 @@ import {
   ADDRESS_DEFAULT_BATCH_SIZE,
   bufferAddressRecords,
   checkAddressFetchComplete,
+  measureAddressCountySwap,
+  scanAddressIncoming,
   swapCountyAddresses,
   type AddressSwapSummary,
 } from "./ingest";
 import { newCounters, type ParseCounters } from "../types";
+import {
+  ADDRESS_WRITER,
+  BlastRadiusRefusal,
+  guardReportLines,
+  judgeSwap,
+  overrideFromEnv,
+  refusalEvent,
+} from "../swapGuard";
 import type { TxgioAddressRecord } from "./parse";
 import { isClusterJobExecution, LAPTOP_WRITE_FROZEN, LAPTOP_WRITE_FROZEN_MESSAGE } from "../jobPlane";
 
@@ -123,6 +133,7 @@ async function main(): Promise<void> {
       "rate-ms": { type: "string" },
       limit: { type: "string" },
       "dry-run": { type: "boolean", default: false },
+      "blast-radius-override": { type: "string" },
       "count-only": { type: "boolean", default: false },
     },
   });
@@ -231,6 +242,31 @@ async function main(): Promise<void> {
   // 4. CHECK, then SWAP (real writes only — dry-run writes nothing
   // regardless, so it is never refused).
   let swapSummary: AddressSwapSummary | null = null;
+  let guardLines: string[] | null = null;
+  const blastRadiusOverride = overrideFromEnv(values["blast-radius-override"]);
+  if (dryRun && databaseUrl) {
+    // P-328 dry run: read-only measurement against the live county (one
+    // GROUP BY select). Never writes, never refuses -- it reports the
+    // verdict the apply would reach.
+    const pool = new Pool({ connectionString: databaseUrl });
+    try {
+      const measure = await measureAddressCountySwap(
+        drizzle(pool),
+        fips as string,
+        scanAddressIncoming(buffered),
+      );
+      guardLines = guardReportLines(
+        judgeSwap({
+          writer: ADDRESS_WRITER,
+          scope: fips as string,
+          measure,
+          override: blastRadiusOverride,
+        }),
+      );
+    } finally {
+      await pool.end();
+    }
+  }
   if (!dryRun) {
     const refusal = checkAddressFetchComplete({
       countyFips: fips as string,
@@ -250,9 +286,11 @@ async function main(): Promise<void> {
     try {
       const db = drizzle(pool);
       log(`swapping ${fips}: lock -> delete -> insert ${buffered.length} row(s) -> commit`);
+      try {
       swapSummary = await swapCountyAddresses(db, fips as string, buffered, {
         sourceFile,
         sourceVintage: vintage,
+        blastRadiusOverride,
         batchSize:
           values["batch-size"] !== undefined
             ? Number(values["batch-size"])
@@ -263,6 +301,17 @@ async function main(): Promise<void> {
           }
         },
       });
+      } catch (err) {
+        if (err instanceof BlastRadiusRefusal) {
+          console.error(JSON.stringify(refusalEvent("address-ingest.refused", err)));
+          console.error(
+            `[address-ingest] REFUSED ${err.code}: NOTHING WAS WRITTEN (transaction rolled back). ${err.message}`,
+          );
+          process.exit(2);
+        }
+        throw err;
+      }
+      guardLines = guardReportLines(swapSummary.guard);
     } finally {
       await pool.end();
     }
@@ -287,6 +336,7 @@ async function main(): Promise<void> {
           (swapSummary?.insertMs ?? 0) / 1000
         ).toFixed(1)}s (one transaction)`,
   );
+  for (const l of guardLines ?? ["guard verdict:    unknown (no DATABASE_URL, existing rows not measured)"]) log(l);
   log(`features skipped:  ${counters.rowsSkipped} (no addr / no objectid / no geometry)`);
   log(
     `duplicate objectids dropped: ${duplicateObjectIds}` +
