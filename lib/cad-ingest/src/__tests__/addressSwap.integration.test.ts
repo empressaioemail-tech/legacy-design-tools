@@ -94,6 +94,16 @@ function rec(objectId: number, overrides: Partial<TxgioAddressRecord> = {}): Txg
   };
 }
 
+/**
+ * A republished row: same address (the stable key the P-328 guard
+ * compares), NEW objectid -- publishers renumber OBJECTID, so these
+ * fixtures model a renumbered but complete republish, not a county of
+ * brand-new addresses.
+ */
+function renum(newObjectId: number, oldObjectId: number, overrides: Partial<TxgioAddressRecord> = {}): TxgioAddressRecord {
+  return rec(newObjectId, { fullAddr: `${oldObjectId} TEST ST`, ...overrides });
+}
+
 async function seedRows(db: AddressIngestDb, records: TxgioAddressRecord[]): Promise<void> {
   await upsertAddresses(db, records, { sourceFile: SOURCE_FILE, sourceVintage: "v0-seed" });
 }
@@ -128,7 +138,7 @@ describe.skipIf(!hasDb)("swapCountyAddresses (P-499 stage-check-swap, txgio_addr
       await seedRows(db, oldRows);
       expect(await objectIdsFor(db, FIPS)).toEqual([1, 2, 3]);
 
-      const newRows = [rec(101), rec(102), rec(103), rec(104)];
+      const newRows = [renum(101, 1), renum(102, 2), renum(103, 3), rec(104)];
 
       const insertDone = deferred<void>();
       const readerChecked = deferred<void>();
@@ -236,10 +246,10 @@ describe.skipIf(!hasDb)("swapCountyAddresses (P-499 stage-check-swap, txgio_addr
       // one, and one with nothing to do with ON CONFLICT (swapCountyAddresses
       // never uses it -- see insertAddressRows's own comment).
       const poisoned = [
-        rec(21, { countyFips: otherFips }),
-        rec(22, { countyFips: otherFips }),
+        renum(21, 11, { countyFips: otherFips }),
+        renum(22, 12, { countyFips: otherFips }),
         rec(21, { countyFips: otherFips, fullAddr: "DUPLICATE" }),
-        rec(23, { countyFips: otherFips }),
+        renum(23, 13, { countyFips: otherFips }),
       ];
 
       await expect(
@@ -248,7 +258,7 @@ describe.skipIf(!hasDb)("swapCountyAddresses (P-499 stage-check-swap, txgio_addr
           sourceVintage: "v2",
           batchSize: 2,
         }),
-      ).rejects.toThrow();
+      ).rejects.not.toMatchObject({ code: "BLAST_RADIUS_EXCEEDED" }); // fails on the PK duplicate, not the guard
 
       // THE FIX: unlike the old path above, the live rows are back to
       // EXACTLY what they were before this swap was attempted -- the
@@ -270,7 +280,7 @@ describe.skipIf(!hasDb)("swapCountyAddresses (P-499 stage-check-swap, txgio_addr
         // via onBeforeCommit -- long enough that swap B (no delay at all,
         // typically a few ms for 2 rows) would finish FIRST if the two
         // were not actually serialized by the advisory lock.
-        const swapA = swapCountyAddresses(db, FIPS, [rec(201), rec(202)], {
+        const swapA = swapCountyAddresses(db, FIPS, [renum(201, 1), renum(202, 2)], {
           sourceFile: SOURCE_FILE,
           sourceVintage: "vA",
           onBeforeCommit: async () => {
@@ -288,7 +298,7 @@ describe.skipIf(!hasDb)("swapCountyAddresses (P-499 stage-check-swap, txgio_addr
         // about lock contention, not a race to connect.
         await delay(50);
 
-        const swapB = swapCountyAddresses(second.db, FIPS, [rec(301), rec(302), rec(303)], {
+        const swapB = swapCountyAddresses(second.db, FIPS, [renum(301, 1), renum(302, 2), rec(303)], {
           sourceFile: SOURCE_FILE,
           sourceVintage: "vB",
         }).then((s) => {
@@ -333,7 +343,7 @@ describe.skipIf(!hasDb)("swapCountyAddresses (P-499 stage-check-swap, txgio_addr
         // Swap A holds the lock open indefinitely (released only when the
         // test resolves holdFor), standing in for a peer that is itself
         // mid-swap on a large county.
-        const swapA = swapCountyAddresses(db, FIPS, [rec(901)], {
+        const swapA = swapCountyAddresses(db, FIPS, [renum(901, 1)], {
           sourceFile: SOURCE_FILE,
           sourceVintage: "vA",
           onBeforeCommit: async () => {
@@ -380,7 +390,7 @@ describe.skipIf(!hasDb)("swapCountyAddresses (P-499 stage-check-swap, txgio_addr
     const ctx = await createTestSchema();
     try {
       await seedRows(ctx.db, [rec(1)]);
-      const summary = await swapCountyAddresses(ctx.db, FIPS, [rec(901), rec(902)], {
+      const summary = await swapCountyAddresses(ctx.db, FIPS, [renum(901, 1), rec(902)], {
         sourceFile: SOURCE_FILE,
         sourceVintage: "v-pool",
       });
@@ -403,6 +413,9 @@ describe.skipIf(!hasDb)("swapCountyAddresses (P-499 stage-check-swap, txgio_addr
         const summary = await swapCountyAddresses(direct.db, FIPS, [rec(777)], {
           sourceFile: SOURCE_FILE,
           sourceVintage: "v-direct",
+          // 1 of 2 existing addresses is lost: over the 5% share, so this
+          // run carries the exact operator token (also proves the override).
+          blastRadiusOverride: "address-ingest:48029:2/2",
         });
         expect(summary).toMatchObject({ rowsDeleted: 2, rowsInserted: 1, batches: 1 });
         expect(summary.deleteMs).toBeGreaterThanOrEqual(0);
@@ -435,7 +448,7 @@ describe.skipIf(!hasDb)("swapCountyAddresses (P-499 stage-check-swap, txgio_addr
     await withTestSchema(async ({ db }) => {
       await seedRows(db, [rec(1)]);
       await expect(
-        swapCountyAddresses(db, FIPS, [rec(501), rec(502), rec(501)], {
+        swapCountyAddresses(db, FIPS, [renum(501, 1), rec(502), rec(501)], {
           sourceFile: SOURCE_FILE,
           sourceVintage: "v-guard",
         }),
