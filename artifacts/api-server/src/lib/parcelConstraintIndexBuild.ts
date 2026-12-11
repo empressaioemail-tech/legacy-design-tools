@@ -41,6 +41,26 @@ export function placeKeyRangeForCounty(countyFips: string): { lo: string; hi: st
   return { lo: `node:${countyFips}:`, hi: `node:${countyFips};` };
 }
 
+/** parcel_record place_key form of a bake key: `node:48491:R123` -> `48491:R123`. */
+export function parcelRecordKeyForProp(countyFips: string, propId: string): string {
+  return `${countyFips}:${propId}`;
+}
+
+/**
+ * Parse a --parcel-keys-file: newline-separated parcel_record place keys "<fips>:<acct>". Blank lines and
+ * "#" comments are skipped, whitespace trimmed (a CRLF file works); keys for other counties are ignored.
+ */
+export function parseParcelKeysFile(text: string, countyFips: string): Set<string> {
+  const prefix = `${countyFips}:`;
+  const keys = new Set<string>();
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#") || !line.startsWith(prefix)) continue;
+    keys.add(line);
+  }
+  return keys;
+}
+
 /** The prop id inside a `node:<fips>:<propId>` place key, or null when it is not one. */
 export function propIdFromPlaceKey(placeKey: string, countyFips: string): string | null {
   const prefix = `node:${countyFips}:`;
@@ -188,8 +208,23 @@ export type ConstraintBuildStore = {
 };
 
 export type ConstraintBuildResult =
-  | { ok: true; buildRunId: string; bakeRowsRead: number; rowsWritten: number; removed: number }
-  | { ok: true; dryRun: true; bakeRowsRead: number; wouldWrite: number; wouldRemove: number }
+  | {
+      ok: true;
+      buildRunId: string;
+      bakeRowsRead: number;
+      excludedNotInParcelRecord: number | null;
+      rowsWritten: number;
+      removed: number;
+    }
+  | {
+      ok: true;
+      dryRun: true;
+      bakeRowsRead: number;
+      /** Bake rows with a usable prop id whose "<fips>:<acct>" is not in the parcel_record key set; null = no key set given (unfiltered). */
+      excludedNotInParcelRecord: number | null;
+      wouldWrite: number;
+      wouldRemove: number;
+    }
   | { ok: false; refused: true; reason: string }
   | { ok: false; refused?: false; buildRunId: string; error: string };
 
@@ -223,6 +258,12 @@ export async function buildConstraintIndexForCounty(input: {
   batchSize?: number;
   dryRun?: boolean;
   allowShrink?: boolean;
+  /**
+   * parcel_record place keys ("<fips>:<acct>") for the county. When given, only bake rows whose key is
+   * in the set are written. A write REFUSES without it (the bake holds non-parcel accounts, e.g.
+   * node:48491:100001); a dry run without it still reports but is unfiltered.
+   */
+  parcelKeys?: ReadonlySet<string>;
 }): Promise<ConstraintBuildResult> {
   const { countyFips, store } = input;
   const now = input.now ?? (() => new Date());
@@ -234,6 +275,15 @@ export async function buildConstraintIndexForCounty(input: {
     };
   }
   const dryRun = input.dryRun === true;
+  if (!dryRun && (!input.parcelKeys || input.parcelKeys.size === 0)) {
+    return {
+      ok: false,
+      refused: true,
+      reason:
+        'A write needs --parcel-keys-file (the county parcel_record place keys, one "<fips>:<acct>" per line); ' +
+        "without it the bake's non-parcel accounts would be written. Nothing was written.",
+    };
+  }
   const lock = dryRun ? null : await store.tryLockCounty(countyFips);
   if (!dryRun && !lock) {
     return {
@@ -257,8 +307,10 @@ async function runBuild(input: {
   batchSize?: number;
   dryRun: boolean;
   allowShrink?: boolean;
+  parcelKeys?: ReadonlySet<string>;
 }): Promise<ConstraintBuildResult> {
-  const { countyFips, store, dryRun } = input;
+  const { countyFips, store, dryRun, parcelKeys } = input;
+  let excluded = 0;
   const buildRunId = randomUUID();
   const startedAt = input.now();
   const existingBefore = await store.countExistingRows(countyFips);
@@ -296,6 +348,10 @@ async function runBuild(input: {
       for (const bake of batch) {
         const row = indexRowFromBake(bake, countyFips, { buildRunId, builtAt: startedAt });
         if (!row) continue;
+        if (parcelKeys && !parcelKeys.has(parcelRecordKeyForProp(countyFips, row.propId))) {
+          excluded++;
+          continue;
+        }
         byProp.set(row.propId, row);
       }
       const rows = [...byProp.values()];
@@ -317,7 +373,9 @@ async function runBuild(input: {
       return refuse(
         bakeRowsRead === 0
           ? `No tier-1 bake rows exist under ${lo}; nothing was written.`
-          : `Read ${bakeRowsRead} tier-1 bake rows under ${lo}, but none had a usable parcel id; nothing was written.`,
+          : excluded > 0
+            ? `Read ${bakeRowsRead} tier-1 bake rows under ${lo}, but none were in parcel_record (${excluded} excluded); nothing was written.`
+            : `Read ${bakeRowsRead} tier-1 bake rows under ${lo}, but none had a usable parcel id; nothing was written.`,
       );
     }
     if (dryRun) {
@@ -330,7 +388,14 @@ async function runBuild(input: {
         cursor = ids[ids.length - 1]!;
         if (ids.length < 5_000) break;
       }
-      return { ok: true, dryRun: true, bakeRowsRead, wouldWrite: rowsWritten, wouldRemove };
+      return {
+        ok: true,
+        dryRun: true,
+        bakeRowsRead,
+        excludedNotInParcelRecord: parcelKeys ? excluded : null,
+        wouldWrite: rowsWritten,
+        wouldRemove,
+      };
     }
     if (
       !input.allowShrink &&
@@ -348,7 +413,14 @@ async function runBuild(input: {
       buildRunId, outcome: "succeeded",
       bakeRowsRead, rowsWritten, bakeSnapshotMax: snapshotMax, propIdLo: propLo, propIdHi: propHi,
     });
-    return { ok: true, buildRunId, bakeRowsRead, rowsWritten, removed };
+    return {
+      ok: true,
+      buildRunId,
+      bakeRowsRead,
+      excludedNotInParcelRecord: parcelKeys ? excluded : null,
+      rowsWritten,
+      removed,
+    };
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
     if (!dryRun) {

@@ -7,6 +7,13 @@
  *     tsx scripts/build-constraint-index.mts --county=48021            # dry run
  *   ... --county=48021 --write                                          # writes
  *   ... --county=48021 --write --allow-shrink                           # accept a much smaller bake
+ *   ... --county=48021 --parcel-keys-file=<path>                        # only parcels in parcel_record
+ *
+ * --parcel-keys-file: newline-separated parcel_record place keys, "<fips>:<acct>" (no "node:" prefix);
+ * a bake row "node:<fips>:<acct>" is written only when its "<fips>:<acct>" is listed. The bake also holds
+ * non-parcel accounts, so --write REFUSES without the file; a dry run without it still reports but is
+ * unfiltered (and says so). parcel_record lives in the Factory store, a different database: export the
+ * keys read-only beforehand; this script never connects to it.
  *
  * Needs migration 0094 applied first (tables pe_parcel_constraint_index and
  * pe_parcel_constraint_index_builds). Without --write it reads the bake and the
@@ -21,18 +28,40 @@
  * Before it does anything it prints which database (host and database name,
  * never the user or password) and which county it is pointed at.
  */
+import { readFileSync } from "node:fs";
 import {
   buildConstraintIndexForCounty,
   createDrizzleConstraintBuildStore,
+  parseParcelKeysFile,
 } from "../src/lib/parcelConstraintIndexBuild";
 
 const args = process.argv.slice(2);
 const county = args.find((a) => a.startsWith("--county="))?.slice("--county=".length) ?? "";
 const write = args.includes("--write");
 const allowShrink = args.includes("--allow-shrink");
+const keysPath = args.find((a) => a.startsWith("--parcel-keys-file="))?.slice("--parcel-keys-file=".length) ?? "";
 if (!/^\d{5}$/.test(county)) {
-  console.error("usage: build-constraint-index.mts --county=<5-digit fips> [--write [--allow-shrink]]");
+  console.error(
+    "usage: build-constraint-index.mts --county=<5-digit fips> [--parcel-keys-file=<path>] [--write [--allow-shrink]]",
+  );
   process.exit(2);
+}
+if (write && !keysPath) {
+  console.error("--write requires --parcel-keys-file=<path> (parcel_record place keys, one \"<fips>:<acct>\" per line). Nothing was written.");
+  process.exit(2);
+}
+let parcelKeys: Set<string> | undefined;
+if (keysPath) {
+  parcelKeys = parseParcelKeysFile(readFileSync(keysPath, "utf8"), county);
+  if (parcelKeys.size === 0) {
+    console.error(`--parcel-keys-file has no "${county}:<acct>" keys. Nothing was done.`);
+    process.exit(2);
+  }
+} else {
+  console.warn(
+    "WARNING: no --parcel-keys-file; this dry run is UNFILTERED and will count non-parcel accounts in the bake. " +
+      "A --write would be refused.",
+  );
 }
 
 /** Host and database name only: no user, no password, no query string. */
@@ -55,6 +84,7 @@ console.log(
     host: target.host,
     database: target.database,
     allowShrink,
+    parcelKeys: parcelKeys ? parcelKeys.size : null,
   }),
 );
 
@@ -65,6 +95,7 @@ const result = await buildConstraintIndexForCounty({
   store,
   dryRun: !write,
   allowShrink,
+  parcelKeys,
 });
 console.log(JSON.stringify({ mode: write ? "write" : "dry-run", county, result }, null, 2));
 process.exit(result.ok ? 0 : 1);
