@@ -17,6 +17,8 @@ vi.mock("../../lib/peEntitlement", () => ({
   },
 }));
 
+vi.mock("../../lib/logger", () => ({ logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }));
+
 import planSearchRouter from "../planSearch";
 
 const TOKEN = "tok_ROUTE_SECRET";

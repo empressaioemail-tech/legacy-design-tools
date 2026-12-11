@@ -42,13 +42,16 @@ function isObj(v: unknown): v is Record<string, unknown> {
 function fin(v: unknown): v is number {
   return typeof v === "number" && Number.isFinite(v);
 }
-function range(v: unknown): { min?: number; max?: number } | undefined {
+/** A range of numbers. `bound` fixes each end (beds: whole 0..12, baths: 0..12). Non-numbers are dropped. */
+function range(v: unknown, bound: (n: number) => number = (n) => n): { min?: number; max?: number } | undefined {
   if (!isObj(v)) return undefined;
   const out: { min?: number; max?: number } = {};
-  if (fin(v.min)) out.min = v.min;
-  if (fin(v.max)) out.max = v.max;
+  if (fin(v.min)) out.min = bound(v.min);
+  if (fin(v.max)) out.max = bound(v.max);
   return Object.keys(out).length ? out : undefined;
 }
+const wholeTo12 = (n: number) => Math.min(12, Math.max(0, Math.round(n)));
+const upTo12 = (n: number) => Math.min(12, Math.max(0, n));
 
 /** The whitelist. Unknown keys never survive, at any depth. */
 export function sanitizePlanSearchRequest(body: unknown): SanitizeResult {
@@ -59,9 +62,9 @@ export function sanitizePlanSearchRequest(body: unknown): SanitizeResult {
   }
   const request: PlanSearchRequest = { fit: { maxWidthFt, maxDepthFt } };
   if (typeof allowMirror === "boolean") request.fit.allowMirror = allowMirror;
-  const beds = range(body.beds);
+  const beds = range(body.beds, wholeTo12);
   if (beds) request.beds = beds;
-  const baths = range(body.baths);
+  const baths = range(body.baths, upTo12);
   if (baths) request.baths = baths;
   const heated = range(body.heatedSqFt);
   if (heated) request.heatedSqFt = heated;
@@ -72,6 +75,7 @@ export function sanitizePlanSearchRequest(body: unknown): SanitizeResult {
   if (typeof body.sort === "string" && (SORTS as readonly string[]).includes(body.sort)) {
     request.sort = body.sort as PlanSearchRequest["sort"];
   }
+  // The store REFUSES a limit outside 1..24, so it is clamped here, never passed through.
   if (fin(body.limit)) request.limit = Math.min(24, Math.max(1, Math.round(body.limit)));
   if (typeof body.cursor === "string" && body.cursor) request.cursor = body.cursor;
   return { ok: true, request };
@@ -106,6 +110,10 @@ export const NOT_AVAILABLE: PlanProxyAnswer = {
   body: { ok: false, error: "not_available", message: "House plans aren't available yet." },
 };
 
+function hasPassCode(code: string): boolean {
+  return Object.hasOwn(PASS_CODES, code);
+}
+
 function codeAnswer(code: string): PlanProxyAnswer {
   return { status: 400, body: { ok: false, error: code, message: PASS_CODES[code] } };
 }
@@ -114,6 +122,54 @@ export interface ProxyDeps {
   env?: Record<string, string | undefined>;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /** Told only a status code or a reason word on failure. Never the token, a header or a body. */
+  logFailure?: (what: string) => void;
+}
+
+function pickObj(v: unknown, keys: readonly string[]): Record<string, unknown> | undefined {
+  if (!isObj(v)) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const k of keys) if (Object.hasOwn(v, k) && v[k] !== undefined) out[k] = v[k];
+  return out;
+}
+
+const PLAN_KEYS = [
+  "footprintWidthFt", "footprintDepthFt", "stories", "beds", "baths", "heatedSqFt",
+  "footprintPolygonFt", "garage", "entryFacade", "mirrorable", "revisionsOffered",
+] as const;
+
+/** One listing, field by field. Anything the contract does not name is dropped. */
+function pickListing(p: unknown): Record<string, unknown> | null {
+  if (!isObj(p) || typeof p.offerId !== "string" || typeof p.title !== "string") return null;
+  const plan = pickObj(p.plan, PLAN_KEYS);
+  const fit = pickObj(p.fit, ["spareWidthFt", "spareDepthFt", "method"]);
+  if (!plan || !fit) return null;
+  const garage = pickObj(plan.garage, ["bays", "side", "entry"]);
+  if (garage) plan.garage = garage;
+  else delete plan.garage;
+  return {
+    offerId: p.offerId,
+    title: p.title,
+    designer: pickObj(p.designer, ["id", "name"]) ?? { id: "", name: null },
+    plan,
+    fit,
+    terms: isObj(p.terms) ? p.terms : {},
+    previewUrl: typeof p.previewUrl === "string" ? p.previewUrl : null,
+    link: typeof p.link === "string" ? p.link : "",
+  };
+}
+
+/** The success body, whitelisted. The store's other fields never pass. */
+export function pickSearchSuccess(upstream: Record<string, unknown>): Record<string, unknown> | null {
+  if (!Array.isArray(upstream.plans)) return null;
+  const plans = upstream.plans.map(pickListing).filter((p): p is Record<string, unknown> => p !== null);
+  return {
+    ok: true,
+    totalFit: fin(upstream.totalFit) ? upstream.totalFit : plans.length,
+    totalPlansInStore: fin(upstream.totalPlansInStore) ? upstream.totalPlansInStore : plans.length,
+    plans,
+    nextCursor: typeof upstream.nextCursor === "string" ? upstream.nextCursor : null,
+  };
 }
 
 /** One search. Never throws; never carries the token, upstream headers or upstream messages out. */
@@ -131,21 +187,38 @@ export async function searchPlansViaStore(body: unknown, deps: ProxyDeps = {}): 
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
       body: JSON.stringify(clean.request),
       signal: ctl.signal,
+      // The store is never expected to redirect; following one would carry the bearer elsewhere.
+      redirect: "error",
     });
     // Our token is not accepted, the route is missing, or the store is down: not available, not an error.
     if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 405 || res.status >= 500) {
+      deps.logFailure?.(`store status ${res.status}`);
       return NOT_AVAILABLE;
     }
     const upstream: unknown = await res.json().catch(() => null);
-    if (!isObj(upstream)) return NOT_AVAILABLE;
+    if (!isObj(upstream)) {
+      deps.logFailure?.("store body unreadable");
+      return NOT_AVAILABLE;
+    }
     if (upstream.ok === false || !res.ok) {
       const code = typeof upstream.error === "string" ? upstream.error : "";
-      if (code === "unauthorized" || code === "search_unconfigured") return NOT_AVAILABLE;
-      return PASS_CODES[code] ? codeAnswer(code) : NOT_AVAILABLE;
+      if (code === "unauthorized" || code === "search_unconfigured") {
+        deps.logFailure?.(`store ${code}`);
+        return NOT_AVAILABLE;
+      }
+      if (hasPassCode(code)) return codeAnswer(code);
+      deps.logFailure?.(`store status ${res.status}`);
+      return NOT_AVAILABLE;
     }
-    if (!Array.isArray(upstream.plans)) return NOT_AVAILABLE;
-    return { status: 200, body: { ok: true, ...upstream } };
-  } catch {
+    const success = pickSearchSuccess(upstream);
+    if (!success) {
+      deps.logFailure?.("store body not a search answer");
+      return NOT_AVAILABLE;
+    }
+    return { status: 200, body: success };
+  } catch (err) {
+    // The reason word only: an abort is a timeout, a redirect or network fault is a fetch failure. Never the message.
+    deps.logFailure?.((err as { name?: string } | null)?.name === "AbortError" ? "timeout" : "fetch failed");
     return NOT_AVAILABLE;
   } finally {
     clearTimeout(timer);

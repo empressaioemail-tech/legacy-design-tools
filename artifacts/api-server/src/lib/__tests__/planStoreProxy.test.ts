@@ -20,6 +20,13 @@ function reply(status: number, body: unknown): typeof fetch {
   return (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 }
 
+const listing = {
+  offerId: "o1", title: "The Cedar", designer: { id: "d_ab", name: null, email: "x@y.z" },
+  plan: { footprintWidthFt: 56, footprintDepthFt: 42, stories: 1, beds: 3, baths: 2, heatedSqFt: 1580, mirrorable: true, secretNote: "no", garage: { bays: 2, side: "right", entry: "side-entry", extra: 1 } },
+  fit: { spareWidthFt: 38, spareDepthFt: 3, method: "bounding_box", internal: true },
+  terms: { price: "set by designer" }, previewUrl: null, link: "https://naevus.io/l/o1", ownerEmail: "leak@x.y", sellerId: "s1",
+};
+
 describe("sanitizePlanSearchRequest", () => {
   it("keeps the contract's fields", () => {
     const r = sanitizePlanSearchRequest({
@@ -61,11 +68,85 @@ describe("sanitizePlanSearchRequest", () => {
     expect(r.ok && r.request.sort).toBeUndefined();
   });
 
+  it("beds are whole numbers 0..12 and baths 0..12 (FALSIFIER: 14, -2, 3.6, NaN)", () => {
+    const r = sanitizePlanSearchRequest({ ...FIT, beds: { min: -2, max: 14 }, baths: { min: 1.5, max: 20 } });
+    expect(r.ok && r.request.beds).toEqual({ min: 0, max: 12 });
+    expect(r.ok && r.request.baths).toEqual({ min: 1.5, max: 12 });
+    const w = sanitizePlanSearchRequest({ ...FIT, beds: { min: 3.6, max: Number.NaN } });
+    expect(w.ok && w.request.beds).toEqual({ min: 4 });
+  });
+
+  it("the store refuses limits outside 1..24, so they are clamped before the call (FALSIFIER: 0, 25, 1000, NaN)", () => {
+    for (const [given, sent] of [[0, 1], [-3, 1], [25, 24], [1000, 24], [12, 12]] as const) {
+      const r = sanitizePlanSearchRequest({ ...FIT, limit: given });
+      expect(r.ok && r.request.limit).toBe(sent);
+    }
+    const n = sanitizePlanSearchRequest({ ...FIT, limit: Number.NaN });
+    expect(n.ok && "limit" in n.request).toBe(false);
+  });
+
+  it("only contract keys leave, and none is undefined (unknown_field refuses the rest)", () => {
+    const r = sanitizePlanSearchRequest({ ...FIT, sort: undefined, cursor: undefined, limit: undefined, stories: undefined, x: 1, __proto__: { y: 2 } } as never);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const allowed = new Set(["fit", "beds", "baths", "stories", "heatedSqFt", "sort", "limit", "cursor"]);
+    for (const [k, v] of Object.entries(r.request)) {
+      expect(allowed.has(k)).toBe(true);
+      expect(v).not.toBeUndefined();
+    }
+    expect(Object.keys(r.request.fit).every((k) => ["maxWidthFt", "maxDepthFt", "allowMirror"].includes(k))).toBe(true);
+  });
+
   it("feet must be > 0", () => {
     expect(sanitizePlanSearchRequest({ fit: { maxWidthFt: 0, maxDepthFt: 40 } })).toEqual({ ok: false, error: "fit_invalid" });
     expect(sanitizePlanSearchRequest({ fit: { maxWidthFt: 90, maxDepthFt: "40" } })).toEqual({ ok: false, error: "fit_invalid" });
     expect(sanitizePlanSearchRequest({})).toEqual({ ok: false, error: "fit_required" });
     expect(sanitizePlanSearchRequest(null)).toEqual({ ok: false, error: "fit_required" });
+  });
+});
+
+describe("response whitelist, redirects, codes, logging", () => {
+  it("passes only the contract fields of a success (FALSIFIER: unknown store fields are dropped at every level)", async () => {
+    const a = await searchPlansViaStore(FIT, {
+      env,
+      fetchImpl: reply(200, { totalFit: 1, totalPlansInStore: 5, plans: [listing], nextCursor: null, debug: { sql: "select" }, internalNote: "x" }),
+    });
+    expect(a.status).toBe(200);
+    expect(Object.keys(a.body).sort()).toEqual(["nextCursor", "ok", "plans", "totalFit", "totalPlansInStore"]);
+    const text = JSON.stringify(a.body);
+    for (const bad of ["leak@x.y", "sellerId", "internal", "secretNote", "x@y.z", "extra", "debug", "select"]) expect(text).not.toContain(bad);
+    const p = (a.body.plans as Array<Record<string, any>>)[0];
+    expect(p.designer).toEqual({ id: "d_ab", name: null });
+    expect(p.previewUrl).toBeNull();
+    expect(p.plan.garage).toEqual({ bays: 2, side: "right", entry: "side-entry" });
+    expect(p.fit).toEqual({ spareWidthFt: 38, spareDepthFt: 3, method: "bounding_box" });
+  });
+
+  it("a listing missing its plan or fit is dropped, not passed raw", async () => {
+    const a = await searchPlansViaStore(FIT, { env, fetchImpl: reply(200, { totalFit: 2, plans: [{ offerId: "x", title: "t" }, listing] }) });
+    expect((a.body.plans as unknown[]).length).toBe(1);
+  });
+
+  it("the fetch does not follow redirects (the bearer must not travel)", async () => {
+    const f = vi.fn(reply(200, storeOk));
+    await searchPlansViaStore(FIT, { env, fetchImpl: f as never });
+    expect((f.mock.calls[0] as unknown as [string, RequestInit])[1].redirect).toBe("error");
+  });
+
+  it("FALSIFIER: prototype-chain names are not store codes (hasOwn lookup)", async () => {
+    for (const code of ["__proto__", "constructor", "toString", "hasOwnProperty"]) {
+      expect(await searchPlansViaStore(FIT, { env, fetchImpl: reply(400, { ok: false, error: code }) })).toEqual(NOT_AVAILABLE);
+    }
+  });
+
+  it("logs only a status or reason word, never the token or the body", async () => {
+    const seen: string[] = [];
+    const logFailure = (w: string) => seen.push(w);
+    await searchPlansViaStore(FIT, { env, logFailure, fetchImpl: reply(500, { ok: false, error: "boom", message: `token ${TOKEN}` }) });
+    await searchPlansViaStore(FIT, { env, logFailure, fetchImpl: (async () => { throw new Error(`down ${TOKEN}`); }) as unknown as typeof fetch });
+    await searchPlansViaStore(FIT, { env, logFailure, fetchImpl: reply(503, { ok: false, error: "search_unconfigured", message: TOKEN }) });
+    expect(seen).toEqual(["store status 500", "fetch failed", "store status 503"]);
+    expect(seen.join(" ")).not.toContain(TOKEN);
   });
 });
 
