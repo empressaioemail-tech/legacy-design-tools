@@ -8,7 +8,7 @@
  * Truncation is a field.
  */
 
-import { and, eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { db as defaultDb, txgioParcel } from "@workspace/db";
 import { parcelNodeId } from "./parcelNodeId";
@@ -106,6 +106,8 @@ export function streetNamePrefilterToken(variants: ReadonlyArray<string>): strin
 
 /** Street search answers or refuses within this budget (QA 2026-09-29, fix register C2). */
 export const STREET_SEARCH_BUDGET_MS = 8000;
+/** The indexed first pass gets at most this much of the budget. */
+export const STREET_SEARCH_PHASE1_MS = 3000;
 
 /** Counties a normalised city falls in, most parcels first, from the Factory's daily city_county_counts. */
 async function countiesForCity(city: string): Promise<string[]> {
@@ -242,9 +244,11 @@ export async function searchParcelsByBareStreet(input: {
   // -- the actual county served for each hit still comes from that parcel's own row below.
   const zipCounties =
     !hasCounty && locality.zip ? await (input.resolveZipCounties ?? countiesForZip)(locality.zip) : [];
-  const localityFilters = [];
+  const countyScope: SQL[] = [];
+  const localityFilters: SQL[] = [];
   if (hasCounty) {
-    localityFilters.push(eq(txgioParcel.countyFips, countyFips));
+    countyScope.push(eq(txgioParcel.countyFips, countyFips));
+    localityFilters.push(...countyScope);
     if (locality.city) {
       localityFilters.push(sql`strpos(upper(${txgioParcel.situsAddress}), ${locality.city}) > 0`);
     }
@@ -256,6 +260,11 @@ export async function searchParcelsByBareStreet(input: {
     // the search"). Only when NEITHER resolves anything does this fall back to all 254 Texas
     // counties, same as before this change.
     const candidateCounties = Array.from(new Set([...cityCounties, ...zipCounties]));
+    // Phase 1 (indexed) keeps only a county bound that was actually resolved; the
+    // all-254-county fallback is for the complete scan alone.
+    if (candidateCounties.length > 0) {
+      countyScope.push(inArray(txgioParcel.countyFips, candidateCounties));
+    }
     localityFilters.push(
       inArray(txgioParcel.countyFips, candidateCounties.length > 0 ? candidateCounties : texasCountyFipsList()),
     );
@@ -278,69 +287,124 @@ export async function searchParcelsByBareStreet(input: {
       ]
     : [];
 
-  const query = database
-    .select({
-      countyFips: txgioParcel.countyFips,
-      propId: txgioParcel.propId,
-      situsAddress: txgioParcel.situsAddress,
-    })
-    .from(txgioParcel)
-    .where(
-      and(
-        ...prefilter,
-        needleClauses.length === 1 ? needleClauses[0]! : or(...needleClauses),
-        ...localityFilters,
-      ),
-    )
-    // Over-fetch: several tile rows can belong to one parcel, so a cap+1 limit
-    // before de-duplication under-filled the set and misreported truncation.
-    .limit((cap + 1) * 4) as unknown as Promise<
-    { countyFips: string | null; propId: string | null; situsAddress: string | null }[]
-  >;
+  type ScanRow = { countyFips: string | null; propId: string | null; situsAddress: string | null };
   const timedOut = Symbol("timeout");
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const raced = await Promise.race([
-    query,
-    new Promise<typeof timedOut>((resolve) => {
-      timer = setTimeout(() => resolve(timedOut), STREET_SEARCH_BUDGET_MS);
-    }),
-  ]);
-  if (timer) clearTimeout(timer);
-  if (raced === timedOut) {
-    return {
-      refused: true,
-      code: "street_search_timeout",
-      reason: "The street search did not finish in time. Add a ZIP or a county to narrow it.",
-    };
-  }
-  // The queried street first, then fragment matches (WATER ST before COOL WATER DR).
-  const primary = variants[0]!;
-  const rows = [...raced].sort((a, b) => {
-    const rank = (situs: string | null) => (situs && streetNameFromSitus(situs) === primary ? 0 : 1);
-    return rank(a.situsAddress) - rank(b.situsAddress);
-  });
+  const startedAt = Date.now();
+  const budgetLeft = () => STREET_SEARCH_BUDGET_MS - (Date.now() - startedAt);
 
-  const byParcel = new Map<string, StreetSearchHit>();
-  for (const r of rows) {
-    const fips = r.countyFips?.trim();
-    const propId = r.propId?.trim();
-    const situs = r.situsAddress?.trim();
-    if (!fips || !propId || !situs) continue;
-    if (
-      (locality.city || locality.zip) &&
-      !placeSearchLocalityMatches(localityFromStoredAddress(situs), locality)
-    ) {
-      continue;
+  /**
+   * One bounded scan. The race alone only stops WAITING; the statement kept
+   * running on the pool connection (a county-wide regexp chain), so a slow street
+   * piled up work behind it. When the handle can open a transaction, the
+   * statement_timeout is set server-side so the database cancels the scan too.
+   */
+  const scan = async (
+    filters: ReadonlyArray<SQL>,
+    ms: number,
+  ): Promise<ScanRow[] | typeof timedOut> => {
+    const build = (handle: StreetSearchDb) =>
+      handle
+        .select({
+          countyFips: txgioParcel.countyFips,
+          propId: txgioParcel.propId,
+          situsAddress: txgioParcel.situsAddress,
+        })
+        .from(txgioParcel)
+        .where(
+          and(
+            ...prefilter,
+            needleClauses.length === 1 ? needleClauses[0]! : or(...needleClauses),
+            ...filters,
+          ),
+        )
+        // Over-fetch: several tile rows can belong to one parcel, so a cap+1 limit
+        // before de-duplication under-filled the set and misreported truncation.
+        .limit((cap + 1) * 4) as unknown as Promise<ScanRow[]>;
+    const txCapable = database as unknown as {
+      transaction?: <T>(fn: (tx: StreetSearchDb & { execute: (q: SQL) => Promise<unknown> }) => Promise<T>) => Promise<T>;
+    };
+    const run: Promise<ScanRow[]> =
+      typeof txCapable.transaction === "function"
+        ? txCapable.transaction(async (tx) => {
+            await tx.execute(sql`select set_config('statement_timeout', ${String(Math.max(ms, 1))}, true)`);
+            return build(tx);
+          })
+        : build(database);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        run,
+        new Promise<typeof timedOut>((resolve) => {
+          timer = setTimeout(() => resolve(timedOut), ms);
+        }),
+      ]);
+    } catch (err) {
+      // 57014 = query_canceled: the server-side statement_timeout fired.
+      if ((err as { code?: string } | null)?.code === "57014") return timedOut;
+      throw err;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    const nodeId = parcelNodeId(fips, propId);
-    if (!nodeId) continue;
-    if (!byParcel.has(nodeId)) {
-      byParcel.set(nodeId, {
-        parcelNodeId: nodeId,
-        situsAddress: situs,
-        countyFips: fips,
-      });
+  };
+
+  const toHits = (rows: ScanRow[]): Map<string, StreetSearchHit> => {
+    // The queried street first, then fragment matches (WATER ST before COOL WATER DR).
+    const primary = variants[0]!;
+    const ranked = [...rows].sort((a, b) => {
+      const rank = (situs: string | null) => (situs && streetNameFromSitus(situs) === primary ? 0 : 1);
+      return rank(a.situsAddress) - rank(b.situsAddress);
+    });
+    const byParcel = new Map<string, StreetSearchHit>();
+    for (const r of ranked) {
+      const fips = r.countyFips?.trim();
+      const propId = r.propId?.trim();
+      const situs = r.situsAddress?.trim();
+      if (!fips || !propId || !situs) continue;
+      if (
+        (locality.city || locality.zip) &&
+        !placeSearchLocalityMatches(localityFromStoredAddress(situs), locality)
+      ) {
+        continue;
+      }
+      const nodeId = parcelNodeId(fips, propId);
+      if (!nodeId) continue;
+      if (!byParcel.has(nodeId)) {
+        byParcel.set(nodeId, { parcelNodeId: nodeId, situsAddress: situs, countyFips: fips });
+      }
     }
+    return byParcel;
+  };
+
+  // PHASE 1: ride the situs_city / situs_zip indexes (migration 0108). Those
+  // columns are about 40 percent NULL, so this can MISS a parcel; it is only the
+  // fast first answer. A city with no county in city_county_counts used to fall
+  // through to all 254 counties and an unindexed scan of ~15M rows, which is how
+  // "Town Center Blvd, Jarrell" (Williamson) timed out.
+  let byParcel = new Map<string, StreetSearchHit>();
+  if (locality.city || locality.zip) {
+    const indexed: SQL[] = [...countyScope];
+    if (locality.city) {
+      indexed.push(sql`upper(${txgioParcel.situsCity}) = ${locality.city}`);
+    }
+    if (locality.zip) {
+      indexed.push(sql`${txgioParcel.situsZip} = ${locality.zip}`);
+    }
+    const first = await scan(indexed, Math.min(STREET_SEARCH_PHASE1_MS, budgetLeft()));
+    if (first !== timedOut) byParcel = toHits(first);
+  }
+
+  // PHASE 2: only when the indexed pass found nothing. Complete (matches a NULL
+  // situs_city) but slow, so it runs on whatever budget is left.
+  if (byParcel.size === 0) {
+    const second = await scan(localityFilters, Math.max(budgetLeft(), 1000));
+    if (second === timedOut) {
+      return {
+        refused: true,
+        code: "street_search_timeout",
+        reason: "The street search did not finish in time. Add a ZIP or a county to narrow it.",
+      };
+    }
+    byParcel = toHits(second);
   }
 
   const { hits, truncated } = sliceStreetHits(

@@ -337,3 +337,92 @@ describe("streetNamePrefilterToken (street_search_timeout on Bastrop Pine St)", 
     expect(streetNamePrefilterToken([])).toBeNull();
   });
 });
+
+describe("searchParcelsByBareStreet: indexed first pass (Town Center Blvd, Jarrell timeout)", () => {
+  const jarrellRow = {
+    countyFips: "48491",
+    propId: "R100",
+    situsAddress: "100 TOWN CENTER BLVD, JARRELL, TX 76537",
+  };
+
+  /** Records every scan's where clause and answers each scan from `answers` in order. */
+  function scanDb(answers: unknown[][], wheres: unknown[]) {
+    let i = 0;
+    return {
+      select: () => ({
+        from: () => ({
+          where: (w: unknown) => {
+            wheres.push(w);
+            const rows = answers[Math.min(i, answers.length - 1)]!;
+            i += 1;
+            return { limit: async () => rows };
+          },
+        }),
+      }),
+    };
+  }
+
+  async function render(where: unknown) {
+    const { PgDialect } = await import("drizzle-orm/pg-core");
+    return new PgDialect().sqlToQuery(where as never);
+  }
+
+  it("FALSIFIER: a city whose counties do not resolve answers from the situs_city index, not a 254-county scan", async () => {
+    const wheres: unknown[] = [];
+    const result = await searchParcelsByBareStreet({
+      query: "Town Center Blvd, Jarrell",
+      database: scanDb([[jarrellRow]], wheres) as never,
+      resolveCityCounties: async () => [],
+    });
+    if ("refused" in result) throw new Error(result.code);
+    expect(result.hits.map((h) => h.parcelNodeId)).toEqual(["48491:R100"]);
+    // One scan only: the indexed pass answered, the complete scan never ran.
+    expect(wheres).toHaveLength(1);
+    const q = await render(wheres[0]);
+    expect(q.sql).toContain("upper(");
+    expect(q.params).toContain("situs_city");
+    expect(q.params).toContain("JARRELL");
+    // No 254-county IN list rode along on the indexed pass.
+    expect(q.params.filter((p) => typeof p === "string" && /^483\d\d$/.test(p as string)).length).toBe(0);
+  });
+
+  it("falls through to the complete scan when the indexed pass finds nothing (NULL situs_city rows)", async () => {
+    const wheres: unknown[] = [];
+    const result = await searchParcelsByBareStreet({
+      query: "Town Center Blvd, Jarrell",
+      countyFips: "48491",
+      database: scanDb([[], [jarrellRow]], wheres) as never,
+    });
+    if ("refused" in result) throw new Error(result.code);
+    expect(result.hits).toHaveLength(1);
+    expect(wheres).toHaveLength(2);
+    const second = await render(wheres[1]);
+    expect(second.sql).toContain("strpos(");
+  });
+
+  it("sets a server-side statement_timeout and maps query_canceled to street_search_timeout", async () => {
+    const executed: string[] = [];
+    const tx = {
+      execute: async (q: unknown) => {
+        executed.push((await render(q)).sql);
+      },
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => {
+              throw Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" });
+            },
+          }),
+        }),
+      }),
+    };
+    const database = { select: tx.select, transaction: async (fn: (t: typeof tx) => Promise<unknown>) => fn(tx) };
+    const result = await searchParcelsByBareStreet({
+      query: "Town Center Blvd, Jarrell",
+      countyFips: "48491",
+      database: database as never,
+    });
+    expect(result).toMatchObject({ refused: true, code: "street_search_timeout" });
+    expect(executed.some((s) => s.includes("statement_timeout"))).toBe(true);
+  });
+});
