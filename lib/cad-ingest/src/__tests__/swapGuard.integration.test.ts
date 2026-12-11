@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
-import { withTestSchema } from "@workspace/db/testing";
+import { openSecondHandle, withTestSchema } from "@workspace/db/testing";
 import { txgioAddress, txgioParcel } from "@workspace/db/schema";
 import {
   countCountyParcels,
@@ -298,6 +298,71 @@ describe.skipIf(!hasDb)("txgio_parcel county swap -- P-328 blast radius", () => 
         /SwapCountMismatch/,
       );
       expect(await countCountyParcels(h, TX_FIPS)).toBe(100);
+    });
+  });
+
+  it("two concurrent swaps of one county serialize on the advisory lock: the second FAILS FAST while the first holds it, and waits then measures the committed state otherwise", async () => {
+    await withTestSchema(async ({ db, schemaName }) => {
+      const h = db as unknown as TxgioTransactionalDb;
+      await replaceCountyParcels(h, TX_FIPS, parcels(0, 100), TX_OPTS);
+      const second = openSecondHandle(schemaName);
+      const h2 = second.db as unknown as TxgioTransactionalDb;
+      let release: () => void = () => {};
+      try {
+        // A holds the transaction open after its load is verified.
+        const held = new Promise<void>((r) => (release = r));
+        let reached!: () => void;
+        const atCommit = new Promise<void>((r) => (reached = r));
+        const swapA = replaceCountyParcels(h, TX_FIPS, parcels(0, 100), {
+          ...TX_OPTS,
+          onBeforeCommit: async () => {
+            reached();
+            await held;
+          },
+        });
+        await atCommit;
+
+        // (1) B with a short lock_timeout refuses rather than interleaving.
+        const refused = await replaceCountyParcels(h2, TX_FIPS, parcels(0, 100), {
+          ...TX_OPTS,
+          lockTimeoutOverride: "200ms",
+        }).then(
+          () => null,
+          (e: { message?: string; cause?: { message?: string } }) => e,
+        );
+        // drizzle wraps the driver error: the lock-timeout text is on .cause.
+        expect(`${refused?.message} ${refused?.cause?.message}`).toMatch(/lock timeout/i);
+
+        // (2) B with a patient timeout WAITS: it cannot finish until A commits.
+        const events: string[] = [];
+        const swapB = replaceCountyParcels(h2, TX_FIPS, parcels(0, 100), {
+          ...TX_OPTS,
+          lockTimeoutOverride: "20s",
+        }).then((s) => {
+          events.push("B-committed");
+          return s;
+        });
+        await new Promise((r) => setTimeout(r, 300));
+        expect(events).toEqual([]); // still blocked behind A
+        // ...and it is blocked on the ADVISORY lock specifically (granted=false),
+        // not merely on a row lock further down.
+        const waiting = (await db.execute(
+          sql`SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`,
+        )) as unknown as { rows: Array<{ n: number }> };
+        expect(waiting.rows[0]!.n).toBe(1);
+        events.push("A-releasing");
+        release();
+        await swapA;
+        const sB = await swapB;
+        expect(events).toEqual(["A-releasing", "B-committed"]);
+        // B measured the state A committed (100 rows), not a half-swapped one.
+        expect(sB.guard.measure.existing).toBe(100);
+        expect(sB.rowsDeleted).toBe(100);
+        expect(await countCountyParcels(h, TX_FIPS)).toBe(100);
+      } finally {
+        release();
+        await second.pool.end();
+      }
     });
   });
 

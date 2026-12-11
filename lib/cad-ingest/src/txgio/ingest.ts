@@ -310,6 +310,38 @@ export interface TxgioReplaceOptions extends TxgioUpsertOptions {
    * means no override: a swap losing more than 5% of the county refuses.
    */
   blastRadiusOverride?: string | null;
+  /**
+   * TEST-ONLY. Overrides `TXGIO_SWAP_LOCK_TIMEOUT` for this call (same
+   * knob and validation as the address swap's).
+   */
+  lockTimeoutOverride?: string;
+  /**
+   * TEST-ONLY. Invoked after the load is verified, BEFORE commit, to hold
+   * the transaction open deterministically.
+   */
+  onBeforeCommit?: () => Promise<void>;
+}
+
+/** Namespace prefix for the swap's transaction-scoped advisory lock (per writer + county). */
+export const TXGIO_SWAP_LOCK_NAMESPACE_PREFIX = "txgio_parcel|";
+
+/**
+ * Fail FAST on a peer's lock rather than queueing behind a county-sized
+ * swap; mirrors `ADDRESS_SWAP_LOCK_TIMEOUT`.
+ */
+export const TXGIO_SWAP_LOCK_TIMEOUT = "10s";
+
+/**
+ * Transaction-scoped, blocking advisory lock on (writer, county): two
+ * swaps of one county SERIALIZE, so each measures the state the other left,
+ * never a state it is about to change. Same schema-qualified hashing idiom
+ * as the address swap. Released by COMMIT/ROLLBACK/connection loss.
+ */
+async function takeTxgioSwapLock(tx: TxgioIngestDb, countyFips: string): Promise<void> {
+  const namespace = `${TXGIO_SWAP_LOCK_NAMESPACE_PREFIX}${countyFips}`;
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${namespace} || '|' || current_schema(), 0))`,
+  );
 }
 
 type TxgioRecords = AsyncIterable<TxgioParcelRecord> | Iterable<TxgioParcelRecord>;
@@ -392,6 +424,15 @@ export async function replaceCountyParcels(
   opts: TxgioReplaceOptions,
 ): Promise<TxgioReplaceSummary> {
   return await db.transaction(async (tx) => {
+    const lockTimeout = opts.lockTimeoutOverride ?? TXGIO_SWAP_LOCK_TIMEOUT;
+    if (!/^\d+(ms|s|min|h|d)?$/.test(lockTimeout)) {
+      throw new Error(`replaceCountyParcels: invalid lockTimeoutOverride ${JSON.stringify(lockTimeout)}`);
+    }
+    await tx.execute(sql.raw(`SET LOCAL lock_timeout = '${lockTimeout}'`));
+    // Lock BEFORE measuring: the count/keys below are only meaningful while
+    // no peer can change this county.
+    await takeTxgioSwapLock(tx, countyFips);
+
     // Resolve the incoming set BEFORE touching the table.
     let loadFrom: () => TxgioRecords;
     let scan: TxgioIncomingScan;
@@ -428,6 +469,7 @@ export async function replaceCountyParcels(
       await countCountyParcels(tx, countyFips),
       scan.rows,
     );
+    await opts.onBeforeCommit?.();
     return { ...summary, rowsDeleted, guard };
   });
 }
