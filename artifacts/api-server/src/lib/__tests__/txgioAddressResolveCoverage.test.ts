@@ -313,3 +313,22 @@ describe("P-205 / P-210: fail-closed coverage decline (operator ruling, 2026-09-
     expect(result.missClass).not.toBe("coverage_check_unavailable");
   });
 });
+
+describe("city-first query reaches the coverage check with its locality (QA 2026-12-11)", () => {
+  it("passes city, state and ZIP parsed from 'Jarrell TX 76537 Williamson County 100 W FM 487'", async () => {
+    const seen: { city: string | null; state: string | null; zip: string | null }[] = [];
+    const result = await searchPlaceByPrefix({
+      query: "Jarrell TX 76537 Williamson County 100 W FM 487",
+      database: emptyDb() as never,
+      coverageSource: {
+        checkCoverage: async (input) => {
+          seen.push({ city: input.city, state: input.state, zip: input.zip });
+          return { status: "covered" };
+        },
+      },
+    });
+    expect(seen).toEqual([{ city: "JARRELL", state: "TX", zip: "76537" }]);
+    expect(result.missClass).toBe("no-hit");
+    expect(result.coverageCheckUnavailableReason).toBeUndefined();
+  });
+});

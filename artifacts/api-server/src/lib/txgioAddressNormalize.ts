@@ -419,10 +419,57 @@ function parseTrailingCityWithoutAnchor(raw: string): { city: string | null; sta
 }
 
 /**
+ * CITY-FIRST ADDRESSES ("Jarrell TX 76537 Williamson County 100 W FM 487").
+ *
+ * Every parse here assumes the street comes first and the city/state/ZIP trail it. Written the other
+ * way round, the query has no house number up front and a street where the ZIP should end, so it
+ * parsed to no locality at all and find_parcel declined it (QA 2026-12-11). When a comma-less query
+ * does not start with a digit, has a "TX"/"TEXAS" token or a 5-digit ZIP ahead of the first
+ * house-number token, and a house-number token follows, rewrite it to the canonical
+ * "<street>, <city> TX <zip>" form. A "<Name> County" phrase is dropped (it names no city). Every
+ * other query, including any that starts with a number or holds a comma, is returned unchanged, so
+ * existing address parsing is untouched. Idempotent.
+ */
+export function canonicalizeCityFirstQuery(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes(",")) return raw;
+  const tokens = trimmed.replace(/[.]/g, "").split(/\s+/).filter(Boolean);
+  if (tokens.length < 4 || /^\d/.test(tokens[0]!)) return raw;
+  const isStateTok = (t: string) => /^(TX|TEXAS)$/i.test(t);
+  // The street starts at the first house-number token, skipping a ZIP that directly follows the state.
+  let streetStart = -1;
+  for (let i = 1; i < tokens.length; i++) {
+    const t = tokens[i]!;
+    if (!/^\d/.test(t)) continue;
+    // A ZIP right after the state, or any ZIP that a house number still follows, is locality.
+    if (ZIP_RE.test(t) && (isStateTok(tokens[i - 1]!) || /^\d/.test(tokens[i + 1] ?? ""))) continue;
+    streetStart = i;
+    break;
+  }
+  if (streetStart < 1 || streetStart >= tokens.length - 1) return raw;
+  const prefix = tokens.slice(0, streetStart);
+  const street = tokens.slice(streetStart).join(" ");
+  const zipIdx = prefix.findIndex((t) => ZIP_RE.test(t));
+  const zip = zipIdx >= 0 ? prefix[zipIdx]!.slice(0, 5) : null;
+  const stateIdx = prefix.findIndex(isStateTok);
+  if (stateIdx < 0 && zipIdx < 0) return raw;
+  // City: the words before the state (or before the ZIP when there is no state), minus any "<Name> County".
+  let cityTokens = prefix.slice(0, stateIdx >= 0 ? stateIdx : zipIdx);
+  const countyAt = cityTokens.findIndex((t) => t.toUpperCase() === "COUNTY");
+  if (countyAt >= 1) {
+    cityTokens = [...cityTokens.slice(0, countyAt - 1), ...cityTokens.slice(countyAt + 1)];
+  }
+  if (cityTokens.length > 4) return raw;
+  const locality = [cityTokens.join(" "), "TX", zip ?? ""].filter(Boolean).join(" ");
+  return `${street}, ${locality}`;
+}
+
+/**
  * Parse city/state/ZIP from a full typed address for prefix-search filtering.
  * Supports "908 Pine St, Bastrop TX 78602" and comma-less "908 Pine St Bastrop TX 78602".
  */
-export function parsePlaceSearchLocality(raw: string): PlaceSearchLocality {
+export function parsePlaceSearchLocality(rawQuery: string): PlaceSearchLocality {
+  const raw = canonicalizeCityFirstQuery(rawQuery);
   const trimmed = raw.trim();
   if (!trimmed) return { city: null, state: null, zip: null };
 

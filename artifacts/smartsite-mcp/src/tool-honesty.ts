@@ -1267,6 +1267,21 @@ export function missClassDisplayText(
  * goes stale on the next county landed); state-level is also the actual
  * granularity this detection operates at.
  */
+/**
+ * find_parcel, 2026-12-11 QA. `coverage_check_unavailable` means the search found no parcel AND the
+ * county-coverage check could not answer (a slow or unreachable endpoint, or a query with no place
+ * parsed). It is not a no-match: nothing was learned about whether the address exists. The bare
+ * token read as "no match" to a caller; these two sentences say what actually happened.
+ */
+export const COVERAGE_CHECK_UNAVAILABLE_DISPLAY =
+  "We couldn't confirm coverage for this address just now, so we can't say whether it is on record. Try again, or add the city and ZIP.";
+
+export const COVERAGE_CHECK_UNAVAILABLE_GUIDANCE =
+  "This is NOT a no-match. The parcel search found nothing and the coverage check did not answer, " +
+  "so Smart Site does not know whether this address is on record. Say plainly that you couldn't " +
+  "confirm coverage for it; do not say there is no match, that the address does not exist, or that " +
+  "the county is not covered. Suggest trying again, or adding the full address with city and ZIP.";
+
 export function outOfCoverageAgentGuidance(outOfCoverageState?: string): string {
   const parsedAs =
     typeof outOfCoverageState === "string" && outOfCoverageState.length > 0
