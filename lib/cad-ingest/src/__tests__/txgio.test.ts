@@ -1757,7 +1757,7 @@ describe("TxGIO county registry + zip entry filter", () => {
 
   it("builds the collection resource URL", () => {
     expect(txgioDownloadUrl("48209")).toBe(
-      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48209_lp.zip",
+      "https://s3.amazonaws.com/data.tnris.org/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48209_lp.zip",
     );
   });
 

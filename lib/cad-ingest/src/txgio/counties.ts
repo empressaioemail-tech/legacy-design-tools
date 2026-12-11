@@ -3,9 +3,13 @@
  * parcel store.
  *
  * Source: TxGIO/StratMap statewide Land Parcels program — collection
- * `0fa04328-872e-481c-b453-126a74777593` on data.geographic.texas.gov
- * (public domain, no auth; CloudFront 403s bare user agents, so the
- * downloader sends a browser UA). Per-county zips carry `shp/` and
+ * `0fa04328-872e-481c-b453-126a74777593`, read from TxGIO's public bucket
+ * (https://s3.amazonaws.com/data.tnris.org/<collection>/resources/<file>,
+ * the origin the TxGIO DataHub API lists; CC0, no auth). The CloudFront
+ * front door data.geographic.texas.gov answers HTTP 403 to scripted
+ * clients, with a browser UA too (48339, 2026-12-11), so it is never used
+ * and no browser UA is sent: the downloader identifies itself honestly
+ * (download.ts HONEST_UA), as hauska-factory #439 does. Per-county zips carry `shp/` and
  * `fgdb/` copies of the same layer; we parse the shapefile. TxGIO
  * parcels are informational, not survey grade.
  *
@@ -69,19 +73,21 @@
  */
 
 const TXGIO_COLLECTION_ID = "0fa04328-872e-481c-b453-126a74777593";
+/** TxGIO's public bucket (same origin as hauska-factory's acquire-stratmap-roll BULK_BASE). */
+const TXGIO_BULK_BASE = "https://s3.amazonaws.com/data.tnris.org";
 
 export interface TxgioCounty {
   /** 5-digit county FIPS, e.g. `48209`. */
   fips: string;
   /** Human name, e.g. `Hays`. */
   name: string;
-  /** Per-county land-parcels zip on data.geographic.texas.gov. */
+  /** Per-county land-parcels zip on TxGIO's public bucket (data.tnris.org). */
   downloadUrl: string;
 }
 
 export function txgioDownloadUrl(fips: string): string {
   return (
-    `https://data.geographic.texas.gov/${TXGIO_COLLECTION_ID}/resources/` +
+    `${TXGIO_BULK_BASE}/${TXGIO_COLLECTION_ID}/resources/` +
     `stratmap25-landparcels_${fips}_lp.zip`
   );
 }
