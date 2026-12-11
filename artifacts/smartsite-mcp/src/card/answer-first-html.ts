@@ -96,7 +96,8 @@ function aerialHtml(
 }
 
 function factsHtml(card: InlineCard): string {
-  const facts = card.facts.slice(0, 6);
+  /* Up to eight rows: the four core facts, lot size, and the positive-only buildable-area and vacant rows. */
+  const facts = card.facts.slice(0, 8);
   if (!facts.length) return "";
   const tiles = facts
     .map((f, i) => {
@@ -158,7 +159,7 @@ export function answerFirstSingleHtml(model: PanelModel): string {
     `<div class="ss-body">` +
     headline +
     searchSummaryHtml(model.search) +
-    factsHtml(publicOwner ? { ...card, facts: card.facts.filter((f) => f.label !== "Setbacks") } : card) +
+    factsHtml(publicOwner ? { ...card, facts: card.facts.filter((f) => f.label !== "Setbacks" && f.label !== "Buildable area" && f.label !== "Vacant") } : card) +
     nearest +
     `</div>` +
     actionButtons(card, true, model) +

@@ -49,6 +49,7 @@
 
 import { queryGisLayerGeoJson } from "../brokerageGisLayers";
 import { deriveEnvelopeDraw } from "./envelopeDrawDerivation";
+import { computeEnvelopeDimensions } from "./envelopeDimensions";
 import type {
   EnvelopeDrawChain,
   EnvelopeDrawOutcome,
@@ -258,10 +259,16 @@ export async function tryComposeEnvelopeModelForDraw(args: {
       if (!feature || !coordinates || coordinates.length < 4) {
         return unreached("ring-too-small");
       }
+      const dimensions = computeEnvelopeDimensions({
+        cleanedRing: outcome.cleanedRing,
+        envelopeRing: coordinates as [number, number][],
+        labeling: outcome.labeling,
+      });
       return {
         state: "modelled",
         chain,
         model: {
+          ...(dimensions ? { dimensions } : {}),
           ringLngLat: coordinates as [number, number][],
           ...(outerRingLngLat(parcelGeo.geojson) ? { parcelRingLngLat: outerRingLngLat(parcelGeo.geojson)! } : {}),
           setbacks: {

@@ -430,6 +430,45 @@ export function publicOwnerFact(host: Record<string, unknown>): InlineFact | nul
 
 // Nick 12-11: "Publicly owned is fine."
 export const PUBLIC_OWNER_LABEL = "Publicly owned";
+export const BUILDABLE_AREA_LABEL = "Buildable area";
+export const VACANT_LABEL = "Vacant";
+
+/** Whole feet, rounded DOWN: a box that reads one foot short still fits; one that reads long does not. */
+function wholeFeetDown(n: number): number {
+  return Math.floor(n + 0.05);
+}
+
+/**
+ * Site-to-house (Nick 12-11 ruling 6). The modelled envelope's width and depth, from the draw's own
+ * `envelopeDimensions` (computed once, in the api-server's envelopeDimensions.ts). Positive-only: absent unless the
+ * block is exactly the modelled shape. Never an area. Never for a public owner (ruling 4; withExtraFacts).
+ */
+export function envelopeDimensionsFact(host: Record<string, unknown>): InlineFact | null {
+  const d = asRecord(asRecord(host.draw)?.envelopeDimensions);
+  if (!d || d.basis !== "modelled from setbacks" || d.status !== "modelled") return null;
+  const w = d.maxWidthFt;
+  const h = d.maxDepthFt;
+  if (typeof w !== "number" || typeof h !== "number" || !Number.isFinite(w) || !Number.isFinite(h)) return null;
+  const ww = wholeFeetDown(w);
+  const dd = wholeFeetDown(h);
+  if (ww <= 0 || dd <= 0) return null;
+  return {
+    label: BUILDABLE_AREA_LABEL,
+    value: `${ww} ft x ${dd} ft (modelled, not a survey)`,
+    state: "present",
+    detail: "Modelled from the city's setbacks and the lot outline. Not a survey.",
+  };
+}
+
+/**
+ * Positive-only: a Vacant row exists only when the record says the roll shows no recorded improvements. The definition
+ * (engine `vacantFromRoll`) is a STATED ASSUMPTION for Nick to confirm or correct; this card only reads its verdict.
+ */
+export function vacantFact(host: Record<string, unknown>): InlineFact | null {
+  const v = asRecord(asRecord(asRecord(host.facts)?.vacant)?.value);
+  if (!v || v.vacant !== true) return null;
+  return { label: VACANT_LABEL, value: "No recorded improvements", state: "present", detail: "The county roll records no improvements on this parcel." };
+}
 
 function factsForQuestion(host: Record<string, unknown>): InlineFact[] {
   const all = fourFacts(host);
@@ -486,7 +525,10 @@ function withExtraFacts(host: Record<string, unknown>, base: InlineFact[]): Inli
   const owner = publicOwnerFact(host);
   const lot = lotDimensionsFact(host);
   const core = owner ? base.filter((f) => f.label !== "Setbacks") : base;
-  return [...(owner ? [owner] : []), ...core, ...(lot ? [lot] : [])];
+  /* Ruling 4: a publicly owned parcel gets no envelope row and no vacant claim. */
+  const envelope = owner ? null : envelopeDimensionsFact(host);
+  const vacant = owner ? null : vacantFact(host);
+  return [...(owner ? [owner] : []), ...core, ...(lot ? [lot] : []), ...(envelope ? [envelope] : []), ...(vacant ? [vacant] : [])];
 }
 
 function singleCard(

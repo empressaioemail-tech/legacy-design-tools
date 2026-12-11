@@ -473,7 +473,39 @@ function honestOverlay(overlay: Record<string, unknown>): Record<string, unknown
  * citationsDegraded (P-91 item 9). Fail closed: a bad stub is not a silent
  * empty ring, and present without a citation is not silently complete.
  */
-export function sanitizeExternalDraw(raw: unknown): unknown | undefined {
+/**
+ * Site-to-house (Nick 12-11 ruling 6). The package policy denies every derived figure. Ruling 6 allows exactly two
+ * named MODELLED fields, the envelope's width and depth in feet, labelled "modelled, not a survey". Area stays
+ * denied (`buildable_area` is still in `denies`). The allowance travels ONLY on a draw that carries
+ * `envelopeDimensions`; every other draw serves the package policy byte-for-byte. The package list itself is
+ * not edited here (it is another repo's pinned release).
+ */
+export const MODELLED_ENVELOPE_ALLOWED_FIELDS = [
+  "envelopeDimensions.maxWidthFt",
+  "envelopeDimensions.maxDepthFt",
+] as const;
+
+export const DERIVED_FIGURES_POLICY_WITH_MODELLED_ENVELOPE = {
+  ...DERIVED_FIGURES_POLICY,
+  allows: MODELLED_ENVELOPE_ALLOWED_FIELDS,
+  allowsReason:
+    "Only these named fields may be stated, and only as modelled from setbacks, not a survey. Area is still not stated.",
+} as const;
+
+/** The dimensions block, or null when it is not exactly the modelled shape. Never trusts upstream blindly. */
+function validEnvelopeDimensions(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const d = raw as Record<string, unknown>;
+  const pos = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0;
+  if (!pos(d.maxWidthFt) || !pos(d.maxDepthFt)) return null;
+  if (d.basis !== "modelled from setbacks" || d.status !== "modelled") return null;
+  return d;
+}
+
+export function sanitizeExternalDraw(
+  raw: unknown,
+  opts: { publicOwner?: boolean } = {},
+): unknown | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const draw = raw as Record<string, unknown>;
   const overlays = draw.overlays;
@@ -526,10 +558,14 @@ export function sanitizeExternalDraw(raw: unknown): unknown | undefined {
           : item,
       )
     : undefined;
+  // Ruling 4: a publicly owned parcel is never buildable, so it carries no envelope figures at all.
+  const dimensions = opts.publicOwner ? null : validEnvelopeDimensions(draw.envelopeDimensions);
+  const { envelopeDimensions: _dropped, ...drawRest } = draw;
   return {
-    ...draw,
+    ...drawRest,
+    ...(dimensions ? { envelopeDimensions: dimensions } : {}),
     ...(honestOverlays ? { overlays: honestOverlays } : {}),
-    derivedFigures: DERIVED_FIGURES_POLICY,
+    derivedFigures: dimensions ? DERIVED_FIGURES_POLICY_WITH_MODELLED_ENVELOPE : DERIVED_FIGURES_POLICY,
   };
 }
 
@@ -668,6 +704,16 @@ function oneDoorWords(section: Record<string, unknown>): string | null {
   return typeof rec.words === "string" && rec.words.trim() ? rec.words : null;
 }
 
+function isPublicOwnerFact(fact: unknown): boolean {
+  return !!fact && typeof fact === "object" && !Array.isArray(fact) && (fact as Record<string, unknown>).state === "value";
+}
+
+function withoutKey(facts: unknown, key: string): unknown {
+  if (!facts || typeof facts !== "object" || Array.isArray(facts)) return facts;
+  const { [key]: _gone, ...rest } = facts as Record<string, unknown>;
+  return rest;
+}
+
 /**
  * Ensures MCP clients never see bare null section data without a disposition.
  * Mirrors flood SS-W16 honesty for setbacks-envelope refusals on the wire.
@@ -677,7 +723,8 @@ export function normalizeR1BodyForExternal(
   body: Record<string, unknown>,
   canSeeOwner = false,
 ): Record<string, unknown> {
-  const draw = sanitizeExternalDraw(body.draw);
+  const publicOwner = isPublicOwnerFact((body.facts as Record<string, unknown> | undefined)?.publicOwner);
+  const draw = sanitizeExternalDraw(body.draw, { publicOwner });
   const withDraw: Record<string, unknown> = stripOneDoorGatedFactsForCaller(
     stripValueHistoryDollarsForCaller(
       stripOwnerFactForCaller({ ...body }, canSeeOwner),
@@ -687,6 +734,8 @@ export function normalizeR1BodyForExternal(
   );
   delete withDraw.draw;
   if (draw) withDraw.draw = draw;
+  // Ruling 4: no vacant claim for a public owner either.
+  if (publicOwner) withDraw.facts = withoutKey(withDraw.facts, "vacant");
   const brief = withDraw.brief;
   if (!brief || typeof brief !== "object" || Array.isArray(brief)) {
     return withDraw;

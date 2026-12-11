@@ -245,6 +245,63 @@ describe("tryComposeEnvelopeModelForDraw — positive control (48021:34049-shape
     expect(fetchNearbyRoadsMock).toHaveBeenCalledTimes(1);
   });
 
+  it("site-to-house: the modelled envelope carries width and depth in feet, from the road-backed front edge, labelled modelled", async () => {
+    const result = await tryComposeEnvelopeModelForDraw({
+      parcelNodeId: BASTROP_PARCEL_NODE_ID,
+      queryPoint: { latitude: BASTROP_LAT, longitude: BASTROP_LNG },
+    });
+    if (result.state !== "modelled") throw new Error("unreachable");
+    // 100 x 200 lot, ledger setbacks 30 front / 10 side / 30 rear, street to the south.
+    const d = result.model.dimensions!;
+    expect(d).toBeDefined();
+    expect(d.maxWidthFt).toBeGreaterThan(79.5);
+    expect(d.maxWidthFt).toBeLessThanOrEqual(80.1);
+    expect(d.maxDepthFt).toBeGreaterThan(139.5);
+    expect(d.maxDepthFt).toBeLessThanOrEqual(140.1);
+    expect(d.frontEdgeBearingDeg).toBeCloseTo(90, 0);
+    expect(d.frontFacingBearingDeg).toBeCloseTo(180, 0);
+    expect(d).toMatchObject({ basis: "modelled from setbacks", status: "modelled" });
+  });
+
+  it("site-to-house: no street read means no dimensions (the envelope still draws, the box is withheld)", async () => {
+    fetchNearbyRoadsMock.mockResolvedValueOnce([]);
+    const result = await tryComposeEnvelopeModelForDraw({
+      parcelNodeId: BASTROP_PARCEL_NODE_ID,
+      queryPoint: { latitude: BASTROP_LAT, longitude: BASTROP_LNG },
+    });
+    if (result.state !== "modelled") throw new Error("unreachable");
+    expect(result.model.ringLngLat.length).toBeGreaterThanOrEqual(4);
+    expect(result.model.dimensions).toBeUndefined();
+  });
+
+  it("site-to-house: assembleParcelDraw serves draw.envelopeDimensions only beside a drawn envelope", async () => {
+    const result = await tryComposeEnvelopeModelForDraw({
+      parcelNodeId: BASTROP_PARCEL_NODE_ID,
+      queryPoint: { latitude: BASTROP_LAT, longitude: BASTROP_LNG },
+    });
+    if (result.state !== "modelled") throw new Error("unreachable");
+    const base = {
+      parcelNodeId: BASTROP_PARCEL_NODE_ID,
+      label: "1209 Main St, Bastrop, TX 78602",
+      bakedAt: "2026-09-11",
+      countyFips: "48021",
+      zoning: null,
+      landUse: null,
+      yearBuilt: null,
+      anchor: { lat: BASTROP_LAT, lng: BASTROP_LNG },
+      boundary: { state: "unknown" as const, reason: "test" },
+      flood: { state: "unknown" as const, reason: "test" },
+      pipeline: { state: "absent" as const },
+      well: { state: "absent" as const },
+      specialDistrict: { state: "absent" as const },
+    };
+    const withDims = assembleParcelDraw({ ...base, envelopeRefusalReason: "modelled-figure-withheld", envelopeModelled: result.model } as never);
+    expect(result.model.dimensions).toBeDefined();
+    expect(withDims.envelopeDimensions).toEqual(result.model.dimensions);
+    const refused = assembleParcelDraw({ ...base, envelopeRefusalReason: "no-zoning-stamp", envelopeModelled: null } as never);
+    expect(refused.envelopeDimensions).toBeUndefined();
+  });
+
   it("end-to-end: feeding the resolved model into assembleParcelDraw draws a present envelope overlay with real geom and no reason", async () => {
     const result = await tryComposeEnvelopeModelForDraw({
       parcelNodeId: BASTROP_PARCEL_NODE_ID,

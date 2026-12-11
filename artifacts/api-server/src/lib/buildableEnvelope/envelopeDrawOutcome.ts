@@ -49,6 +49,8 @@
  * verbatim.
  */
 
+import type { EnvelopeDimensions } from "./envelopeDimensions";
+
 /** The buildable-envelope polygon the draw block serves, when the route drew one. */
 export type EnvelopeModelledDraw = {
   /** WGS84 [lng, lat] outer-ring vertices of the buildable-envelope polygon. */
@@ -64,6 +66,8 @@ export type EnvelopeModelledDraw = {
   };
   /** Human disclosure string off `deriveBuildableEnvelope`'s own props. */
   disclosure: string;
+  /** Modelled width and depth in feet (one computation: `envelopeDimensions.ts`); absent when the front edge is not street- or point-backed. */
+  dimensions?: EnvelopeDimensions;
 };
 
 /**
