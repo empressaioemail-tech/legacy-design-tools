@@ -34,6 +34,8 @@ import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
 import { beginToolCharge, settleToolCharge } from "./credits.js";
 import {
+  COVERAGE_CHECK_UNAVAILABLE_DISPLAY,
+  COVERAGE_CHECK_UNAVAILABLE_GUIDANCE,
   declarePlaceSearchRefusal,
   declareUpstreamNonOk,
   mapGetSmartSiteNonOk,
@@ -273,6 +275,10 @@ export function splitFindParcelHits(bodyText: string): string {
         ? record.outOfCoverageState
         : undefined,
     );
+  }
+  if (out.missClass === "coverage_check_unavailable" && parcelHits.length === 0) {
+    out.missClassDisplayText = COVERAGE_CHECK_UNAVAILABLE_DISPLAY;
+    out.agentGuidance = COVERAGE_CHECK_UNAVAILABLE_GUIDANCE;
   }
   return JSON.stringify(out);
 }

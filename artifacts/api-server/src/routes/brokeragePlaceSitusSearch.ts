@@ -19,12 +19,17 @@ import {
 const PARCEL_NODE_ID_RE = /^\d{5}:[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
- * The typeahead's coverage check on a miss. The default 6 s budget made a
- * missed address (no parcel, county not confirmed) take 5+ s to say so, measured
- * 5.4 s on smartsite.cloud 2026-12-03; the check then answers "indeterminate"
- * either way. 2.5 s keeps the whole call well under the BFF's 9 s ceiling.
+ * The coverage check on a miss. The default 6 s budget made a missed address
+ * take 5+ s to say so (measured 5.4 s on smartsite.cloud 2026-12-03), so SS-014
+ * cut it to 2.5 s. Live QA 2026-12-11 showed 2.5 s is too tight: a covered
+ * county (Bastrop 48021) came back "did not answer within 2500ms" on a cold
+ * endpoint and the empty result read as an outage. 4 s clears a cold answer and
+ * still sits well under the BFF's 9 s ceiling. The parcel search has ALREADY run
+ * by the time this fires (it only runs on an empty result), so a slow check can
+ * never hide a hit; it only decides how the empty result is worded, and the MCP
+ * words an unanswered check as "could not confirm coverage", never as no match.
  */
-export const SITUS_SEARCH_COVERAGE_BUDGET_MS = 2_500;
+export const SITUS_SEARCH_COVERAGE_BUDGET_MS = 4_000;
 
 export const brokeragePlaceSitusSearchRouter: IRouter = Router();
 
