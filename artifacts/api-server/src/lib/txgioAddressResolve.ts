@@ -76,6 +76,7 @@ import {
   normalizeSitusSearchPrefix,
   buildNormalizedStreetSql,
   parsePlaceSearchLocality,
+  canonicalizeCityFirstQuery,
   localityFromStoredAddress,
   placeSearchLocalityMatches,
   hasPlaceSearchLocality,
@@ -1539,7 +1540,10 @@ export async function searchPlaceByPrefix(input: {
     Math.max(Math.floor(input.limit ?? SITUS_SEARCH_MAX_LIMIT), 1),
     SITUS_SEARCH_MAX_LIMIT,
   );
-  const locality = parsePlaceSearchLocality(input.query);
+  // Written city-first ("Jarrell TX 76537 Williamson County 100 W FM 487") the query is rewritten to
+  // street-first form once, so the locality parse, the street keys and the prefix fallbacks all agree.
+  const query = canonicalizeCityFirstQuery(input.query);
+  const locality = parsePlaceSearchLocality(query);
   // P-172 step 3: a BARE query (no city/state/ZIP parsed at all) cannot be
   // narrowed to one county and runs the full ladder across every store
   // county; measured live 2026-09-12, this is exactly the shape that raced
@@ -1575,7 +1579,7 @@ export async function searchPlaceByPrefix(input: {
         city: locality.city,
         state: locality.state,
         zip: locality.zip,
-        rawQuery: input.query,
+        rawQuery: query,
       });
     } catch (err) {
       // Defense in depth: the default source never throws (it fails closed
@@ -1644,7 +1648,7 @@ export async function searchPlaceByPrefix(input: {
     };
   }
 
-  const keys = situsSearchStreetKeys(input.query);
+  const keys = situsSearchStreetKeys(query);
   const situsHitsRaw =
     keys.length > 0
       ? await runBoundedSitusQuery(
@@ -1670,7 +1674,7 @@ export async function searchPlaceByPrefix(input: {
           input.database,
           (database) =>
             searchSitusByPrefixWithLocality({
-              query: input.query,
+              query,
               limit,
               locality,
               database,
@@ -1682,7 +1686,7 @@ export async function searchPlaceByPrefix(input: {
         ? await runBoundedSitusQuery(
             remainingMs(),
             input.database,
-            (database) => searchSitusByPrefix({ ...input, limit, database }),
+            (database) => searchSitusByPrefix({ ...input, query, limit, database }),
             [],
             onBudget,
           )
@@ -1700,7 +1704,7 @@ export async function searchPlaceByPrefix(input: {
     !budgetExhausted &&
     unanchored
   ) {
-    for (const split of situsCitySplits(input.query)) {
+    for (const split of situsCitySplits(query)) {
       // The ordinary parse already tried the split it chose (its city, from the tail).
       if (locality.city && split.city === locality.city) continue;
       const found = await runBoundedSitusQuery(
@@ -1739,6 +1743,7 @@ export async function searchPlaceByPrefix(input: {
           (database) =>
             searchAddressPointsByPrefix({
               ...input,
+              query,
               limit: remaining,
               locality: hasPlaceSearchLocality(locality) ? locality : undefined,
               database,

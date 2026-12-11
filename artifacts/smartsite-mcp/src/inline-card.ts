@@ -428,7 +428,8 @@ export function publicOwnerFact(host: Record<string, unknown>): InlineFact | nul
   return d ? { label: PUBLIC_OWNER_LABEL, value: d, state: "present" } : null;
 }
 
-export const PUBLIC_OWNER_LABEL = "Public owner";
+// Nick 12-11: "Publicly owned is fine."
+export const PUBLIC_OWNER_LABEL = "Publicly owned";
 
 function factsForQuestion(host: Record<string, unknown>): InlineFact[] {
   const all = fourFacts(host);
