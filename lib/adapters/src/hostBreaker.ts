@@ -128,7 +128,7 @@ export class HostBreaker {
 export const countyHostBreaker = new HostBreaker();
 
 /** Default wall-clock budget for one county point lookup (all attempts). */
-export const COUNTY_POINT_BUDGET_MS = 4_000;
+export const COUNTY_POINT_BUDGET_MS = 3_000;
 
 export function hostOfUrl(url: string): string {
   try {

@@ -126,6 +126,8 @@ export function resolveGisLayerEndpoint(
 }
 
 export type GisLayerGeoJsonResult = GisLayerEndpoint & {
+  /** Present with `degraded: true` when a county host was down and our own store answered. */
+  degradedDetail?: import("./brokerageTxParcels").CountyHostDegradedDetail;
   geojson: ArcGisGeoJsonFeatureCollection;
   featureCount: number;
   /**

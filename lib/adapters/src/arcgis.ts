@@ -76,6 +76,8 @@ export interface ArcGisEnvelopeQueryInput {
   outSpatialReference?: number;
   fetchImpl?: typeof fetch;
   signal?: AbortSignal;
+  /** Bounded wait + circuit breaker; the budget covers ALL pages. Optional. */
+  hostGuard?: ArcGisHostGuard;
   upstreamLabel?: string;
 }
 
@@ -487,6 +489,23 @@ const DEFAULT_ENVELOPE_PAGE_SIZE = 500;
 export async function arcgisEnvelopeQueryGeoJson(
   input: ArcGisEnvelopeQueryInput,
 ): Promise<ArcGisGeoJsonFeatureCollection & { truncated?: boolean }> {
+  if (input.hostGuard) {
+    const guard = input.hostGuard;
+    return withHostGuard({
+      url: input.serviceUrl,
+      breaker: guard.breaker,
+      budgetMs: guard.budgetMs,
+      fetchImpl: input.fetchImpl,
+      signal: input.signal,
+      work: (b) =>
+        arcgisEnvelopeQueryGeoJson({
+          ...input,
+          hostGuard: undefined,
+          fetchImpl: b.fetchImpl,
+          signal: b.signal,
+        }),
+    });
+  }
   const sr = input.inSpatialReference ?? 4326;
   const outSr = input.outSpatialReference ?? 4326;
   const label = input.upstreamLabel ?? "ArcGIS";
