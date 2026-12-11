@@ -66,7 +66,7 @@ export type EnvelopeModelledDraw = {
   };
   /** Human disclosure string off `deriveBuildableEnvelope`'s own props. */
   disclosure: string;
-  /** Modelled width and depth in feet (one computation: `envelopeDimensions.ts`); absent when the front edge is not street- or point-backed. */
+  /** Modelled width and depth in feet (one computation: `envelopeDimensions.ts`); absent unless the front edge was read from a street centreline. */
   dimensions?: EnvelopeDimensions;
 };
 

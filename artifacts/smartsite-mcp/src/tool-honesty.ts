@@ -492,14 +492,31 @@ export const DERIVED_FIGURES_POLICY_WITH_MODELLED_ENVELOPE = {
     "Only these named fields may be stated, and only as modelled from setbacks, not a survey. Area is still not stated.",
 } as const;
 
-/** The dimensions block, or null when it is not exactly the modelled shape. Never trusts upstream blindly. */
+const finiteNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const pairOk = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && finiteNum(p[0]) && finiteNum(p[1]);
+
+/**
+ * The dimensions block rebuilt from a WHITELIST of keys, or null when it is not exactly the modelled shape. Unknown
+ * upstream keys never pass through. A malformed polygon or fit rectangle is left out (the figures stand on their own).
+ */
 function validEnvelopeDimensions(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const d = raw as Record<string, unknown>;
-  const pos = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v > 0;
-  if (!pos(d.maxWidthFt) || !pos(d.maxDepthFt)) return null;
+  if (!finiteNum(d.maxWidthFt) || !finiteNum(d.maxDepthFt) || d.maxWidthFt <= 0 || d.maxDepthFt <= 0) return null;
   if (d.basis !== "modelled from setbacks" || d.status !== "modelled") return null;
-  return d;
+  const out: Record<string, unknown> = { maxWidthFt: d.maxWidthFt, maxDepthFt: d.maxDepthFt };
+  if (finiteNum(d.frontEdgeBearingDeg)) out.frontEdgeBearingDeg = d.frontEdgeBearingDeg;
+  if (finiteNum(d.frontFacingBearingDeg)) out.frontFacingBearingDeg = d.frontFacingBearingDeg;
+  if (Array.isArray(d.polygonFt) && d.polygonFt.length >= 3 && d.polygonFt.length <= 2000 && d.polygonFt.every(pairOk)) {
+    out.polygonFt = d.polygonFt.map((p: [number, number]) => [p[0], p[1]]);
+  }
+  const f = d.fitRectFt as Record<string, unknown> | undefined;
+  if (f && typeof f === "object" && finiteNum(f.x0) && finiteNum(f.y0) && finiteNum(f.x1) && finiteNum(f.y1)) {
+    out.fitRectFt = { x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y1 };
+  }
+  out.basis = d.basis;
+  out.status = d.status;
+  return out;
 }
 
 export function sanitizeExternalDraw(
@@ -681,6 +698,11 @@ export function stripOneDoorGatedFactsForCaller<T extends Record<string, unknown
   if (!facts || typeof facts !== "object" || Array.isArray(facts)) return body;
   const next: Record<string, unknown> = { ...(facts as Record<string, unknown>) };
   let changed = false;
+  // `vacant` is derived from the gated improvement-value rail: a caller not granted owner data never receives it.
+  if ("vacant" in next) {
+    delete next.vacant;
+    changed = true;
+  }
   for (const rail of ONE_DOOR_GATED_RAILS) {
     const fact = next[rail];
     if (!fact || typeof fact !== "object" || Array.isArray(fact)) continue;
@@ -704,8 +726,17 @@ function oneDoorWords(section: Record<string, unknown>): string | null {
   return typeof rec.words === "string" && rec.words.trim() ? rec.words : null;
 }
 
-function isPublicOwnerFact(fact: unknown): boolean {
-  return !!fact && typeof fact === "object" && !Array.isArray(fact) && (fact as Record<string, unknown>).state === "value";
+/**
+ * Ruling 4. Public ownership is known two ways: the display fact `publicOwner` (built from the GATED owner rails, so an
+ * unentitled caller never gets it) and the ungated boolean-only `publicOwnerSuppress` (hauska-engine), which exists
+ * precisely so an unentitled caller's read still drops the buildable figures on a city lot.
+ */
+export function isPublicOwnerFacts(facts: unknown): boolean {
+  if (!facts || typeof facts !== "object" || Array.isArray(facts)) return false;
+  const f = facts as Record<string, unknown>;
+  const po = f.publicOwner as Record<string, unknown> | undefined;
+  const sup = f.publicOwnerSuppress as Record<string, unknown> | undefined;
+  return (!!po && typeof po === "object" && po.state === "value") || (!!sup && typeof sup === "object" && sup.state === "value" && sup.value === true);
 }
 
 function withoutKey(facts: unknown, key: string): unknown {
@@ -723,7 +754,7 @@ export function normalizeR1BodyForExternal(
   body: Record<string, unknown>,
   canSeeOwner = false,
 ): Record<string, unknown> {
-  const publicOwner = isPublicOwnerFact((body.facts as Record<string, unknown> | undefined)?.publicOwner);
+  const publicOwner = isPublicOwnerFacts(body.facts);
   const draw = sanitizeExternalDraw(body.draw, { publicOwner });
   const withDraw: Record<string, unknown> = stripOneDoorGatedFactsForCaller(
     stripValueHistoryDollarsForCaller(

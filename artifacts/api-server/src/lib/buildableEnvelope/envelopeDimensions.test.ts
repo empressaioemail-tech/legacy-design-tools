@@ -9,7 +9,7 @@ import { feetToMeters, type Ring } from "./geometry";
 import { labelEdges } from "./edgeLabeling";
 import { mapDistrict } from "./districtMapping";
 import { deriveBuildableEnvelope } from "./derive";
-import { computeEnvelopeDimensions, largestInscribedRect } from "./envelopeDimensions";
+import { MAX_RING_VERTICES, computeEnvelopeDimensions, largestInscribedRect } from "./envelopeDimensions";
 
 const LNG0 = -97.31;
 const LAT0 = 30.11;
@@ -129,6 +129,70 @@ describe("computeEnvelopeDimensions", () => {
     expect(labeling.signal).toBe("shape");
     expect(computeEnvelopeDimensions({ cleanedRing: ring, envelopeRing, labeling })).toBeNull();
     expect(computeEnvelopeDimensions({ cleanedRing: ring, envelopeRing, labeling: { ...labeling, signal: "point" } })).toBeNull();
+  });
+
+  it("fitRectFt is the inscribed rectangle in the polygon's own frame and agrees with the width and depth", () => {
+    const { dims } = run(100, 200, "south");
+    const r = dims!.fitRectFt;
+    expect(r.x1 - r.x0).toBeCloseTo(dims!.maxWidthFt, 1);
+    expect(r.y1 - r.y0).toBeCloseTo(dims!.maxDepthFt, 1);
+    expect(r.x0).toBeGreaterThanOrEqual(0);
+    expect(r.y0).toBeGreaterThanOrEqual(0);
+    // every corner lies inside the polygon bounding extent
+    const xs = dims!.polygonFt.map((p) => p[0]);
+    const ys = dims!.polygonFt.map((p) => p[1]);
+    expect(r.x1).toBeLessThanOrEqual(Math.max(...xs) + 0.1);
+    expect(r.y1).toBeLessThanOrEqual(Math.max(...ys) + 0.1);
+  });
+
+  it("fitRectFt sits INSIDE a non-rectangular envelope, not at its bounding box", () => {
+    // an L-shaped envelope given directly through a hand-built ring in the frame of a south street
+    const { ring, labeling } = run(100, 200, "south");
+    const c = (xFt: number, yFt: number): [number, number] => [LNG0 - 40 / 3.280839895 / M_LNG + xFt / 3.280839895 / M_LNG, LAT0 - 145 / 2 / 3.280839895 / M_LAT * 0 - 70 / 3.280839895 / M_LAT + yFt / 3.280839895 / M_LAT];
+    const l: Ring = [c(0, 0), c(80, 0), c(80, 40), c(30, 40), c(30, 140), c(0, 140), c(0, 0)];
+    const d = computeEnvelopeDimensions({ cleanedRing: ring, envelopeRing: l, labeling });
+    expect(d).not.toBeNull();
+    const r = d!.fitRectFt;
+    expect(r.x1 - r.x0).toBeLessThan(80);
+    expect((r.x1 - r.x0) * (r.y1 - r.y0)).toBeLessThan(80 * 140 * 0.5);
+  });
+
+  it("HOSTILE: a ring past the vertex cap gives NO dimensions (the same shape under the cap does), quickly, without throwing", () => {
+    const { ring, labeling } = run(100, 200, "south");
+    /** A 60 ft square about the lot centre, walked with n vertices. */
+    const dense = (n: number): Ring => {
+      const out: Ring = [];
+      const per = Math.floor(n / 4);
+      const pt = (x: number, y: number): [number, number] => [LNG0 + feetToMeters(x) / M_LNG, LAT0 + feetToMeters(y) / M_LAT];
+      for (let i = 0; i < per; i++) out.push(pt(-30 + (60 * i) / per, -30));
+      for (let i = 0; i < per; i++) out.push(pt(30, -30 + (60 * i) / per));
+      for (let i = 0; i < per; i++) out.push(pt(30 - (60 * i) / per, 30));
+      for (let i = 0; i < per; i++) out.push(pt(-30, 30 - (60 * i) / per));
+      out.push(out[0]!);
+      return out;
+    };
+    expect(computeEnvelopeDimensions({ cleanedRing: ring, envelopeRing: dense(400), labeling })).not.toBeNull();
+    const t0 = Date.now();
+    expect(computeEnvelopeDimensions({ cleanedRing: ring, envelopeRing: dense(MAX_RING_VERTICES + 400), labeling })).toBeNull();
+    expect(computeEnvelopeDimensions({ cleanedRing: dense(MAX_RING_VERTICES + 400), envelopeRing: dense(400), labeling })).toBeNull();
+    expect(Date.now() - t0).toBeLessThan(1000);
+  });
+
+  it("HOSTILE: an exhausted wall-clock budget gives no rectangle instead of running on", () => {
+    expect(largestInscribedRect([[0, 0], [100, 0], [100, 100], [0, 100]], -1)).toBeNull();
+  });
+
+  it("a ring just under the cap still answers within the budget", () => {
+    const poly: [number, number][] = [];
+    const n = MAX_RING_VERTICES - 10;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      poly.push([50 + Math.cos(a) * 40, 50 + Math.sin(a) * 40]);
+    }
+    const t0 = Date.now();
+    const r = largestInscribedRect(poly);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    if (r) expect(r.x1 - r.x0).toBeLessThan(80);
   });
 
   it("carries no area figure", () => {

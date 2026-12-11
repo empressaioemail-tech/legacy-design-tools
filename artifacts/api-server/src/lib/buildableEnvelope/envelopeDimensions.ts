@@ -36,6 +36,8 @@ export interface EnvelopeDimensions {
   frontFacingBearingDeg: number;
   /** The envelope in the front-aligned frame, feet, origin at the envelope's front-left extreme, open ring, counter-clockwise. */
   polygonFt: [number, number][];
+  /** The inscribed rectangle the width and depth describe, in the SAME frame as polygonFt: place plans inside this, not the bounding box. */
+  fitRectFt: { x0: number; y0: number; x1: number; y1: number };
   basis: typeof ENVELOPE_DIMENSIONS_BASIS;
   status: "modelled";
 }
@@ -44,6 +46,9 @@ type P = [number, number];
 
 const GRID = 96;
 const EPS = 1e-6;
+/** Hostile-input bounds: a ring past this many vertices, or a search past this wall clock, yields NO figure. */
+export const MAX_RING_VERTICES = 2000;
+export const SEARCH_BUDGET_MS = 400;
 
 function insidePolygon(poly: readonly P[], x: number, y: number): boolean {
   let inside = false;
@@ -95,18 +100,28 @@ function rectInside(poly: readonly P[], x0: number, y0: number, x1: number, y1: 
 }
 
 /** Largest-area axis-aligned rectangle wholly inside `poly`: a coarse grid search, then exact side expansion. */
-export function largestInscribedRect(poly: readonly P[]): { x0: number; y0: number; x1: number; y1: number } | null {
-  const xs = poly.map((p) => p[0]);
-  const ys = poly.map((p) => p[1]);
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minY = Math.min(...ys);
-  const maxY = Math.max(...ys);
+export function largestInscribedRect(
+  poly: readonly P[],
+  budgetMs: number = SEARCH_BUDGET_MS,
+): { x0: number; y0: number; x1: number; y1: number } | null {
+  if (poly.length > MAX_RING_VERTICES) return null;
+  const deadline = Date.now() + budgetMs;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of poly) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
   if (!(maxX - minX > 0) || !(maxY - minY > 0)) return null;
   const cw = (maxX - minX) / GRID;
   const ch = (maxY - minY) / GRID;
   const ok: boolean[][] = [];
   for (let r = 0; r < GRID; r++) {
+    if (Date.now() > deadline) return null;
     const row: boolean[] = [];
     for (let c = 0; c < GRID; c++) row.push(rectInside(poly, minX + c * cw, minY + r * ch, minX + (c + 1) * cw, minY + (r + 1) * ch));
     ok.push(row);
@@ -150,10 +165,16 @@ export function largestInscribedRect(poly: readonly P[]): { x0: number; y0: numb
     }
     rect = tryAt(lo);
   };
-  for (let pass = 0; pass < 3; pass++) for (const s of ["x1", "y1", "x0", "y0"] as const) grow(s);
+  for (let pass = 0; pass < 3; pass++) {
+    for (const s of ["x1", "y1", "x0", "y0"] as const) {
+      if (Date.now() > deadline) return null;
+      grow(s);
+    }
+  }
   return rect;
 }
 
+const ceilTenth = (v: number) => Math.ceil(v * 10 - 1e-3) / 10;
 const floorTenth = (v: number) => Math.floor(v * 10 + 1e-3) / 10;
 const roundTenth = (v: number) => Math.round(v * 10) / 10;
 
@@ -166,6 +187,7 @@ export function computeEnvelopeDimensions(args: {
 }): EnvelopeDimensions | null {
   const { cleanedRing, envelopeRing, labeling } = args;
   if (labeling.signal !== "road") return null;
+  if (cleanedRing.length > MAX_RING_VERTICES || envelopeRing.length > MAX_RING_VERTICES) return null;
   const proj = projectRing(cleanedRing);
   if (!proj) return null;
   const n = proj.points.length;
@@ -198,8 +220,12 @@ export function computeEnvelopeDimensions(args: {
     const my = (lat - proj.originLat) * proj.mPerDegLat;
     return [metersToFeet(mx * ux + my * uy), metersToFeet(mx * vx + my * vy)];
   });
-  const minX = Math.min(...pts.map((p) => p[0]));
-  const minY = Math.min(...pts.map((p) => p[1]));
+  let minX = Infinity;
+  let minY = Infinity;
+  for (const [x, y] of pts) {
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+  }
   pts = pts.map(([x, y]) => [x - minX, y - minY]);
   // Counter-clockwise in the (right-handed) front frame, starting at the front-left extreme.
   let area2 = 0;
@@ -220,8 +246,11 @@ export function computeEnvelopeDimensions(args: {
 
   const rect = largestInscribedRect(pts);
   if (!rect) return null;
-  const width = floorTenth(rect.x1 - rect.x0);
-  const depth = floorTenth(rect.y1 - rect.y0);
+  // The reported rectangle is rounded INWARD (lower edge up, size down) so it still lies inside the polygon.
+  const fx0 = ceilTenth(rect.x0);
+  const fy0 = ceilTenth(rect.y0);
+  const width = floorTenth(rect.x1 - fx0);
+  const depth = floorTenth(rect.y1 - fy0);
   if (!(width > 0) || !(depth > 0)) return null;
   return {
     maxWidthFt: width,
@@ -229,6 +258,7 @@ export function computeEnvelopeDimensions(args: {
     frontEdgeBearingDeg: roundTenth(bearing),
     frontFacingBearingDeg: roundTenth((bearing + 90) % 360),
     polygonFt: pts.map(([x, y]) => [roundTenth(x), roundTenth(y)] as P),
+    fitRectFt: { x0: fx0, y0: fy0, x1: roundTenth(fx0 + width), y1: roundTenth(fy0 + depth) },
     basis: ENVELOPE_DIMENSIONS_BASIS,
     status: "modelled",
   };

@@ -57,6 +57,8 @@ export type InlineCard = {
   items: InlineItem[];
   /** Parcels or rows past the carousel cap of 8. Zero when the set fits. */
   moreCount: number;
+  /** Ruling 4: set when the record says the owner is a public body (display fact or the ungated suppress signal). The map draws no envelope for it. */
+  suppressBuildable?: boolean;
 };
 
 const CAROUSEL_MIN = 3;
@@ -521,13 +523,20 @@ function parcelId(host: Record<string, unknown>): string | null {
 }
 
 /** A public owner is never a buildable lot: the setback tile goes, and the public-owner line leads. */
+/** True when the record says the owner is public, even if the caller is not granted the owner rails (publicOwnerSuppress). */
+export function publicOwnerSuppressed(host: Record<string, unknown>): boolean {
+  const sup = asRecord(asRecord(host.facts)?.publicOwnerSuppress);
+  return sup?.state === "value" && sup.value === true;
+}
+
 function withExtraFacts(host: Record<string, unknown>, base: InlineFact[]): InlineFact[] {
   const owner = publicOwnerFact(host);
+  const suppressed = !!owner || publicOwnerSuppressed(host);
   const lot = lotDimensionsFact(host);
-  const core = owner ? base.filter((f) => f.label !== "Setbacks") : base;
+  const core = suppressed ? base.filter((f) => f.label !== "Setbacks") : base;
   /* Ruling 4: a publicly owned parcel gets no envelope row and no vacant claim. */
-  const envelope = owner ? null : envelopeDimensionsFact(host);
-  const vacant = owner ? null : vacantFact(host);
+  const envelope = suppressed ? null : envelopeDimensionsFact(host);
+  const vacant = suppressed ? null : vacantFact(host);
   return [...(owner ? [owner] : []), ...core, ...(lot ? [lot] : []), ...(envelope ? [envelope] : []), ...(vacant ? [vacant] : [])];
 }
 
@@ -541,6 +550,7 @@ function singleCard(
     title: address,
     answer: answerLineFromHost(host),
     facts: withExtraFacts(host, factsForQuestion(host)),
+    ...(publicOwnerSuppressed(host) ? { suppressBuildable: true } : {}),
     expandUrl: shareUrl,
     shareUrl,
     items: [],

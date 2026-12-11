@@ -172,10 +172,16 @@ vi.mock("./spineZoningDistrict", () => ({
   spineZoningProvenanceNote: () => "",
 }));
 
+vi.mock("./envelopeDimensions", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./envelopeDimensions")>();
+  return { ...actual, computeEnvelopeDimensions: vi.fn(actual.computeEnvelopeDimensions) };
+});
+
 const { tryComposeEnvelopeModelForDraw } = await import(
   "./parcelDrawEnvelopeModel"
 );
 const { assembleParcelDraw } = await import("../parcelDrawStub");
+const { computeEnvelopeDimensions } = await import("./envelopeDimensions");
 const { envelopeDrawRefusalReason } = await import("./envelopeDrawOutcome");
 
 function presentLedger() {
@@ -261,6 +267,22 @@ describe("tryComposeEnvelopeModelForDraw — positive control (48021:34049-shape
     expect(d.frontEdgeBearingDeg).toBeCloseTo(90, 0);
     expect(d.frontFacingBearingDeg).toBeCloseTo(180, 0);
     expect(d).toMatchObject({ basis: "modelled from setbacks", status: "modelled" });
+    expect(d.fitRectFt.x1 - d.fitRectFt.x0).toBeCloseTo(d.maxWidthFt, 1);
+  });
+
+  it("site-to-house: a throw inside the dimensions computation leaves the envelope draw untouched and serves no dimensions", async () => {
+    vi.mocked(computeEnvelopeDimensions).mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+    const result = await tryComposeEnvelopeModelForDraw({
+      parcelNodeId: BASTROP_PARCEL_NODE_ID,
+      queryPoint: { latitude: BASTROP_LAT, longitude: BASTROP_LNG },
+    });
+    expect(result.state).toBe("modelled");
+    if (result.state !== "modelled") throw new Error("unreachable");
+    expect(result.model.ringLngLat.length).toBeGreaterThanOrEqual(4);
+    expect(result.model.setbacks.district).toBe("R-MD");
+    expect(result.model.dimensions).toBeUndefined();
   });
 
   it("site-to-house: no street read means no dimensions (the envelope still draws, the box is withheld)", async () => {

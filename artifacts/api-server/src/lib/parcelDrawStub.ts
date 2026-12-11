@@ -130,7 +130,7 @@ export type ParcelDrawStub = {
   overlays: DrawOverlay[];
   /**
    * Site-to-house (Nick 12-11 ruling 6): the modelled envelope's width and depth in feet, present ONLY when the
-   * envelope polygon is drawn from a ruled setback table and the front edge is street- or point-backed. Labelled
+   * envelope polygon is drawn from a ruled setback table and the front edge was read from a street centreline. Labelled
    * modelled, not a survey. Area is never carried.
    */
   envelopeDimensions?: EnvelopeDimensions;

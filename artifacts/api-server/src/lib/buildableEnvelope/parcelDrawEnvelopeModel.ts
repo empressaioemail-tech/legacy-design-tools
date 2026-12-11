@@ -259,11 +259,18 @@ export async function tryComposeEnvelopeModelForDraw(args: {
       if (!feature || !coordinates || coordinates.length < 4) {
         return unreached("ring-too-small");
       }
-      const dimensions = computeEnvelopeDimensions({
-        cleanedRing: outcome.cleanedRing,
-        envelopeRing: coordinates as [number, number][],
-        labeling: outcome.labeling,
-      });
+      // Dimensions are an ADD-ON to a drawn envelope: whatever goes wrong computing them (a throw, a hostile ring)
+      // yields no dimensions and leaves the envelope draw exactly as it was.
+      let dimensions: ReturnType<typeof computeEnvelopeDimensions> = null;
+      try {
+        dimensions = computeEnvelopeDimensions({
+          cleanedRing: outcome.cleanedRing,
+          envelopeRing: coordinates as [number, number][],
+          labeling: outcome.labeling,
+        });
+      } catch {
+        dimensions = null;
+      }
       return {
         state: "modelled",
         chain,

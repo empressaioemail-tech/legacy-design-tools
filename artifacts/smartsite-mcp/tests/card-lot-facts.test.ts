@@ -2,6 +2,7 @@
  * Site-to-house lane A (Nick 12-11): the card's "Buildable area" and "Vacant" rows, and the wire policy that lets
  * the modelled width and depth through while area stays denied. Every test fails on origin/main.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error plain .mjs fixture module shared with the board renderer
@@ -9,7 +10,7 @@ import { jarrell, jarrellPublicOwner } from "../scripts/ss-card-mobile-board/fix
 import { attachInlineCard } from "../src/inline-card.js";
 import { answerFirstSingleHtml } from "../src/card/answer-first-html.js";
 import { parseToolResult } from "../src/card/panel-lib.js";
-import { normalizeR1BodyForExternal, sanitizeExternalDraw, MODELLED_ENVELOPE_ALLOWED_FIELDS } from "../src/tool-honesty.js";
+import { normalizeR1BodyForExternal, sanitizeExternalDraw, stripOneDoorGatedFactsForCaller, MODELLED_ENVELOPE_ALLOWED_FIELDS } from "../src/tool-honesty.js";
 import { DERIVED_FIGURES_POLICY } from "../src/vocabulary.js";
 
 type Card = { facts: Array<{ label: string; value: string }> };
@@ -28,6 +29,7 @@ const DIMS = {
   frontEdgeBearingDeg: 90,
   frontFacingBearingDeg: 180,
   polygonFt: [[0, 0], [80, 0], [80, 140], [0, 140]],
+  fitRectFt: { x0: 0, y0: 0, x1: 80, y1: 139.9 },
   basis: "modelled from setbacks",
   status: "modelled",
 };
@@ -63,6 +65,24 @@ describe("MCP card: Buildable area row", () => {
     const { card, html } = render(r);
     expect(row(card, "Buildable area")).toBeUndefined();
     expect(text(html)).not.toMatch(/Buildable area|vacant/i);
+    // control: the SAME draw on a privately owned lot does print the row
+    const priv = jarrell({ ring: true });
+    priv.draw = { ...priv.draw, envelopeDimensions: DIMS };
+    expect(row(render(priv).card, "Buildable area")).toBeDefined();
+  });
+  it("FALSIFIER (unentitled caller): no publicOwner display fact, only the ungated suppress boolean: still no Buildable area, no Vacant, no Setbacks tile, no map envelope", () => {
+    const r = withDims({ publicOwnerSuppress: { state: "value", value: true }, vacant: { state: "value", value: { vacant: true } } });
+    const { card, html } = render(r);
+    expect(card.facts.some((f) => f.label === "Publicly owned")).toBe(false);
+    expect(row(card, "Buildable area")).toBeUndefined();
+    expect(row(card, "Vacant")).toBeUndefined();
+    expect(row(card, "Setbacks")).toBeUndefined();
+    expect(html).not.toContain("data-envelope=\"modelled\"");
+    expect(text(html)).not.toMatch(/Buildable area|vacant/i);
+  });
+  it("suppress false changes nothing", () => {
+    const { card } = render(withDims({ publicOwnerSuppress: { state: "value", value: false } }));
+    expect(row(card, "Buildable area")).toBeDefined();
   });
 });
 
@@ -124,8 +144,57 @@ describe("wire: derived-figures policy allows ONLY the named modelled fields", (
       brief: { sections: [] },
       draw: draw({ envelopeDimensions: DIMS }),
       facts: { vacant: { state: "value", value: { vacant: true } } },
-    }) as Record<string, any>;
+    }, true) as Record<string, any>;
     expect(private_.draw.envelopeDimensions).toEqual(DIMS);
     expect(private_.facts.vacant.value.vacant).toBe(true);
+  });
+});
+
+describe("wire: unentitled callers, whitelist, vacant gating", () => {
+  const draw = (extra: Record<string, unknown> = {}) => ({ node: "48021:34049", kind: "parcel", label: "x", overlays: [], ...extra }) as Record<string, unknown>;
+  it("FALSIFIER: an unentitled caller's read (publicOwnerSuppress true, no publicOwner fact) carries no envelope dimensions and no vacant", () => {
+    const body = normalizeR1BodyForExternal(
+      {
+        brief: { sections: [] },
+        draw: draw({ envelopeDimensions: DIMS }),
+        facts: { owner: { state: "plan-gated" }, publicOwnerSuppress: { state: "value", value: true }, vacant: { state: "value", value: { vacant: true } } },
+      },
+      false,
+    ) as Record<string, any>;
+    expect(body.facts.publicOwner).toBeUndefined();
+    expect(body.draw.envelopeDimensions).toBeUndefined();
+    expect(JSON.stringify(body.draw.derivedFigures)).toBe(JSON.stringify(DERIVED_FIGURES_POLICY));
+    expect(body.facts.vacant).toBeUndefined();
+  });
+  it("FALSIFIER: facts.vacant is dropped for a caller without owner data, kept for one with it", () => {
+    const facts = { vacant: { state: "value", value: { vacant: true } }, lotArea: { state: "value", value: {} } };
+    const stripped = stripOneDoorGatedFactsForCaller({ facts }, false) as Record<string, any>;
+    expect(stripped.facts.vacant).toBeUndefined();
+    expect(stripped.facts.lotArea).toBeDefined();
+    const kept = stripOneDoorGatedFactsForCaller({ facts }, true) as Record<string, any>;
+    expect(kept.facts.vacant.value.vacant).toBe(true);
+    // and so the card has no Vacant row for that caller
+    const host = normalizeR1BodyForExternal({ brief: { sections: [] }, draw: draw(), facts }, false);
+    expect(row(render({ ...jarrell({ ring: true }), facts: (host as any).facts }).card, "Vacant")).toBeUndefined();
+    const entitled = normalizeR1BodyForExternal({ brief: { sections: [] }, draw: draw(), facts }, true);
+    expect(row(render({ ...jarrell({ ring: true }), facts: (entitled as any).facts }).card, "Vacant")?.value).toBe("No recorded improvements");
+  });
+  it("FALSIFIER: the dimensions block is rebuilt from a whitelist; unknown keys never pass through", () => {
+    const out = sanitizeExternalDraw(draw({ envelopeDimensions: { ...DIMS, ownerName: "X", secret: 1, nested: { a: 1 } } })) as Record<string, any>;
+    expect(Object.keys(out.envelopeDimensions).sort()).toEqual(["basis", "fitRectFt", "frontEdgeBearingDeg", "frontFacingBearingDeg", "maxDepthFt", "maxWidthFt", "polygonFt", "status"]);
+    expect(JSON.stringify(out)).not.toMatch(/ownerName|secret|nested/);
+  });
+  it("a malformed polygon or fit rectangle is left out; the figures stand", () => {
+    const out = sanitizeExternalDraw(draw({ envelopeDimensions: { ...DIMS, polygonFt: [[0, "x"]], fitRectFt: { x0: 1 } } })) as Record<string, any>;
+    expect(out.envelopeDimensions.maxWidthFt).toBe(80);
+    expect(out.envelopeDimensions.polygonFt).toBeUndefined();
+    expect(out.envelopeDimensions.fitRectFt).toBeUndefined();
+  });
+});
+
+describe("card grid at 390px: an odd last tile spans the row", () => {
+  it("FALSIFIER: the served stylesheet makes the odd last .ss-tile span both columns, so seven rows leave no empty half-cell", () => {
+    const css = readFileSync(new URL("../src/mcp-app.ts", import.meta.url), "utf8");
+    expect(css).toContain(".ss-tiles>.ss-tile:last-child:nth-child(odd){grid-column:1/-1}");
   });
 });

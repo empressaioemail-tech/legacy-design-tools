@@ -436,6 +436,8 @@ export type InlineCard = {
   shareUrl: string | null;
   items: InlineItemModel[];
   moreCount: number;
+  /** Ruling 4: the record says the owner is a public body; no envelope is drawn. */
+  suppressBuildable?: boolean;
 };
 
 /** P-456b. What the served card reports after render. */
@@ -3822,6 +3824,7 @@ function inlineCardFrom(value: unknown): InlineCard | null {
     shareUrl: typeof rec.shareUrl === "string" ? rec.shareUrl : null,
     items,
     moreCount: more,
+    ...(rec.suppressBuildable === true ? { suppressBuildable: true } : {}),
   };
 }
 
