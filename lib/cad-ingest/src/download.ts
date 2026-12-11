@@ -9,7 +9,7 @@
  */
 
 import { createWriteStream } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
@@ -17,6 +17,24 @@ import { Readable } from "node:stream";
 export const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
+/**
+ * The honest client identity, used for TxGIO's public bucket (data.tnris.org). That origin is open to scripted
+ * clients; the CloudFront host data.geographic.texas.gov is not, and a browser UA does not change that, so this
+ * code never impersonates a browser against it.
+ */
+export const HONEST_UA =
+  "LegacyDesignTools-cad-ingest/1.0 (+county data pipeline; honest client, no browser impersonation)";
+
+/** True for TxGIO's public bucket, the one host that is read with the honest UA and a byte-count check. */
+export function isTxgioBucketUrl(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.hostname === "data.tnris.org" || (u.hostname === "s3.amazonaws.com" && u.pathname.startsWith("/data.tnris.org/"));
+  } catch {
+    return false;
+  }
+}
 
 export function isUrl(input: string): boolean {
   return /^https?:\/\//i.test(input);
@@ -107,8 +125,9 @@ export async function downloadToFile(
   await mkdir(dirname(dest), { recursive: true });
 
   log(`downloading ${url}`);
+  const bucket = isTxgioBucketUrl(url);
   const res = await fetch(url, {
-    headers: { "User-Agent": BROWSER_UA, Accept: "*/*" },
+    headers: { "User-Agent": bucket ? HONEST_UA : BROWSER_UA, Accept: "*/*" },
     redirect: "follow",
   });
   if (!res.ok || res.body === null) {
@@ -118,6 +137,14 @@ export async function downloadToFile(
     Readable.fromWeb(res.body as import("node:stream/web").ReadableStream),
     createWriteStream(dest),
   );
+  if (bucket) {
+    // The bucket sends an uncompressed Content-Length: a short file is a failed download, never a parse input.
+    const want = Number(res.headers.get("content-length"));
+    const got = (await stat(dest)).size;
+    if (Number.isFinite(want) && want > 0 && got !== want) {
+      throw new Error(`download incomplete: ${got} bytes written, the bucket served Content-Length ${want} for ${url}`);
+    }
+  }
   log(`saved ${dest}`);
   return dest;
 }
