@@ -170,11 +170,17 @@ describe("flood-drainage-export (Flood and Drainage, async like the web app's st
       status: (n) => (n === 1 ? { state: "never-requested" } : { state: "running", jobRef: "j1", pollAfterMs: 5000 }),
       refresh: () => json({ state: "queued", jobRef: "j1", pollAfterMs: 5000 }, 202),
     });
+    let clock = 1_000_000;
     const r = await executeFloodDrainageExport(ARGS, {
       loadConfig: () => CONFIG,
       fetchImpl: e.fetchImpl,
-      pollBudgetMs: 5,
-      sleepImpl: () => new Promise((res) => setTimeout(res, 10)),
+      // A fake clock that only moves when the job sleeps: a wall-clock 5 ms budget raced the first status read and
+      // the refresh, so on a slow runner the loop never polled and the result said "queued" (LDT #892 CI, 12-11).
+      now: () => clock,
+      pollBudgetMs: 12_000,
+      sleepImpl: async (ms: number) => {
+        clock += ms;
+      },
     });
     expect(r.isError).toBe(false);
     const body = parse(r);
