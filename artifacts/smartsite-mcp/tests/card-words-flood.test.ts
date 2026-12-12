@@ -121,8 +121,8 @@ describe("carousel: live flat street-mode rows", () => {
     expect(card.items).toHaveLength(3);
     for (const item of card.items) {
       const by = Object.fromEntries(item.facts!.map((f) => [f.label, f]));
-      expect(by["Land use"]!.value).toBe("On record");
-      expect(by.Flood!.value).toBe("On record");
+      expect(by["Land use"]!.value).toBe("In the full read");
+      expect(by.Flood!.value).toBe("In the full read");
       expect(by.Zoning!.value).toBe("Not confirmed yet");
       expect(JSON.stringify(item.facts)).not.toContain("Source not on record");
     }
@@ -149,8 +149,8 @@ describe("carousel on an `on` county reads the row's own rails", () => {
     expect(card.layout).toBe("carousel");
     for (const item of card.items) {
       const by = Object.fromEntries(item.facts!.map((f) => [f.label, f]));
-      expect(by["Land use"]!.value).toBe("On record");
-      expect(by.Flood!.value).toBe("On record");
+      expect(by["Land use"]!.value).toBe("In the full read");
+      expect(by.Flood!.value).toBe("In the full read");
       expect(by.Zoning!.value).toBe("Not confirmed yet");
     }
   });

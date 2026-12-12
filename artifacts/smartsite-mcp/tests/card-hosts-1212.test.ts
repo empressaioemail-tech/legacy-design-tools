@@ -1,0 +1,149 @@
+/* 12-12 phone QA: the card on ChatGPT and Grok. One test per finding. */
+import { describe, expect, it, vi, afterEach } from "vitest";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+
+import { SERVER_NAME } from "../src/constants.js";
+import { APP_RESOURCE_URI, buildAppHtml, registerMcpApp, resourceCspDomains, probeCspDomains } from "../src/mcp-app.js";
+import { registerTools } from "../src/tools.js";
+import { attachInlineCard, composeInlineCard } from "../src/inline-card.js";
+import { GROUND_TILE_ORIGIN, groundPlan, parseToolResult } from "../src/card/panel-lib.js";
+import type { SmartsiteAuthContext } from "../src/request-context.js";
+
+const mockCortexFetch = vi.fn();
+vi.mock("../src/cortex-client.js", () => ({
+  loadCortexClientConfig: () => ({ baseUrl: "http://cortex.test", serviceApiKey: "test-key" }),
+  cortexFetch: (...args: unknown[]) => mockCortexFetch(...args),
+}));
+vi.mock("../src/property-unlock.js", () => ({ hasPropertyUnlock: () => Promise.resolve(false) }));
+
+const mockAuth: SmartsiteAuthContext = {
+  userId: "user-test-1",
+  email: "test@example.com",
+  devRole: false,
+  hostSession: { clientName: "vitest", uiCapable: true },
+};
+vi.mock("../src/request-context.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../src/request-context.js")>();
+  return { ...actual, requireAuthContext: () => mockAuth };
+});
+
+afterEach(() => {
+  mockCortexFetch.mockReset();
+  mockAuth.hostSession = { clientName: "vitest", uiCapable: true };
+});
+
+async function withClient(fn: (c: Client) => Promise<void>): Promise<void> {
+  const server = new McpServer({ name: SERVER_NAME, version: "0.0.1" });
+  registerTools(server);
+  const [ct, st] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "0" });
+  await server.connect(st);
+  await client.connect(ct);
+  await fn(client);
+  await client.close();
+  await server.close();
+}
+
+const stub = {
+  hits: [{ parcelNodeId: "48053:49296", situsAddress: "1202 S WATER STREET , BURNET, TX 78611", countyFips: "48053" }],
+  parcelNodeId: "48053:49296",
+  label: "1202 S WATER STREET",
+  url: "https://smartsite.cloud/p/48053:49296",
+  situs: "present",
+  zoning: "refused",
+  landUse: "present",
+  flood: "present",
+  drainage: "unread",
+  envelope: "unread",
+  anchor: null,
+  anchorRead: { status: "skipped", reason: "anchor_read_stub_depth" },
+  cardContract: "single-parcel",
+  draw: {
+    node: "48053:49296",
+    kind: "parcel",
+    label: "1202 S WATER STREET",
+    asOf: null,
+    frame: { units: "ft", origin: "centroid", yAxis: "true-north", quality: "gis-approximate", anchor: { lat: 30.75, lng: -98.23 } },
+    ring: [[-60, -70], [60, -70], [60, 70], [-60, 70]],
+    ringOrder: "ccw",
+    attrs: {},
+    overlays: [],
+    confidence: "seed",
+  },
+};
+
+describe("1. aerial: ChatGPT reads openai/widgetCSP; the stub places its ground from the draw frame", () => {
+  it("the widget resource declares the tile host in openai/widgetCSP (snake_case)", async () => {
+    let meta: Record<string, unknown> | undefined;
+    registerMcpApp({
+      registerResource: (_n: string, uri: string, _c: Record<string, unknown>, h: (u: { href: string }) => Promise<{ contents: Array<{ _meta?: Record<string, unknown> }> }>) => {
+        if (uri === APP_RESOURCE_URI) void h({ href: uri }).then((r) => (meta = r.contents[0]?._meta));
+      },
+    } as never);
+    await new Promise((r) => setTimeout(r, 0));
+    const csp = meta?.["openai/widgetCSP"] as { connect_domains?: string[]; resource_domains?: string[] } | undefined;
+    expect(csp?.resource_domains).toContain(GROUND_TILE_ORIGIN);
+    expect(csp?.resource_domains).toEqual([...resourceCspDomains()]);
+    expect(csp?.connect_domains).toEqual([...probeCspDomains()]);
+  });
+
+  it("a free find_parcel stub (anchor lane skipped) still gets a ground plan from draw.frame.anchor", () => {
+    const m = parseToolResult(JSON.stringify(attachInlineCard(stub as never, "https://smartsite.cloud/c/abc")));
+    expect(m.anchor).toMatchObject({ lat: 30.75, lon: -98.23 });
+    const out = groundPlan(m.ring, m.anchor, m.anchorRead);
+    expect(out.reason).toBeNull();
+    expect(out.plan?.tiles.length).toBeGreaterThan(0);
+    expect(out.plan?.tiles[0]?.url).toContain("api.mapbox.com");
+  });
+
+  it("a frame that is not centred on the centroid places nothing", () => {
+    const bad = { ...stub, draw: { ...stub.draw, frame: { ...stub.draw.frame, origin: "corner" } } };
+    const m = parseToolResult(JSON.stringify(bad));
+    expect(m.anchor).toBeUndefined();
+  });
+});
+
+describe("2. a present rail with no value never reads \"On record\" alone", () => {
+  it("find_parcel stub facts say what they hold, on every host", () => {
+    const card = composeInlineCard(stub as never, null, () => null)!;
+    for (const f of card.facts) expect(f.value).not.toBe("On record");
+    expect(card.facts.find((f) => f.label === "Land use")?.value).toBe("In the full read");
+  });
+});
+
+describe("3. the card reports its height to every host dialect", () => {
+  it("posts the MCP-UI resize message and calls notifyIntrinsicHeight, besides ui/notifications/size-changed", () => {
+    const html = buildAppHtml();
+    expect(html).toContain("ui/notifications/size-changed");
+    expect(html).toContain("ui-size-change");
+    expect(html).toContain("notifyIntrinsicHeight");
+  });
+});
+
+describe("4. ChatGPT Open goes through window.openai.openExternal, never a chat message", () => {
+  it("the served script calls openExternal for links and for the stub Open", () => {
+    const html = buildAppHtml();
+    expect(html).toContain("openExternal");
+    expect(html).toMatch(/function openExternalAi/);
+    expect(html).toMatch(/cardPage&&openExternalAi\(cardPage\)/);
+  });
+});
+
+describe("5. ChatGPT gets no resource_link (file attachment) and binds by openai/outputTemplate", () => {
+  const body = { hits: [{ parcelNodeId: "48053:49296", label: "1202 S WATER STREET" }] };
+  it("find_parcel keeps the link for Claude and drops it for ChatGPT", async () => {
+    mockCortexFetch.mockImplementation(() => Promise.resolve(new Response(JSON.stringify(body), { status: 200 })));
+    await withClient(async (client) => {
+      const claude = (await client.callTool({ name: "find_parcel", arguments: { query: "1202 S WATER ST" } })) as { content: Array<{ type: string }> };
+      expect(claude.content.some((c) => c.type === "resource_link")).toBe(true);
+      mockAuth.hostSession = { clientName: "openai-mcp", uiCapable: true };
+      const gpt = (await client.callTool({ name: "find_parcel", arguments: { query: "1202 S WATER ST" } })) as { content: Array<{ type: string }> };
+      expect(gpt.content.some((c) => c.type === "resource_link")).toBe(false);
+      const tools = (await client.listTools()).tools;
+      const meta = tools.find((t) => t.name === "find_parcel")?._meta as Record<string, unknown> | undefined;
+      expect(meta?.["openai/outputTemplate"]).toBe(APP_RESOURCE_URI);
+    });
+  });
+});

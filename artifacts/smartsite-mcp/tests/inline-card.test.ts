@@ -152,7 +152,7 @@ describe("P-448 inline card", () => {
     expect(card.layout).toBe("carousel");
     expect(card.items).toHaveLength(5);
     expect(card.items[0]?.answer).toContain("1 Pine St, Bastrop, TX");
-    expect(card.items[0]?.answer).toContain("Zoning on record");
+    expect(card.items[0]?.answer).toContain("Zoning in the full read");
     expect(card.items[0]?.answer).toContain("Land use not available yet");
     expect(card.items[0]?.answer).toContain("Flood not on record");
     expect(card.items[0]?.answer).not.toMatch(/\d{5}:/);
