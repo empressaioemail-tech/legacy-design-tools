@@ -42,13 +42,19 @@ export const ONE_DOOR_STATES = [
   "not-applicable",
   "not-loaded",
   "held",
-  "plan-gated",
-  // The new engine name for the same state (engine renames plan-gated to lookup-gated).
   "lookup-gated",
   "failed",
 ] as const;
 
 export type OneDoorState = (typeof ONE_DOOR_STATES)[number];
+
+/**
+ * The pre-credits name for `lookup-gated`. The reader (engine #629) now sends
+ * `lookup-gated`; an older reader may still send this token, so incoming
+ * states accept it for one release and normalise it to `lookup-gated`. It is
+ * never emitted.
+ */
+export const LEGACY_PLAN_GATED_STATE = "plan-gated";
 
 export const ONE_DOOR_MODES = ["off", "shadow", "on"] as const;
 
@@ -168,6 +174,12 @@ export function isOneDoorState(value: unknown): value is OneDoorState {
   return typeof value === "string" && (ONE_DOOR_STATES as readonly string[]).includes(value);
 }
 
+/** Incoming state token -> current state; the legacy plan-gated token reads as lookup-gated. */
+function normaliseIncomingState(value: unknown): OneDoorState | null {
+  if (value === LEGACY_PLAN_GATED_STATE) return "lookup-gated";
+  return isOneDoorState(value) ? value : null;
+}
+
 export function isOneDoorMode(value: unknown): value is OneDoorMode {
   return typeof value === "string" && (ONE_DOOR_MODES as readonly string[]).includes(value);
 }
@@ -190,14 +202,15 @@ function parseSource(value: unknown): OneDoorSource {
  */
 export function parseOneDoorFact(value: unknown): OneDoorFact | null {
   const rec = asRecord(value);
-  if (!rec || !isOneDoorState(rec.state)) return null;
+  const state = rec ? normaliseIncomingState(rec.state) : null;
+  if (!rec || !state) return null;
   const words = typeof rec.words === "string" ? rec.words : "";
   const fact: OneDoorFact = {
-    state: rec.state,
+    state,
     words,
     source: parseSource(rec.source),
   };
-  if (rec.state === "value") {
+  if (state === "value") {
     if (!("value" in rec) || rec.value === undefined) {
       return { ...fact, state: "failed", words: words || ONE_DOOR_TRANSPORT_FAILED_WORDS };
     }
@@ -253,7 +266,7 @@ export function enforceOneDoorEntitlements(
     ) {
       changed = true;
       facts[rail] = {
-        state: "plan-gated",
+        state: "lookup-gated",
         words: ONE_DOOR_PLAN_GATED_GUARD_WORDS,
         source: fact.source,
       };

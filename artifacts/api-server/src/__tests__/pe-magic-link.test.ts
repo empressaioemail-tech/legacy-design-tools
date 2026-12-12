@@ -290,7 +290,7 @@ describe("full request -> email -> verify flow", () => {
     expect(verifyRes.body.token).toBeTruthy();
     expect(verifyRes.body.email).toBe("full-flow@example.com");
     // Same response contract session-exchange (OAuth) returns.
-    expect(verifyRes.body.entitlement).toEqual({ tier: "free" });
+    expect(verifyRes.body.entitlement).toBeUndefined();
     expect(typeof verifyRes.body.claimedInstallHistory).toBe("boolean");
 
     // Same underlying `users` row shape a Google/Microsoft sign-in gets —

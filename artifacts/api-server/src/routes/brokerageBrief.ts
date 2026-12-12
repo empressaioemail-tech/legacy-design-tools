@@ -26,7 +26,7 @@ import {
   type RetrievedAtom,
 } from "@workspace/codes";
 import { db, brokerageBriefRuns } from "@workspace/db";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import {
   authenticatedBrokerageUserId,
 } from "../middlewares/brokerageAuth";
@@ -65,10 +65,7 @@ import {
   listingKeyCandidates,
   upsertWorkspaceFromBrief,
 } from "../lib/brokerageWorkspace";
-import {
-  briefRunAccessibleToCaller,
-  listClaimedInstallIdsForUser,
-} from "../lib/brokerageInstallClaim";
+import { briefRunAccessibleToCaller } from "../lib/brokerageInstallClaim";
 import {
   buildBriefAtomProjection,
   buildPropertyWorkspaceDid,
@@ -350,20 +347,18 @@ async function resolveResearchChatRun(input: {
   workspaceDid?: string;
   installId: string | null;
   serviceCaller: boolean;
-  ownerUserId?: string | null;
-  claimedInstallIds?: readonly string[];
 }): Promise<(typeof brokerageBriefRuns.$inferSelect) | null> {
-  const claimedInstallIds = new Set(input.claimedInstallIds ?? []);
-  if (input.installId) claimedInstallIds.add(input.installId);
-  const ownerUserId = input.ownerUserId ?? null;
+  // No signed-in owner reaches this resolver: the /research/chat handler 410s
+  // every signed-in PE session before it calls here (ask_ai_removed), so the
+  // caller is a service caller or an install-id / anonymous browser.
 
   const runAccessible = (run: typeof brokerageBriefRuns.$inferSelect) =>
     briefRunAccessibleToCaller({
       run,
       requestInstallId: input.installId,
       serviceCaller: input.serviceCaller,
-      ownerUserId,
-      claimedInstallIds,
+      ownerUserId: null,
+      claimedInstallIds: new Set<string>(),
     });
 
   if (input.runId) {
@@ -385,9 +380,9 @@ async function resolveResearchChatRun(input: {
   }
   if (!listingKeys.length) return null;
 
-  if (!input.installId && !input.serviceCaller && !ownerUserId) return null;
+  if (!input.installId && !input.serviceCaller) return null;
 
-  if (input.installId && !ownerUserId) {
+  if (input.installId) {
     for (const listingKey of listingKeys) {
       const [run] = await db
         .select()
@@ -401,40 +396,6 @@ async function resolveResearchChatRun(input: {
         .orderBy(desc(brokerageBriefRuns.createdAt))
         .limit(1);
       if (run && runAccessible(run)) return run;
-    }
-  }
-
-  if (ownerUserId) {
-    for (const listingKey of listingKeys) {
-      const [run] = await db
-        .select()
-        .from(brokerageBriefRuns)
-        .where(
-          and(
-            eq(brokerageBriefRuns.listingKey, listingKey),
-            eq(brokerageBriefRuns.ownerUserId, ownerUserId),
-          ),
-        )
-        .orderBy(desc(brokerageBriefRuns.createdAt))
-        .limit(1);
-      if (run && runAccessible(run)) return run;
-    }
-
-    if (claimedInstallIds.size > 0) {
-      for (const listingKey of listingKeys) {
-        const [run] = await db
-          .select()
-          .from(brokerageBriefRuns)
-          .where(
-            and(
-              eq(brokerageBriefRuns.listingKey, listingKey),
-              inArray(brokerageBriefRuns.installId, [...claimedInstallIds]),
-            ),
-          )
-          .orderBy(desc(brokerageBriefRuns.createdAt))
-          .limit(1);
-        if (run && runAccessible(run)) return run;
-      }
     }
   }
 
@@ -1060,11 +1021,6 @@ brokerageV1.post(
       }
     }
 
-    const ownerUserId = authenticatedBrokerageUserId(req);
-    const claimedInstallIds = ownerUserId
-      ? await listClaimedInstallIdsForUser(ownerUserId)
-      : [];
-
     const run = await resolveResearchChatRun({
       runId: runIdField,
       address: addressField,
@@ -1072,8 +1028,6 @@ brokerageV1.post(
       workspaceDid: workspaceDidField,
       installId,
       serviceCaller,
-      ownerUserId,
-      claimedInstallIds,
     });
 
     const areaEligible = isAreaResearchChatEligible(areaContext);

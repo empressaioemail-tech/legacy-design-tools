@@ -339,7 +339,8 @@ describe("PE entitlement gate", () => {
     expect(res.status).toBe(201);
     expect(res.body.token).toBeTruthy();
     expect(res.body.userId).toMatch(/^u_/);
-    expect(res.body.entitlement.tier).toBe("free");
+    // The session exchange no longer returns an entitlement block (credits only).
+    expect(res.body.entitlement).toBeUndefined();
   });
 
   it("session-exchange rejects missing exchange secret", async () => {

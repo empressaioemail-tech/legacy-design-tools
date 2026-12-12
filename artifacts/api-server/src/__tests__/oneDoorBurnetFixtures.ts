@@ -44,7 +44,7 @@ export function burnetFacts(overrides: Record<string, unknown> = {}): Record<str
     flood: odValue([{ zone: "X", subtype: null, isSfha: false }]),
     setbackFrontFt: odValue(25),
     acreageAcres: odValue(0.43),
-    owner: odState("plan-gated"),
+    owner: odState("lookup-gated"),
     parcelGeometry: odValue(burnetGeometryValue()),
     ...overrides,
   };

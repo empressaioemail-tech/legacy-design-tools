@@ -14,7 +14,6 @@ export const OD_WORDS: Record<OneDoorState, string> = {
   "not-applicable": "Unincorporated — the county does not zone",
   "not-loaded": "Not available for this county yet",
   held: "Held while we verify this source",
-  "plan-gated": "Included in the property lookup",
   "lookup-gated": "Included in the property lookup",
   failed: "Couldn't load this just now — retry",
 };
@@ -55,8 +54,8 @@ export function odDefaultFacts(): Record<string, unknown> {
     // A companion rail: an array of row payloads (one-door-v1).
     flood: odValue([{ zone: "X", subtype: null, isSfha: false }]),
     setbackFrontFt: odState("held"),
-    owner: odState("plan-gated"),
-    marketValue: odState("plan-gated"),
+    owner: odState("lookup-gated"),
+    marketValue: odState("lookup-gated"),
     cityLimits: odState("not-on-record"),
     etjStatus: odState("failed"),
   };

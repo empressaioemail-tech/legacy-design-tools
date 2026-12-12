@@ -160,7 +160,6 @@ export function dispositionForOneDoorState(state: OneDoorState): string {
     case "not-loaded":
       return "unread";
     case "held":
-    case "plan-gated":
     case "lookup-gated":
       return "refused";
     case "failed":
@@ -348,7 +347,7 @@ function stateFromOldToken(state: string, code: string | null, absenceKind: stri
   if (state === "present") return "value";
   if (/not-applicable/.test(token)) return "not-applicable";
   if (/join-hold|hold/.test(token)) return "held";
-  if (/studio-gated|gated/.test(token)) return "plan-gated";
+  if (/studio-gated|gated/.test(token)) return "lookup-gated";
   if (/not-cut-over|not-slated/.test(token)) return "not-loaded";
   if (/timeout|unavailable|transient|aborted/.test(token)) return "failed";
   if (state === "absent") return "not-on-record";
