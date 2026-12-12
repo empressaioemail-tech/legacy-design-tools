@@ -44,6 +44,8 @@ export type OneDoorShadowDiffRow = {
   /** The reader's value when `readerState === "value"` (and the rail is not gated), else null. */
   readerValue: unknown;
   readerWords?: string;
+  /** The reader fact's detail code (detail.code / detail.reasonCode), e.g. SETBACK_TABLE_NOT_ACQUIRED; null when it carries none. */
+  readerCode: string | null;
   mode?: OneDoorMode;
   observedAt?: string;
 };
