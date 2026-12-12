@@ -78,7 +78,7 @@ async function withTestClient(
     name: SERVER_NAME,
     version: "0.0.1",
   });
-  registerTools(server);
+  registerTools(server, "claude");
 
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "0" });
