@@ -64,7 +64,7 @@ import {
   resolveOneDoorPlacement,
 } from "./brokerageNodeFacets";
 import { oneDoorParcelGeometry } from "../lib/oneDoor/oneDoorParcelGeometry";
-import { oneDoorStubOutlineDraw } from "../lib/oneDoor/oneDoorStubOutline";
+import { legacyStubOutlineDraw, oneDoorStubOutlineDraw } from "../lib/oneDoor/oneDoorStubOutline";
 import {
   oneDoorEntitlementsFor,
   oneDoorModeOf,
@@ -1552,7 +1552,9 @@ router.post(
         }
         // Free lookup outline (Nick 12-12): the ring and frame from the SAME reader record the
         // rails came from; no second read. Absent when the reader has no geometry value.
-        const outline = oneDoorStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.record);
+        const outline = stubRead.record
+          ? oneDoorStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.record)
+          : await legacyStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.queryPoint);
         res.json(outline ? { ...stubRead.stub, draw: outline } : stubRead.stub);
         return;
       }

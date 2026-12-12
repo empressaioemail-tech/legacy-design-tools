@@ -74,4 +74,11 @@ describe("free single-parcel lookup with the outline", () => {
     expect(m.rows).toHaveLength(1);
     expect(m.ring).toEqual([]);
   });
+
+  it("a stub tile with no source shows no detail line and never \"Source not on record.\"", () => {
+    const html = answerFirstSingleHtml(modelOf(stubWithOutline));
+    expect(html).not.toContain("Source not on record");
+    expect(html).not.toContain("ss-tile-detail");
+    expect(html).toContain("Not confirmed yet");
+  });
 });

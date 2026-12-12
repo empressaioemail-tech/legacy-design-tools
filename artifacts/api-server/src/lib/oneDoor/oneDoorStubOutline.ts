@@ -16,6 +16,7 @@ import type { OneDoorRecord } from "./oneDoorReaderClient";
 import { oneDoorParcelGeometry } from "./oneDoorParcelGeometry";
 import { tryAssembleGeometryOnlyParcelDraw } from "../parcelDrawFromReads";
 import type { ParcelDrawStub } from "../parcelDrawStub";
+import { loadBoundaryEdgeFactAtom } from "../boundaryEdgeFactRead";
 
 export function oneDoorStubOutlineDraw(
   parcelNodeId: string,
@@ -35,4 +36,24 @@ export function oneDoorStubOutlineDraw(
   // Outline only: a draw without a ring is not an outline.
   if (!draw || !draw.ring || draw.ring.length < 3) return undefined;
   return { ...draw, attrs: {}, overlays: [] };
+}
+
+/**
+ * The same outline for an `off` / `shadow` county, from the SAME source node depth uses there: the boundary-edge
+ * atoms (`loadBoundaryEdgeFactAtom`, the loader the legacy node brief already calls) placed about the bake's query
+ * point (`snapshot.queryPoint`, which the legacy stub already read). Ring and frame only: the per-edge captions,
+ * attrs and overlays are dropped, exactly as for the reader outline. This read is NOT the one door; it is the
+ * legacy node-depth read, reused for the free lookup (listed in the PR).
+ */
+export async function legacyStubOutlineDraw(
+  parcelNodeId: string,
+  label: string,
+  queryPoint: { latitude: number; longitude: number } | null | undefined,
+): Promise<ParcelDrawStub | undefined> {
+  if (!queryPoint) return undefined;
+  const boundary = await loadBoundaryEdgeFactAtom(parcelNodeId);
+  const draw = tryAssembleGeometryOnlyParcelDraw({ parcelNodeId, label, queryPoint, boundary });
+  if (!draw || !draw.ring || draw.ring.length < 3) return undefined;
+  const { edges: _edges, envelopeDimensions: _dims, ...rest } = draw;
+  return { ...rest, attrs: {}, overlays: [] };
 }

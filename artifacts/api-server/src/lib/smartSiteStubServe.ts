@@ -66,6 +66,11 @@ export type SmartSiteStubRead =
       record: OneDoorRecord | null;
       /** The reader could not be reached: the stub is the all-unread transport-failed shape, not a read. */
       transportFailed?: boolean;
+      /**
+       * Legacy (`off`/`shadow`) stub only: the baked snapshot's query point, the frame anchor node depth
+       * uses for the same county. Placement only, never a fact.
+       */
+      queryPoint?: { latitude: number; longitude: number } | null;
     }
   | { kind: "miss" }
   | { kind: "parcel-not-found" };
@@ -141,8 +146,10 @@ export async function readSmartSiteStub(
       ...(transportFailed ? { transportFailed: true } : {}),
     };
   }
-  const stub = await assembleLegacySmartSiteStubBody(parcelNodeId);
-  return stub ? { kind: "stub", stub, record: null } : { kind: "miss" };
+  const legacy = await assembleLegacySmartSiteStubBody(parcelNodeId);
+  return legacy
+    ? { kind: "stub", stub: legacy.stub, record: null, queryPoint: legacy.queryPoint }
+    : { kind: "miss" };
 }
 
 /** The stub, or null on any miss (bake miss in `off`/`shadow`, reader 404 in `on`). */
@@ -157,7 +164,7 @@ export async function assembleSmartSiteStubBody(
 /** Today's bake-backed stub (`off` / `shadow`). */
 async function assembleLegacySmartSiteStubBody(
   parcelNodeId: string,
-): Promise<SmartSiteStub | null> {
+): Promise<{ stub: SmartSiteStub; queryPoint: { latitude: number; longitude: number } | null } | null> {
   const snapshot = await loadBakedNodeFacetSnapshot(parcelNodeId);
   if (!snapshot) return null;
   const needsCityLimits = rollSitusCityIsDeclaredAbsent(
@@ -194,7 +201,7 @@ async function assembleLegacySmartSiteStubBody(
     parcelNodeId,
   );
 
-  return composeSmartSiteStub({
+  const stub = composeSmartSiteStub({
     parcelNodeId,
     facets: snapshot.facets,
     flood: floodReadToRail(floodHazardFact),
@@ -206,4 +213,5 @@ async function assembleLegacySmartSiteStubBody(
     landUseFact,
     envelopeOutcome,
   });
+  return { stub, queryPoint: snapshot.queryPoint ?? null };
 }

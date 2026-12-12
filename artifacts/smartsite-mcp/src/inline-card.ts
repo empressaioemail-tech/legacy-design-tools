@@ -563,7 +563,10 @@ function singleCard(
 ): InlineCard {
   const address = addressOf(host);
   if (isFlatStubHost(host)) {
-    const facts = carouselFacts(host);
+    /* A stub tile has no source: no detail line (never the "Source not on record." placeholder). */
+    const facts = carouselFacts(host).map((f) =>
+      f.detail === SOURCE_NOT_ON_RECORD ? { label: f.label, value: f.value, state: f.state } : f,
+    );
     return {
       layout: "single",
       title: address,

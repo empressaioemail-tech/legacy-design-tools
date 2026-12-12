@@ -106,11 +106,15 @@ function factsHtml(card: InlineCard): string {
   if (!facts.length) return "";
   const tiles = facts
     .map((f, i) => {
-      const detail = f.detail ? escapeHtml(f.detail) : "Source not on record.";
+      /* No source on the fact: no detail line, and nothing to open. "Source not on record." is not customer wording. */
+      const detail = f.detail && f.detail !== "Source not on record." ? escapeHtml(f.detail) : "";
+      const body =
+        `<span class="ss-tile-k">${escapeHtml(f.label)}</span>` +
+        `<span class="ss-tile-v">${markerHtml(f.state)}<span class="af-v">${escapeHtml(f.value)}</span></span>`;
+      if (!detail) return `<div class="ss-tile" data-i="${i}" data-state="${escapeHtml(f.state)}">${body}</div>`;
       return (
         `<button type="button" class="ss-tile" data-act="tile" data-i="${i}" data-state="${escapeHtml(f.state)}" onclick="window.__ss&&window.__ss.tile(this)">` +
-        `<span class="ss-tile-k">${escapeHtml(f.label)}</span>` +
-        `<span class="ss-tile-v">${markerHtml(f.state)}<span class="af-v">${escapeHtml(f.value)}</span></span>` +
+        body +
         `<span class="ss-tile-detail" hidden>${detail}</span>` +
         `</button>`
       );
