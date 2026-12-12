@@ -8,6 +8,7 @@ import { buildEngineGateHeaders, loadEngineApiConfig } from "./engine-client.js"
 import { FEASIBILITY_PACKAGE_ID } from "./feasibility-export.js";
 import { FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_CSV_FORMAT, FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID } from "./flood-drainage-export.js";
 import { verifyFileLink } from "./file-links.js";
+import { registerTileProxy } from "./tile-proxy.js";
 import { SMARTSITE_INSTRUCTIONS } from "./voice.js";
 
 import {
@@ -293,6 +294,9 @@ export function createSmartsiteMcpApp(
       }
     });
   }
+
+  // Round 3: aerial tiles from our own origin (the token stays on the server).
+  registerTileProxy(app);
 
   app.get("/health", (_req, res) => {
     // Same AuthConfig object the /mcp gate was built from, so /health and

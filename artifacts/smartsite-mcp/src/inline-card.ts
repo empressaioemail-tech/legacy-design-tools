@@ -795,6 +795,15 @@ export function composeInlineCard(
   if (topDraw || (topBrief && !(parcels && parcels.length >= CAROUSEL_MIN))) {
     return singleCard(data, shareUrl);
   }
+  /* Round 3: ONE parcel read for free with no outline (Jarrell 48491:R012163 has no geometry on record) carried a flat
+   * stub and no draw, so no card was composed and the panel fell through to the multi-row Screening board. A single
+   * parcel is a single card, however little of it is drawn. */
+  const notFound = Array.isArray(data.notFound) ? data.notFound : [];
+  if (notFound.length === 0 && !(rows && rows.length > 0)) {
+    const only = parcels && parcels.length === 1 ? asRecord(parcels[0]) : null;
+    if (only && isFlatStubHost(only)) return singleCard(only, shareUrl);
+    if (!parcels && isFlatStubHost(data)) return singleCard(data, shareUrl);
+  }
   return null;
 }
 

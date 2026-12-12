@@ -42,6 +42,7 @@ vi.mock("../lib/brokerageTxParcels", () => ({
   TX_PARCEL_COUNTIES: [
     { name: "Burnet", fips: "48053" },
     { name: "Travis", fips: "48453" },
+    { name: "Williamson", fips: "48491" },
   ],
 }));
 
@@ -271,6 +272,38 @@ describe("county + parcel number queries", () => {
     expect(res.body.hits[0].parcelNodeId).toBe("48053:49296");
     expect(lookupMock).toHaveBeenCalledWith({ parcelNodeId: "48053:49296" });
     expect(searchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "49296 Burnet County",
+    "49296 Burnet County, TX",
+    "49296, Burnet County, TX",
+    "49296 burnet county texas",
+  ])("FALSIFIER (round 3): the id-first form %s resolves as 48053:49296 and never reaches the address search or the ZIP coverage check", async (q) => {
+    const res = await request(buildApp())
+      .get("/api/brokerage/v1/place/situs-search")
+      .query({ q });
+    expect(res.status).toBe(200);
+    expect(res.body.hits[0].parcelNodeId).toBe("48053:49296");
+    expect(searchMock).not.toHaveBeenCalled();
+  });
+
+  it("a letter-prefixed id resolves too (Williamson R012163)", async () => {
+    const res = await request(buildApp()).get("/api/brokerage/v1/place/situs-search").query({ q: "R012163 Williamson County, TX" });
+    expect(res.body.hits[0].parcelNodeId).toBe("48491:R012163");
+  });
+
+  it.each([
+    "1200 Burnet County Road 4",
+    "1200 Main St, Burnet County, TX",
+    "1200 Main Burnet County",
+    "123 Burnet County",
+    "49296 Nowhere County, TX",
+    "49296 Burnet County 78611",
+    "Burnet County 49296",
+  ])("control (round 3): %s is not read as an id-first parcel query", async (q) => {
+    await request(buildApp()).get("/api/brokerage/v1/place/situs-search").query({ q });
+    expect(searchMock).toHaveBeenCalled();
   });
 
   it.each([

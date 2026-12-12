@@ -179,13 +179,13 @@ describe("M-2 tile path order is z / x / y", () => {
     expect(mine.x).not.toBe(mine.y);
   });
 
-  it("the url puts the column before the row and carries the public token", () => {
+  it("the url puts the column before the row and goes through our own tile route", () => {
     const t = groundTileId(ANCHOR.lat, ANCHOR.lon, z);
     const url = groundTileUrl(t.z, t.x, t.y);
-    expect(url).toContain(`${GROUND_TILE_ORIGIN}/v4/mapbox.satellite/19/120403/216130.jpg90?access_token=`);
-    expect(url).not.toContain("/mapbox.satellite/19/216130/120403");
+    expect(url).toBe(`${GROUND_TILE_ORIGIN}/tiles/aerial/19/120403/216130.jpg`);
+    expect(url).not.toContain("/aerial/19/216130/120403");
     expect(url).not.toContain("arcgisonline");
-    expect(url.startsWith("https://api.mapbox.com/")).toBe(true);
+    expect(url.startsWith("https://mcp.smartsite.cloud/")).toBe(true);
   });
 
   it("swapping the last two segments names a DIFFERENT tile, so the order check cannot pass on a transposition", () => {
@@ -209,7 +209,7 @@ describe("M-2 tile path order is z / x / y", () => {
     const mine = plan.tiles.filter((t) => t.x === home.x && t.y === home.y);
     expect(mine).toHaveLength(1);
     const url = mine[0]?.url ?? "";
-    const marker = "/mapbox.satellite/";
+    const marker = "/tiles/aerial/";
     const path = (url.slice(url.indexOf(marker) + marker.length).split(".")[0] ?? "").split("/");
     const decodedZ = Number(path[0]);
     const decodedCol = Number(path[1]);
@@ -542,7 +542,7 @@ describe("M-2 the painted ground", () => {
       expect(on).toContain(`href="${link.href}"`);
       expect(on).toContain(link.label);
     }
-    expect(on).toContain("api.mapbox.com");
+    expect(on).toContain("mcp.smartsite.cloud/tiles/aerial/");
     expect(on).not.toContain("Mapbox held");
     expect(on).not.toContain("claudemcpcontent");
     expect(on).not.toContain("arcgisonline");
@@ -560,7 +560,7 @@ describe("M-2 the painted ground", () => {
   it("off removes every tile from the html rather than hiding it, and keeps the way back", () => {
     expect(off).not.toContain("<img");
     expect(off).not.toContain("arcgisonline");
-    expect(off).not.toContain("api.mapbox.com");
+    expect(off).not.toContain("/tiles/aerial/");
     expect(off).not.toContain("data-tile");
     expect(off).toContain('data-act="ground"');
     expect(off).toContain('data-mapbox-wordmark="1"');
@@ -634,7 +634,7 @@ describe("M-2 reads the wire the M-1 lane writes", () => {
     expect(model.anchor?.lon).toBe(ANCHOR.lon);
     expect(model.anchor?.precision).toBe("1e-5-deg");
     expect(model.anchor?.source).toBe("bake-latlng-index");
-    expect(renderParcelDraw(model)).toContain("api.mapbox.com/v4/mapbox.satellite");
+    expect(renderParcelDraw(model)).toContain("mcp.smartsite.cloud/tiles/aerial/");
   });
 
   it("a skipped read from the producer paints no ground", () => {

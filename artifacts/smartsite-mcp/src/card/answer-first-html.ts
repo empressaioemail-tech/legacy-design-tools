@@ -123,12 +123,16 @@ function factsHtml(card: InlineCard): string {
   return `<div class="ss-tiles" data-tiles="${facts.length}">${tiles}</div><div class="ss-source" data-source-open="0" hidden></div>`;
 }
 
-function actionButtons(card: InlineCard, single: boolean, model?: PanelModel): string {
-  if (!single) return "";
+/** The full read is ruled at $1 per property, good for 30 days; the price is on the button so it is seen before the tap. */
+export const FULL_READ_LABEL = "Full read \u00b7 $1";
+
+/** The buttons row, and what follows it (a missing-link note and the Save / listing history row). */
+function actionButtonParts(card: InlineCard, single: boolean, model?: PanelModel): { row: string; rest: string } {
+  if (!single) return { row: "", rest: "" };
   /* A stub read has nothing more to expand: its primary action is Open (the full read). */
   const expand =
     model?.stubRead && model.parcelNodeId
-      ? `<button type="button" class="btn primary" data-act="open" data-node="${escapeHtml(model.parcelNodeId)}" onclick="window.__ss&&window.__ss.open(this)">Open</button>`
+      ? `<button type="button" class="btn primary" data-act="open" data-node="${escapeHtml(model.parcelNodeId)}" onclick="window.__ss&&window.__ss.open(this)">${FULL_READ_LABEL}</button>`
       : `<button type="button" class="btn primary" data-act="expand" onclick="window.__ss&&window.__ss.expand(this)">Expand map</button>`;
   const shareHref = httpsHref(card.shareUrl);
   const share = shareHref
@@ -137,7 +141,7 @@ function actionButtons(card: InlineCard, single: boolean, model?: PanelModel): s
   const note = !card.shareUrl ? `<p class="af-note" data-state="absent">Card page link is not on this result.</p>` : "";
   /* Save and Find listing history: the old single-parcel panel is the only place these lived. Same markup, same handlers, same chat turn. */
   const own = model && model.parcelNodeId && !model.nearestSubjectParcelNodeId ? parcelActionsHtml() : "";
-  return `<div class="af-acts">${expand}${share}</div>${note}${own}`;
+  return { row: `<div class="af-acts">${expand}${share}</div>`, rest: `${note}${own}` };
 }
 
 /** The existing Save chooser and Find listing history button, unchanged markup (saveChooserHtml, data-act="listing"). */
@@ -166,17 +170,21 @@ export function answerFirstSingleHtml(model: PanelModel): string {
     model.nearestNeighbors && model.nearestNeighbors.length > 0
       ? nearestNeighborsListHtml(model.nearestSubjectParcelNodeId ?? model.parcelNodeId ?? null, model.nearestNeighbors)
       : "";
+  /* Actions sit right under the headline, above the facts: a host that gives the card a small fixed height (Grok clipped at the Flood tile) still shows Open. */
+  const acts = actionButtonParts(card, true, model);
+  const topActs = acts.row.replace("class=\"af-acts\"", "class=\"af-acts af-acts-top\"");
   return (
     `<div class="af" data-inline="1" data-layout="single">` +
     aerial.html +
     brand +
     `<div class="ss-body">` +
     headline +
+    topActs +
     searchSummaryHtml(model.search) +
     factsHtml(publicOwner ? { ...card, facts: card.facts.filter((f) => f.label !== "Setbacks" && f.label !== "Buildable area" && f.label !== "Vacant") } : card) +
     nearest +
     `</div>` +
-    actionButtons(card, true, model) +
+    acts.rest +
     `</div>`
   );
 }
