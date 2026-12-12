@@ -202,6 +202,8 @@ export type EnvelopeDrawDerivation =
       jurisdictionKey: string | null;
       resolved: AuthoritativeSetbackResolution;
       labeling: EdgeLabelingResult;
+      /** The cleaned parcel ring the labeling indexes into (edge i of projectRing(cleanedRing)). */
+      cleanedRing: Ring;
       derived: ComposedEnvelope["derived"];
       wireStatus: ComposedEnvelope["wireStatus"];
       honesty: ComposedEnvelope["honesty"];
@@ -394,6 +396,7 @@ export async function deriveEnvelopeDraw(
       jurisdictionKey,
       resolved,
       labeling,
+      cleanedRing: drawn.ring,
       derived,
       wireStatus,
       honesty,

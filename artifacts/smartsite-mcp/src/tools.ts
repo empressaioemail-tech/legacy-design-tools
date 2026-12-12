@@ -9,6 +9,7 @@ import {
 } from "./cortex-client.js";
 import { canRunStudioReport, snapshotFromAuth } from "./entitlement.js";
 import { customerBriefReason } from "./customer-brief-reason.js";
+import { landUseCustomerName } from "./card/panel-lib.js";
 import {
   ANCHOR_TIMEOUT_MS,
   anchorFromFacetsBody,
@@ -34,6 +35,8 @@ import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
 import { beginToolCharge, settleToolCharge } from "./credits.js";
 import {
+  COVERAGE_CHECK_UNAVAILABLE_DISPLAY,
+  COVERAGE_CHECK_UNAVAILABLE_GUIDANCE,
   declarePlaceSearchRefusal,
   declareUpstreamNonOk,
   mapGetSmartSiteNonOk,
@@ -273,6 +276,10 @@ export function splitFindParcelHits(bodyText: string): string {
         ? record.outOfCoverageState
         : undefined,
     );
+  }
+  if (out.missClass === "coverage_check_unavailable" && parcelHits.length === 0) {
+    out.missClassDisplayText = COVERAGE_CHECK_UNAVAILABLE_DISPLAY;
+    out.agentGuidance = COVERAGE_CHECK_UNAVAILABLE_GUIDANCE;
   }
   return JSON.stringify(out);
 }
@@ -925,7 +932,7 @@ function briefSectionValue(section: BriefSection): string {
     case "flood":
       return mono(`${d.floodZone ?? "?"}${d.floodway ? " (floodway)" : ""}`);
     case "land-use":
-      return mono(d.landUseLabel ? `${d.landUseCode} - ${d.landUseLabel}` : `${d.landUseCode ?? "?"}`);
+      return mono(landUseCustomerName(d) ?? "Not on record");
     default:
       return mono(JSON.stringify(d));
   }

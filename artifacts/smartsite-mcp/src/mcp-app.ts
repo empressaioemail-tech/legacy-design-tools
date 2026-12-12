@@ -896,6 +896,10 @@ svg.ring.set .pll{stroke:var(--ss-t6);stroke-width:1;stroke-dasharray:2 2;pointe
 .scr .btn{margin-left:auto}
 .sortc{cursor:pointer;text-decoration:underline dotted;margin-left:6px}
 .brief{font:var(--ss-fs-meta)/1.4 var(--ss-font);color:var(--ss-t5);background:var(--ss-void);border-radius:6px;padding:8px;margin:6px 0 0;white-space:pre-wrap;word-break:break-word;overflow-x:auto}
+.card.af-fit .acts{position:static}
+html:has(.af-fit){scrollbar-width:none}
+html:has(.af-fit)::-webkit-scrollbar,html:has(.af-fit) body::-webkit-scrollbar{display:none;width:0;height:0}
+.af-acts .btn{flex:0 0 auto}
 .card.af-fit{min-height:0;overflow:visible;background:var(--color-background-primary);color:var(--color-text-primary);border-color:var(--color-border-primary)}
 #root:has(.af-fit){min-height:0}
 .af{overflow:visible}
@@ -987,6 +991,8 @@ svg.ring.set .pll{stroke:var(--ss-t6);stroke-width:1;stroke-dasharray:2 2;pointe
 .ss-gis{top:12px}
 .ss-mapnote{top:42px}
 .ss-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+/* An odd last tile (five or seven rows) spans the full width instead of leaving an empty half-cell at 390px. */
+.ss-tiles>.ss-tile:last-child:nth-child(odd){grid-column:1/-1}
 .ss-tile,.ss-row{min-height:76px;box-sizing:border-box;padding:12px;border-radius:var(--ss-r-8);border:0;background:var(--color-background-secondary);color:inherit;text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:4px;font:inherit}
 .ss-tile[data-open="1"],.ss-row[data-open="1"]{box-shadow:inset 0 0 0 1.5px var(--ss-accent)}
 .ss-tile-k{font-size:var(--ss-fs-12);line-height:var(--ss-lh-12);color:var(--color-text-tertiary)}

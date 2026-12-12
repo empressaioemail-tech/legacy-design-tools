@@ -473,7 +473,56 @@ function honestOverlay(overlay: Record<string, unknown>): Record<string, unknown
  * citationsDegraded (P-91 item 9). Fail closed: a bad stub is not a silent
  * empty ring, and present without a citation is not silently complete.
  */
-export function sanitizeExternalDraw(raw: unknown): unknown | undefined {
+/**
+ * Site-to-house (Nick 12-11 ruling 6). The package policy denies every derived figure. Ruling 6 allows exactly two
+ * named MODELLED fields, the envelope's width and depth in feet, labelled "modelled, not a survey". Area stays
+ * denied (`buildable_area` is still in `denies`). The allowance travels ONLY on a draw that carries
+ * `envelopeDimensions`; every other draw serves the package policy byte-for-byte. The package list itself is
+ * not edited here (it is another repo's pinned release).
+ */
+export const MODELLED_ENVELOPE_ALLOWED_FIELDS = [
+  "envelopeDimensions.maxWidthFt",
+  "envelopeDimensions.maxDepthFt",
+] as const;
+
+export const DERIVED_FIGURES_POLICY_WITH_MODELLED_ENVELOPE = {
+  ...DERIVED_FIGURES_POLICY,
+  allows: MODELLED_ENVELOPE_ALLOWED_FIELDS,
+  allowsReason:
+    "Only these named fields may be stated, and only as modelled from setbacks, not a survey. Area is still not stated.",
+} as const;
+
+const finiteNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const pairOk = (p: unknown): p is [number, number] => Array.isArray(p) && p.length === 2 && finiteNum(p[0]) && finiteNum(p[1]);
+
+/**
+ * The dimensions block rebuilt from a WHITELIST of keys, or null when it is not exactly the modelled shape. Unknown
+ * upstream keys never pass through. A malformed polygon or fit rectangle is left out (the figures stand on their own).
+ */
+function validEnvelopeDimensions(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const d = raw as Record<string, unknown>;
+  if (!finiteNum(d.maxWidthFt) || !finiteNum(d.maxDepthFt) || d.maxWidthFt <= 0 || d.maxDepthFt <= 0) return null;
+  if (d.basis !== "modelled from setbacks" || d.status !== "modelled") return null;
+  const out: Record<string, unknown> = { maxWidthFt: d.maxWidthFt, maxDepthFt: d.maxDepthFt };
+  if (finiteNum(d.frontEdgeBearingDeg)) out.frontEdgeBearingDeg = d.frontEdgeBearingDeg;
+  if (finiteNum(d.frontFacingBearingDeg)) out.frontFacingBearingDeg = d.frontFacingBearingDeg;
+  if (Array.isArray(d.polygonFt) && d.polygonFt.length >= 3 && d.polygonFt.length <= 2000 && d.polygonFt.every(pairOk)) {
+    out.polygonFt = d.polygonFt.map((p: [number, number]) => [p[0], p[1]]);
+  }
+  const f = d.fitRectFt as Record<string, unknown> | undefined;
+  if (f && typeof f === "object" && finiteNum(f.x0) && finiteNum(f.y0) && finiteNum(f.x1) && finiteNum(f.y1)) {
+    out.fitRectFt = { x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y1 };
+  }
+  out.basis = d.basis;
+  out.status = d.status;
+  return out;
+}
+
+export function sanitizeExternalDraw(
+  raw: unknown,
+  opts: { publicOwner?: boolean } = {},
+): unknown | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const draw = raw as Record<string, unknown>;
   const overlays = draw.overlays;
@@ -526,10 +575,14 @@ export function sanitizeExternalDraw(raw: unknown): unknown | undefined {
           : item,
       )
     : undefined;
+  // Ruling 4: a publicly owned parcel is never buildable, so it carries no envelope figures at all.
+  const dimensions = opts.publicOwner ? null : validEnvelopeDimensions(draw.envelopeDimensions);
+  const { envelopeDimensions: _dropped, ...drawRest } = draw;
   return {
-    ...draw,
+    ...drawRest,
+    ...(dimensions ? { envelopeDimensions: dimensions } : {}),
     ...(honestOverlays ? { overlays: honestOverlays } : {}),
-    derivedFigures: DERIVED_FIGURES_POLICY,
+    derivedFigures: dimensions ? DERIVED_FIGURES_POLICY_WITH_MODELLED_ENVELOPE : DERIVED_FIGURES_POLICY,
   };
 }
 
@@ -645,6 +698,11 @@ export function stripOneDoorGatedFactsForCaller<T extends Record<string, unknown
   if (!facts || typeof facts !== "object" || Array.isArray(facts)) return body;
   const next: Record<string, unknown> = { ...(facts as Record<string, unknown>) };
   let changed = false;
+  // `vacant` is derived from the gated improvement-value rail: a caller not granted owner data never receives it.
+  if ("vacant" in next) {
+    delete next.vacant;
+    changed = true;
+  }
   for (const rail of ONE_DOOR_GATED_RAILS) {
     const fact = next[rail];
     if (!fact || typeof fact !== "object" || Array.isArray(fact)) continue;
@@ -669,6 +727,25 @@ function oneDoorWords(section: Record<string, unknown>): string | null {
 }
 
 /**
+ * Ruling 4. Public ownership is known two ways: the display fact `publicOwner` (built from the GATED owner rails, so an
+ * unentitled caller never gets it) and the ungated boolean-only `publicOwnerSuppress` (hauska-engine), which exists
+ * precisely so an unentitled caller's read still drops the buildable figures on a city lot.
+ */
+export function isPublicOwnerFacts(facts: unknown): boolean {
+  if (!facts || typeof facts !== "object" || Array.isArray(facts)) return false;
+  const f = facts as Record<string, unknown>;
+  const po = f.publicOwner as Record<string, unknown> | undefined;
+  const sup = f.publicOwnerSuppress as Record<string, unknown> | undefined;
+  return (!!po && typeof po === "object" && po.state === "value") || (!!sup && typeof sup === "object" && sup.state === "value" && sup.value === true);
+}
+
+function withoutKey(facts: unknown, key: string): unknown {
+  if (!facts || typeof facts !== "object" || Array.isArray(facts)) return facts;
+  const { [key]: _gone, ...rest } = facts as Record<string, unknown>;
+  return rest;
+}
+
+/**
  * Ensures MCP clients never see bare null section data without a disposition.
  * Mirrors flood SS-W16 honesty for setbacks-envelope refusals on the wire.
  * `draw` is optional; invalid stubs are omitted (fail closed).
@@ -677,7 +754,8 @@ export function normalizeR1BodyForExternal(
   body: Record<string, unknown>,
   canSeeOwner = false,
 ): Record<string, unknown> {
-  const draw = sanitizeExternalDraw(body.draw);
+  const publicOwner = isPublicOwnerFacts(body.facts);
+  const draw = sanitizeExternalDraw(body.draw, { publicOwner });
   const withDraw: Record<string, unknown> = stripOneDoorGatedFactsForCaller(
     stripValueHistoryDollarsForCaller(
       stripOwnerFactForCaller({ ...body }, canSeeOwner),
@@ -687,6 +765,8 @@ export function normalizeR1BodyForExternal(
   );
   delete withDraw.draw;
   if (draw) withDraw.draw = draw;
+  // Ruling 4: no vacant claim for a public owner either.
+  if (publicOwner) withDraw.facts = withoutKey(withDraw.facts, "vacant");
   const brief = withDraw.brief;
   if (!brief || typeof brief !== "object" || Array.isArray(brief)) {
     return withDraw;
@@ -1267,6 +1347,21 @@ export function missClassDisplayText(
  * goes stale on the next county landed); state-level is also the actual
  * granularity this detection operates at.
  */
+/**
+ * find_parcel, 2026-12-11 QA. `coverage_check_unavailable` means the search found no parcel AND the
+ * county-coverage check could not answer (a slow or unreachable endpoint, or a query with no place
+ * parsed). It is not a no-match: nothing was learned about whether the address exists. The bare
+ * token read as "no match" to a caller; these two sentences say what actually happened.
+ */
+export const COVERAGE_CHECK_UNAVAILABLE_DISPLAY =
+  "We couldn't confirm coverage for this address just now, so we can't say whether it is on record. Try again, or add the city and ZIP.";
+
+export const COVERAGE_CHECK_UNAVAILABLE_GUIDANCE =
+  "This is NOT a no-match. The parcel search found nothing and the coverage check did not answer, " +
+  "so Smart Site does not know whether this address is on record. Say plainly that you couldn't " +
+  "confirm coverage for it; do not say there is no match, that the address does not exist, or that " +
+  "the county is not covered. Suggest trying again, or adding the full address with city and ZIP.";
+
 export function outOfCoverageAgentGuidance(outOfCoverageState?: string): string {
   const parsedAs =
     typeof outOfCoverageState === "string" && outOfCoverageState.length > 0
