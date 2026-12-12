@@ -1885,9 +1885,7 @@ const PeBillingPortalBodySchema = z
 /**
  * Open the Stripe Customer Portal for the signed-in user (A-062).
  *
- * Distinct from the install-scoped `POST /api/brokerage/v1/billing/portal`,
- * which resolves a `brokerage_wallets` customer from an extension install id
- * and MAY create one. This route resolves `pe_user_entitlements
+ * This route resolves `pe_user_entitlements
  * .stripe_customer_id` for the session's own user and NEVER creates one:
  * asking to manage billing is not a purchase, and a free user who clicks
  * "cancel subscription" to see what it says must not acquire a Stripe customer
@@ -2532,7 +2530,7 @@ router.get(
  * P-98 — record one activation event (a ladder rung was shown, or acted on).
  *
  * Scoped to the signed-in PE user. `gtm_events` is keyed on `install_id` for
- * the browser extension and cannot answer a question about an account.
+ * anonymous installs and cannot answer a question about an account.
  *
  * Body: `{ event_type: "shown" | "acted", action_id, surface? }`.
  *

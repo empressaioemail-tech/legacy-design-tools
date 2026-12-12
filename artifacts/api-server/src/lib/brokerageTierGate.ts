@@ -92,7 +92,7 @@ function pickKeys(keys: Set<string>): Adapter[] {
 
 export function resolveInvestorPackageTier(input: {
   tier?: InvestorPackageTier | null;
-  brokerageAuthTier?: "operator" | "extension_public" | "user" | null;
+  brokerageAuthTier?: "operator" | "user" | null;
   profileTier?: InvestorPackageTier | null;
   entitlementTier?: InvestorPackageTier | null;
 }): InvestorPackageTier {

@@ -1,12 +1,12 @@
 /**
- * Stripe consumer subscription connector — keyless when STRIPE_* secrets absent.
+ * Stripe connector: signed HTTP helpers and the webhook receiver for Smart Site
+ * credits and the account lifecycle. The retired Chrome extension's Pro/Max
+ * checkout, portal and install-scoped subscription entitlement were deleted.
  *
- * Secret Manager names (deploy when operator provides test keys):
+ * Secret names:
  *   STRIPE_SECRET_KEY
  *   STRIPE_PUBLISHABLE_KEY
  *   STRIPE_WEBHOOK_SECRET
- *   STRIPE_PRO_PRICE_ID
- *   STRIPE_MAX_PRICE_ID
  */
 
 import { adMatchFromStripeMetadata } from "./peAdMatch";
@@ -21,7 +21,6 @@ import {
   type PeSubscriptionTier,
 } from "@workspace/db";
 import { logger } from "./logger";
-import { setSubscriptionEntitlement } from "./brokerageEntitlement";
 import { applyCheckoutCompleted, isSmartsiteCheckoutKind } from "@workspace/db/smartsite-credits";
 import { smartsiteStripePort } from "./smartsiteCredits";
 import {
@@ -63,120 +62,6 @@ function isPeSubscriptionTierValue(v: unknown): v is PeSubscriptionTier {
 
 export function isStripeConfigured(): boolean {
   return Boolean(process.env.STRIPE_SECRET_KEY?.trim());
-}
-
-export function stripePublishableKey(): string | null {
-  return process.env.STRIPE_PUBLISHABLE_KEY?.trim() || null;
-}
-
-export function stripeProPriceId(): string | null {
-  return process.env.STRIPE_PRO_PRICE_ID?.trim() || null;
-}
-
-export function stripeMaxPriceId(): string | null {
-  return process.env.STRIPE_MAX_PRICE_ID?.trim() || null;
-}
-
-export type SubscriptionCheckoutTier = "pro" | "max";
-
-/**
- * Raised when the legacy install-scoped (retired browser-extension) checkout
- * cannot proceed because its Stripe price id is unconfigured. Mirrors
- * `PeCheckoutConfigError` in `pePaywallStripe.ts` (routes map both to 503
- * `checkout_unavailable`) — kept as a separate class rather than imported
- * from there to avoid a circular import (`pePaywallStripe.ts` already
- * imports from this file).
- */
-export class BrokerageCheckoutConfigError extends Error {
-  readonly missing: string;
-  constructor(missing: string) {
-    super(`checkout unavailable: ${missing} is not configured`);
-    this.name = "BrokerageCheckoutConfigError";
-    this.missing = missing;
-  }
-}
-
-function stripePriceIdForTier(tier: SubscriptionCheckoutTier): string | null {
-  return tier === "max" ? stripeMaxPriceId() : stripeProPriceId();
-}
-
-/**
- * FAIL CLOSED. This seam served the retired browser extension's Pro/Max
- * tiers only (operator ruling 2026-09: the extension has been retired for
- * months and is not coming back — see OPS-16 A-061). A price id must match
- * ONE of the two configured tier prices EXACTLY to resolve; anything else —
- * including a Max subscriber whose price id no longer matches a stale or
- * unset STRIPE_MAX_PRICE_ID — returns null rather than silently downgrading
- * to "pro". The prior behaviour ("if it isn't Max, it's Pro") never checked
- * the price id against STRIPE_PRO_PRICE_ID at all, so ANY unrecognized price
- * id — a Max mismatch, a foreign product, a typo — resolved to Pro
- * entitlement. Callers MUST treat null as a refusal, never a default.
- */
-export function subscriptionTierFromPriceId(
-  priceId: string | null | undefined,
-): SubscriptionCheckoutTier | null {
-  const maxId = stripeMaxPriceId();
-  const proId = stripeProPriceId();
-  if (maxId && priceId === maxId) return "max";
-  if (proId && priceId === proId) return "pro";
-  return null;
-}
-
-export function stripeWebhookPath(): string {
-  return "/api/brokerage/v1/billing/stripe/webhook";
-}
-
-export type StripeCheckoutResult = {
-  /**
-   * Hosted Checkout redirect. Required on the hosted path. Omitted on
-   * Elements / Embedded Checkout (`ui_mode: elements|embedded_page`) —
-   * those return `clientSecret` instead and must not carry a hosted URL.
-   */
-  checkoutUrl?: string;
-  /**
-   * Checkout Session client secret for Custom / Embedded Checkout.
-   * Absent on the hosted path.
-   */
-  clientSecret?: string;
-  sessionId: string;
-  mode: "live" | "simulated";
-  publishableKey: string | null;
-  tier?: SubscriptionCheckoutTier;
-  /** Smart Site ladder tier for PE user-scoped checkouts (LOCKED 2026-08-10). */
-  peTier?: PeSubscriptionTier;
-  /** Billing interval for PE user-scoped subscription checkouts (2026-08-24 annual ruling). */
-  peInterval?: "month" | "year";
-  note?: string;
-};
-
-export type StripePortalResult = {
-  portalUrl: string;
-  mode: "live" | "simulated";
-  note?: string;
-};
-
-async function ensureWalletRow(installId: string) {
-  const [existing] = await db
-    .select()
-    .from(brokerageWallets)
-    .where(eq(brokerageWallets.installId, installId))
-    .limit(1);
-  if (existing) return existing;
-
-  const [created] = await db
-    .insert(brokerageWallets)
-    .values({ installId, balanceCents: 0, updatedAt: new Date() })
-    .onConflictDoNothing()
-    .returning();
-
-  if (created) return created;
-
-  const [row] = await db
-    .select()
-    .from(brokerageWallets)
-    .where(eq(brokerageWallets.installId, installId))
-    .limit(1);
-  return row!;
 }
 
 /** Exported so `pePaywallStripe.ts` can reuse the same signed HTTP call. */
@@ -238,104 +123,6 @@ export async function stripeGet(
   return json;
 }
 
-async function getOrCreateStripeCustomer(installId: string): Promise<string> {
-  const row = await ensureWalletRow(installId);
-  if (row.stripeCustomerId) return row.stripeCustomerId;
-
-  const customer = await stripePostForm("/customers", {
-    "metadata[install_id]": installId,
-    description: `Hauska Property Brief install ${installId.slice(0, 12)}`,
-  });
-  const customerId = String(customer.id);
-  await db
-    .update(brokerageWallets)
-    .set({ stripeCustomerId: customerId, updatedAt: new Date() })
-    .where(eq(brokerageWallets.installId, installId));
-  return customerId;
-}
-
-export async function createSubscriptionCheckoutSession(input: {
-  installId: string;
-  tier: SubscriptionCheckoutTier;
-  successUrl: string;
-  cancelUrl: string;
-}): Promise<StripeCheckoutResult> {
-  const priceId = stripePriceIdForTier(input.tier);
-  const publishableKey = stripePublishableKey();
-
-  if (!isStripeConfigured()) {
-    // Keyless dev/smoke path ONLY — no STRIPE_SECRET_KEY at all. A deployment
-    // holding a real key (test or live) never lands here.
-    const sessionId = `sim_cs_${input.installId.slice(0, 8)}_${Date.now()}`;
-    logger.info(
-      { installId: input.installId.slice(0, 8), tier: input.tier },
-      "stripe: simulated checkout (no STRIPE_SECRET_KEY)",
-    );
-    const sep = input.successUrl.includes("?") ? "&" : "?";
-    return {
-      mode: "simulated",
-      sessionId,
-      checkoutUrl: `${input.successUrl}${sep}simulated=1&session_id=${sessionId}&tier=${input.tier}`,
-      publishableKey: null,
-      note: `Stripe credentials not configured — simulated ${input.tier} checkout session`,
-    };
-  }
-
-  if (!priceId) {
-    // FAIL CLOSED. A real Stripe key IS configured but this tier's price id
-    // is not — the prior behaviour returned a fake "simulated" session here,
-    // indistinguishable to the caller from a genuine one, under a key that
-    // could be live. This seam served only the retired browser extension's
-    // Pro/Max tiers (extension retired, not coming back — OPS-16 A-061), so
-    // there is no live product this refusal could ever wrongly block; refuse
-    // loudly rather than hand back a checkout session that does nothing.
-    logger.error(
-      { installId: input.installId.slice(0, 8), tier: input.tier },
-      "stripe: checkout requested for a tier with no configured price id — refusing",
-    );
-    throw new BrokerageCheckoutConfigError(
-      input.tier === "max" ? "STRIPE_MAX_PRICE_ID" : "STRIPE_PRO_PRICE_ID",
-    );
-  }
-
-  const customerId = await getOrCreateStripeCustomer(input.installId);
-  const session = await stripePostForm("/checkout/sessions", {
-    mode: "subscription",
-    customer: customerId,
-    success_url: input.successUrl,
-    cancel_url: input.cancelUrl,
-    client_reference_id: input.installId,
-    "metadata[install_id]": input.installId,
-    "metadata[subscription_tier]": input.tier,
-    "subscription_data[metadata][install_id]": input.installId,
-    "subscription_data[metadata][subscription_tier]": input.tier,
-    "line_items[0][price]": priceId,
-    "line_items[0][quantity]": "1",
-  });
-
-  const sessionId = String(session.id);
-  const checkoutUrl = String(session.url);
-  if (!sessionId || !checkoutUrl) {
-    throw new Error("Stripe checkout session missing id or url");
-  }
-
-  return {
-    mode: "live",
-    sessionId,
-    checkoutUrl,
-    publishableKey,
-    tier: input.tier,
-  };
-}
-
-export async function createProCheckoutSession(input: {
-  installId: string;
-  successUrl: string;
-  cancelUrl: string;
-}): Promise<StripeCheckoutResult> {
-  return createSubscriptionCheckoutSession({ ...input, tier: "pro" });
-}
-
 /**
  * THE ONE Stripe Customer Portal call in this codebase (A-062).
  *
@@ -380,56 +167,8 @@ export async function createStripePortalSessionForCustomer(input: {
   return { mode: "live", portalUrl: rawUrl };
 }
 
-export async function createBillingPortalSession(input: {
-  installId: string;
-  returnUrl: string;
-}): Promise<StripePortalResult> {
-  if (!isStripeConfigured()) {
-    const sep = input.returnUrl.includes("?") ? "&" : "?";
-    return {
-      mode: "simulated",
-      portalUrl: `${input.returnUrl}${sep}simulated_portal=1`,
-      note: "Stripe credentials not configured — simulated customer portal",
-    };
-  }
-
-  const row = await ensureWalletRow(input.installId);
-  const customerId =
-    row.stripeCustomerId ?? (await getOrCreateStripeCustomer(input.installId));
-
-  return createStripePortalSessionForCustomer({
-    customerId,
-    returnUrl: input.returnUrl,
-  });
-}
-
-/** Keyless demo path — activates Pro without Stripe keys (smoke / local). */
-export async function completeSimulatedCheckout(input: {
-  installId: string;
-  sessionId?: string;
-  tier?: SubscriptionCheckoutTier;
-}): Promise<void> {
-  if (isStripeConfigured()) {
-    throw new Error("simulated_checkout_unavailable_when_stripe_configured");
-  }
-
-  const periodEnd = new Date();
-  periodEnd.setUTCMonth(periodEnd.getUTCMonth() + 1);
-  const tier = input.tier ?? "pro";
-
-  await setSubscriptionEntitlement({
-    installId: input.installId,
-    stripeCustomerId: `sim_cus_${input.installId.slice(0, 8)}`,
-    stripeSubscriptionId:
-      input.sessionId ?? `sim_sub_${input.installId.slice(0, 8)}`,
-    subscriptionTier: tier,
-    subscriptionStatus: "active",
-    subscriptionPeriodEnd: periodEnd,
-  });
-}
-
 export type StripeWebhookHandleResult =
-  | { handled: true; eventType: string; installId?: string; peUserId?: string }
+  | { handled: true; eventType: string; peUserId?: string }
   | { handled: false; reason: string };
 
 /** `metadata.pe_user_id` / `metadata.checkout_kind` / `metadata.subscription_tier` set by `pePaywallStripe.ts`. */
@@ -531,10 +270,6 @@ export async function handleStripeWebhook(
   const obj = event.data.object;
 
   if (type === "checkout.session.completed") {
-    const installId = installIdFromCheckoutSession(obj);
-    const subscriptionId =
-      typeof obj.subscription === "string" ? obj.subscription : null;
-    const customerId = typeof obj.customer === "string" ? obj.customer : null;
     const peMeta = peMetadataFromObject(obj);
     // Smart Site credits (Dec 6): the $10 charge to continue and the card update
     // are routed by `metadata.checkout_kind`. The amount is fixed by us in the
@@ -560,35 +295,12 @@ export async function handleStripeWebhook(
     // Plans and the $15 property unlock are retired. A leftover test-mode event
     // grants nothing.
     if (peMeta.peUserId) {
-      return { handled: true, eventType: "pe_plan_retired", installId, peUserId: peMeta.peUserId };
+      return { handled: true, eventType: "pe_plan_retired", peUserId: peMeta.peUserId };
     }
 
-    if (installId) {
-      const { tier, periodEnd } = await resolveSubscriptionTierFromStripe(
-        subscriptionId,
-        obj,
-      );
-      if (!tier) {
-        // FAIL CLOSED: an unrecognized price id must never grant "pro" by
-        // default. The non-2xx response makes Stripe retry and surfaces the
-        // miss, matching the PE grant-tier refusal above.
-        logger.error(
-          { installId, subscriptionId },
-          "stripe: legacy install-scoped checkout completed with unrecognized price id — refusing to grant",
-        );
-        return { handled: false, reason: "unknown_subscription_tier" };
-      }
-
-      await setSubscriptionEntitlement({
-        installId,
-        stripeCustomerId: customerId,
-        stripeSubscriptionId: subscriptionId,
-        subscriptionTier: tier,
-        subscriptionStatus: "active",
-        subscriptionPeriodEnd: periodEnd,
-      });
-    }
-    return { handled: true, eventType: "subscription_active", installId };
+    // Install-scoped (Chrome extension) subscriptions are deleted: a leftover
+    // event grants nothing and is acknowledged so Stripe does not retry it.
+    return { handled: true, eventType: "extension_subscription_retired" };
   }
 
   if (type === "customer.subscription.updated") {
@@ -604,41 +316,7 @@ export async function handleStripeWebhook(
       return { handled: true, eventType: "pe_plan_retired", peUserId: peMeta.peUserId };
     }
 
-    const installId = await installIdFromStripeSubscription(obj);
-    const status = typeof obj.status === "string" ? obj.status : "";
-    const active = status === "active" || status === "trialing";
-    if (installId) {
-      const subId = typeof obj.id === "string" ? obj.id : null;
-      let tier: SubscriptionCheckoutTier | null = null;
-      if (active) {
-        tier = (await resolveSubscriptionTierFromStripe(subId, obj)).tier;
-        if (!tier) {
-          // FAIL CLOSED: same rule as checkout.session.completed above —
-          // never default an unrecognized price id to "pro".
-          logger.error(
-            { installId, subscriptionId: subId },
-            "stripe: legacy install-scoped subscription active with unrecognized price id — refusing to grant",
-          );
-          return { handled: false, reason: "unknown_subscription_tier" };
-        }
-      }
-      await setSubscriptionEntitlement({
-        installId,
-        stripeCustomerId:
-          typeof obj.customer === "string" ? obj.customer : null,
-        stripeSubscriptionId: subId,
-        subscriptionTier: active ? tier! : "free",
-        subscriptionStatus: active
-          ? (status as "active" | "trialing")
-          : "churned",
-        subscriptionPeriodEnd: periodEndFromStripe(obj),
-      });
-    }
-    return {
-      handled: true,
-      eventType: active ? "subscription_active" : "churned",
-      installId,
-    };
+    return { handled: true, eventType: "extension_subscription_retired" };
   }
 
   if (type === "customer.subscription.deleted") {
@@ -650,16 +328,7 @@ export async function handleStripeWebhook(
       return { handled: true, eventType: "pe_plan_retired", peUserId: peMeta.peUserId };
     }
 
-    const installId = await installIdFromStripeSubscription(obj);
-    if (installId) {
-      await setSubscriptionEntitlement({
-        installId,
-        subscriptionTier: "free",
-        subscriptionStatus: "churned",
-        subscriptionPeriodEnd: new Date(),
-      });
-    }
-    return { handled: true, eventType: "churned", installId };
+    return { handled: true, eventType: "extension_subscription_retired" };
   }
 
   if (type === "invoice.payment_failed") {
@@ -706,26 +375,6 @@ export async function handleStripeWebhook(
   return { handled: false, reason: `ignored_event_type:${type}` };
 }
 
-function installIdFromCheckoutSession(
-  obj: Record<string, unknown>,
-): string | undefined {
-  if (typeof obj.client_reference_id === "string" && obj.client_reference_id) {
-    return obj.client_reference_id;
-  }
-  const meta = obj.metadata;
-  if (meta && typeof meta === "object") {
-    const installId = (meta as Record<string, unknown>).install_id;
-    if (typeof installId === "string" && installId) return installId;
-  }
-  return undefined;
-}
-
-function periodEndFromStripe(obj: Record<string, unknown>): Date | null {
-  const end = obj.current_period_end;
-  if (typeof end === "number") return new Date(end * 1000);
-  return null;
-}
-
 async function fetchStripeSubscription(
   subscriptionId: string,
 ): Promise<Record<string, unknown>> {
@@ -743,67 +392,6 @@ async function fetchStripeSubscription(
     );
   }
   return json;
-}
-
-/** FAIL CLOSED: returns null (never a default tier) on anything unrecognized. */
-function tierFromStripeObject(
-  obj: Record<string, unknown>,
-): SubscriptionCheckoutTier | null {
-  const metaTier = (obj.metadata as Record<string, unknown> | undefined)
-    ?.subscription_tier;
-  if (metaTier === "max" || metaTier === "pro") return metaTier;
-
-  const items = obj.items as { data?: unknown[] } | undefined;
-  const first = items?.data?.[0] as
-    | { price?: { id?: string } | string }
-    | undefined;
-  let priceId: string | null = null;
-  if (first?.price) {
-    priceId =
-      typeof first.price === "string"
-        ? first.price
-        : typeof first.price.id === "string"
-          ? first.price.id
-          : null;
-  }
-  return subscriptionTierFromPriceId(priceId);
-}
-
-/** FAIL CLOSED: `tier: null` means unresolved — the caller must refuse, never default. */
-async function resolveSubscriptionTierFromStripe(
-  subscriptionId: string | null,
-  obj?: Record<string, unknown>,
-): Promise<{ tier: SubscriptionCheckoutTier | null; periodEnd: Date | null }> {
-  let source = obj;
-  if (subscriptionId) {
-    try {
-      source = await fetchStripeSubscription(subscriptionId);
-    } catch (err) {
-      logger.warn({ err, subscriptionId }, "stripe: subscription fetch failed");
-    }
-  }
-  const tier = source ? tierFromStripeObject(source) : null;
-  const periodEnd = source ? periodEndFromStripe(source) : null;
-  return { tier, periodEnd };
-}
-
-async function installIdFromStripeSubscription(
-  obj: Record<string, unknown>,
-): Promise<string | undefined> {
-  const meta = obj.metadata;
-  if (meta && typeof meta === "object") {
-    const installId = (meta as Record<string, unknown>).install_id;
-    if (typeof installId === "string" && installId) return installId;
-  }
-  const subId = typeof obj.id === "string" ? obj.id : null;
-  if (!subId) return undefined;
-
-  const [row] = await db
-    .select({ installId: brokerageWallets.installId })
-    .from(brokerageWallets)
-    .where(eq(brokerageWallets.stripeSubscriptionId, subId))
-    .limit(1);
-  return row?.installId;
 }
 
 /** Minimal Stripe webhook signature verification (v1). */

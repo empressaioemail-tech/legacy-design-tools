@@ -287,16 +287,16 @@ National parcel/zoning and investor depth on `POST /api/brokerage/v1/brief` use
 Mount the six `COTALITY_*` secrets on **`cortex-api`** via
 `cloud-run-deploy.yml` `--set-secrets` (durable G1 wiring).
 
-Mount **`BROKERAGE_EXTENSION_PUBLIC_KEY`** so `/brief` does not return
-HTTP 503 (`property_brief_api_unconfigured`). Optional operator keys via
-comma-separated **`BROKERAGE_API_KEYS`** (MCP / internal smoke — not the
-Chrome Web Store public key).
+Mount operator keys via comma-separated **`BROKERAGE_API_KEYS`** (MCP /
+internal smoke) so `/brief` does not return HTTP 503
+(`property_brief_api_unconfigured`). The Chrome extension's public key is
+retired and no longer recognized.
 
 ### Smoke (Round Rock pilot address)
 
 ```powershell
 $headers = @{
-  Authorization = "Bearer <BROKERAGE_EXTENSION_PUBLIC_KEY>"
+  Authorization = "Bearer <operator key from BROKERAGE_API_KEYS>"
   "X-Hauska-Install-Id" = "<install-uuid>"
   "Content-Type" = "application/json"
 }
@@ -308,75 +308,12 @@ Invoke-RestMethod -Method POST `
 
 Expect `siteContext.layers[]` entries with `layerKind` of `cotality-parcel` or
 `cotality-zoning` and `status` `"ok"` when Cotality creds are valid.
-Extension-facing responses omit `layers[].payload` (summaries + `engineHonesty`
+Client-facing responses omit `layers[].payload` (summaries + `engineHonesty`
 per layer).
 
 Permanent layer retention uses `place_layer_snapshots` (migration `0030`).
 
 ---
-
-## Property Brief — extension public key (Chrome Web Store)
-
-Store installs use a **dedicated** API key (`BROKERAGE_EXTENSION_PUBLIC_KEY`),
-not the operator dev key. The extension build bakes the same value via
-`HAUSKA_EXTENSION_PUBLIC_KEY` in `hauska-brief-extension/scripts/build-release.ps1`.
-
-### 1. Mint and store (operator — never commit to git)
-
-```powershell
-# Generate 48+ char secret locally; paste into Secret Manager only.
-$key = -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 56 | ForEach-Object { [char]$_ })
-
-gcloud secrets create BROKERAGE_EXTENSION_PUBLIC_KEY `
-  --replication-policy=automatic `
-  --project=legacy-design-tools-prod
-
-# From operator workstation — replace <key> with generated value:
-# echo -n "<key>" | gcloud secrets versions add BROKERAGE_EXTENSION_PUBLIC_KEY --data-file=- --project=legacy-design-tools-prod
-```
-
-Deliver the key value to Nick **out-of-band** (password manager / GCP console).
-Inbox and PR docs reference the secret **name only**.
-
-### 2. Mount on Cloud Run `cortex-api`
-
-```powershell
-gcloud run services update cortex-api `
-  --region us-central1 `
-  --project legacy-design-tools-prod `
-  --update-secrets=BROKERAGE_EXTENSION_PUBLIC_KEY=BROKERAGE_EXTENSION_PUBLIC_KEY:latest
-```
-
-`brokerageAuth` loads `BROKERAGE_EXTENSION_PUBLIC_KEY` automatically (also accepts
-it in comma-separated `BROKERAGE_API_KEYS` if you prefer a single env var).
-Operator keys in `BROKERAGE_API_KEYS` get unlimited wallet/workspace/share;
-the public key is rate-limited per install.
-
-### 3. Smoke (public tier — redact key in logs)
-
-```powershell
-$headers = @{
-  Authorization = "Bearer <from Secret Manager>"
-  "X-Hauska-Install-Id" = [guid]::NewGuid().ToString()
-  "Content-Type" = "application/json"
-}
-$body = '{"address":"1904 Heathwood Cir, Round Rock, TX 78664"}'
-Invoke-RestMethod -Method POST `
-  -Uri "https://cortex-api-tds7av26va-uc.a.run.app/api/brokerage/v1/brief" `
-  -Headers $headers -Body $body
-```
-
-Expect `200`, `jurisdiction: round_rock_tx`, `meta.clientTier: extension_public`.
-Non-pilot city (e.g. Plano) → `403 jurisdiction_not_available`.
-`POST /workspaces/.../share` with public key → `403 account_upgrade_required`.
-
-### 4. Extension release build
-
-```powershell
-cd P:\hauska-brief-extension
-$env:HAUSKA_EXTENSION_PUBLIC_KEY = "<same value as Secret Manager>"
-.\scripts\build-release.ps1
-```
 
 ---
 
@@ -399,14 +336,10 @@ Manager. `Class = config` → Cloud Run env var.
 | `AIR_FINDING_LLM_MODE` | config | optional | `lib/finding-engine/src/engine.ts` | Default `mock`. `anthropic` requires the AI Integrations env (`claude-opus-5-5`). `grok` is rejected at boot with a config error (G-309 A20: code-citing paths use Anthropic only). Prod sets `anthropic`. |
 | `BRIEFING_LLM_MODE` | config | required | `lib/briefing-engine/src/engine.ts` | Required — no implicit default. Unset or unknown values throw at boot; `mock` must be requested explicitly. `anthropic` requires AI Integrations env. `grok` is rejected at boot with a config error (G-309 A20). AI chat stays Anthropic regardless. Property Brief brokerage routes (`/api/brokerage/v1/*`) use the same client via `briefingLlmClient.ts` — set `anthropic` for production extension summaries. |
 | `BROKERAGE_API_KEYS` | secret | optional operator keys | `artifacts/api-server/src/middlewares/brokerageAuth.ts` | Comma-separated operator/MCP keys (`operator` tier). Not required for Chrome Web Store installs. |
-| `BROKERAGE_EXTENSION_PUBLIC_KEY` | secret | required for Chrome Web Store zero-config | `artifacts/api-server/src/middlewares/brokerageAuth.ts`, `lib/brokerageExtensionPublic.ts` | Mounted via `cloud-run-deploy.yml` `--set-secrets`. Rate-limited Layer-1 brief/research only. |
 | `BROKERAGE_FEDERAL_DATA_DIR` | config | optional | `artifacts/api-server/src/lib/brokerageFederalDataPaths.ts` | Runtime path for OZ + SPDPID files. Docker image ships bundled CI fixtures here; live data via ingest job + GCS (see `BROKERAGE_FEDERAL_DATA_GCS_PREFIX`). |
 | `BROKERAGE_FEDERAL_DATA_GCS_PREFIX` | config | optional | `artifacts/api-server/src/lib/brokerageFederalDataBootstrap.ts` | GCS object prefix for boot hydration, e.g. `/legacy-design-tools-prod-objects/public/brokerage-federal-data`. Populate with `pnpm --filter @workspace/scripts run publish:brokerage-federal-data-gcs` after ingest. |
 | `OZ_TRACT_DATA_PATH` | config | optional override | `artifacts/api-server/src/lib/opportunityZoneAdapter.ts` | Explicit OZ GeoJSON path; overrides `BROKERAGE_FEDERAL_DATA_DIR/opportunity-zones/<version>.geojson`. |
 | `TX_SPECIAL_DISTRICTS_DATA_PATH` | config | optional override | `artifacts/api-server/src/lib/mudPidRegistry.ts` | Explicit SPDPID JSON path; overrides `BROKERAGE_FEDERAL_DATA_DIR/tx-special-districts.json`. |
-| `BROKERAGE_EXTENSION_PUBLIC_BRIEFS_PER_DAY` | config | optional | `lib/brokerageExtensionPublic.ts` | Default `5` per `X-Hauska-Install-Id`. |
-| `BROKERAGE_EXTENSION_PUBLIC_RESEARCH_TURNS_PER_DAY` | config | optional | `lib/brokerageExtensionPublic.ts` | Default `20` per install. |
-| `BROKERAGE_EXTENSION_PUBLIC_GLOBAL_BRIEFS_PER_DAY` | config | optional | `lib/brokerageExtensionPublic.ts` | Default `10000` global anti-scrape ceiling. |
 | `MNML_RENDER_MODE` | config | optional | `lib/mnml-client/src/factory.ts` | Default `mock`. `http` requires `MNML_API_URL` + `MNML_API_KEY`. |
 | `MNML_API_URL` | config | conditional | `lib/mnml-client/src/factory.ts` | Required when `MNML_RENDER_MODE=http`. |
 | `MNML_API_KEY` | secret | conditional | `lib/mnml-client/src/factory.ts` | Required when `MNML_RENDER_MODE=http`. |

@@ -107,7 +107,7 @@ router.use(peHelpRouter);
 // G-60: plan-review BFF lives on plan-review Cloud Run. This mount is a
 // proxy, not a second implementation and not a 404 (unlike Smart Files).
 router.use("/plan-review", planReviewProxyRouter);
-// Hauska Property Brief Chrome extension — API-key auth + extension CORS.
+// Property Brief brokerage API (service-token / API-key auth).
 router.use(brokerageBriefRouter);
 // /engagements/match must register BEFORE /engagements/:id otherwise Express
 // matches the literal path against the parametric route first.

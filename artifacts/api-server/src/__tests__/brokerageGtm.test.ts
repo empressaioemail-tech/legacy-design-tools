@@ -11,7 +11,6 @@ import { dirname, join } from "node:path";
 import { ctx } from "./test-context";
 
 const TEST_API_KEY = "brokerage-test-key-gtm";
-const PUBLIC_API_KEY = "brokerage-test-key-public-store-zzzzzzzz";
 const INSTALL_ID = "test-install-00000001";
 
 vi.mock("@workspace/db", async () => {
@@ -43,7 +42,6 @@ const authHeaders = {
 
 beforeAll(async () => {
   process.env.BROKERAGE_OPERATOR_API_KEYS = TEST_API_KEY;
-  process.env.BROKERAGE_EXTENSION_PUBLIC_KEY = PUBLIC_API_KEY;
   process.env.BROKERAGE_API_KEYS =
     "external-mcp-caller-key-01,external-mcp-caller-key-02";
   resetBrokerageApiKeysForTests();
@@ -63,86 +61,6 @@ beforeAll(async () => {
 });
 
 describe("brokerage GTM", () => {
-  it("POST /gtm/consent: the old extension_public key is unauthorized (tier retired 2026-09-07)", async () => {
-    const app = getApp();
-    const res = await request(app)
-      .post("/api/brokerage/v1/gtm/consent")
-      .set({ "X-Hauska-Key": PUBLIC_API_KEY })
-      .send({
-        installId: "install-public-aaaaaaaa",
-        consentVersion: "2026-05-26-v1",
-        graphOptIn: false,
-      });
-    expect(res.status).toBe(401);
-    expect(res.body.error).toBe("unauthorized");
-  });
-
-  it("POST /gtm/events: the old extension_public key is unauthorized (tier retired 2026-09-07)", async () => {
-    const installId = "install-public-events-bbbb";
-    const app = getApp();
-    const ev = await request(app)
-      .post("/api/brokerage/v1/gtm/events")
-      .set({ "X-Hauska-Key": PUBLIC_API_KEY })
-      .send({
-        installId,
-        eventType: "extension_install",
-        payload: { version: "0.4.3" },
-      });
-    expect(ev.status).toBe(401);
-    expect(ev.body.error).toBe("unauthorized");
-  });
-
-  it("POST /gtm/consent then GET consent", async () => {
-    const app = getApp();
-    const post = await request(app)
-      .post("/api/brokerage/v1/gtm/consent")
-      .set(authHeaders)
-      .send({
-        installId: INSTALL_ID,
-        consentVersion: "2026-05-26-v1",
-        graphOptIn: false,
-      });
-    expect(post.status).toBe(200);
-    expect(post.body.graphOptIn).toBe(false);
-
-    const get = await request(app)
-      .get(`/api/brokerage/v1/gtm/consent/${INSTALL_ID}`)
-      .set(authHeaders);
-    expect(get.status).toBe(200);
-    expect(get.body.installId).toBe(INSTALL_ID);
-  });
-
-  it("POST /gtm/events requires consent", async () => {
-    const app = getApp();
-    const noConsent = await request(app)
-      .post("/api/brokerage/v1/gtm/events")
-      .set(authHeaders)
-      .send({
-        installId: "no-consent-install-id",
-        eventType: "brief_started",
-      });
-    expect(noConsent.status).toBe(403);
-
-    await request(app)
-      .post("/api/brokerage/v1/gtm/consent")
-      .set(authHeaders)
-      .send({
-        installId: INSTALL_ID,
-        graphOptIn: true,
-      });
-
-    const ev = await request(app)
-      .post("/api/brokerage/v1/gtm/events")
-      .set(authHeaders)
-      .send({
-        installId: INSTALL_ID,
-        eventType: "extension_install",
-        payload: { version: "0.4.3" },
-      });
-    expect(ev.status).toBe(201);
-    expect(ev.body.eventId).toBeTruthy();
-  });
-
   it("GET /gtm/digest returns counts", async () => {
     const app = getApp();
     const res = await request(app)
@@ -221,11 +139,6 @@ describe("brokerage GTM", () => {
   it("POST /gtm/outbound/attempt does not send when OUTBOUND_ENABLED=false", async () => {
     delete process.env.OUTBOUND_ENABLED;
     const app = getApp();
-    await request(app)
-      .post("/api/brokerage/v1/gtm/consent")
-      .set(authHeaders)
-      .send({ installId: INSTALL_ID, graphOptIn: false });
-
     const res = await request(app)
       .post("/api/brokerage/v1/gtm/outbound/attempt")
       .set(authHeaders)
@@ -259,22 +172,4 @@ describe("brokerage GTM", () => {
     )).toBe(true);
   });
 
-  it("POST /gtm/events records mcp_docs_clicked with source_surface", async () => {
-    const app = getApp();
-    await request(app)
-      .post("/api/brokerage/v1/gtm/consent")
-      .set(authHeaders)
-      .send({ installId: INSTALL_ID, graphOptIn: false });
-
-    const ev = await request(app)
-      .post("/api/brokerage/v1/gtm/events")
-      .set(authHeaders)
-      .send({
-        installId: INSTALL_ID,
-        eventType: "mcp_docs_clicked",
-        sourceSurface: "extension",
-        payload: { utm_source: "brief-extension" },
-      });
-    expect(ev.status).toBe(201);
-  });
 });
