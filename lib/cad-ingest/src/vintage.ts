@@ -78,6 +78,15 @@ export const DECLARED_CAD_VINTAGES: Readonly<
   "48339": { taxYear: 2026, tier: "county-published" },
   "48439": { taxYear: 2026, tier: "cad-export" },
   "48453": { taxYear: 2026, tier: "cad-export" },
+  // 48485 Wichita (Wichita Appraisal District), declared 2026-12-12 on the operator's expedite. Unlike 48053/48339 this is
+  // declared AHEAD of the load, so the factory county walk's stage 3 dispatches factory-cad-ingest (cad-export tier) instead
+  // of falling back to the StratMap 2025 roll. Source: the district's own 2026 certified real roll,
+  // https://wadtx.com/wp-content/uploads/2026/07/2026-CERTIFIED-REAL-ROLL.zip (PACS appraisal export, layout 8.0.25 posted
+  // beside it; APPRAISAL_INFO record 9,714 chars, offsets verified against counties.ts's PACS note). Store truth today
+  // (read-only, 2026-12-12): cortex cad_property holds only StratMap 2025 rows for 48485 (57,417, tax_year 2025), so until
+  // the load completes a reader of the declared vintage finds no 2026 rows (honest empty, never a cross-vintage fallback).
+  // Mirror: hauska-factory src/config/cad-roll-tier-registry.mjs + cad-declared-vintages.mjs.
+  "48485": { taxYear: 2026, tier: "cad-export" },
   "48491": { taxYear: 2026, tier: "cad-export" },
 });
 

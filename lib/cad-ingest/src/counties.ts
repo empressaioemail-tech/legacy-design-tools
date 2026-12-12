@@ -4,9 +4,9 @@
  * `format` picks the parser:
  *  - `pacs`  — True Automation / Harris Govern PACS "Appraisal Export
  *    Layout 8.0.x" fixed-width TXT files (APPRAISAL_INFO.TXT et al).
- *    Offsets verified identical across layout 8.0.26 (Caldwell),
- *    8.0.30 (Bastrop), and 8.0.33 (Travis) — later versions only
- *    append fields past the ones we read.
+ *    Offsets verified identical across layout 8.0.25 (Wichita),
+ *    8.0.26 (Caldwell), 8.0.30 (Bastrop), and 8.0.33 (Travis) — later
+ *    versions only append fields past the ones we read.
  *  - `orion` — Tyler Orion "PropertyDataExport" CSVs. Hays publishes
  *    them as quoted-CSV .txt drops (record types 1/2/3/5 in separate
  *    files: Property/Owner/Land/ImpSegment); Williamson publishes the
@@ -86,6 +86,16 @@ export const CAD_COUNTIES: Record<string, CadCounty> = {
     cad: "DCAD",
     format: "dcad-certified",
     bulkPage: "https://www.dallascad.org/DataProducts.aspx",
+  },
+  // Wichita / WAD (2026-12-12): PACS "Appraisal Export Layout 8.0.25" (the layout PDF is posted beside the roll). The 2026
+  // certified real roll is a free open download on the district's Data for Download page; no terms are stated there. Open
+  // fetch (sources.ts CAD_BULK_SOURCES) so stage 3's `--county=48485 --target=production` needs no --file.
+  "48485": {
+    fips: "48485",
+    name: "Wichita",
+    cad: "WAD",
+    format: "pacs",
+    bulkPage: "https://www.wadtx.com/reports/",
   },
 
   // ---------------------------------------------------------------------
