@@ -79,6 +79,14 @@ export const DCAD_CERTIFIED_OPEN_FETCH_URL =
   "https://www.dallascad.org/ViewPDFs.aspx?type=3&id=%5C%5CDCAD.ORG%5CWEB%5CWEBDATA%5CWEBFORMS%5CDATA%20PRODUCTS%5CDCAD2026_CERTIFIED_07232026.zip";
 
 export const CAD_BULK_SOURCES: Record<string, CadBulkSource> = {
+  // Wichita / WAD — single open-GET zip of the 2026 certified real roll (PACS export, ~30MB; `curl -I` 200, no WAF).
+  // The URL is the district's dated upload: a new certified roll or supplement is a new URL and a new PR.
+  "48485": {
+    mode: "open-fetch-zip",
+    url: "https://wadtx.com/wp-content/uploads/2026/07/2026-CERTIFIED-REAL-ROLL.zip",
+    label: "2026-CERTIFIED-REAL-ROLL.zip",
+  },
+
   // Williamson / WCAD — open Socrata portal, fully automatable.
   "48491": {
     mode: "open-fetch",
@@ -137,8 +145,10 @@ export function resolveCadBulkSource(fips: string): CadBulkSource | undefined {
  * today's generic pattern exactly as before; this registry is additive.
  */
 export interface PacsExportDeclaration {
-  /** Base-roll entry name, exact basename, matched case-insensitively. */
-  infoEntry: string;
+  /** Base-roll entry name, exact basename, matched case-insensitively. ABSENT = the county's entries keep the generic
+   *  `*APPRAISAL_INFO.TXT` / `*APPRAISAL_IMPROVEMENT_DETAIL.TXT` patterns (a date-stamped drop name) and the declaration
+   *  carries only a segment vocabulary (Wichita). */
+  infoEntry?: string;
   /** Improvement-detail entry name, or absent if this county's declared
    *  export has none. */
   improvementDetailEntry?: string;
@@ -172,6 +182,16 @@ export const PACS_EXPORT_DECLARATIONS: Record<string, PacsExportDeclaration> = {
     infoEntry: "PROP.TXT",
     improvementDetailEntry: "IMP_DET.TXT",
     livingAreaSegmentTypeCds: ["1ST", "2ND", "3RD"],
+  },
+  // Wichita / WAD — 2026 certified real roll (2026-07-17 export): entries keep the generic date-stamped
+  // `*_APPRAISAL_INFO.TXT` / `*_APPRAISAL_IMPROVEMENT_DETAIL.TXT` names, so no entry names are declared. The segment vocabulary
+  // differs from Bastrop/Caldwell: living area is typeCd LV (desc "LIVING AREA"), LV15 / LV20 (1.5 / 2 story), LV2, LVM
+  // (manufactured-home living area), LVB / LVB20 (barndominium living area) and COND MA (condominium main area); only 7,781
+  // of 237,211 improvement segments are "Main Area", so the generic default alone would roll up null living area for most
+  // dwellings. Deliberately NOT counted: LVS / LVS2 / LVSM (second-structure living quarters), LV BARN (barndominium shell),
+  // basements and attics (FB, UB, FA), porches, garages and outbuildings.
+  "48485": {
+    livingAreaSegmentTypeCds: ["LV", "LV15", "LV20", "LV2", "LVM", "LVB", "LVB20", "COND MA"],
   },
 };
 
@@ -222,13 +242,14 @@ export function resolvePacsEntries(
   fips: string,
 ): ResolvedPacsEntries | null {
   const declaration = resolvePacsExportDeclaration(fips);
-  if (!declaration) return null;
+  const infoEntry = declaration?.infoEntry;
+  if (!declaration || !infoEntry) return null;
 
   const info = files.find(
-    (f) => basename(f).toLowerCase() === declaration.infoEntry.toLowerCase(),
+    (f) => basename(f).toLowerCase() === infoEntry.toLowerCase(),
   );
   if (!info) {
-    throw new PacsEntryNotFoundError(fips, declaration.infoEntry, "info");
+    throw new PacsEntryNotFoundError(fips, infoEntry, "info");
   }
 
   let improvementDetailFile: string | undefined;

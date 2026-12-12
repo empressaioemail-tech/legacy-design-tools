@@ -37,7 +37,7 @@ export const PACS_ENTRY_FILTER: EntryFilter = (name) =>
  */
 export function pacsEntryFilterFor(fips?: string): EntryFilter {
   const declaration = fips ? resolvePacsExportDeclaration(fips) : undefined;
-  if (!declaration) return PACS_ENTRY_FILTER;
+  if (!declaration?.infoEntry) return PACS_ENTRY_FILTER;
   const names = [declaration.infoEntry, declaration.improvementDetailEntry]
     .filter((n): n is string => Boolean(n))
     .map((n) => n.toLowerCase());
