@@ -9,6 +9,8 @@ import type { ToolResult } from "./tools-types.js";
 
 /** Defined next to the card (panel-lib REFUSAL_PLAIN) so the card and the tool text share one table. */
 export const PLAIN_CODE_SENTENCES: Readonly<Record<string, string>> = {
+  tile_source_not_configured: "The aerial photo is not available right now.",
+  tile_unavailable: "The aerial photo is not available right now.",
   ...REFUSAL_PLAIN,
   /* Not in the card table: the served card must not carry this token (htmlContractViolations). */
   atom_path_pending: "That part of the property read is not available yet.",

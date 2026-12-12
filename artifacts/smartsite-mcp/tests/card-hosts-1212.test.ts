@@ -95,7 +95,7 @@ describe("1. aerial: ChatGPT reads openai/widgetCSP; the stub places its ground 
     const out = groundPlan(m.ring, m.anchor, m.anchorRead);
     expect(out.reason).toBeNull();
     expect(out.plan?.tiles.length).toBeGreaterThan(0);
-    expect(out.plan?.tiles[0]?.url).toContain("api.mapbox.com");
+    expect(out.plan?.tiles[0]?.url).toContain("mcp.smartsite.cloud/tiles/aerial/");
   });
 
   it("a frame that is not centred on the centroid places nothing", () => {

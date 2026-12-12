@@ -3,7 +3,6 @@
 import { mapGroundReasonWords } from "./map-reason-words.js";
 import { mapRenderReportUrl } from "./oauth-metadata.js";
 import { THEME_SCRIPT, buildThemeCss } from "./card-theme.js";
-import { requireMapboxCardToken } from "./mapbox-card-token.js";
 import { requireParcelTilesOrigin } from "./parcel-tiles-origin.js";
 import { loadCardIife } from "./card/load-card-iife.js";
 export * from "./card/panel-lib.js";
@@ -914,6 +913,7 @@ html:has(.af-fit)::-webkit-scrollbar,html:has(.af-fit) body::-webkit-scrollbar{d
 .af-k{color:var(--color-text-secondary)}
 .af-v{color:var(--color-text-primary)}
 .af-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;padding:12px 20px;border-top:0.5px solid var(--color-border-tertiary)}
+.af-acts.af-acts-top{margin:0;padding:0;border-top:0}
 .af-note,.af-credit{color:var(--color-text-secondary);font-size:var(--ss-fs-12);line-height:var(--ss-lh-12);margin:4px 20px 0}
 .af-carousel{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;padding:0 20px 4px}
 .af-slide{min-width:0;border:0.5px solid var(--color-border-tertiary);border-radius:var(--ss-r-12);background:var(--color-background-secondary);overflow:hidden}
@@ -1128,7 +1128,6 @@ ${boardPhoneCss()}
   var UPSTREAM_KEY=${JSON.stringify(UPSTREAM_KEY)};
   var SORT_COMPLETENESS_LABEL=${JSON.stringify(SORT_COMPLETENESS_LABEL)};
   var DECLARED_STATUSES=${JSON.stringify(DECLARED_STATUSES)};
-  var MAPBOX_CARD_TOKEN=${JSON.stringify(requireMapboxCardToken())};
   var GROUND_TILE_URL_TEMPLATE=${JSON.stringify(GROUND_TILE_URL_TEMPLATE)};
   var GROUND_TILE_PX=${JSON.stringify(GROUND_TILE_PX)};
   var GROUND_EQUATOR_MPP=${JSON.stringify(GROUND_EQUATOR_MPP)};

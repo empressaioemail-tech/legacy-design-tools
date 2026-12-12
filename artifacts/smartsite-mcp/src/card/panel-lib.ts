@@ -5,7 +5,6 @@
  * to the package by tests/vocabulary.test.ts. */
 import type { PrecheckData } from "./precheck-html.js";
 import type { AnchorReadStatus, ParcelAnchor } from "../parcel-anchor.js";
-import { requireMapboxCardToken } from "../mapbox-card-token.js";
 import { iccNoticeHtml } from "@workspace/icc-notice";
 
 export const CITATION_DEGRADED = "citation degraded";
@@ -1097,15 +1096,20 @@ export function frameNoteHtml(frame: DrawFrame | null | undefined): string {
  */
 
 /**
- * Mapbox Raster Tiles orders this path z / column / row, which is z / x / y.
- * Transposing the last two segments fetches real imagery of the wrong place,
- * which renders beautifully and is a confident lie. The token is not in this
- * string: it is data from MAPBOX_CARD_TOKEN, appended when the url is built.
- * This string is the single source for both the fetched url and the origin
- * declared in the resource CSP.
+ * Round 3 (2026-12-12). The card no longer asks Mapbox directly. ChatGPT and Grok
+ * run the widget in sandbox origins the Mapbox token's URL restrictions reject, so
+ * the aerial failed there while it passed on Claude and on the card page. The tiles
+ * now come from OUR origin (the MCP server, already declared in the CSP), which
+ * fetches Mapbox server-side with the token (src/tile-proxy.ts). The token is no
+ * longer in the page at all.
+ *
+ * The path still orders z / column / row, which is z / x / y. Transposing the last
+ * two segments fetches real imagery of the wrong place, which renders beautifully
+ * and is a confident lie. This string is the single source for both the fetched
+ * url and the origin declared in the resource CSP.
  */
 export const GROUND_TILE_URL_TEMPLATE =
-  "https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}.jpg90";
+  "https://mcp.smartsite.cloud/tiles/aerial/{z}/{x}/{y}.jpg";
 
 /** Derived from the template above, never a second copy of the host.
  * Parsed without `new URL` so the browser IIFE does not throw in hosts (and
@@ -1217,13 +1221,11 @@ export function groundTileId(lat: number, lon: number, z: number): { z: number; 
   };
 }
 
-/** z / x / y, then the public token as a query value. The browser requests it. */
+/** z / x / y on our own tile route. No token: the server adds it. */
 export function groundTileUrl(z: number, x: number, y: number): string {
-  const token = requireMapboxCardToken();
-  const path = GROUND_TILE_URL_TEMPLATE.replace("{z}", String(z))
+  return GROUND_TILE_URL_TEMPLATE.replace("{z}", String(z))
     .replace("{x}", String(x))
     .replace("{y}", String(y));
-  return path + "?access_token=" + encodeURIComponent(token);
 }
 
 /**
@@ -3982,6 +3984,26 @@ function parseToolResultInner(text: string): PanelModel {
   if (refused) return { kind: "refused", rows: [], overlays: [], ring: [], edges: [], refused };
   const misses = missRowsFrom(rec);
   if (misses) return { kind: "miss", rows: [], overlays: [], ring: [], edges: [], misses };
+  /* Round 3: one parcel with a single inline card is a single card, never the Screening board (a stub with no
+   * outline has no draw, so the single-parcel branch above does not take it). */
+  const oneCard = inlineCardFrom(rec.inlineCard);
+  if (oneCard && oneCard.layout === "single" && stringList(rec.notFound).length === 0 && (!Array.isArray(rec.parcels) || rec.parcels.length === 1)) {
+    const only = Array.isArray(rec.parcels) ? asRecord(rec.parcels[0]) : rec;
+    const onlyId = stringOrNull(only?.parcelNodeId) ?? stringOrNull(rec.parcelNodeId);
+    if (only && onlyId) {
+      const single: PanelModel = {
+        kind: "parcel",
+        rows: [],
+        overlays: [],
+        ring: [],
+        edges: [],
+        parcelNodeId: onlyId,
+        label: stringOrNull(only.label) ?? onlyId,
+      };
+      if (STUB_RAIL_KEYS.some((k) => typeof only[k] === "string")) single.stubRead = true;
+      return single;
+    }
+  }
   const batch = batchRowsFrom(rec);
   if (batch) return { kind: "board", rows: batch, overlays: [], ring: [], edges: [] };
   /* H1: a body that names its own state paints that state, never the empty copy */

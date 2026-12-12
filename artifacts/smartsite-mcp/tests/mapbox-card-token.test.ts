@@ -37,9 +37,9 @@ describe("MAPBOX_CARD_TOKEN boot refusal", () => {
 
   it("a secret token is refused and is not placed on a tile url", () => {
     process.env[MAPBOX_CARD_TOKEN_ENV_NAME] = "sk.secret-must-not-ship";
-    expect(() => groundTileUrl(1, 0, 0)).toThrow(MapboxCardTokenError);
     try {
-      groundTileUrl(1, 0, 0);
+      requireMapboxCardToken();
+      throw new Error("expected refusal");
     } catch (err) {
       expect((err as MapboxCardTokenError).refusal).toBe(MAPBOX_CARD_TOKEN_SECRET);
       expect((err as Error).message).not.toContain("sk.secret");
@@ -56,11 +56,12 @@ describe("MAPBOX_CARD_TOKEN boot refusal", () => {
     }
   });
 
-  it("the page token is data, and a tile url is Mapbox", () => {
+  it("a tile url is our own route and never carries the token", () => {
     process.env[MAPBOX_CARD_TOKEN_ENV_NAME] = "pk.page-data";
     const url = groundTileUrl(19, 120403, 216130);
-    expect(url).toContain("access_token=pk.page-data");
-    expect(url).toContain("/19/120403/216130.jpg90");
-    expect(url).not.toContain("arcgisonline");
+    expect(url).toBe("https://mcp.smartsite.cloud/tiles/aerial/19/120403/216130.jpg");
+    expect(url).not.toContain("pk.page-data");
+    expect(url).not.toContain("access_token");
+    expect(url).not.toContain("mapbox.com");
   });
 });
