@@ -6,6 +6,8 @@
  * Unknown hatch overlays require an in-region label or the stub is refused.
  */
 
+import type { EnvelopeDimensions } from "./buildableEnvelope/envelopeDimensions";
+
 export const SMARTSITE_PARCEL_URL_PREFIX = "https://smartsite.cloud/p/";
 
 export type DrawOverlayState =
@@ -126,6 +128,12 @@ export type ParcelDrawStub = {
   edges?: DrawEdge[];
   attrs: Record<string, unknown>;
   overlays: DrawOverlay[];
+  /**
+   * Site-to-house (Nick 12-11 ruling 6): the modelled envelope's width and depth in feet, present ONLY when the
+   * envelope polygon is drawn from a ruled setback table and the front edge was read from a street centreline. Labelled
+   * modelled, not a survey. Area is never carried.
+   */
+  envelopeDimensions?: EnvelopeDimensions;
   confidence: "seed";
 };
 
@@ -230,6 +238,8 @@ export type AssembleParcelDrawInput = {
       district: string;
     };
     disclosure: string;
+    /** Modelled width and depth (see `buildableEnvelope/envelopeDimensions.ts`). */
+    dimensions?: EnvelopeDimensions;
   } | null;
   pipeline:
     | {
@@ -982,6 +992,11 @@ export function assembleParcelDraw(
     },
     attrs,
     overlays,
+    ...(input.envelopeModelled?.dimensions &&
+    input.anchor &&
+    input.envelopeModelled.ringLngLat.length >= 3
+      ? { envelopeDimensions: input.envelopeModelled.dimensions }
+      : {}),
     confidence: "seed",
   };
 

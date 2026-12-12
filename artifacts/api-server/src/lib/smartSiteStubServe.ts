@@ -15,6 +15,7 @@ import { loadSetbacksFactForServe } from "./setbacksFactServeCutover";
 import { loadCityLimitsFactForServe } from "./cityLimitsFactServeCutover";
 import { loadLandUseFactAtom } from "./landUseFactRead";
 import { tryComposeEnvelopeModelForDraw } from "./buildableEnvelope/parcelDrawEnvelopeModel";
+import { dropDimensionsForPublicOwner } from "./buildableEnvelope/envelopeDimensionsPublicOwner";
 import { atomPathPending } from "./parcelDrawFromReads";
 import {
   rollSitusCityFromFacets,
@@ -178,7 +179,8 @@ async function assembleLegacySmartSiteStubBody(
     loadLandUseFactAtom(parcelNodeId),
   ]);
 
-  const envelopeOutcome = atomPathPending(snapshot.envelopeBriefRefusal)
+  const envelopeOutcome = await dropDimensionsForPublicOwner(
+    atomPathPending(snapshot.envelopeBriefRefusal)
     ? await tryComposeEnvelopeModelForDraw({
         parcelNodeId,
         jurisdictionCity: resolveSitusCity({
@@ -188,7 +190,9 @@ async function assembleLegacySmartSiteStubBody(
         jurisdictionState: null,
         queryPoint: snapshot.queryPoint ?? null,
       })
-    : null;
+    : null,
+    parcelNodeId,
+  );
 
   return composeSmartSiteStub({
     parcelNodeId,
