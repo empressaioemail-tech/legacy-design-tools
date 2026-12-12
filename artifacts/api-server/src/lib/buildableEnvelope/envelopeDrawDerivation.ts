@@ -63,6 +63,8 @@ import {
   composeBuildableEnvelopeDerivation,
   firstParcelRing,
 } from "./composeBuildableEnvelopeDerivation";
+import { loadBoundaryEdgeFactAtom } from "../boundaryEdgeFactRead";
+import { labelingDisagreesWithBoundaryEdges, promoteCornerFromBoundaryEdges, type CornerAtomEdge } from "./boundaryEdgeCorner";
 import type { EdgeLabelingResult } from "./edgeLabeling";
 import { labelEdges } from "./edgeLabeling";
 import { cleanParcelRing, COLLINEAR_MERGE_MAX_FT, COLLINEAR_MERGE_RETRY_FT, type Ring } from "./geometry";
@@ -209,6 +211,12 @@ export type EnvelopeDrawDerivation =
       honesty: ComposedEnvelope["honesty"];
       derivePath: ComposedEnvelope["derivePath"];
       /**
+       * True when the boundary-edge atoms and the labeling still disagree on an
+       * edge role after corner promotion. The outline draws; a width and depth
+       * must not be stated (see `labelingDisagreesWithBoundaryEdges`).
+       */
+      roleDisagreement: boolean;
+      /**
        * Set when a polygon was derived and then withheld. `wireStatus` is
        * `geometry-validation-failed`. The customer sentence is `sanity.sentence`;
        * `sanity.reasons` is the machine basis and must not replace the sentence.
@@ -290,14 +298,34 @@ export async function deriveEnvelopeDraw(
       );
     }
     const refPoint = hasPoint && point ? { lng: point.lng, lat: point.lat } : null;
+    // The card's edge roles (property-boundary-edge atoms) name a corner the
+    // OSM labeler cannot see (an unnamed street). Best-effort: a refused or
+    // failed read leaves the labeling exactly as the labeler made it.
+    let boundaryEdges: CornerAtomEdge[] = [];
+    if (parcelNodeIdValue) {
+      try {
+        const read = await loadBoundaryEdgeFactAtom(parcelNodeIdValue);
+        if (read.state === "present") {
+          boundaryEdges = read.edges.map((e) => ({
+            role: e.role,
+            edgeEndpoints: e.interior?.edgeEndpoints ?? null,
+          }));
+        }
+      } catch {
+        boundaryEdges = [];
+      }
+    }
     const composeOn = (maxChordFt: number) => {
       const ring = cleanParcelRing(parcel.ring, maxChordFt);
-      const labeling = labelEdges({
+      const labeled = labelEdges({
         ring,
         roads,
         refPoint,
         situsAddress: parcel.situsAddress,
       });
+      const labeling = labeled
+        ? promoteCornerFromBoundaryEdges(labeled, ring, boundaryEdges)
+        : null;
       if (!labeling) return { ring, labeling: null, composed: null };
       const composed = composeBuildableEnvelopeDerivation({
         ring,
@@ -401,6 +429,7 @@ export async function deriveEnvelopeDraw(
       wireStatus,
       honesty,
       derivePath,
+      roleDisagreement: labelingDisagreesWithBoundaryEdges(labeling, drawn.ring, boundaryEdges),
       ...(sanity ? { sanity } : {}),
     };
   } catch (error) {
