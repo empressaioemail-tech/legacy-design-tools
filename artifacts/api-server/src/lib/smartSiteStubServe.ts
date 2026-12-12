@@ -71,6 +71,12 @@ export type SmartSiteStubRead =
        * uses for the same county. Placement only, never a fact.
        */
       queryPoint?: { latitude: number; longitude: number } | null;
+      /**
+       * Legacy (`off`/`shadow`) stub only: the reader record this row already read to learn the county mode,
+       * kept for the free-lookup OUTLINE alone (Nick 12-12: outline from the master table for counties not yet
+       * switched over). Never a rail: every fact on the stub still comes from the old path.
+       */
+      outlineRecord?: OneDoorRecord | null;
     }
   | { kind: "miss" }
   | { kind: "parcel-not-found" };
@@ -148,7 +154,13 @@ export async function readSmartSiteStub(
   }
   const legacy = await assembleLegacySmartSiteStubBody(parcelNodeId);
   return legacy
-    ? { kind: "stub", stub: legacy.stub, record: null, queryPoint: legacy.queryPoint }
+    ? {
+        kind: "stub",
+        stub: legacy.stub,
+        record: null,
+        queryPoint: legacy.queryPoint,
+        outlineRecord: read?.kind === "record" ? read.record : null,
+      }
     : { kind: "miss" };
 }
 
