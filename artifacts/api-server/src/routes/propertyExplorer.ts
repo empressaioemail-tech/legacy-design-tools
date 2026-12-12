@@ -1552,9 +1552,18 @@ router.post(
         }
         // Free lookup outline (Nick 12-12): the ring and frame from the SAME reader record the
         // rails came from; no second read. Absent when the reader has no geometry value.
-        const outline = stubRead.record
-          ? oneDoorStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.record)
-          : await legacyStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.queryPoint);
+        let outline: Awaited<ReturnType<typeof legacyStubOutlineDraw>>;
+        if (!stubRead.record) {
+          outline = await legacyStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.queryPoint);
+        } else {
+          outline = oneDoorStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.record);
+          // ONE DOOR `on` with no reader geometry: the same fallback node depth takes there (the bake's
+          // placement point plus the boundary-edge atoms). Not when the reader was unreachable.
+          if (!outline && !stubRead.transportFailed) {
+            const placement = await resolveOneDoorPlacement(parcelNodeId, stubRead.record);
+            outline = await legacyStubOutlineDraw(parcelNodeId, stubRead.stub.label, placement.queryPoint);
+          }
+        }
         res.json(outline ? { ...stubRead.stub, draw: outline } : stubRead.stub);
         return;
       }

@@ -80,6 +80,9 @@ vi.mock("../routes/brokerageNodeFacets", async (importOriginal) => ({
   })),
 }));
 
+const { setOneDoorPlacementReaderForTests } = await import("../routes/brokerageNodeFacets");
+const { loadBoundaryEdgeFactAtom } = await import("../lib/boundaryEdgeFactRead");
+const { burnetFacts, BURNET_POINT } = await import("./oneDoorBurnetFixtures");
 const { default: propertyExplorerRouter } = await import("../routes/propertyExplorer");
 const { setOneDoorFetcherForTests, resetOneDoorModeMemoryForTests } = await import("../lib/oneDoor/oneDoorReaderClient");
 
@@ -98,6 +101,8 @@ const brief = (parcelNodeId: string | string[]) =>
   request(app()).post("/api/property-explorer/v1/research/brief").send({ parcelNodeId, depth: "stub" });
 
 afterEach(() => {
+  setOneDoorPlacementReaderForTests(null);
+  vi.mocked(loadBoundaryEdgeFactAtom).mockClear();
   setOneDoorFetcherForTests(null);
   resetOneDoorModeMemoryForTests();
 });
@@ -128,6 +133,57 @@ describe.each(["off", "shadow"] as const)("`%s` county free lookup outline", (mo
     const res = await brief([OFF_PARCEL]);
     expect(res.status).toBe(200);
     expect(res.body.parcels).toHaveLength(1);
+    expect(res.body.parcels[0]).not.toHaveProperty("draw");
+  });
+});
+
+describe("`on` county free lookup outline", () => {
+  const readerOn = (facts: Record<string, unknown>) =>
+    setOneDoorFetcherForTests(async () => ({
+      kind: "ok",
+      status: 200,
+      body: { parcelNodeId: OFF_PARCEL, countyFips: "48491", contract: "one-door-v1", mode: "on", readAt: "2026-10-15T12:00:00.000Z", facts },
+    }));
+
+  it("no reader geometry: falls back to the bake point + boundary-edge atoms, ring and frame only", async () => {
+    setOneDoorPlacementReaderForTests(async () => ({ longitude: QUERY_POINT.longitude, latitude: QUERY_POINT.latitude }));
+    readerOn(burnetFacts({ parcelGeometry: undefined }));
+    const res = await brief(OFF_PARCEL);
+    expect(res.status).toBe(200);
+    const draw = res.body.draw;
+    expect(draw.ring.length).toBeGreaterThanOrEqual(3);
+    expect(draw.frame.anchor).toEqual({ lat: QUERY_POINT.latitude, lng: QUERY_POINT.longitude });
+    expect(draw.attrs).toEqual({});
+    expect(draw.overlays).toEqual([]);
+    expect(draw).not.toHaveProperty("edges");
+    expect(loadBoundaryEdgeFactAtom).toHaveBeenCalledTimes(1);
+  });
+
+  it("no reader geometry and no bake point: no draw", async () => {
+    setOneDoorPlacementReaderForTests(async () => null);
+    readerOn(burnetFacts({ parcelGeometry: undefined }));
+    const res = await brief(OFF_PARCEL);
+    expect(res.status).toBe(200);
+    expect(res.body).not.toHaveProperty("draw");
+  });
+
+  it("with reader geometry: still the reader's ring and placement; the atoms and bake are never read", async () => {
+    const bake = vi.fn(async () => QUERY_POINT);
+    setOneDoorPlacementReaderForTests(bake);
+    readerOn(burnetFacts());
+    const res = await brief(OFF_PARCEL);
+    expect(res.status).toBe(200);
+    expect(res.body.draw.ring).toHaveLength(4);
+    expect(res.body.draw.frame.anchor).toEqual({ lat: BURNET_POINT.lat, lng: BURNET_POINT.lng });
+    expect(loadBoundaryEdgeFactAtom).not.toHaveBeenCalled();
+    expect(bake).not.toHaveBeenCalled();
+  });
+
+  it("the batch stub carries no draw", async () => {
+    setOneDoorPlacementReaderForTests(async () => QUERY_POINT);
+    readerOn(burnetFacts({ parcelGeometry: undefined }));
+    const res = await brief([OFF_PARCEL]);
+    expect(res.status).toBe(200);
     expect(res.body.parcels[0]).not.toHaveProperty("draw");
   });
 });
