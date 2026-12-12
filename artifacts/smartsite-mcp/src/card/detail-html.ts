@@ -147,6 +147,17 @@ export function ownerDetailSectionHtml(owner: OwnerPanelDisplay | undefined | nu
   );
 }
 
+/** Drops a leading "<address>. " from an answer line when the address is already shown above it. */
+export function answerWithoutAddress(answer: string, address: string): string {
+  const a = answer.trim();
+  const addr = address.trim();
+  if (!a || !addr) return a;
+  const lead = a.slice(0, addr.length);
+  if (lead.toLowerCase() !== addr.toLowerCase()) return a;
+  const rest = a.slice(addr.length).replace(/^[.,;:]?\s*/, "");
+  return rest;
+}
+
 function panelHtml(model: PanelModel): string {
   const sections = model.sections ?? [];
   const used = new Set<string>();
@@ -167,9 +178,9 @@ function panelHtml(model: PanelModel): string {
     ? `<section class="ss-group" data-still-unknown="1"><h3>Still unknown</h3>${unknown.map((s, i) => rowHtml(s, 100 + i)).join("")}</section>`
     : "";
   const address = model.inlineCard?.title || model.label || "";
-  const answer = model.inlineCard?.answer
-    ? `<p class="af-answer" data-answer="1">${escapeHtml(model.inlineCard.answer)}</p>`
-    : "";
+  /* The address is the line above; the answer must not open by saying it again. */
+  const answerText = answerWithoutAddress(model.inlineCard?.answer ?? "", address);
+  const answer = answerText ? `<p class="af-answer" data-answer="1">${escapeHtml(answerText)}</p>` : "";
   return (
     `<aside class="ss-panel" data-panel="1">` +
     `<div class="ss-sheet-handle" data-act="sheet" onclick="window.__ss&&window.__ss.sheet()" role="button" tabindex="0">Facts</div>` +

@@ -37,6 +37,14 @@ vi.mock("../lib/txgioAddressResolve", () => ({
     lookupMock(input),
 }));
 
+// The real table imports the database client; the route only needs name -> FIPS.
+vi.mock("../lib/brokerageTxParcels", () => ({
+  TX_PARCEL_COUNTIES: [
+    { name: "Burnet", fips: "48053" },
+    { name: "Travis", fips: "48453" },
+  ],
+}));
+
 function buildApp() {
   const app = express();
   app.use("/api/brokerage/v1/place", brokeragePlaceSitusSearchRouter);
@@ -239,5 +247,39 @@ describe("GET /api/brokerage/v1/place/situs-search", () => {
     expect(res.body).toEqual({ hits: [], missClass: "no-hit" });
     expect(res.body).not.toHaveProperty("outOfCoverageCounty");
     expect(res.body).not.toHaveProperty("coverageCheckUnavailableReason");
+  });
+});
+
+describe("county + parcel number queries", () => {
+  beforeEach(() => {
+    searchMock.mockClear();
+    lookupMock.mockClear();
+    lookupMock.mockResolvedValue(null);
+  });
+
+  it.each([
+    "Burnet County parcel 49296",
+    "burnet county, TX parcel 49296",
+    "Burnet County parcel #49296",
+    "Burnet County prop id 49296",
+    "Burnet County APN: 49296",
+  ])("FALSIFIER: %s resolves as the node id 48053:49296 and never reaches the address search", async (q) => {
+    const res = await request(buildApp())
+      .get("/api/brokerage/v1/place/situs-search")
+      .query({ q });
+    expect(res.status).toBe(200);
+    expect(res.body.hits[0].parcelNodeId).toBe("48053:49296");
+    expect(lookupMock).toHaveBeenCalledWith({ parcelNodeId: "48053:49296" });
+    expect(searchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "Travis County 1200 Main St",
+    "Burnet County parcel",
+    "Nowhere County parcel 49296",
+    "Burnet County parcel ABCDE",
+  ])("control: %s is still searched as an address", async (q) => {
+    await request(buildApp()).get("/api/brokerage/v1/place/situs-search").query({ q });
+    expect(searchMock).toHaveBeenCalled();
   });
 });
