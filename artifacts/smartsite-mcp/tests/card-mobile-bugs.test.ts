@@ -36,7 +36,7 @@ describe("served card script", () => {
   });
   it("re-measures when the host resizes the frame and does not floor an inline card at 420px", () => {
     expect(iife).toContain("ResizeObserver");
-    expect(iife).toMatch(/fit\?Math\.ceil\(document\.body\.scrollHeight\):Math\.ceil\(Math\.max\(document\.body\.scrollHeight,document\.documentElement\.scrollHeight,420\)\)/);
+    expect(iife).toMatch(/fit\?Math\.ceil\(Math\.max\(document\.body\.scrollHeight,rootNow\?rootNow\.scrollHeight:0\)\):Math\.ceil\(Math\.max\(document\.body\.scrollHeight,document\.documentElement\.scrollHeight,420\)\)/);
   });
 });
 
