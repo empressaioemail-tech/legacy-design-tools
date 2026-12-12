@@ -2393,10 +2393,10 @@ describe("P-91 v3 M-2 aerial ground (served)", () => {
     const bare = fresh();
     bare.init();
     bare.toolResult(GOLD_ANCHOR_ABSENT);
-    const svgOf = (h: string) => h.slice(h.indexOf("<svg"), h.indexOf("</svg>") + 6);
+    const svgOf = (h: string) => { const i = h.indexOf("<svg class=\"ring"); return h.slice(i, h.indexOf("</svg>", i) + 6); };
     expect(svgOf(html)).toBe(svgOf(bare.root.innerHTML));
     /* and it sits behind the drawing, not over it */
-    expect(html.indexOf('<div class="ground"')).toBeLessThan(html.indexOf("<svg"));
+    expect(html.indexOf('<div class="ground"')).toBeLessThan(html.indexOf("<svg class=\"ring"));
   });
 
   it("every non ok read paints the void ground and puts no tile request in the html", () => {
@@ -2530,7 +2530,7 @@ describe("P-91 v3 M-4 parcel set (served)", () => {
     expect(html).toContain('data-ground="on"');
     expect(html).toContain(app.GROUND_TILE_ORIGIN);
     /* one canvas, not two single-parcel drawings */
-    expect((html.match(/<svg/g) ?? []).length).toBe(1);
+    expect((html.match(/<svg class="ring/g) ?? []).length, "one drawing (the header mark is not a drawing)").toBe(1);
   });
 
   it("the two rings are at DIFFERENT x, so they are placed and not stacked", () => {
@@ -3731,3 +3731,12 @@ describe("served iframe script: waits for a drawable result", () => {
 function f_emptyScreen(): unknown {
   return { screen: { name: "Empty", rows: [] }, rows: [], parcels: [] };
 }
+describe("card header shows the real Smart Site mark", () => {
+  it("the fallback header carries the logo svg, not the old generic ring glyph", async () => {
+    const { MARK_SVG } = await import("../src/card/answer-first-html.js");
+    expect(MARK_SVG).toContain('class="ss-mark"');
+    expect(MARK_SVG).toContain("var(--ss-logo-dot)");
+    const html = app.buildAppHtml();
+    expect(html).not.toContain('<span class="mark"></span>');
+  });
+});
