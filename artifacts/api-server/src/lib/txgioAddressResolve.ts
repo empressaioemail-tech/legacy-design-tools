@@ -67,6 +67,7 @@ import { parcelNodeId, parseParcelNodeId } from "./parcelNodeId";
 import { isPunctuationOnlySitus } from "./situsCompose";
 import {
   COUNTY_UNCONFIRMED_DISPLAY,
+  guardVerdictCounty,
   retrievalApiCoverageSource,
   type CoverageSource,
 } from "./placeCoverageSource";
@@ -1509,6 +1510,21 @@ async function bindAddressPointByContainment(
   };
 }
 
+/** Counties a ZIP touches (Census ZCTA relationship file). Never throws; [] means "no evidence". */
+async function countiesForZipRel(database: unknown, zip: string): Promise<string[]> {
+  try {
+    const exec = (database as { execute?: (q: unknown) => Promise<unknown> }).execute;
+    if (typeof exec !== "function") return [];
+    const res = (await exec.call(
+      database,
+      sql`select county_fips from census_zcta_county_rel where zcta5 = ${zip}`,
+    )) as { rows?: { county_fips: string }[] };
+    return (res.rows ?? []).map((r) => r.county_fips).filter((f) => /^\d{5}$/.test(f));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Merge parcel-situs prefix hits with authoritative address-point hits for PE
  * typeahead. Parcel situs wins ordering; address points fill gaps (Travis Simsbrook).
@@ -1535,6 +1551,8 @@ export async function searchPlaceByPrefix(input: {
    * that is the correct default rather than a gap to paper over.
    */
   coverageSource?: CoverageSource;
+  /** Test seam: counties a ZIP touches. Defaults to `census_zcta_county_rel`. */
+  resolveZipCounties?: (zip: string) => Promise<string[]>;
 }): Promise<PlaceSearchResult> {
   const limit = Math.min(
     Math.max(Math.floor(input.limit ?? SITUS_SEARCH_MAX_LIMIT), 1),
@@ -1575,12 +1593,21 @@ export async function searchPlaceByPrefix(input: {
   const resolveCoverageMiss = async (): Promise<PlaceSearchResult> => {
     let verdict: Awaited<ReturnType<CoverageSource["checkCoverage"]>>;
     try {
-      verdict = await coverageSource.checkCoverage({
-        city: locality.city,
-        state: locality.state,
-        zip: locality.zip,
-        rawQuery: query,
-      });
+      const zipCountyFips = locality.zip
+        ? await (input.resolveZipCounties ?? ((z) => countiesForZipRel(input.database ?? defaultDb, z)))(
+            locality.zip,
+          )
+        : [];
+      verdict = guardVerdictCounty(
+        await coverageSource.checkCoverage({
+          city: locality.city,
+          state: locality.state,
+          zip: locality.zip,
+          rawQuery: query,
+          zipCountyFips,
+        }),
+        zipCountyFips,
+      );
     } catch (err) {
       // Defense in depth: the default source never throws (it fails closed
       // internally), but a misbehaving injected source must not be able to
