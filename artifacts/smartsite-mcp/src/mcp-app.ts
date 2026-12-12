@@ -122,10 +122,8 @@ import {
   UNIT_REFERENCE,
   UNRESOLVED_GROUP,
   UNSTATED,
-  UPGRADE_SCREENS_REASON,
-  UPGRADE_TO_OPEN,
   OPEN_THE_LOOKUP,
-  UPGRADE_TO_SCREEN,
+  ADD_CREDIT,
   UPSTREAM_KEY,
   USE_THIS_LABEL,
   US_SURVEY_FOOT_M,
@@ -638,9 +636,7 @@ export function htmlContractViolations(html: string): string[] {
     !html.includes(JSON.stringify(REFUSED_PREFIX)) ||
     !html.includes(JSON.stringify(NOT_IMPLEMENTED_PREFIX)) ||
     !html.includes(JSON.stringify(NOT_READY_INFIX)) ||
-    /* P-101: the screens upgrade branch reads this reason inside the embedded
-     * declaredLineHtml; without the var the branch throws in the iframe. */
-    !html.includes(JSON.stringify(UPGRADE_SCREENS_REASON))
+    !html.includes(JSON.stringify(ADD_CREDIT))
   ) {
     violations.push("declared_body_unbound");
   }
@@ -656,7 +652,7 @@ export function htmlContractViolations(html: string): string[] {
      * over that is not emitted as a `var` throws ReferenceError in the iframe
      * and paints nothing. A unit test on declaredLineHtml alone cannot catch
      * that; this can. */
-    UPGRADE_TO_SCREEN,
+    ADD_CREDIT,
     RESULT_NOT_READABLE,
   ];
   if (boundCopy.some((copy) => !html.includes(copy))) {
@@ -1105,9 +1101,8 @@ ${boardPhoneCss()}
   var STATE_WORDS=${JSON.stringify(STATE_WORDS)};
   var SECTION_FOR_OVERLAY=${JSON.stringify(SECTION_FOR_OVERLAY)};
   var NOT_RETURNED=${JSON.stringify(NOT_RETURNED)};
-  var UPGRADE_TO_OPEN=${JSON.stringify(OPEN_THE_LOOKUP)};
-  var UPGRADE_TO_SCREEN=${JSON.stringify(UPGRADE_TO_SCREEN)};
-  var UPGRADE_SCREENS_REASON=${JSON.stringify(UPGRADE_SCREENS_REASON)};
+  var OPEN_THE_LOOKUP=${JSON.stringify(OPEN_THE_LOOKUP)};
+  var ADD_CREDIT=${JSON.stringify(ADD_CREDIT)};
   var USE_THIS_LABEL=${JSON.stringify(USE_THIS_LABEL)};
   var LOOK_UP_LABEL=${JSON.stringify(LOOK_UP_LABEL)};
   var AMBIGUOUS_CAPTION=${JSON.stringify(AMBIGUOUS_CAPTION)};

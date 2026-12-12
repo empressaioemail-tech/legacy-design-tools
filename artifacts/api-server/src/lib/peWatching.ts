@@ -49,7 +49,7 @@
 
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { db, type PeSubscriptionTier, type PeWatchChangeKind } from "@workspace/db";
+import { db, type PeWatchChangeKind } from "@workspace/db";
 import {
   oneDoorEntitlementsFor,
   readOneDoorRecord,
@@ -234,15 +234,10 @@ export function diffWatchFacts(
   return { changes, merged };
 }
 
-/** The user's plan, as the reader's entitlement list for this parcel. */
+/** The user's access (dev role or a paid lookup on this parcel), as the reader's entitlement list. */
 async function entitlementsForUser(userId: string, parcelNodeId: string): Promise<string[]> {
   const row = await getPeEntitlementRow(userId);
-  const tier: PeSubscriptionTier | null = row.devRole
-    ? "team"
-    : row.accessTier === "paid"
-      ? ((row.subscriptionTier as PeSubscriptionTier | null) ?? "solo")
-      : null;
-  return oneDoorEntitlementsFor(await grantsOwnerCoGatedFields(userId, tier, parcelNodeId));
+  return oneDoorEntitlementsFor(await grantsOwnerCoGatedFields(userId, row.devRole === true, parcelNodeId));
 }
 
 /** The user's latest records-request job for the parcel, as a watched entry. */

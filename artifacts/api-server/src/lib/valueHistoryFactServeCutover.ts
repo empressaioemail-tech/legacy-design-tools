@@ -64,7 +64,7 @@ export async function loadValueHistoryFactForServe(
       source: VALUE_HISTORY_FACT_SOURCE,
       entityId: parcelNodeId,
       reason:
-        "County tax-assessed value history is Studio or Team only, or requires an active property unlock on this parcel.",
+        "County tax-assessed value history is included in the $1 property lookup.",
     };
   }
   const decision = await loadCellServeDecision(

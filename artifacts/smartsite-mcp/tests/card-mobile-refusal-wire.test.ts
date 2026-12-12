@@ -13,7 +13,7 @@ vi.mock("../src/cortex-client.js", () => ({
   loadCortexClientConfig: () => ({ baseUrl: "http://cortex.test", serviceApiKey: "test-key" }),
   cortexFetch: (...args: unknown[]) => mockCortexFetch(...args),
 }));
-const auth: SmartsiteAuthContext = { userId: "user-test-1", email: "test@example.com", accessTier: "paid", subscriptionTier: "studio", devRole: false };
+const auth: SmartsiteAuthContext = { userId: "user-test-1", email: "test@example.com", devRole: false };
 vi.mock("../src/request-context.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/request-context.js")>();
   return { ...actual, requireAuthContext: () => auth };

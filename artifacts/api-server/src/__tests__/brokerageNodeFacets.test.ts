@@ -2594,6 +2594,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     row: {
       accessTier: "free" | "paid";
       subscriptionTier?: "solo" | "studio" | "team" | null;
+      devRole?: boolean;
     },
   ) {
     await dbMod.db.insert(users).values({ id: userId, displayName: userId });
@@ -2602,6 +2603,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
       tenantId: DEFAULT_TENANT_ID,
       accessTier: row.accessTier,
       subscriptionTier: row.subscriptionTier ?? null,
+      devRole: row.devRole === true,
     });
   }
 
@@ -2710,10 +2712,10 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     expect(res.body.ownerFact.ownerName).toBeUndefined();
   });
 
-  it("Studio GET serves gold 48021:34137:2025 from owner-fact, not CAD-roll", async () => {
+  it("dev-role GET serves gold 48021:34137:2025 from owner-fact, not CAD-roll", async () => {
     const gold = "48021:34137";
     const userId = "user_owner_fact_studio";
-    await seedPeUser(userId, { accessTier: "paid", subscriptionTier: "studio" });
+    await seedPeUser(userId, { accessTier: "paid", devRole: true });
     await payLookup(ctx.schema!.pool, userId, gold);
     await seedOwnerGoldSnapshot(gold, "test-hash-owner-studio");
     goldOwnerFixture(gold);
@@ -2737,10 +2739,10 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     );
   });
 
-  it("Studio GET with empty owner-fact atoms is atom-miss, not a copied CAD-roll owner", async () => {
+  it("dev-role GET with empty owner-fact atoms is atom-miss, not a copied CAD-roll owner", async () => {
     const gold = "48021:34137";
     const userId = "user_owner_fact_studio_miss";
-    await seedPeUser(userId, { accessTier: "paid", subscriptionTier: "studio" });
+    await seedPeUser(userId, { accessTier: "paid", devRole: true });
     await payLookup(ctx.schema!.pool, userId, gold);
     await seedOwnerGoldSnapshot(gold, "test-hash-owner-studio-miss");
     setOwnerFactAtomQueryableForTests(memoryOwnerFactAtoms([]));
@@ -2957,10 +2959,10 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     });
   });
 
-  it("Studio GET serves the real CAD dollar values straight off the offline-baked snapshot", async () => {
+  it("dev-role GET serves the real CAD dollar values straight off the offline-baked snapshot", async () => {
     const gold = "48021:34137";
     const userId = "user_cadroll_studio";
-    await seedPeUser(userId, { accessTier: "paid", subscriptionTier: "studio" });
+    await seedPeUser(userId, { accessTier: "paid", devRole: true });
     await payLookup(ctx.schema!.pool, userId, gold);
     await seedCadRollGoldSnapshot(gold, "test-hash-cadroll-studio");
     seedCadRollGoldCells(gold);
@@ -2982,10 +2984,10 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     expect(cadRoll.improvementValue).toMatchObject({ v: 323000 });
   });
 
-  it("Team GET also serves the real CAD dollar values (Team === Studio for this gate)", async () => {
+  it("dev-role GET also serves the real CAD dollar values", async () => {
     const gold = "48021:34137";
     const userId = "user_cadroll_team";
-    await seedPeUser(userId, { accessTier: "paid", subscriptionTier: "team" });
+    await seedPeUser(userId, { accessTier: "paid", devRole: true });
     await payLookup(ctx.schema!.pool, userId, gold);
     await seedCadRollGoldSnapshot(gold, "test-hash-cadroll-team");
     seedCadRollGoldCells(gold);
@@ -3171,9 +3173,9 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
       });
     });
 
-    it("Studio GET serves the real valueHistory dollar values", async () => {
+    it("dev-role GET serves the real valueHistory dollar values", async () => {
       const userId = "user_valuehistory_studio";
-      await seedPeUser(userId, { accessTier: "paid", subscriptionTier: "studio" });
+      await seedPeUser(userId, { accessTier: "paid", devRole: true });
     await payLookup(ctx.schema!.pool, userId, gold);
       await seedValueHistoryPresent(gold);
       const token = mintSessionToken({

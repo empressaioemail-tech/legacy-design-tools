@@ -43,6 +43,8 @@ export const ONE_DOOR_STATES = [
   "not-loaded",
   "held",
   "plan-gated",
+  // The new engine name for the same state (engine renames plan-gated to lookup-gated).
+  "lookup-gated",
   "failed",
 ] as const;
 
@@ -120,9 +122,8 @@ export const ONE_DOOR_GATED_RAILS = [
 /**
  * The END USER's entitlement list for one parcel. `grantsOwnerCoGated` is
  * exactly the predicate #813/#814 already compute for the caller
- * (`grantsOwnerCoGatedFields`: Studio|Team, or an active Property Unlock on
- * this parcel; the browser-proxy end user per #814). Anonymous, free, Solo,
- * identified-only and service-key callers get nothing.
+ * (`grantsOwnerCoGatedFields`: the dev role, or a paid $1 lookup on this
+ * parcel; the browser-proxy end user per #814). Everyone else gets nothing.
  */
 export function oneDoorEntitlementsFor(grantsOwnerCoGated: boolean): string[] {
   return grantsOwnerCoGated ? [...ONE_DOOR_GATED_RAILS] : [];
@@ -140,7 +141,7 @@ export function oneDoorEntitlementsHeaderValue(entitlements: readonly string[]):
  * is dropped here. These words are a guard copy of the reader's default
  * plan-gated phrase (§2) and should never be seen when the reader is correct.
  */
-export const ONE_DOOR_PLAN_GATED_GUARD_WORDS = "Included in Studio";
+export const ONE_DOOR_PLAN_GATED_GUARD_WORDS = "Included in the property lookup";
 
 /**
  * The one phrase cortex writes itself: the reader could not be reached at all,

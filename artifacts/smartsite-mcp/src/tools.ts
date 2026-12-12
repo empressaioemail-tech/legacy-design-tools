@@ -7,7 +7,7 @@ import {
   loadCortexClientConfig,
   type CortexClientConfig,
 } from "./cortex-client.js";
-import { canRunStudioReport, snapshotFromAuth } from "./entitlement.js";
+import { canSeePaidLookup, snapshotFromAuth } from "./entitlement.js";
 import { customerBriefReason } from "./customer-brief-reason.js";
 import { landUseCustomerName } from "./card/panel-lib.js";
 import {
@@ -963,7 +963,7 @@ function briefSectionValue(section: BriefSection): string {
  * Deliberately NOT rendered in the table (see CP1 _inbox/2026-09-16_p243-*
  * and the close): ownerFact (P-220 is a separate gated concern, out of
  * scope here) and valueHistoryFact's dollar figures (the same call's own
- * cadRoll refuses those dollar categories as studio-gated for this caller;
+ * cadRoll refuses those dollar categories as lookup-gated for this caller;
  * rendering valueHistoryFact's unrestricted figures in the new shaped
  * surface would launder that inconsistency rather than report it). Both
  * remain fully present in structuredContent, untouched.
@@ -1260,7 +1260,7 @@ export function registerTools(server: McpServer): void {
               // carrying only `matched` is the defect this card exists to
               // prevent.
               const host = hostKeyFromAuth();
-              const canSeeOwner = canRunStudioReport(entitlement);
+              const canSeeOwner = canSeePaidLookup(entitlement);
               const wired = await wireFindParcelsForMap(config, auth.userId, body, canSeeOwner);
               let view: CardView = "single-parcel";
               try {
@@ -1334,7 +1334,7 @@ export function registerTools(server: McpServer): void {
                 // verbatim. Truncation is a field cortex already puts on
                 // the wire; this tool must not strip it.
                 const host = hostKeyFromAuth();
-                const canSeeOwner = canRunStudioReport(entitlement);
+                const canSeeOwner = canSeePaidLookup(entitlement);
                 const wired = await wireFindParcelForMap(config, auth.userId, body, canSeeOwner);
                 let view: CardView = "single-parcel";
                 try {
@@ -1378,7 +1378,7 @@ export function registerTools(server: McpServer): void {
                 }
                 // 200: cap, received, truncated, hits pass through verbatim.
                 const host = hostKeyFromAuth();
-                const canSeeOwner = canRunStudioReport(entitlement);
+                const canSeeOwner = canSeePaidLookup(entitlement);
                 const wired = await wireFindParcelForMap(config, auth.userId, body, canSeeOwner);
                 let view: CardView = "single-parcel";
                 try {
@@ -1412,7 +1412,7 @@ export function registerTools(server: McpServer): void {
               if (!res.ok) return upstreamErrorResult(res.status, body);
               const split = splitFindParcelHits(body);
               const host = hostKeyFromAuth();
-              const canSeeOwner = canRunStudioReport(entitlement);
+              const canSeeOwner = canSeePaidLookup(entitlement);
               const wired = await wireFindParcelForMap(config, auth.userId, split, canSeeOwner);
               let view: CardView = "single-parcel";
               try {
@@ -1491,7 +1491,7 @@ export function registerTools(server: McpServer): void {
             // Owner of record is part of the paid lookup: the lookup for every id
             // in this read was charged (or already paid) before this ran, so the
             // owner fields are open exactly when the lookup is paid.
-            const canSeeOwner = canRunStudioReport(entitlement);
+            const canSeeOwner = canSeePaidLookup(entitlement);
             return withCortex(async (config) => {
               const briefPromise = cortexFetch(
                 config,
@@ -1626,18 +1626,9 @@ export function registerTools(server: McpServer): void {
           // side via this server's own HAUSKA_MCP_SERVICE_KEY (operator
           // ruling, not a new billing mechanism ΓÇö see export-instrument.ts).
           //
-          // GATES CORRECTED, P-119 / OPS-16 A-103. The operator's final
-          // package table settled two things this connector had wrong:
-          // dossier (X-ray) was gated Studio/Team here while the web app
-          // has only ever required Solo+ (or a property unlock) ΓÇö backwards,
-          // corrected below to match the web app (A-068/A-074/A-099 named
-          // this divergence; never resolved until now). Site plan and
-          // terrain keep their Studio/Team ceiling but now ALSO clear on a
-          // property unlock, per the table's Property Unlock row ΓÇö a
-          // per-parcel lookup, checked only when the account-wide Studio
-          // check fails, never a broadened account-level predicate (that
-          // shape ΓÇö `tier !== 'paid'` ΓÇö is exactly the over-grant class
-          // A-068 found live once already).
+          // Reports (dossier, site plan, terrain) clear on this report's own credit
+          // charge, which also opens that parcel's lookup. No plan tier or
+          // account-level predicate is involved.
           case "my_account": {
             return executeMyAccount({
               userId: auth.userId,
@@ -1704,11 +1695,9 @@ export function registerTools(server: McpServer): void {
               );
               const text = await res.text();
               if (!res.ok) {
-                // OPS-16 A-101: screens have no local Studio predicate (the
-                // route is the sole gate ΓÇö see mapScreensGateNonOk). A 402
-                // shaped as its own refusal reshapes into the same declared
-                // upgrade_required envelope export_instrument's local gate
-                // returns; anything else stays the generic upstream error.
+                // Screens are charged 10 cents per parcel by the ledger. A 402 from
+                // it is reshaped into the declared credit_required envelope;
+                // anything else stays the generic upstream error.
                 const refusal = mapScreensCreditsNonOk(res.status, text);
                 if (refusal) return refusal;
                 return upstreamErrorResult(res.status, text);

@@ -7,7 +7,8 @@
 declare const CITATION_DEGRADED: string;
 declare const EDGE_WORDS: Record<string, string>;
 declare const STATE_WORDS: Record<string, string>;
-declare const UPGRADE_TO_OPEN: string;
+declare const OPEN_THE_LOOKUP: string;
+declare const ADD_CREDIT: string;
 declare const NOT_ON_FILE_PREFIX: string;
 declare const NOT_IMPLEMENTED_PREFIX: string;
 declare const NO_BAKED_SNAPSHOT_PREFIX: string;

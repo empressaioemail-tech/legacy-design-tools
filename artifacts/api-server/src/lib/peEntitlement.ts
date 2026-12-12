@@ -3,14 +3,12 @@
  */
 
 import type { Request, Response, NextFunction, RequestHandler } from "express";
-import { and, eq, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import {
   db,
   pool,
   peUserEntitlements,
-  peChatMessageCounts,
   type PeBillingInterval,
-  type PeSubscriptionTier,
 } from "@workspace/db";
 import { isLookupPaid, readState } from "@workspace/db/smartsite-credits";
 import { getPeAccessTier, getPeEntitlementRow, getPeUserEmail } from "./peIdentity";
@@ -18,29 +16,7 @@ import { isAnonymousOwnerId } from "./anonymousOwnerCookie";
 import { resolvePeUserIdFromTrustedServiceCall } from "./peServiceUserId";
 import { DEFAULT_TENANT_ID } from "../middlewares/session";
 
-/** Signed-in-free chat allowance per property (LOCK ruling 2026-07-29). */
-export const PE_FREE_CHAT_MESSAGE_LIMIT = 3;
-
 export type PeEntitlementSnapshot = {
-  tier: "free" | "paid";
-  /**
-   * Ladder rung (LOCKED 2026-08-10) for paid subscribers: solo | studio |
-   * team. `null` for free users and unlock-only users. Legacy pre-ladder
-   * paid rows (no stored rung) read as "solo" — never silently studio/team.
-   * Dev-role users read as "team" so operator accounts clear every gate.
-   *
-   * This field is RAW LADDER STATE. It is not a gate input for remote
-   * consumers, and P-104 is why: the PE BFF could not express Studio at all
-   * (`PeEntitlementTier = 'free' | 'paid'`), so it gated CAD and terrain on
-   * bare `paid` and served a $49 Solo subscriber the $129 Studio
-   * deliverables from 2026-08-24 until the P-104 fix. Two comments in this
-   * file asserted the opposite for that whole window. The answer a consumer
-   * gates on is now COMPUTED HERE and shipped as `studioGranted` on the
-   * `/entitlement` body — see {@link peEntitlementBaseBody}. A consumer that
-   * re-derives Studio from this field is writing a fourth copy of
-   * {@link subscriptionTierGrantsStudio}, which is the defect, not the fix.
-   */
-  subscriptionTier: PeSubscriptionTier | null;
   tenantId: string;
   userId: string | null;
   authenticated: boolean;
@@ -53,13 +29,6 @@ export type PeEntitlementSnapshot = {
     | "stripe_unlock"
     | "dev"
     | null;
-  /**
-   * Checkout seat count on a Team subscription; `null` = unknown or not
-   * Team. NOT synthesised for dev role: `subscriptionTier` reads "team" for
-   * an operator account, but nobody bought seats for it, so this stays at
-   * whatever the row actually holds.
-   */
-  seatsPurchased: number | null;
   /**
    * Billing interval of the subscription (P-98, migration 0092), derived in
    * the webhook from the billed price ids. `null` = UNKNOWN, which is what
@@ -86,8 +55,7 @@ export type PeEntitlementSnapshot = {
   hasBillingAccount: boolean;
   /**
    * Smart Site credits (Dec 6 build). Access is "has this been paid for", not
-   * "which plan": `tier` reads "paid" once the first $10 is paid (or dev role),
-   * `creditsPaused` is true while a bill is unpaid (paid actions stop, free
+   * "which plan". `creditsPaused` is true while a bill is unpaid (paid actions stop, free
    * features keep working). `false`/`false` for anonymous.
    */
   hasPaidFirstTenDollars: boolean;
@@ -107,46 +75,18 @@ export type PeEntitlementSnapshot = {
 };
 
 /**
- * Does a ladder rung include the Studio deliverables (site-plan CAD,
- * terrain export, owner data)? Solo deliberately does NOT — "Owner data is
- * Studio, not Solo" is an operator ruling in the LOCKED 2026-08-10 doc.
- */
-export function subscriptionTierGrantsStudio(
-  tier: PeSubscriptionTier | null,
-): boolean {
-  return tier === "studio" || tier === "team";
-}
-
-/**
- * Studio|Team OR an active (unexpired) Property Unlock for THIS SPECIFIC
- * parcel — the co-gate for owner info and CAD tax-assessed valuation
- * (OPS-16 A-103 item 5 / A-104, widened 2026-09-05).
- *
- * Operator: "owner needs to be a part of unlock too. i just kept it out of
- * solo as a way to graduate user through the tiers." Solo stays excluded —
- * that exclusion is a deliberate, confirmed tier-graduation lever and does
- * NOT change here. The Property Unlock exclusion was never deliberate in
- * the same way: it predates Property Unlock's growth into a rich,
- * near-Studio single-property door under the P-119 package table, and is
- * corrected by this function.
- *
- * `parcelNodeId` matters: unlike the tier check (a user-level grant),
- * Property Unlock is scoped to ONE parcel. Callers serving more than one
- * parcel per request must call this once per parcel, never hoist a single
- * answer across parcels the way the tier-only check could be hoisted.
- *
- * The one Property-Unlock lookup this repo has (`hasPePropertyUnlock`) is
- * reused here rather than re-queried — every caller of this function is the
- * single co-gate, not a second independent check.
+ * Owner of record and the county tax-assessed dollar values are part of the
+ * paid property lookup ($1 per property, good for 30 days). They open for the
+ * operator dev role or when THIS parcel's lookup is paid. No plan or tier
+ * opens them. A parcel is required: callers serving more than one parcel per
+ * request must call this once per parcel.
  */
 export async function grantsOwnerCoGatedFields(
   userId: string | null,
-  subscriptionTier: PeSubscriptionTier | null,
+  devRole: boolean,
   parcelNodeId: string,
 ): Promise<boolean> {
-  // Dev role (the only rung left) clears every gate; everyone else needs THIS
-  // property's lookup paid. Owner of record is part of the paid lookup.
-  if (subscriptionTierGrantsStudio(subscriptionTier)) return true;
+  if (devRole) return true;
   if (!userId) return false;
   return hasPePropertyUnlock(userId, parcelNodeId);
 }
@@ -173,16 +113,11 @@ export async function resolvePeEntitlement(
   const userId = resolvePeOwnerUserId(req);
   if (!userId) {
     return {
-      tier: "free",
-      subscriptionTier: null,
       tenantId: req.session.tenantId ?? DEFAULT_TENANT_ID,
       userId: null,
       authenticated: false,
       devRole: false,
       entitlementSource: null,
-      // An anonymous caller has no account, so there is nothing to know.
-      // Absent, not zero and not "month".
-      seatsPurchased: null,
       billingInterval: null,
       // Not "unknown": there is no account, so there is definitively no
       // billing account to manage. A positive determination, not a default.
@@ -195,30 +130,12 @@ export async function resolvePeEntitlement(
   }
   const row = await getPeEntitlementRow(userId);
   const credits = await readState(pool, userId);
-  // Dev role elevates tier the same way a paid entitlement does (WDLL
-  // 2026-08-05 item 5: /entitlement is the single, authoritative source —
-  // the PE BFF gates strictly off `tier`, so a dev-role user must read
-  // "paid" here, not just clear the separate route-level bypass).
-  const tier: "free" | "paid" =
-    credits.hasPaid || row.devRole ? "paid" : "free";
-  // Ladder rung: dev role reads as team (operator accounts clear every
-  // gate); a paid row without a stored rung is a legacy pre-ladder
-  // subscription and reads as solo, never silently studio/team.
-  // Plans are retired (credits build). Only the operator dev role still reads as a rung.
-  const subscriptionTier: PeSubscriptionTier | null = row.devRole ? "team" : null;
   return {
-    tier,
-    subscriptionTier,
     tenantId: req.session.tenantId ?? DEFAULT_TENANT_ID,
     userId,
     authenticated: true,
     devRole: row.devRole,
     entitlementSource: row.devRole ? "dev" : row.entitlementSource,
-    // Passed through from the row, NOT elevated for dev role the way tier
-    // and subscriptionTier are above. A dev-role account bought nothing;
-    // inventing seats or an interval for it would be a fabricated billing
-    // fact, and this column exists precisely to keep those out.
-    seatsPurchased: row.seatsPurchased,
     billingInterval: row.billingInterval,
     // A-062. Derived from the same row read the rest of this snapshot comes
     // from, so Settings cannot be told "you have a billing account" by one
@@ -244,50 +161,23 @@ export async function resolvePeEntitlement(
  */
 export function peEntitlementBaseBody(snap: PeEntitlementSnapshot): {
   authenticated: boolean;
-  tier: "free" | "paid";
-  subscriptionTier: PeSubscriptionTier | null;
   tenantId: string;
   userId: string | null;
   devRole: boolean;
   entitlementSource: PeEntitlementSnapshot["entitlementSource"];
-  studioGranted: boolean;
   canRunPaid: boolean;
 } {
   return {
     authenticated: snap.authenticated,
-    tier: snap.tier,
-    /** Ladder rung (LOCKED 2026-08-10), RAW. Gate on `studioGranted` below,
-     *  never on this field and never on bare `tier`. */
-    subscriptionTier: snap.subscriptionTier,
     tenantId: snap.tenantId,
     userId: snap.userId,
     devRole: snap.devRole,
     entitlementSource: snap.entitlementSource,
     /**
-     * P-104. THE SERVER COMPUTES THE STUDIO PREDICATE; consumers consume the
-     * answer. Studio-only surfaces are site-plan CAD, terrain export and
-     * owner data (LOCKED 2026-08-10 ladder).
-     *
-     * Appended LAST so every field ahead of it, and their order, are
-     * byte-identical to the R1 pinned contract (LOCK 2026-07-29).
-     *
-     * Dev role needs no special case here: `resolvePeEntitlement` already
-     * maps `devRole` to `subscriptionTier: "team"`, so the one predicate
-     * covers operator accounts too.
-     *
-     * A consumer that does not see this key is talking to a cortex-api
-     * older than P-104. Absent is UNMEASURED, not false: a consumer must
-     * refuse with that stated reason rather than silently reading it as a
-     * denied Studio entitlement or, worse, as a granted one.
-     */
-    studioGranted: subscriptionTierGrantsStudio(snap.subscriptionTier),
-    /**
      * Credits build: may this account run a priced action right now? True for
      * any signed-in account that is not paused by a failed bill. This is NOT a
      * plan: each run is charged by the ledger when it happens, and refused there
-     * (out of credit, add a card, monthly cap). `studioGranted` is now the
-     * operator dev role only and must not be used to open owner data; owner data
-     * follows `property.unlocked` (this property's lookup is paid).
+     * (out of credit, add a card, monthly cap). Owner data follows `property.unlocked` (this property's lookup is paid).
      */
     canRunPaid: snap.authenticated && !snap.creditsPaused,
   };
@@ -303,11 +193,6 @@ export function peEntitlementBaseBody(snap: PeEntitlementSnapshot): {
  * of falsy values are different facts — the first says "you did not ask
  * about a parcel", the second says "we looked and it is locked with zero
  * messages used" — and the client distinguishes them.
- *
- * `tier` keeps its wire name here rather than becoming `accessTier`. It is
- * the name on the pinned contract, the name anonymous callers already get,
- * and the name every existing consumer reads; two names for one fact is the
- * defect, not the fix.
  *
  * `billingInterval` goes out AS STORED -- `"month"` | `"year"` | `null`,
  * Stripe's own recurring-interval grammar, the same strings the DDL CHECK in
@@ -327,14 +212,12 @@ export function peEntitlementBaseBody(snap: PeEntitlementSnapshot): {
 export function peEntitlementAccountBody(snap: PeEntitlementSnapshot): ReturnType<
   typeof peEntitlementBaseBody
 > & {
-  seatsPurchased: number | null;
   billingInterval: PeBillingInterval | null;
   hasBillingAccount: boolean;
   email: string | null;
 } {
   return {
     ...peEntitlementBaseBody(snap),
-    seatsPurchased: snap.seatsPurchased,
     billingInterval: snap.billingInterval,
     /**
      * A-062. Settings > Plan renders a real "Manage billing / Cancel" control
@@ -372,41 +255,6 @@ export const requirePeAuthenticated: RequestHandler = (
   next();
 };
 
-/** Requires paid tier for deep report routes (R1–R10). Free tier gets 402. */
-export const requirePePaidDeep: RequestHandler = async (
-  req: Request,
-  res: Response,
-  next: NextFunction,
-) => {
-  const userId = resolvePeOwnerUserId(req);
-  if (!userId) {
-    res.status(401).json({ error: "authentication_required" });
-    return;
-  }
-  if (await hasPeDevPaidBypass(userId)) {
-    next();
-    return;
-  }
-  const credits = await readState(pool, userId);
-  if (!credits.hasPaid) {
-    res.status(402).json({
-      error: "add_card",
-      message: "Add a card and $10 of credit to use this.",
-      button: "add_card",
-    });
-    return;
-  }
-  if (credits.paused) {
-    res.status(402).json({
-      error: "payment_failed",
-      message: "Your last bill didn't go through, so paid actions are paused. Update your card to keep going.",
-      button: "update_card",
-    });
-    return;
-  }
-  next();
-};
-
 /**
  * Is THIS property's lookup paid for (a lookup spend in the last 30 days, not
  * reversed)? The credits build replaced the per-property $15 unlock with this:
@@ -434,34 +282,9 @@ export async function isPePropertyEntitled(
   return hasPePropertyUnlock(userId, parcelNodeId);
 }
 
-/** Free chat messages already consumed on this property by this user. */
-export async function getPeFreeChatMessagesUsed(
-  userId: string,
-  parcelNodeId: string,
-): Promise<number> {
-  const [row] = await db
-    .select({ count: peChatMessageCounts.count })
-    .from(peChatMessageCounts)
-    .where(
-      and(
-        eq(peChatMessageCounts.ownerUserId, userId),
-        eq(peChatMessageCounts.parcelNodeId, parcelNodeId),
-      ),
-    )
-    .limit(1);
-  return row?.count ?? 0;
-}
-
 /**
- * Per-property paid gate (replaces {@link requirePePaidDeep} on the
- * per-property-unlockable report routes): paid tier OR dev bypass OR a
- * property unlock for the parcel resolved from the request. When no
- * parcelNodeId is resolvable the gate degrades to paid-only — identical to
- * the old behavior, never a silent open. Terrain is NOT gated here: terrain
- * and site-plan CAD are Studio-only, enforced PE-BFF-side off the
- * `/entitlement` `studioGranted` field this module computes (P-104). Until
- * P-104 that sentence read "Pro-only ... off the `tier` field", which was
- * true of the code and wrong about the product: `tier` is `paid` for Solo.
+ * Per-property lookup gate: the operator dev bypass, or this property's
+ * lookup is paid (every listed property for a batch). No plan opens it.
  */
 export function requirePePaidOrPropertyUnlocked(
   resolveParcelNodeId?: (req: Request) => string | null,

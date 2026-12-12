@@ -146,8 +146,6 @@ export function buildMcpAuthMiddleware(config: AuthConfig = loadAuthConfig()) {
     const ctx: SmartsiteAuthContext = {
       userId: resolved.userId,
       email: claims.email ?? null,
-      accessTier: resolved.entitlement.accessTier,
-      subscriptionTier: resolved.entitlement.subscriptionTier,
       devRole: resolved.entitlement.devRole,
       hostSession,
     };

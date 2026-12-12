@@ -541,7 +541,7 @@ export function cadRollToWire(
 }
 
 /**
- * The four dollar rails ruled Studio+-only co-gated with owner-info display
+ * The four dollar rails ruled co-gated with owner-info display
  * (OPS-16 A-103 item 5 / A-104). `livingAreaSqft` is NOT a dollar field and
  * is never touched by anything in this gate — the operator's ruling is
  * specifically about tax-assessed VALUATION, and living area carries no
@@ -564,7 +564,7 @@ export type CadRollDollarField = (typeof CAD_ROLL_DOLLAR_FIELDS)[number];
  * factual claim from "this caller's tier does not unlock this field". Never
  * write a fourth independent tier check (OPS-16 A-087) — this refusal
  * carries no verdict of its own; the caller passes `granted` in already
- * decided by `subscriptionTierGrantsStudio`.
+ * decided by `grantsOwnerCoGatedFields` (paid lookup or dev role).
  */
 export type CadRollValuationRefusal = {
   state: "refused";
@@ -577,7 +577,7 @@ export function studioGatedCadRollValuationRefusal(): CadRollValuationRefusal {
     state: "refused",
     code: "studio-gated",
     reason:
-      "County tax-assessed valuation (market/land/improvement/assessed value) is Studio or Team only. Anonymous, free, Solo, unlock, and identified-only callers receive no dollar value.",
+      "County tax-assessed valuation (market/land/improvement/assessed value) is included in the $1 property lookup. Callers without a paid lookup on this property receive no dollar value.",
   };
 }
 

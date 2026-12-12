@@ -381,7 +381,7 @@ export async function callerGrantsOwnerFact(
 ): Promise<boolean> {
   const caller = await resolveOwnerFactCaller(req);
   if (caller == null) return false;
-  return grantsOwnerCoGatedFields(caller.userId, caller.subscriptionTier, parcelNodeId);
+  return grantsOwnerCoGatedFields(caller.userId, caller.devRole, parcelNodeId);
 }
 
 /**
@@ -397,12 +397,12 @@ export async function resolveOwnerFactCaller(
   req: Request,
 ): Promise<{
   userId: string | null;
-  subscriptionTier: Awaited<ReturnType<typeof resolvePeEntitlement>>["subscriptionTier"];
+  devRole: boolean;
 } | null> {
   applyExistingIdentifiedBrokerageSession(req);
   if (authenticatedBrokerageUserId(req) == null) return null;
   const snap = await resolvePeEntitlement(req);
-  return { userId: snap.userId, subscriptionTier: snap.subscriptionTier };
+  return { userId: snap.userId, devRole: snap.devRole };
 }
 
 function isOwnerIshKey(key: string): boolean {

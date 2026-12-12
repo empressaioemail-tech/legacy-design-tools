@@ -1963,7 +1963,7 @@ const DECLARED_S8 = {
   cortex: { status: "degraded", reason: "cortex_not_configured", message: "Smart Site MCP cannot reach the workbench backend." },
   exportDown: { status: "degraded", tool: "export_instrument", reason: "export_unavailable", dependency: "export-service", message: "PDF export is temporarily unavailable. Everything else still works. Try again in a minute.", exportService: { state: "down" } },
   notReady: { status: "not_ready", tool: "export_instrument", reason: "P-87 export honesty", message: "export_instrument is not available on Smart Site MCP yet." },
-  upgrade: { status: "credit_required", reason: "deep_report", tier: "free", subscriptionTier: null, message: "Deep report needs Solo or above." },
+  upgrade: { status: "credit_required", reason: "deep_report", message: "Deep report needs credit." },
 };
 const PARITY_S8: Record<string, unknown> = {
   screenS8: SCREEN_S8,
@@ -2262,7 +2262,7 @@ describe("P-91 v2 board (served)", () => {
       ["cortex", DECLARED_S8.cortex, [`${COPY3.notReturned}: Smart Site's data source is not available right now.`, "Smart Site MCP cannot reach the workbench backend."]],
       ["exportDown", DECLARED_S8.exportDown, [`${COPY3.notReturned}: That file is not available right now.`, "tool export_instrument", "PDF export is temporarily unavailable. Everything else still works. Try again in a minute."]],
       ["notReady", DECLARED_S8.notReady, [`export_instrument ${COPY3.notReady}: P-87 export honesty`, "export_instrument is not available on Smart Site MCP yet."]],
-      ["upgrade", DECLARED_S8.upgrade, [COPY.refused, "reason deep_report", "tier free", "Deep report needs Solo or above."]],
+      ["upgrade", DECLARED_S8.upgrade, [COPY.refused, "reason deep_report", "Deep report needs credit."]],
     ];
     for (const [name, body, sentences] of cases) {
       const f = fresh();
@@ -3409,12 +3409,12 @@ describe("card-side findings (MCP UI library review)", () => {
   it("1 upgrade link: plansUrl travels through every credit_required card as a real https link in a new tab", () => {
     const declared = fresh();
     declared.init();
-    declared.toolResult({ status: "credit_required", reason: "studio_screens", tier: "free", message: "Studio is required.", plansUrl: PLANS });
+    declared.toolResult({ status: "credit_required", reason: "add_card", message: "Add a card to keep going.", plansUrl: PLANS });
     const html = declared.root.innerHTML;
     expect(html).toContain(`href="${PLANS}"`);
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');
-    expect(declared.text()).toContain("See plans");
+    expect(declared.text()).toContain("Add credit");
 
     const other = fresh();
     other.init();
@@ -3436,7 +3436,7 @@ describe("card-side findings (MCP UI library review)", () => {
     for (const bad of ["http://plans.example.test/x", "javascript:alert(1)", "/plans", "data:text/html,x", "https://x.test/a b"]) {
       const f = fresh();
       f.init();
-      f.toolResult({ status: "credit_required", reason: "studio_screens", tier: "free", plansUrl: bad });
+      f.toolResult({ status: "credit_required", reason: "add_card", plansUrl: bad });
       expect(f.root.innerHTML, bad).not.toContain("<a ");
       expect(f.root.innerHTML, bad).not.toContain("href=");
     }

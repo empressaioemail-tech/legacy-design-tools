@@ -17,8 +17,8 @@
  * route's drizzle `db` is the deployment store. DATABASE_URL in api-server
  * means deployment, not atoms — this module does not read that name.
  *
- * Studio|Team vs everyone else is decided by the route using PE
- * entitlement (`subscriptionTierGrantsStudio`). This module is the atom
+ * Lookup paid vs everyone else is decided by the route using PE
+ * entitlement (`grantsOwnerCoGatedFields`). This module is the atom
  * read. Anonymous, free, Solo, unlock, and identified-only callers must
  * not receive ownerName or mailing.
  */
@@ -393,7 +393,7 @@ export function studioGatedOwnerFactRefusal(
     source: OWNER_FACT_SOURCE,
     tried,
     reason:
-      "owner-fact is Studio or Team only. Anonymous, free, Solo, unlock, and identified-only GET have no owner body.",
+      "Owner of record is included in the $1 property lookup. A caller without a paid lookup on this property has no owner body.",
   };
 }
 

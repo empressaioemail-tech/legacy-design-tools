@@ -23,7 +23,7 @@ function stripGatedReasons(value: unknown): unknown {
     if (
       k === "reason" &&
       rec.state === "refused" &&
-      rec.code === "studio-gated" &&
+      (rec.code === "studio-gated" || rec.code === "lookup-gated") &&
       typeof v === "string" &&
       v.startsWith(GATED_REASON_PREFIX)
     ) {
@@ -77,7 +77,7 @@ export function slimBatchResponseText(text: string): string {
     );
     if (data.gatedValueNote === undefined && text.includes(GATED_REASON_PREFIX)) {
       data.gatedValueNote =
-        "Values marked studio-gated are county tax-assessed valuations, shown on Studio and Team plans only.";
+        "Values marked lookup-gated are county tax-assessed valuations, included in the $1 property lookup.";
     }
     return JSON.stringify(data);
   } catch {

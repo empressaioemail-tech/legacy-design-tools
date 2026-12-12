@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  canRunDeepReport,
-  canRunStudioReport,
   canSeePaidLookup,
   SMARTSITE_CREDITS_URL,
   snapshotFromAuth,
@@ -18,14 +16,11 @@ describe("entitlement snapshot: paid for, not which plan", () => {
     const snap = snapshotFromAuth({ devRole: false });
     expect(snap).toEqual({ devRole: false, lookupPaid: false });
     expect(canSeePaidLookup(snap)).toBe(false);
-    expect(canRunStudioReport(snap)).toBe(false);
-    expect(canRunDeepReport(snap)).toBe(false);
   });
 
   it("a paid lookup opens owner of record and the paid fields", () => {
     const snap = snapshotFromAuth({ devRole: false }, true);
     expect(canSeePaidLookup(snap)).toBe(true);
-    expect(canRunStudioReport(snap)).toBe(true);
   });
 
   it("an operator account is open and never charged", () => {
@@ -35,8 +30,10 @@ describe("entitlement snapshot: paid for, not which plan", () => {
   });
 
   it("a legacy plan on the auth context is ignored", () => {
+    // A Studio or Team tier on the stored account row opens nothing without a paid lookup.
     const auth = { devRole: false, accessTier: "paid", subscriptionTier: "team" } as unknown as { devRole: boolean };
     expect(canSeePaidLookup(snapshotFromAuth(auth))).toBe(false);
+    expect(canSeePaidLookup(snapshotFromAuth(auth, true))).toBe(true);
   });
 
   it("the one place to add credit or a card is the account screen", () => {

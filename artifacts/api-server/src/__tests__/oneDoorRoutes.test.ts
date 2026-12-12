@@ -62,13 +62,12 @@ vi.mock("../lib/peEntitlement", async () => {
       const tier = tierOf(req);
       return {
         userId: tier === "anonymous" ? null : `user-od-${tier}`,
-        subscriptionTier: tier === "anonymous" ? null : tier,
+        devRole: tier === "studio", // "studio" is a test label for the operator dev role
         accessTier: tier === "anonymous" ? "free" : "paid",
       };
     }),
     grantsOwnerCoGatedFields: vi.fn(
-      async (_userId: string | null, subscriptionTier: string | null) =>
-        subscriptionTier === "studio" || subscriptionTier === "team",
+      async (_userId: string | null, devRole: boolean) => devRole === true,
     ),
     requirePeAuthenticated: (_req: Request, _res: Response, next: NextFunction) => next(),
     requirePePaidOrPropertyUnlocked: () => (_req: Request, _res: Response, next: NextFunction) => next(),
