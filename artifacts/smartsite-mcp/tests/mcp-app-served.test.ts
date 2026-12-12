@@ -3315,6 +3315,20 @@ describe("P-428 served board reads tool results by shape", () => {
     expect(f.root.innerHTML).toContain('aria-label="parcel ring"');
   });
 
+  it("Grok 12-12: an unpaid find_parcel stub (flat rail states, no draw) paints a parcel row, not 'Nothing to draw'", () => {
+    const stub = {
+      parcelNodeId: "48053:49296", label: "1202 S WATER STREET", url: "https://smartsite.cloud/p/48053:49296",
+      situs: "present", zoning: "refused", landUse: "present", flood: "present", drainage: "unread", envelope: "unread",
+      anchor: null, anchorRead: { status: "unavailable" }, hits: [{ parcelNodeId: "48053:49296" }], cardContract: "single-parcel",
+    };
+    const f = fresh();
+    f.init();
+    notifyToolResult(f, { content: [{ type: "text", text: JSON.stringify(stub) }], structuredContent: stub });
+    f.fire(5000);
+    expect(f.text()).not.toContain("Nothing to draw for this result");
+    expect(f.text()).toContain("1202 S WATER STREET");
+  });
+
   it("P-437: a node read with brief sections but no draw paints the parcel panel, not the empty board", () => {
     const f = fresh();
     f.init();

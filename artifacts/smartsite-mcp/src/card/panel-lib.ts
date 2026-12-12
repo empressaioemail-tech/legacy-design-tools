@@ -4056,8 +4056,24 @@ function parseToolResultInner(text: string): PanelModel {
   if (asRecord(rec.screen) || Array.isArray(rec.rows) || Array.isArray(rec.screens)) {
     return { ...emptyModel("empty"), screenResult: true };
   }
+  /* A single-parcel STUB read (find_parcel before the full read is paid: the rail states sit on the
+     record, with no draw) is one parcel row, never "Nothing to draw". Grok 12-12. */
+  const stubId = stringOrNull(rec.parcelNodeId);
+  if (stubId && !asRecord(rec.draw) && !Array.isArray(rec.parcels)) {
+    const stub: Record<string, unknown> = {};
+    for (const k of STUB_RAIL_KEYS) if (rec[k] !== undefined) stub[k] = rec[k];
+    if (Object.keys(stub).length > 0) {
+      return parseToolResultInner(
+        JSON.stringify({
+          parcels: [{ parcelNodeId: stubId, label: rec.label, url: rec.url, stub }],
+        }),
+      );
+    }
+  }
   return emptyModel("empty");
 }
+
+const STUB_RAIL_KEYS = ["situs", "zoning", "landUse", "flood", "drainage", "envelope"] as const;
 
 export function ownerDisplayFrom(ownerFact: unknown): OwnerPanelDisplay | null {
   const rec = asRecord(ownerFact);

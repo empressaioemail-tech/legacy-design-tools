@@ -49,3 +49,42 @@ describe("structuredContent trimmed by the host", () => {
     );
   });
 });
+
+/* Grok 12-12 v2 probe: both copies parse "empty". find_parcel reads the brief at STUB depth when the
+   caller has not paid the full read, so the record has flat rail states and no draw. */
+const grokStub = {
+  answerGuidance: "Answer as Smart Site.",
+  hits: [{ parcelNodeId: "48053:49296", situsAddress: "1202 S WATER STREET , BURNET, TX 78611", countyFips: "48053" }],
+  parcelNodeId: "48053:49296",
+  label: "1202 S WATER STREET",
+  url: "https://smartsite.cloud/p/48053:49296",
+  situs: "present",
+  zoning: "refused",
+  landUse: "present",
+  flood: "present",
+  drainage: "unread",
+  envelope: "unread",
+  anchor: null,
+  anchorRead: { status: "unavailable" },
+  findParcelHits: [{ parcelNodeId: "48053:49296" }],
+  cardContract: "single-parcel",
+};
+
+describe("single-parcel stub read (find_parcel before the full read is paid)", () => {
+  it("is one parcel row, never 'Nothing to draw'", () => {
+    const m = parseToolResult(JSON.stringify(grokStub));
+    expect(["empty", "unreadable"]).not.toContain(m.kind);
+    expect(m.rows).toHaveLength(1);
+    expect(m.rows[0]).toMatchObject({ parcelNodeId: "48053:49296", resolution: "resolved" });
+  });
+
+  it("the same through parseToolContent with the Grok delivery (structured + text, same record)", () => {
+    const text = JSON.stringify(grokStub);
+    const m = parseToolContent({ content: [{ type: "text", text }], structuredContent: grokStub });
+    expect(["empty", "unreadable"]).not.toContain(m.kind);
+  });
+
+  it("a record with a parcel id but no rail states stays empty", () => {
+    expect(parseToolResult(JSON.stringify({ parcelNodeId: "48053:1", label: "x" })).kind).toBe("empty");
+  });
+});
