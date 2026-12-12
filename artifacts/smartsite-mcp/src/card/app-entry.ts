@@ -1064,7 +1064,8 @@ declare const __SS_CARD_DATA__: {
   function postFireAndForget(url,payload){
     window.__SS_M=(window.__SS_M||"")+"/*P456B_MAP_RENDER_REPORT_BEGIN*/";
     try{
-      fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}).catch(function(){});
+      /* text/plain keeps this a CORS simple request: no preflight, which the server never answered, so a JSON POST from the host's sandbox origin was dropped. */
+      fetch(url,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},body:JSON.stringify(payload)}).catch(function(){});
     }catch(e){}
     window.__SS_M=(window.__SS_M||"")+"/*P456B_MAP_RENDER_REPORT_END*/";
   }

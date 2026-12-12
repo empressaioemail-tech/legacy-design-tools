@@ -71,6 +71,41 @@ describe("map render metrics routes (P-456b)", () => {
     });
   });
 
+  it("accepts the card's text/plain report (a CORS simple request, no preflight)", async () => {
+    const id = recordMapRenderSent("claude.ai", "find_parcel", "ok");
+    const token = mintMapRenderReportToken(id)!;
+    await withHttpServer(app, async (base) => {
+      const post = await fetch(`${base}/internal/map-render-report`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: JSON.stringify({ correlationId: id, reportToken: token, outcome: "drawn", reasonCode: "ok" }),
+      });
+      expect(post.status).toBe(204);
+      const bad = await fetch(`${base}/internal/map-render-report`, {
+        method: "POST",
+        headers: { "Content-Type": "text/plain;charset=UTF-8" },
+        body: "{not json",
+      });
+      expect(bad.status).toBe(400);
+    });
+  });
+
+  it("accepts the card's text/plain probe", async () => {
+    const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      await withHttpServer(createSmartsiteMcpApp(), async (base) => {
+        const res = await fetch(`${base}/internal/map-render-probe`, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=UTF-8" },
+          body: JSON.stringify({ v: 1, kind: "empty", tool: "find_parcel", hasContent: false, contentTypes: [], firstTextIsJson: false, hasStructured: true, structuredKeyCount: 1, hasMeta: false, hasOpenai: true, openaiHasToolOutput: false, messagesSeen: 1 }),
+        });
+        expect(res.status).toBe(204);
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   describe("POST /internal/map-render-probe", () => {
     const valid = {
       v: 1,

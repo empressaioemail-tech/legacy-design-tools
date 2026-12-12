@@ -158,6 +158,26 @@ export function parseMapRenderProbe(body: unknown): MapRenderProbe | null {
   };
 }
 
+/**
+ * The card posts its reports as text/plain (a CORS simple request; no preflight is answered here).
+ * Parse that text as JSON into req.body. A JSON body already parsed passes through untouched.
+ */
+function textJsonBody(limit: string): express.RequestHandler[] {
+  return [
+    express.text({ type: "text/plain", limit }),
+    (req, res, next) => {
+      if (typeof req.body !== "string") return next();
+      try {
+        req.body = JSON.parse(req.body);
+      } catch {
+        res.status(400).json({ ok: false });
+        return;
+      }
+      next();
+    },
+  ];
+}
+
 export type CreateSmartsiteMcpAppOptions = {
   authConfig?: AuthConfig;
 };
@@ -271,6 +291,7 @@ export function createSmartsiteMcpApp(
 
   app.post(
     "/internal/map-render-report",
+    textJsonBody("16kb"),
     requireSeatMetricsOrReportToken,
     (req, res) => {
       const body = req.body as Record<string, unknown>;
@@ -304,7 +325,7 @@ export function createSmartsiteMcpApp(
    * cap, one log line with only the validated fields.
    */
   const probeAccepted: number[] = [];
-  app.post(PROBE_PATH, express.json({ limit: "2kb" }), (req: express.Request, res: express.Response) => {
+  app.post(PROBE_PATH, express.json({ limit: "2kb" }), textJsonBody("2kb"), (req: express.Request, res: express.Response) => {
     const probe = parseMapRenderProbe(req.body);
     if (!probe) {
       res.status(400).json({ ok: false });
