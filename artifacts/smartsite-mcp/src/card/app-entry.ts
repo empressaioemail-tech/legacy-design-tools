@@ -1058,13 +1058,119 @@ declare const __SS_CARD_DATA__: {
     var payload={correlationId:pendingMapRenderReport.correlationId,reportToken:pendingMapRenderReport.reportToken,outcome:pick.outcome,reasonCode:pick.reasonCode};
     if(pendingToolName) payload.tool=pendingToolName;
     pendingMapRenderReport=null;
+    postFireAndForget(MAP_RENDER_REPORT_URL,payload);
+  }
+  /* The one network region: the render report and the no-data probe both go through it. */
+  function postFireAndForget(url,payload){
     window.__SS_M=(window.__SS_M||"")+"/*P456B_MAP_RENDER_REPORT_BEGIN*/";
     try{
-      fetch(MAP_RENDER_REPORT_URL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}).catch(function(){});
+      /* text/plain keeps this a CORS simple request: no preflight, which the server never answered, so a JSON POST from the host's sandbox origin was dropped. */
+      fetch(url,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},body:JSON.stringify(payload)}).catch(function(){});
     }catch(e){}
     window.__SS_M=(window.__SS_M||"")+"/*P456B_MAP_RENDER_REPORT_END*/";
   }
+  /* A result is drawable when it is neither empty nor unreadable. Hosts sometimes hand the
+   * widget a stub first and the real structured output later; the card waits for the real one. */
+  var WAIT_MS=5000;
+  var GLOBALS_POLL_MS=300;
+  var GLOBALS_POLL_MAX=17;
+  var heldResult=null;
+  var heldModel=null;
+  var waitTimer=null;
+  var globalsTimer=null;
+  var globalsTicks=0;
+  var lastGlobalOut=null;
+  var lastCommittedCid=null;
+  var messagesSeen=0;
+  function isDrawable(m){ return !!m&&m.kind!=="empty"&&m.kind!=="unreadable"; }
+  function clearWait(){
+    if(waitTimer){ clearTimeout(waitTimer); waitTimer=null; }
+    heldResult=null;
+    heldModel=null;
+  }
   function accept(result){
+    var m=parseToolContent(result);
+    if(isDrawable(m)||m.screenResult){ commit(result,m); return; }
+    if(hasToolResult){
+      /* A drawable panel is showing: a stub never replaces it. A fallback is showing: as today. */
+      if(isDrawable(model)) return;
+      commit(result,m);
+      return;
+    }
+    heldResult=result;
+    heldModel=m;
+    if(!waitTimer) waitTimer=setTimeout(waitDone,WAIT_MS);
+    render();
+  }
+  function waitDone(){
+    waitTimer=null;
+    if(!heldModel) return;
+    var r=heldResult;
+    var m=heldModel;
+    heldResult=null;
+    heldModel=null;
+    commit(r,m);
+    sendProbe(r,m);
+  }
+  function sendProbe(result,m){
+    try{
+      var url=MAP_RENDER_REPORT_URL;
+      var tail="/map-render-report";
+      if(!url||typeof url!=="string"||url.length<=tail.length||url.slice(url.length-tail.length)!==tail) return;
+      var wire=asRecord(result)||{};
+      var types=[];
+      var content=Array.isArray(wire.content)?wire.content:[];
+      for(var i=0;i<content.length&&types.length<4;i++){
+        var c=asRecord(content[i]);
+        var t=c?c.type:null;
+        if((t==="text"||t==="resource"||t==="resource_link"||t==="image")&&types.indexOf(t)<0) types.push(t);
+      }
+      var sc=asRecord(wire.structuredContent);
+      var oa=window.openai;
+      var oo=oa&&typeof oa==="object"?oa.toolOutput:null;
+      var body={
+        v:1,
+        kind:m.kind==="unreadable"?"unreadable":"empty",
+        tool:typeof pendingToolName==="string"&&/^[a-z_]{1,40}$/.test(pendingToolName)?pendingToolName:null,
+        hasContent:content.length>0,
+        contentTypes:types,
+        firstTextIsJson:!!firstJsonObjectTextPart(content),
+        hasStructured:!!sc,
+        structuredKeyCount:sc?Math.min(50,Object.keys(sc).length):0,
+        hasMeta:!!asRecord(wire._meta),
+        hasOpenai:!!oa&&typeof oa==="object",
+        openaiHasToolOutput:!!oo&&typeof oo==="object",
+        messagesSeen:Math.min(50,messagesSeen)
+      };
+      postFireAndForget(url.slice(0,url.length-tail.length)+"/map-render-probe",body);
+    }catch(e){}
+  }
+  /* Apps-SDK hosts may deliver the structured output as window.openai.toolOutput. */
+  function tryOpenAiGlobals(){
+    try{
+      var oa=window.openai;
+      if(!oa||typeof oa!=="object") return;
+      var out=oa.toolOutput;
+      if(!out||typeof out!=="object"||out===lastGlobalOut) return;
+      var wire={structuredContent:out};
+      if(oa.toolResponseMetadata&&typeof oa.toolResponseMetadata==="object") wire._meta=oa.toolResponseMetadata;
+      var m=parseToolContent(wire);
+      if(!isDrawable(m)) return;
+      var rep=mapRenderReportFromRecord(asRecord(out)||{});
+      if(rep&&rep.correlationId===lastCommittedCid&&hasToolResult&&isDrawable(model)){ lastGlobalOut=out; return; }
+      lastGlobalOut=out;
+      commit(wire,m);
+    }catch(e){}
+  }
+  function globalsTick(){
+    globalsTimer=null;
+    if(hasToolResult&&isDrawable(model)) return;
+    tryOpenAiGlobals();
+    globalsTicks++;
+    if(globalsTicks<GLOBALS_POLL_MAX&&!(hasToolResult&&isDrawable(model))) globalsTimer=setTimeout(globalsTick,GLOBALS_POLL_MS);
+  }
+  function commit(result,parsed){
+    clearWait();
     hasToolResult=true;
     clearOpenTimer();
     openWait=null;
@@ -1109,7 +1215,8 @@ declare const __SS_CARD_DATA__: {
         try{ pendingMapRenderReport=mapRenderReportFromRecord(JSON.parse(jt)); }catch(e){}
       }
     }
-    model=parseToolContent(result);
+    model=parsed;
+    if(pendingMapRenderReport) lastCommittedCid=pendingMapRenderReport.correlationId;
     try{
       render();
       emitMapRenderReport(model);
@@ -1215,9 +1322,13 @@ declare const __SS_CARD_DATA__: {
     if(d.method==="ui/notifications/tool-result"&&d.params){
       if(d.params.toolName) pendingToolName=String(d.params.toolName);
       else if(d.params._meta&&d.params._meta.tool) pendingToolName=String(d.params._meta.tool);
+      messagesSeen++;
       accept(d.params);
     }
   });
+  try{ window.addEventListener("openai:set_globals",function(){ tryOpenAiGlobals(); }); }catch(e){}
+  tryOpenAiGlobals();
+  globalsTimer=setTimeout(globalsTick,GLOBALS_POLL_MS);
   markHandshake("wait");
   parent.postMessage({jsonrpc:"2.0",id:initId,method:"ui/initialize",params:{protocolVersion:"2026-01-26",appInfo:{name:"SmartSiteBoard",version:"1"},appCapabilities:{availableDisplayModes:["inline"]}}},"*");
   setTimeout(function(){
