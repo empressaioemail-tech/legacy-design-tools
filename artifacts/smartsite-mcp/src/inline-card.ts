@@ -649,6 +649,22 @@ function carouselFacts(host: Record<string, unknown>): InlineFact[] {
   return out;
 }
 
+/**
+ * A carousel item's answer line says what the item's own facts say. The answer used to come from the full-read
+ * facts while the facts came from the row's rails, so one item read "Zoning: Not available yet" above a
+ * "Zoning: On record" fact (live find_nearest_parcels, Bastrop, 12-11).
+ */
+function carouselAnswerLine(host: Record<string, unknown>, facts: InlineFact[]): string {
+  const bits = facts.map((f) => `${f.label}: ${f.value}`);
+  if (!isOneDoorOn(host)) {
+    const owner = publicOwnerFact(host);
+    if (owner) bits.push(`Owner: ${owner.value}`);
+  }
+  const line = bits.length ? `${addressOf(host)}. ${bits.join(". ")}.` : `${addressOf(host)}.`;
+  // ONE DOOR on keeps the reader's words verbatim, as answerLineFromHost does.
+  return isOneDoorOn(host) ? line : safeCustomer(line, `${addressOf(host)}.`);
+}
+
 function itemsFromParcels(
   parcels: unknown[],
   mint: (id: string) => string | null,
@@ -658,13 +674,14 @@ function itemsFromParcels(
   const items: InlineItem[] = [];
   for (const host of hosts.slice(0, CAROUSEL_MAX)) {
     const id = parcelId(host) ?? "";
+    const facts = carouselFacts(host);
     items.push({
       parcelNodeId: id,
-      answer: answerLineFromHost(host),
+      answer: carouselAnswerLine(host, facts),
       actionLabel: "Open",
       actionUrl: id ? mint(id) : null,
       title: addressOf(host),
-      facts: carouselFacts(host),
+      facts,
     });
   }
   return { items, moreCount };
