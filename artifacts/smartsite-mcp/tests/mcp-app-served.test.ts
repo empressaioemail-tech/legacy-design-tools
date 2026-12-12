@@ -3299,6 +3299,22 @@ describe("P-428 served board reads tool results by shape", () => {
     expect(f.text()).toContain("48021:34809");
   });
 
+  it("Grok 12-12: a trimmed structuredContent with nothing to draw falls back to the full JSON text part", () => {
+    const record = {
+      parcelNodeId: "48021:34809",
+      draw: { label: "1004 PINE ST , BASTROP, TX 78602", ring: [[48.6, 83.94], [-50.37, 83.7], [-49.07, -84.28], [50.84, -83.36]], overlays: [] },
+    };
+    const f = fresh();
+    f.init();
+    notifyToolResult(f, {
+      content: [{ type: "text", text: JSON.stringify(record) }],
+      structuredContent: { answerGuidance: "Answer as Smart Site.", runId: "r1", mode: "one-door-reader-v1" },
+    });
+    expect(f.text()).not.toContain("Nothing to draw for this result");
+    expect(f.text()).toContain("48021:34809");
+    expect(f.root.innerHTML).toContain('aria-label="parcel ring"');
+  });
+
   it("P-437: a node read with brief sections but no draw paints the parcel panel, not the empty board", () => {
     const f = fresh();
     f.init();
@@ -3623,7 +3639,7 @@ describe("served iframe script: waits for a drawable result", () => {
     expect(sent[0]!.url.endsWith("/internal/map-render-probe")).toBe(true);
     const body = JSON.parse(sent[0]!.body) as Record<string, unknown>;
     expect(body).toEqual({
-      v: 1,
+      v: 2,
       kind: "empty",
       tool: null,
       hasContent: true,
@@ -3635,6 +3651,8 @@ describe("served iframe script: waits for a drawable result", () => {
       hasOpenai: false,
       openaiHasToolOutput: false,
       messagesSeen: 1,
+      structuredKeys: [],
+      textKind: "empty",
     });
     expect(sent[0]!.body).not.toContain("Zebra");
     expect(sent[0]!.body).not.toContain("tok-1");

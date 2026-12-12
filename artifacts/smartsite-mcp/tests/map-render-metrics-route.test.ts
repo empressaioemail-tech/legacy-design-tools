@@ -163,6 +163,30 @@ describe("map render metrics routes (P-456b)", () => {
       });
     });
 
+    it("accepts a v2 probe (key names + text kind) and logs it; rejects bad v2 fields", async () => {
+      const v2 = { ...valid, v: 2, structuredKeys: ["answerGuidance", "runId", "draw"], textKind: "parcel" };
+      const lines: string[] = [];
+      const spy = vi.spyOn(console, "log").mockImplementation((m: unknown) => {
+        lines.push(String(m));
+      });
+      try {
+        await withHttpServer(createSmartsiteMcpApp(), async (base) => {
+          expect((await post(base, v2)).status).toBe(204);
+          expect((await post(base, { ...v2, textKind: null })).status).toBe(204);
+          expect((await post(base, { ...v2, structuredKeys: ["has space"] })).status).toBe(400);
+          expect((await post(base, { ...v2, structuredKeys: ["a", "a"] })).status).toBe(400);
+          expect((await post(base, { ...v2, textKind: "Parcel!" })).status).toBe(400);
+          expect((await post(base, { ...valid, structuredKeys: [], textKind: null })).status).toBe(400);
+          const { textKind: _t, ...v2missing } = v2;
+          expect((await post(base, v2missing)).status).toBe(400);
+        });
+      } finally {
+        spy.mockRestore();
+      }
+      const logged = lines.map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l.event === "map_render.probe");
+      expect(logged[0]).toEqual({ event: "map_render.probe", ...v2 });
+    });
+
     it("caps accepted probes at 120 per minute with 429", async () => {
       const spy = vi.spyOn(console, "log").mockImplementation(() => {});
       try {

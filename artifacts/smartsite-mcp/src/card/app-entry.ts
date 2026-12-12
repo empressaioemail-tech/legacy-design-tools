@@ -1128,19 +1128,26 @@ declare const __SS_CARD_DATA__: {
       var sc=asRecord(wire.structuredContent);
       var oa=window.openai;
       var oo=oa&&typeof oa==="object"?oa.toolOutput:null;
+      var skeys=[];
+      if(sc){ var ks=Object.keys(sc); for(var j=0;j<ks.length&&skeys.length<40;j++){ if(/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(ks[j])) skeys.push(ks[j]); } }
+      var jt=firstJsonObjectTextPart(content);
+      var tk=null;
+      if(jt){ try{ var tm=parseToolResult(jt); tk=tm&&typeof tm.kind==="string"&&/^[a-z_-]{1,24}$/.test(tm.kind)?tm.kind:null; }catch(e2){ tk=null; } }
       var body={
-        v:1,
+        v:2,
         kind:m.kind==="unreadable"?"unreadable":"empty",
         tool:typeof pendingToolName==="string"&&/^[a-z_]{1,40}$/.test(pendingToolName)?pendingToolName:null,
         hasContent:content.length>0,
         contentTypes:types,
-        firstTextIsJson:!!firstJsonObjectTextPart(content),
+        firstTextIsJson:!!jt,
         hasStructured:!!sc,
         structuredKeyCount:sc?Math.min(50,Object.keys(sc).length):0,
         hasMeta:!!asRecord(wire._meta),
         hasOpenai:!!oa&&typeof oa==="object",
         openaiHasToolOutput:!!oo&&typeof oo==="object",
-        messagesSeen:Math.min(50,messagesSeen)
+        messagesSeen:Math.min(50,messagesSeen),
+        structuredKeys:skeys,
+        textKind:tk
       };
       postFireAndForget(url.slice(0,url.length-tail.length)+"/map-render-probe",body);
     }catch(e){}
