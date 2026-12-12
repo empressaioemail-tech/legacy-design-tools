@@ -238,17 +238,6 @@ export async function ensurePeEntitlement(userId: string): Promise<void> {
     .onConflictDoNothing();
 }
 
-export async function getPeAccessTier(
-  userId: string,
-): Promise<"free" | "paid"> {
-  const [row] = await db
-    .select({ accessTier: peUserEntitlements.accessTier })
-    .from(peUserEntitlements)
-    .where(eq(peUserEntitlements.ownerUserId, userId))
-    .limit(1);
-  return row?.accessTier === "paid" ? "paid" : "free";
-}
-
 export type PeEntitlementRow = {
   accessTier: "free" | "paid";
   /** Ladder rung for paid subscribers (LOCKED 2026-08-10); null = free / unlock-only / legacy pre-ladder. */

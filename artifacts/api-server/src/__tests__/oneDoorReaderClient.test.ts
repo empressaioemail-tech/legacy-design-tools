@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   ONE_DOOR_ENTITLEMENTS_HEADER,
+  LEGACY_PLAN_GATED_STATE,
   ONE_DOOR_GATED_RAILS,
   ONE_DOOR_STATES,
   ONE_DOOR_TRANSPORT_FAILED_WORDS,
@@ -37,6 +38,16 @@ function fetcherReturning(body: unknown, status = 200) {
 }
 
 describe("parseOneDoorRecord (the one place WP-R's field names live)", () => {
+  it("accepts the legacy plan-gated state from an older reader and reads it as lookup-gated", () => {
+    expect(ONE_DOOR_STATES as readonly string[]).not.toContain(LEGACY_PLAN_GATED_STATE);
+    const rec = parseOneDoorRecord(
+      odReaderBody("on", { owner: { state: LEGACY_PLAN_GATED_STATE, words: "Included in the property lookup", source: null } }),
+      OD_PARCEL,
+    )!;
+    expect(rec.facts.owner!.state).toBe("lookup-gated");
+    expect(rec.facts.owner!.words).toBe("Included in the property lookup");
+  });
+
   it("reads every one of the seven states with its words verbatim", () => {
     const facts: Record<string, unknown> = {};
     for (const state of ONE_DOOR_STATES) {
@@ -141,7 +152,7 @@ describe("entitlements from the END USER's plan (#813/#814 predicate)", () => {
       OD_PARCEL,
     )!;
     const anon = enforceOneDoorEntitlements(rec, []);
-    expect(anon.facts.owner!.state).toBe("plan-gated");
+    expect(anon.facts.owner!.state).toBe("lookup-gated");
     expect(JSON.stringify(anon)).not.toContain("SYNTHETIC OWNER");
     expect(anon.facts.apn!.value).toBe("R1");
     const studio = enforceOneDoorEntitlements(rec, oneDoorEntitlementsFor(true));

@@ -11,7 +11,7 @@ import {
   type PeBillingInterval,
 } from "@workspace/db";
 import { isLookupPaid, readState } from "@workspace/db/smartsite-credits";
-import { getPeAccessTier, getPeEntitlementRow, getPeUserEmail } from "./peIdentity";
+import { getPeEntitlementRow, getPeUserEmail } from "./peIdentity";
 import { isAnonymousOwnerId } from "./anonymousOwnerCookie";
 import { resolvePeUserIdFromTrustedServiceCall } from "./peServiceUserId";
 import { DEFAULT_TENANT_ID } from "../middlewares/session";

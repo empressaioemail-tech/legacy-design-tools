@@ -306,7 +306,7 @@ describe("R1 brief (CB, what the MCP card renders) per one-door mode", () => {
       }),
     );
     expect(byId["setbacks-envelope"]!.reason).toBe(OD_WORDS.held);
-    expect(res.body.facts.owner.words).toBe(OD_WORDS["plan-gated"]);
+    expect(res.body.facts.owner.words).toBe(OD_WORDS["lookup-gated"]);
   });
 
   it("on: entitlement header is the end user's (Solo none, Studio the gated list)", async () => {

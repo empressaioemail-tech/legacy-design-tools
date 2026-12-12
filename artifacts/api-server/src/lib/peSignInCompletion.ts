@@ -11,7 +11,7 @@
 import type { Request, Response } from "express";
 import { SESSION_COOKIE } from "../middlewares/session";
 import { createPeSessionToken } from "./peSessions";
-import { getPeAccessTier, type PeIdentityResult } from "./peIdentity";
+import { type PeIdentityResult } from "./peIdentity";
 import { installIdFromRequest } from "./brokerageInstallId";
 import { claimInstallHistoryForUser } from "./brokerageInstallClaim";
 import { notifyLifecycleOfNewPeSignup } from "./peSignupLifecycle";
@@ -37,7 +37,6 @@ export type PeSignInCompletionBody = {
   userId: string;
   email: string | null;
   displayName: string;
-  entitlement: { tier: "free" | "paid" };
   claimedInstallHistory: boolean;
   /** Present on a new signup when E1 was enqueued. P-414's pixel uses this id. */
   [LIFECYCLE_EVENT_ID_FIELD]?: string;
@@ -80,7 +79,6 @@ export async function completePeSignIn(
   // T1-A: every PE sign-in is a server-side session (pe_sessions row, `sid`
   // claim) so it can be revoked at logout and refreshed on activity.
   const { token } = await createPeSessionToken(identity.userId);
-  const tier = await getPeAccessTier(identity.userId);
   setPeSessionCookie(res, token);
 
   // Real signup only (WDLL/decision-doc signal: isNewUser === a brand-new
@@ -151,7 +149,6 @@ export async function completePeSignIn(
     userId: identity.userId,
     email: identity.email,
     displayName: identity.displayName,
-    entitlement: { tier },
     claimedInstallHistory,
     ...(lifecycleEventId ? { [LIFECYCLE_EVENT_ID_FIELD]: lifecycleEventId } : {}),
   };
