@@ -11,14 +11,18 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  boundaryEdgeFactFromRecord,
   interpretBoundaryEdgeFactRows,
   loadBoundaryEdgeFactAtom,
-  memoryBoundaryEdgeFactAtoms,
-  resetBoundaryEdgeFactAtomQueryableForTests,
-  setBoundaryEdgeFactAtomQueryableForTests,
   boundaryEdgeFactBindPrefixes,
   boundaryEdgeFactPrefixRanges,
 } from "./boundaryEdgeFactRead";
+import { setOneDoorFetcherForTests } from "./oneDoor/oneDoorReaderClient";
+import {
+  boundaryEdgeOneDoorRows,
+  resetBoundaryEdgeOneDoor,
+  useBoundaryEdgeOneDoor,
+} from "../__tests__/boundaryEdgeOneDoorFixtures";
 
 const GOLD = "48021:34137";
 const GOLD_PADDED = "48021:34137.00000000";
@@ -114,10 +118,6 @@ const GOLD_EDGES = [
     }),
   },
 ];
-
-afterEach(() => {
-  resetBoundaryEdgeFactAtomQueryableForTests();
-});
 
 describe("boundaryEdgeFactBindPrefixes — dual grammar on parcel prefixes only", () => {
   it("returns integer then padded for an integer inbound id", () => {
@@ -342,21 +342,97 @@ describe("interpretBoundaryEdgeFactRows", () => {
   });
 });
 
-describe("loadBoundaryEdgeFactAtom — store seam", () => {
-  it("refuses as atoms-store-not-configured when the queryable is null", async () => {
-    setBoundaryEdgeFactAtomQueryableForTests(null);
-    const read = await loadBoundaryEdgeFactAtom(GOLD);
-    expect(read.state).toBe("refused");
-    if (read.state !== "refused") return;
-    expect(read.code).toBe("atoms-store-not-configured");
-    expect(read.reason).toContain("ATOMS_DATABASE_URL");
-    expect(read.reason).toMatch(/place_layer_snapshots|txgio_parcel|GIS/);
+const R_FORM = "48491:R012163"; // Williamson: served id R-form, atoms numeric-keyed (48491:70831:boundary:N)
+const wcadPayload = (edgeIndex: number, extra: Record<string, unknown> = {}) => ({
+  entityId: `48491:70831:boundary:${edgeIndex}`,
+  edgeIndex,
+  role: edgeIndex === 0 ? "front" : "side",
+  adjacencyKind: "ROW",
+  parcelNeighborPropId: null,
+  facingRoad: null,
+  frontBasis: null,
+  setback: null,
+  interior: { edgeEndpoints: LOCAL_ENU },
+  propertyLineTags: null,
+  status: null,
+  sourceAdapter: "descriptor-fixture",
+  ...extra,
+});
+const oneDoorRecord = (facts: Record<string, unknown>) =>
+  ({ parcelNodeId: R_FORM, countyFips: "48491", mode: "on", readAt: null, facts }) as never;
+const edgesFact = (value: unknown[]) => ({
+  state: "value",
+  value,
+  words: "",
+  source: { adapter: "property-boundary-edge", vintage: "2026-09-01", asOf: null },
+});
+
+describe("boundaryEdgeFactFromRecord — the one-door source", () => {
+  it("Williamson: an R-form served id with numeric-keyed edge payloads is present, not an atom-miss", () => {
+    const read = boundaryEdgeFactFromRecord(
+      R_FORM,
+      oneDoorRecord({ boundaryEdges: edgesFact([wcadPayload(2), wcadPayload(0), wcadPayload(1)]) }),
+    );
+    expect(read.state).toBe("present");
+    if (read.state !== "present") return;
+    expect(read.edges.map((e) => e.edgeIndex)).toEqual([0, 1, 2]);
+    expect(read.entityId).toBe("48491:70831:boundary:0"); // lead = the front edge
+    expect(read.role).toBe("front");
+    expect(read.tried).toEqual([R_FORM, `${R_FORM}.00000000`]);
+    expect(read.edges[0]?.interior?.edgeEndpoints).toEqual(LOCAL_ENU);
   });
 
-  it("yields gold present when fixture atoms exist", async () => {
-    setBoundaryEdgeFactAtomQueryableForTests(
-      memoryBoundaryEdgeFactAtoms(GOLD_EDGES),
+  it("a record with no boundaryEdges fact is the typed atom-miss refusal, never a GIS outline", () => {
+    const read = boundaryEdgeFactFromRecord(R_FORM, oneDoorRecord({}));
+    expect(read.state).toBe("refused");
+    if (read.state !== "refused") return;
+    expect(read.code).toBe("atom-miss");
+    expect(read.source).toBe("property-boundary-edge");
+    expect(read.tried).toEqual([R_FORM, `${R_FORM}.00000000`]);
+    expect(read.reason).toMatch(/not a GIS parcel outline/);
+  });
+
+  it("no record (reader unreachable) and a failed fact are one-door-unavailable", () => {
+    for (const rec of [null, oneDoorRecord({ boundaryEdges: { state: "failed", words: "x", source: {} } })]) {
+      const read = boundaryEdgeFactFromRecord(R_FORM, rec);
+      expect(read.state).toBe("refused");
+      if (read.state !== "refused") return;
+      expect(read.code).toBe("one-door-unavailable");
+      expect(read.reason).toMatch(/Refusing rather than reading atoms/);
+    }
+  });
+
+  it("a held fact and a payload without edgeIndex are malformed-atom, not an invented edge", () => {
+    const held = boundaryEdgeFactFromRecord(
+      R_FORM,
+      oneDoorRecord({ boundaryEdges: { state: "held", words: "Held", source: {}, detail: { reason: "bad row" } } }),
     );
+    expect(held.state === "refused" && held.code).toBe("malformed-atom");
+    const bad = boundaryEdgeFactFromRecord(R_FORM, oneDoorRecord({ boundaryEdges: edgesFact([{ role: "front" }]) }));
+    expect(bad.state === "refused" && bad.code).toBe("malformed-atom");
+  });
+
+  it("retired edges are dropped, an all-retired set is refused, and setback is classified at parse", () => {
+    const some = boundaryEdgeFactFromRecord(
+      R_FORM,
+      oneDoorRecord({
+        boundaryEdges: edgesFact([wcadPayload(0, { setback: { feet: 15, provenance: "descriptor-fixture" } }), wcadPayload(1, { status: "retired" })]),
+      }),
+    );
+    expect(some.state).toBe("present");
+    if (some.state !== "present") return;
+    expect(some.edges).toHaveLength(1);
+    expect(some.edges[0]?.setback.state).toBe("value");
+    const none = boundaryEdgeFactFromRecord(R_FORM, oneDoorRecord({ boundaryEdges: edgesFact([wcadPayload(0, { status: "retired" })]) }));
+    expect(none.state === "refused" && none.code).toBe("malformed-atom");
+  });
+});
+
+describe("loadBoundaryEdgeFactAtom — reads the master table through the one door", () => {
+  afterEach(() => resetBoundaryEdgeOneDoor());
+
+  it("fetches the record when none is handed in, and serves the edges", async () => {
+    useBoundaryEdgeOneDoor(boundaryEdgeOneDoorRows(GOLD_EDGES));
     const read = await loadBoundaryEdgeFactAtom(GOLD);
     expect(read.state).toBe("present");
     if (read.state !== "present") return;
@@ -366,82 +442,50 @@ describe("loadBoundaryEdgeFactAtom — store seam", () => {
     expect(read.source).toBe("property-boundary-edge");
   });
 
-  it("the memory fake refuses a place_layer_snapshots query", async () => {
-    const fake = memoryBoundaryEdgeFactAtoms([]);
-    await expect(
-      fake.query("SELECT payload_json FROM place_layer_snapshots WHERE place_key = $1", [
-        "node:48021:34137",
-      ]),
-    ).rejects.toThrow(/place_layer_snapshots/);
+  it("uses the record a caller already holds, with no second fetch", async () => {
+    let fetches = 0;
+    setOneDoorFetcherForTests(async () => {
+      fetches += 1;
+      return { kind: "not-configured" };
+    });
+    const read = await loadBoundaryEdgeFactAtom(R_FORM, {
+      record: oneDoorRecord({ boundaryEdges: edgesFact([wcadPayload(0)]) }),
+    });
+    expect(read.state).toBe("present");
+    expect(fetches).toBe(0);
   });
 
-  it("the memory fake refuses a cad_property query", async () => {
-    const fake = memoryBoundaryEdgeFactAtoms([]);
-    await expect(
-      fake.query("SELECT * from cad_property WHERE parcel_id = $1", [GOLD]),
-    ).rejects.toThrow(/cad_property/);
+  it("an unreachable reader is the typed one-door-unavailable refusal, and an unknown parcel is atom-miss", async () => {
+    useBoundaryEdgeOneDoor(null);
+    const down = await loadBoundaryEdgeFactAtom(GOLD);
+    expect(down.state === "refused" && down.code).toBe("one-door-unavailable");
+    setOneDoorFetcherForTests(async () => ({ kind: "ok", status: 404, body: { errorClass: "parcel-not-found", mode: "off" } }));
+    const gone = await loadBoundaryEdgeFactAtom(MISS);
+    expect(gone.state === "refused" && gone.code).toBe("atom-miss");
   });
 
-  it("the memory fake refuses a txgio_parcel query", async () => {
-    const fake = memoryBoundaryEdgeFactAtoms([]);
-    await expect(
-      fake.query("SELECT geom FROM txgio_parcel WHERE parcel_id = $1", [GOLD]),
-    ).rejects.toThrow(/txgio_parcel/);
-  });
-
-  it("the memory fake refuses a GIS query", async () => {
-    const fake = memoryBoundaryEdgeFactAtoms([]);
-    await expect(
-      fake.query("SELECT geom FROM parcel_outline_GIS WHERE parcel = $1", [GOLD]),
-    ).rejects.toThrow(/GIS/);
-  });
-
-  it("the memory fake refuses a special-district :sd: picker query", async () => {
-    const fake = memoryBoundaryEdgeFactAtoms([]);
-    await expect(
-      fake.query(
-        "SELECT entity_id, body FROM atoms WHERE entity_type = $1 AND entity_id LIKE $2 ESCAPE '\\' AND entity_id LIKE '%:sd:%'",
-        ["property-boundary-edge", "48021:34137:sd:%"],
-      ),
-    ).rejects.toThrow(/:sd:/);
-  });
-
-  it("the memory fake refuses a pipeline-style ANY(bare parcel) query", async () => {
-    const fake = memoryBoundaryEdgeFactAtoms([]);
-    await expect(
-      fake.query(
-        "SELECT entity_id, body FROM atoms WHERE entity_type = $1 AND entity_id = ANY($2::text[])",
-        ["property-boundary-edge", [GOLD, GOLD_PADDED]],
-      ),
-    ).rejects.toThrow(/ANY/);
+  it("an empty record is atom-miss", async () => {
+    useBoundaryEdgeOneDoor(boundaryEdgeOneDoorRows([]));
+    const read = await loadBoundaryEdgeFactAtom(GOLD);
+    expect(read.state === "refused" && read.code).toBe("atom-miss");
   });
 });
 
-describe("boundaryEdgeFactRead source does not name the retired store", () => {
-  it("the SELECT binds by :boundary: prefix-range and does not read bake/CAD/GIS", () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const src = readFileSync(join(here, "boundaryEdgeFactRead.ts"), "utf8");
+describe("boundaryEdgeFactRead source does not name the retired stores", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const src = readFileSync(join(here, "boundaryEdgeFactRead.ts"), "utf8");
+
+  it("holds no atoms connection and reads no bake/CAD/GIS", () => {
     expect(src).not.toMatch(/FROM\s+cad_property/i);
     expect(src).not.toMatch(/FROM\s+place_layer_snapshots/i);
     expect(src).not.toMatch(/FROM\s+txgio_parcel/i);
-    expect(src).not.toMatch(/ST_Intersects/i);
-    expect(src).not.toMatch(/ST_DWithin/i);
-    const select = src.match(
-      /const SELECT_BOUNDARY_EDGE_FACT = `([\s\S]*?)`;/,
-    )?.[1];
-    expect(select).toBeTruthy();
-    expect(select).toMatch(/FROM atoms/);
-    expect(select).toMatch(/entity_type = \$1/);
-    expect(select).toMatch(/entity_id >= \$2/);
-    expect(select).toMatch(/entity_id < \$3/);
-    expect(select).not.toMatch(/LIKE/);
-    expect(select).not.toMatch(/:sd:/);
-    expect(select).not.toMatch(/entity_id = ANY/);
+    expect(src).not.toMatch(/FROM\s+atoms\b/i);
+    expect(src).not.toMatch(/process\.env\.ATOMS_DATABASE_URL/);
+    expect(src).not.toMatch(/from "pg"/);
+    expect(src).not.toMatch(/ST_Intersects|ST_DWithin/i);
   });
 
   it("classifies setback at parse; does not copy raw rec.setback onto the item", () => {
-    const here = dirname(fileURLToPath(import.meta.url));
-    const src = readFileSync(join(here, "boundaryEdgeFactRead.ts"), "utf8");
     expect(src).toMatch(/serveBoundaryEdgeSetback\(rec\.setback\)/);
     expect(src).not.toMatch(/setback:\s*rec\.setback/);
   });

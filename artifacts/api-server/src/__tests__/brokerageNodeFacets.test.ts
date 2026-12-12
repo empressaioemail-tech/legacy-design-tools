@@ -71,10 +71,10 @@ import {
   setBuildingFootprintFactAtomQueryableForTests,
 } from "../lib/buildingFootprintFactRead";
 import {
-  memoryBoundaryEdgeFactAtoms,
-  resetBoundaryEdgeFactAtomQueryableForTests,
-  setBoundaryEdgeFactAtomQueryableForTests,
-} from "../lib/boundaryEdgeFactRead";
+  boundaryEdgeOneDoorRows,
+  resetBoundaryEdgeOneDoor,
+  useBoundaryEdgeOneDoor,
+} from "./boundaryEdgeOneDoorFixtures";
 import {
   memoryOwnerFactAtoms,
   resetOwnerFactAtomQueryableForTests,
@@ -834,7 +834,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     setBuildingFootprintFactAtomQueryableForTests(
       memoryBuildingFootprintFactAtoms([]),
     );
-    setBoundaryEdgeFactAtomQueryableForTests(memoryBoundaryEdgeFactAtoms([]));
+    useBoundaryEdgeOneDoor(boundaryEdgeOneDoorRows([]));
     setOwnerFactAtomQueryableForTests(memoryOwnerFactAtoms([]));
     setCityLimitsIndexForTests({ tablePopulated: false, entries: [] });
     await dbMod.db.insert(placeLayerSnapshots).values([
@@ -875,7 +875,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     resetPipelineFactAtomQueryableForTests();
     resetWellFactAtomQueryableForTests();
     resetBuildingFootprintFactAtomQueryableForTests();
-    resetBoundaryEdgeFactAtomQueryableForTests();
+    resetBoundaryEdgeOneDoor();
     resetOwnerFactAtomQueryableForTests();
     resetCityLimitsIndexForTests();
     if (!ctx.schema) return;
@@ -2249,8 +2249,8 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
       },
       contentHash: "test-hash-edge-gold",
     });
-    setBoundaryEdgeFactAtomQueryableForTests(
-      memoryBoundaryEdgeFactAtoms([
+    useBoundaryEdgeOneDoor(
+      boundaryEdgeOneDoorRows([
         {
           entityId: "48021:34137:boundary:0",
           body: {
@@ -2323,7 +2323,7 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
       },
       contentHash: "test-hash-edge-gold-miss",
     });
-    setBoundaryEdgeFactAtomQueryableForTests(memoryBoundaryEdgeFactAtoms([]));
+    useBoundaryEdgeOneDoor(boundaryEdgeOneDoorRows([]));
     const res = await request(getApp()).get(
       `/api/brokerage/v1/place/node/${encodeURIComponent(gold)}/facets`,
     );
@@ -2361,8 +2361,8 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
       contentHash: "test-hash-edge-setback-disposition",
     });
 
-    setBoundaryEdgeFactAtomQueryableForTests(
-      memoryBoundaryEdgeFactAtoms([
+    useBoundaryEdgeOneDoor(
+      boundaryEdgeOneDoorRows([
         {
           entityId: "48021:34137:boundary:2",
           body: {
@@ -2395,8 +2395,8 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     expect(refused.body.boundaryEdgeFact.setback.feet).toBeUndefined();
     expect(refused.body.boundaryEdgeFact.edges[0].setback.state).toBe("refused");
 
-    setBoundaryEdgeFactAtomQueryableForTests(
-      memoryBoundaryEdgeFactAtoms([
+    useBoundaryEdgeOneDoor(
+      boundaryEdgeOneDoorRows([
         {
           entityId: "48021:34137:boundary:2",
           body: {
@@ -2424,8 +2424,8 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
       "bastrop-per-parcel-record-layer-23",
     );
 
-    setBoundaryEdgeFactAtomQueryableForTests(
-      memoryBoundaryEdgeFactAtoms([
+    useBoundaryEdgeOneDoor(
+      boundaryEdgeOneDoorRows([
         {
           entityId: "48021:34137:boundary:2",
           body: {
