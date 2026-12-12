@@ -2,6 +2,8 @@
  * P-447. Text-first tool results for hosts that do not render MCP Apps.
  */
 
+import { landUseCustomerName } from "./card/panel-lib.js";
+
 type BriefSection = {
   id?: string;
   title?: string;
@@ -25,7 +27,7 @@ function sectionValue(section: BriefSection): string {
     case "flood":
       return String(d.floodZone ?? "?");
     case "land-use":
-      return String(d.landUseLabel ?? d.landUseCode ?? "?");
+      return landUseCustomerName(d) ?? "Not on record";
     case "setbacks-envelope":
       return `${d.frontFt ?? "-"}/${d.sideFt ?? "-"}/${d.rearFt ?? "-"}/${d.cornerFt ?? "-"} ft`;
     default:
@@ -145,7 +147,9 @@ function cellText(value: unknown, fallback = "—"): string {
   if (!rec) return fallback;
   if (typeof rec.value === "string" && rec.value.trim()) return rec.value.trim();
   if (typeof rec.district === "string" && rec.district.trim()) return rec.district.trim();
-  if (typeof rec.landUseLabel === "string" && rec.landUseLabel.trim()) return rec.landUseLabel;
+  const landUse = landUseCustomerName(rec);
+  if (landUse) return landUse;
+  if ("landUseCode" in rec || "landUseLabel" in rec) return "Not on record";
   if (typeof rec.floodZone === "string" && rec.floodZone.trim()) return rec.floodZone;
   if (typeof rec.state === "string" && rec.state.trim()) return rec.state;
   return fallback;

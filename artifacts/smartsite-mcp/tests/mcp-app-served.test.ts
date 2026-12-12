@@ -2292,7 +2292,9 @@ describe("P-91 v2 board (served)", () => {
     w.init();
     w.toolResult({ status: "weird", reason: "x" });
     expect(w.root.innerHTML).not.toContain("data-declared");
-    expect(w.text()).toContain(COPY.empty);
+    /* a body with no screen in it is not the screening board: it gets the plain empty-result copy */
+    expect(w.text()).toContain("Nothing to draw for this result");
+    expect(w.text()).not.toContain(COPY.empty);
     /* the v1 refused shape (parcels plus refused rows) still paints per parcel, not a declared line */
     const r = fresh();
     r.init();

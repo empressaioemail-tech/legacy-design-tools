@@ -144,6 +144,9 @@ import {
   mapCardOutcomeFromModel,
   EMPTY_BOARD_BODY,
   EMPTY_BOARD_TITLE,
+  EMPTY_RESULT_BODY,
+  EMPTY_RESULT_TITLE,
+  isScreenTool,
   LISTING_ACK_LABEL,
   LISTING_TURN_INSTRUCTION,
   LISTING_TURN_OPENER,
@@ -381,6 +384,7 @@ declare const __SS_CARD_DATA__: {
   /* R1: local view state (I8). Reset on every accepted result; never read from anywhere. */
   var reportOpen=false;
   var pendingToolName=null;
+  var resultTool=null;
   /* M-2: local view state, same rule. On whenever a ground exists; the toggle turns it off. */
   var groundOn=true;
   var deepView=false;
@@ -747,29 +751,58 @@ declare const __SS_CARD_DATA__: {
     } else if(!hasToolResult){
       root.innerHTML=cardV2(stateLines()+loadingSkeletonHtml(pendingToolName));
     } else {
-      root.innerHTML=card("screen board",stateLines()+'<p class="empty"><b>'+EMPTY_BOARD_TITLE+"</b>"+EMPTY_BOARD_BODY+"</p>");
+      /* The screening-board copy belongs to the screen tools only. Any other result with nothing to draw says so plainly, and is as tall as its words. */
+      if(model.screenResult||isScreenTool(resultTool)) root.innerHTML=card("screen board",stateLines()+'<p class="empty"><b>'+EMPTY_BOARD_TITLE+"</b>"+EMPTY_BOARD_BODY+"</p>",true);
+      else root.innerHTML=card("result",stateLines()+'<p class="empty"><b>'+EMPTY_RESULT_TITLE+"</b>"+EMPTY_RESULT_BODY+"</p>",true);
     }
     var iccNotice=iccNoticeForCardHtml(root.innerHTML);
     if(iccNotice) root.insertAdjacentHTML("beforeend",iccNotice);
     requestAnimationFrame(function(){ fitHost(); });
   }
-  function fitHost(){
+  function hideGround(){
+    if(typeof document.querySelectorAll!=="function") return;
+    var wraps=document.querySelectorAll(".gwrap");
+    for(var wi=0;wi<wraps.length;wi++){
+      var failed=false;
+      var imgs=wraps[wi].querySelectorAll("img.gt");
+      for(var ii=0;ii<imgs.length;ii++){
+        var im=imgs[ii];
+        if(im.style.display==="none"||(im.complete&&im.naturalWidth===0)) failed=true;
+      }
+      if(failed){
+        var g=wraps[wi].querySelector(".ground");
+        if(g) g.style.display="none";
+        wraps[wi].setAttribute("data-ground","off");
+      }
+    }
+  }
+  function fitHost(force){
+    hideGround();
     document.documentElement.style.height="";
     document.body.style.height="";
     /* The 420px floor belongs to the full board. An inline card is as tall as its content, so a floor only adds blank space under it. */
     var rootNow=document.getElementById("root");
     var fit=!!(rootNow&&String(rootNow.innerHTML).indexOf("af-fit")>=0);
     /* documentElement.scrollHeight is never below the frame's own height, so it can only grow a frame. An inline card measures its body and can also shrink. */
-    var measured=fit?Math.ceil(document.body.scrollHeight):Math.ceil(Math.max(document.body.scrollHeight,document.documentElement.scrollHeight,420));
+    var measured=fit?Math.ceil(Math.max(document.body.scrollHeight,rootNow?rootNow.scrollHeight:0)):Math.ceil(Math.max(document.body.scrollHeight,document.documentElement.scrollHeight,420));
     document.documentElement.style.height=measured+"px";
-    if(measured!==lastSentHeight){ lastSentHeight=measured; parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/size-changed",params:{height:measured}},"*"); }
+    if(force===true||measured!==lastSentHeight){ lastSentHeight=measured; parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/size-changed",params:{height:measured}},"*"); }
   }
   var lastSentHeight=-1;
   /* A host can resize the frame after first paint (rotation, a narrower column, fonts landing). Without this the frame kept its first height and the card scrolled inside it. */
   if(typeof ResizeObserver==="function"){
     var rootEl=document.getElementById("root");
     if(rootEl) new ResizeObserver(function(){ requestAnimationFrame(function(){ fitHost(); }); }).observe(rootEl);
+    if(document.body) new ResizeObserver(function(){ requestAnimationFrame(function(){ fitHost(); }); }).observe(document.body);
   }
+  /* Settle: a map tile, an image or a web font landing changes the height after first paint. Each re-measures, and a final notify is sent once the page is quiet. */
+  if(typeof document.addEventListener==="function"){
+    document.addEventListener("load",function(ev){ if(ev.target&&ev.target.tagName==="IMG") fitHost(); },true);
+    document.addEventListener("error",function(ev){ if(ev.target&&ev.target.tagName==="IMG") fitHost(); },true);
+  }
+  window.addEventListener("load",function(){ fitHost(true); setTimeout(function(){ fitHost(true); },431); });
+  if(document.fonts&&document.fonts.ready&&typeof document.fonts.ready.then==="function"){ document.fonts.ready.then(function(){ fitHost(true); }); }
+  setTimeout(function(){ fitHost(true); },1751);
   window.addEventListener("resize",function(){ fitHost(); });
   function armListing(btn){
     if(!btn||btn.getAttribute("data-listing-ack")==="1") return null;
@@ -1047,6 +1080,7 @@ declare const __SS_CARD_DATA__: {
     floodOn=true;
     envelopeOn=true;
     linesOn=true;
+    resultTool=pendingToolName;
     pendingToolName=null;
     pendingMapRenderReport=null;
     sortKey="completeness";

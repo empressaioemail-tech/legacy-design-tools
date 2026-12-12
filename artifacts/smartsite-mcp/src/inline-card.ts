@@ -11,6 +11,7 @@ import {
   landUseCustomerName,
   landUseNameFromCode,
   oneDoorLandUseValue,
+  plainHeldWords,
 } from "./card/panel-lib.js";
 import { customerBriefReason, isMachineCustomerString } from "./customer-brief-reason.js";
 
@@ -56,6 +57,8 @@ export type InlineCard = {
   items: InlineItem[];
   /** Parcels or rows past the carousel cap of 8. Zero when the set fits. */
   moreCount: number;
+  /** Ruling 4: set when the record says the owner is a public body (display fact or the ungated suppress signal). The map draws no envelope for it. */
+  suppressBuildable?: boolean;
 };
 
 const CAROUSEL_MIN = 3;
@@ -79,6 +82,7 @@ export function safeCustomer(text: string, fallback: string): string {
   if (/\b[a-z][a-z0-9]*_[a-z0-9_]+\b/.test(s)) return fallback;
   if (/\b(adapter|degraded|provenance)\b/i.test(s)) return fallback;
   if (/\d{4}-\d{2}-\d{2}T/.test(s)) return fallback;
+  if (/@empressaio\//i.test(s)) return fallback;
   if (/\b\d{5}:[A-Za-z0-9]/.test(s)) return fallback;
   const reasoned = customerBriefReason(s);
   if (!reasoned || isMachineCustomerString(reasoned)) return fallback;
@@ -377,9 +381,11 @@ export function oneDoorFacts(host: Record<string, unknown>): InlineFact[] {
     const oneDoor = asRecord(sec?.oneDoor);
     const state = str(oneDoor?.state);
     if (!sec || !oneDoor || !state) continue;
-    const words = typeof oneDoor.words === "string" ? oneDoor.words : "";
+    const rawWords = typeof oneDoor.words === "string" ? oneDoor.words : "";
+    const words = state === "held" ? plainHeldWords(rawWords) : rawWords;
     const value = state === "value" ? oneDoorValueText(id, asRecord(sec.data)) : null;
-    const text = value ?? words;
+    /* A land-use value that is only a bare county code is "Not on record", never the code. */
+    const text = value ?? (state === "value" && id === "land-use" && !words ? NOT_ON_RECORD : words);
     if (!text) continue;
     const detail = oneDoorDetail(oneDoor, sec);
     out.push({
@@ -426,6 +432,45 @@ export function publicOwnerFact(host: Record<string, unknown>): InlineFact | nul
 
 // Nick 12-11: "Publicly owned is fine."
 export const PUBLIC_OWNER_LABEL = "Publicly owned";
+export const BUILDABLE_AREA_LABEL = "Buildable area";
+export const VACANT_LABEL = "Vacant";
+
+/** Whole feet, rounded DOWN: a box that reads one foot short still fits; one that reads long does not. */
+function wholeFeetDown(n: number): number {
+  return Math.floor(n + 0.05);
+}
+
+/**
+ * Site-to-house (Nick 12-11 ruling 6). The modelled envelope's width and depth, from the draw's own
+ * `envelopeDimensions` (computed once, in the api-server's envelopeDimensions.ts). Positive-only: absent unless the
+ * block is exactly the modelled shape. Never an area. Never for a public owner (ruling 4; withExtraFacts).
+ */
+export function envelopeDimensionsFact(host: Record<string, unknown>): InlineFact | null {
+  const d = asRecord(asRecord(host.draw)?.envelopeDimensions);
+  if (!d || d.basis !== "modelled from setbacks" || d.status !== "modelled") return null;
+  const w = d.maxWidthFt;
+  const h = d.maxDepthFt;
+  if (typeof w !== "number" || typeof h !== "number" || !Number.isFinite(w) || !Number.isFinite(h)) return null;
+  const ww = wholeFeetDown(w);
+  const dd = wholeFeetDown(h);
+  if (ww <= 0 || dd <= 0) return null;
+  return {
+    label: BUILDABLE_AREA_LABEL,
+    value: `${ww} ft x ${dd} ft (modelled, not a survey)`,
+    state: "present",
+    detail: "Modelled from the city's setbacks and the lot outline. Not a survey.",
+  };
+}
+
+/**
+ * Positive-only: a Vacant row exists only when the record says the roll shows no recorded improvements. The definition
+ * (engine `vacantFromRoll`) is a STATED ASSUMPTION for Nick to confirm or correct; this card only reads its verdict.
+ */
+export function vacantFact(host: Record<string, unknown>): InlineFact | null {
+  const v = asRecord(asRecord(asRecord(host.facts)?.vacant)?.value);
+  if (!v || v.vacant !== true) return null;
+  return { label: VACANT_LABEL, value: "No recorded improvements", state: "present", detail: "The county roll records no improvements on this parcel." };
+}
 
 function factsForQuestion(host: Record<string, unknown>): InlineFact[] {
   const all = fourFacts(host);
@@ -478,11 +523,21 @@ function parcelId(host: Record<string, unknown>): string | null {
 }
 
 /** A public owner is never a buildable lot: the setback tile goes, and the public-owner line leads. */
+/** True when the record says the owner is public, even if the caller is not granted the owner rails (publicOwnerSuppress). */
+export function publicOwnerSuppressed(host: Record<string, unknown>): boolean {
+  const sup = asRecord(asRecord(host.facts)?.publicOwnerSuppress);
+  return sup?.state === "value" && sup.value === true;
+}
+
 function withExtraFacts(host: Record<string, unknown>, base: InlineFact[]): InlineFact[] {
   const owner = publicOwnerFact(host);
+  const suppressed = !!owner || publicOwnerSuppressed(host);
   const lot = lotDimensionsFact(host);
-  const core = owner ? base.filter((f) => f.label !== "Setbacks") : base;
-  return [...(owner ? [owner] : []), ...core, ...(lot ? [lot] : [])];
+  const core = suppressed ? base.filter((f) => f.label !== "Setbacks") : base;
+  /* Ruling 4: a publicly owned parcel gets no envelope row and no vacant claim. */
+  const envelope = suppressed ? null : envelopeDimensionsFact(host);
+  const vacant = suppressed ? null : vacantFact(host);
+  return [...(owner ? [owner] : []), ...core, ...(lot ? [lot] : []), ...(envelope ? [envelope] : []), ...(vacant ? [vacant] : [])];
 }
 
 function singleCard(
@@ -495,6 +550,7 @@ function singleCard(
     title: address,
     answer: answerLineFromHost(host),
     facts: withExtraFacts(host, factsForQuestion(host)),
+    ...(publicOwnerSuppressed(host) ? { suppressBuildable: true } : {}),
     expandUrl: shareUrl,
     shareUrl,
     items: [],

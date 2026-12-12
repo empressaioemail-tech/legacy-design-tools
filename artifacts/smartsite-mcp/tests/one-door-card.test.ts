@@ -15,7 +15,7 @@ import {
 } from "../../api-server/src/lib/oneDoor/oneDoorReaderClient.ts";
 import { answerFirstSingleHtml } from "../src/card/answer-first-html.js";
 import { detailHtml } from "../src/card/detail-html.js";
-import { parseToolResult, reportHtml, OWNER_GATED_VALUE } from "../src/card/panel-lib.js";
+import { parseToolResult, reportHtml, OWNER_GATED_VALUE, HELD_PLAIN } from "../src/card/panel-lib.js";
 import { attachInlineCard, composeInlineCard } from "../src/inline-card.js";
 import {
   buildRunReportEnvelope,
@@ -89,9 +89,10 @@ describe("inline card in `on` mode", () => {
     const card = composeInlineCard(normalizeR1BodyForExternal(body, false), null, () => null)!;
     const facts = Object.fromEntries(card.facts.map((f) => [f.label, f]));
     expect(facts.Zoning!.value).toBe(WORDS["not-applicable"]);
-    expect(facts["Land use"]!.value).toBe("C1");
+    /* a bare county code is never shown: no description means "Not on record" */
+    expect(facts["Land use"]!.value).toBe("Not on record");
     expect(facts.Flood!.value).toBe("Zone X");
-    expect(facts.Setbacks!.value).toBe(WORDS.held);
+    expect(facts.Setbacks!.value).toBe(HELD_PLAIN);
     expect(JSON.stringify(card)).not.toMatch(LOCAL_ABSENCE);
     expect(card.answer).toContain(`Zoning: ${WORDS["not-applicable"]}`);
     expect(card.title).toBe("101 SYNTHETIC WAY");
@@ -103,7 +104,7 @@ describe("inline card in `on` mode", () => {
   it.each(ONE_DOOR_STATES.map((st) => [st]))("state %s: value or words, never a local phrase", (state) => {
     const zoning = state === "value" ? v("R-1") : s(state as Exclude<OneDoorState, "value">);
     const facts = inlineFacts(onBody({ zoningDistrict: zoning }));
-    expect(facts.Zoning!.value).toBe(state === "value" ? "R-1" : WORDS[state]);
+    expect(facts.Zoning!.value).toBe(state === "value" ? "R-1" : state === "held" ? HELD_PLAIN : WORDS[state]);
     expect(JSON.stringify(facts)).not.toMatch(LOCAL_ABSENCE);
   });
 
