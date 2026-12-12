@@ -46,6 +46,7 @@
 
 import { parseParcelNodeId } from "./parcelNodeId";
 import { fetchParcelRecord } from "./parcelRecordReaderClient.js";
+import { companionsFollowCell } from "./parcelGeometryCompanions.js";
 
 export const PARCEL_RECORD_FLOOD_SOURCE = "parcel_record" as const;
 export const FLOOD_RAIL_KEY = "flood" as const;
@@ -201,7 +202,7 @@ function factoryQueryableFromEnv(): ParcelRecordQueryable | null {
       // (row_index order) -- not just companions[0]. Mirrors the LEFT JOIN
       // shape below: zero companions still yields one row so a kind=value
       // cell with no payload is still visible to interpretFloodCellRow.
-      const companions = rail.companions as Array<{ payload?: unknown } | undefined>;
+      const companions = companionsFollowCell(railKey, rail.cell, rail.companions) as Array<{ payload?: unknown } | undefined>;
       if (companions.length === 0) {
         return { rows: [{ cell_state: rail.cell, row_index: null, payload: null }] as unknown as T[] };
       }
