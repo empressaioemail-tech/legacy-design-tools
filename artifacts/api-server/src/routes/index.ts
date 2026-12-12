@@ -77,6 +77,7 @@ import smartsiteCreditsRouter from "./smartsiteCredits";
 import licensedDataRouter from "./licensedData";
 import smartsiteReportRunsRouter from "./smartsiteReportRuns";
 import affiliatesRouter from "./affiliates";
+import planSearchRouter from "./planSearch";
 import liveEasementGisCheckRouter from "./liveEasementGisCheck";
 import planReviewProxyRouter from "./planReviewProxy";
 import { internalQaRunStateRouter } from "./operatorRunState";
@@ -95,6 +96,8 @@ router.use(smartsiteCreditsRouter);
 router.use(licensedDataRouter);
 router.use(smartsiteReportRunsRouter);
 router.use(affiliatesRouter);
+// Site to house: plan store search proxy (service token stays server side).
+router.use(planSearchRouter);
 // Read-only, service-token: confirms the live easement reader returns features (no write).
 router.use(liveEasementGisCheckRouter);
 // P-118 — ungated Help widget chat. Deliberately its OWN router, mounted at

@@ -118,6 +118,7 @@ import {
   atomPathPending,
 } from "../lib/parcelDrawFromReads";
 import { tryComposeEnvelopeModelForDraw } from "../lib/buildableEnvelope/parcelDrawEnvelopeModel";
+import { dropDimensionsForPublicOwner } from "../lib/buildableEnvelope/envelopeDimensionsPublicOwner";
 import {
   lookUpEnvelopeTableRow,
   reconcileMaxFootprintSqFtFact,
@@ -341,7 +342,8 @@ async function assembleNodeBriefBody(
     typeof root?.bakedAt === "string" ? root.bakedAt : snapshot.snapshotAt;
   // P-445: one envelope decision. Compute the live outcome BEFORE the brief
   // so brief and draw cannot disagree. Same call that used to sit after brief.
-  const envelopeOutcome = atomPathPending(snapshot.envelopeBriefRefusal)
+  const envelopeOutcome = await dropDimensionsForPublicOwner(
+    atomPathPending(snapshot.envelopeBriefRefusal)
     ? await tryComposeEnvelopeModelForDraw({
         parcelNodeId,
         jurisdictionCity: resolveSitusCity({
@@ -351,7 +353,9 @@ async function assembleNodeBriefBody(
         jurisdictionState: null,
         queryPoint: snapshot.queryPoint ?? null,
       })
-    : null;
+    : null,
+    parcelNodeId,
+  );
   const brief = buildR1Brief(snapshot.facets, snapshot.tier2, {
     floodHazardFact,
     parcelRecordFloodFact,
