@@ -567,9 +567,12 @@ function singleCard(
   const address = addressOf(host);
   if (isFlatStubHost(host)) {
     /* A stub tile has no source: no detail line (never the "Source not on record." placeholder). */
-    const facts = carouselFacts(host).map((f) =>
-      f.detail === SOURCE_NOT_ON_RECORD ? { label: f.label, value: f.value, state: f.state } : f,
-    );
+    const facts = carouselFacts(host)
+      /* A land use rail marked present with no description to show: the full read says "Not on record" (a bare county code is never a value), so the free card does too, never a bare "On record" (Grok QA 12-12). */
+      .map((f) => (f.label === "Land use" && f.value === PRESENT_NO_VALUE ? { ...f, value: NOT_ON_RECORD } : f))
+      .map((f) =>
+        f.detail === SOURCE_NOT_ON_RECORD ? { label: f.label, value: f.value, state: f.state } : f,
+      );
     return {
       layout: "single",
       title: address,

@@ -10,6 +10,7 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
 import { fetchCoverageFromRetrievalApi } from "../lib/placeCoverageSource";
+import { parcelNodeIdFromCountyQuery } from "../lib/countyParcelQuery";
 import { gtmErrorBody } from "../lib/gtmErrorClass";
 import {
   lookupSitusByParcelNodeId,
@@ -53,7 +54,8 @@ brokeragePlaceSitusSearchRouter.get(
       return;
     }
 
-    const query = parsed.data.q;
+    // "Burnet County parcel 49296" is the typed node id 48053:49296 (county name -> FIPS).
+    const query = parcelNodeIdFromCountyQuery(parsed.data.q) ?? parsed.data.q;
     if (PARCEL_NODE_ID_RE.test(query)) {
       const txgioHit = await lookupSitusByParcelNodeId({ parcelNodeId: query });
       res.json({

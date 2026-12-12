@@ -25,8 +25,34 @@ export function landUseDisplay(description: unknown): string | null {
   return str(description);
 }
 
-/** Row 0 is the largest-share zone; more than one zone reads "Mostly Zone X", as the full read's headline does. */
+/**
+ * More than one zone reads like the full read's headline (`floodMixHeadline`): the lead is the zone with the largest
+ * areaShare (NOT row 0: a reader that lists zones alphabetically put an SFHA sliver "A" first and the card said
+ * "Mostly Zone A" for a parcel that is 98% Zone X), "Mostly" only above half, and the special flood hazard share is
+ * disclosed. Rows with no shares stated fall back to row 0 (the old payload and the atom path state none).
+ */
 export function floodDisplay(zones: ReadonlyArray<unknown>, firstZone: unknown): string | null {
+  const rows = zones
+    .map((z) => (z && typeof z === "object" ? (z as Record<string, unknown>) : null))
+    .filter((z): z is Record<string, unknown> => !!z);
+  const named = rows
+    .map((z) => ({ zone: str(z.zone ?? z.floodZone), share: typeof z.areaShare === "number" && Number.isFinite(z.areaShare) ? z.areaShare : null, sfha: z.isSfha === true }))
+    .filter((z): z is { zone: string; share: number | null; sfha: boolean } => z.zone !== null);
+  const shared = named.length > 1 && named.every((z) => z.share !== null);
+  if (shared) {
+    const total = named.reduce((n, z) => n + (z.share ?? 0), 0);
+    const scale = total > 1.5 ? 1 : 100;
+    let lead = named[0]!;
+    for (const z of named) if ((z.share ?? 0) > (lead.share ?? 0)) lead = z;
+    const leadPct = (lead.share ?? 0) * scale;
+    const head = `${leadPct > 50 ? "Mostly" : "Largest share"} Zone ${lead.zone.toUpperCase()}`;
+    const sfha = named.filter((z) => z.sfha && (z.share ?? 0) > 0).sort((a, b) => (b.share ?? 0) - (a.share ?? 0));
+    const sfhaPct = sfha.reduce((n, z) => n + (z.share ?? 0), 0) * scale;
+    if (sfhaPct <= 0) return head;
+    const pct = sfhaPct < 1 ? "under 1%" : `${Math.round(sfhaPct)}%`;
+    const names = [...new Set(sfha.map((z) => z.zone.toUpperCase()))].join(", ");
+    return `${head}; ${pct} in a special flood hazard area (${names})`;
+  }
   const zone = str(firstZone);
   if (!zone) return null;
   const label = `Zone ${zone.toUpperCase()}`;
