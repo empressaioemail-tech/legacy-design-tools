@@ -85,6 +85,8 @@ export interface CoverageCheckInput {
   zip: string | null;
   /** The raw, untrimmed query text, for a source that wants to parse it itself (e.g. a full street+city+zip string carries more than the parsed locality alone). */
   rawQuery: string;
+  /** Counties the ZIP touches per the Census ZCTA relationship file, when known. Sent as a hint; see {@link guardVerdictCounty}. */
+  zipCountyFips?: readonly string[];
 }
 
 export interface CoverageSource {
@@ -160,9 +162,39 @@ export const COVERAGE_FETCH_BUDGET_MS = 6_000;
  * does not get tested (DEV-PROCESS 2.2: a gating behaviour is proven able to
  * fire before it is trusted).
  */
+/**
+ * A cold coverage endpoint answered after the 4 s route budget, so the first ask for a
+ * county failed and the retry (warm) worked. A definitive verdict (covered / not-covered)
+ * is cached per locality so a repeat ask never pays the cold path again. Only definitive
+ * verdicts are cached: indeterminate and county-unconfirmed are never remembered.
+ */
+const VERDICT_TTL_MS = 10 * 60_000;
+const VERDICT_CACHE_MAX = 500;
+const verdictCache = new Map<string, { at: number; verdict: CoverageVerdict }>();
+export function clearCoverageVerdictCache(): void {
+  verdictCache.clear();
+}
+
 export async function fetchCoverageFromRetrievalApi(
   input: CoverageCheckInput,
   budgetMs: number = COVERAGE_FETCH_BUDGET_MS,
+): Promise<CoverageVerdict> {
+  const cacheKey = [input.city, input.state, input.zip, (input.zipCountyFips ?? []).join(",")]
+    .map((v) => (v ?? "").toString().toLowerCase())
+    .join("|");
+  const cached = verdictCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < VERDICT_TTL_MS) return cached.verdict;
+  const verdict = await fetchCoverageUncached(input, budgetMs);
+  if (verdict.status === "covered" || verdict.status === "not-covered") {
+    if (verdictCache.size >= VERDICT_CACHE_MAX) verdictCache.clear();
+    verdictCache.set(cacheKey, { at: Date.now(), verdict });
+  }
+  return verdict;
+}
+
+async function fetchCoverageUncached(
+  input: CoverageCheckInput,
+  budgetMs: number,
 ): Promise<CoverageVerdict> {
   if (!input.city && !input.state && !input.zip) {
     return {
@@ -186,6 +218,9 @@ export async function fetchCoverageFromRetrievalApi(
   if (input.city) params.set("city", input.city);
   if (input.state) params.set("state", input.state);
   if (input.zip) params.set("zip", input.zip);
+  if (input.zipCountyFips && input.zipCountyFips.length === 1) {
+    params.set("countyFips", input.zipCountyFips[0]!);
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), budgetMs);
   try {
@@ -251,3 +286,28 @@ export async function fetchCoverageFromRetrievalApi(
 export const retrievalApiCoverageSource: CoverageSource = {
   checkCoverage: (input) => fetchCoverageFromRetrievalApi(input),
 };
+
+/**
+ * Wichita Falls / Clay County (2026-12-12). A not-covered verdict names a county, and that
+ * county is decided server-side from city/ZIP text. A multi-county city ("Wichita Falls"
+ * spans Wichita, Clay and Archer) was resolved to whichever county the city-name vote
+ * favoured (Clay), so a Wichita County address was declared "Clay County is not covered".
+ *
+ * A city name or a ZIP is never authoritative for the county. `zipCountyFips` is the set of
+ * counties the Census ZCTA relationship file says the ZIP touches. The ZIP only narrows:
+ *   - no ZIP evidence: the verdict stands (nothing to contradict it with);
+ *   - the ZIP touches exactly one county and the verdict names it: the verdict stands;
+ *   - anything else (a different county, or a split ZIP): the county is NOT confirmed, so the
+ *     answer becomes `county-unconfirmed`, never a named wrong county.
+ * Only a `not-covered` verdict is rewritten. `covered`, `indeterminate` and
+ * `county-unconfirmed` pass through unchanged.
+ */
+export function guardVerdictCounty(
+  verdict: CoverageVerdict,
+  zipCountyFips: readonly string[] | undefined,
+): CoverageVerdict {
+  if (verdict.status !== "not-covered") return verdict;
+  if (!zipCountyFips || zipCountyFips.length === 0) return verdict;
+  if (zipCountyFips.length === 1 && zipCountyFips[0] === verdict.countyFips) return verdict;
+  return { status: "county-unconfirmed", reason: COUNTY_UNCONFIRMED_REASON };
+}
