@@ -63,6 +63,8 @@ import {
   composeBuildableEnvelopeDerivation,
   firstParcelRing,
 } from "./composeBuildableEnvelopeDerivation";
+import { loadBoundaryEdgeFactAtom } from "../boundaryEdgeFactRead";
+import { promoteCornerFromBoundaryEdges, type CornerAtomEdge } from "./boundaryEdgeCorner";
 import type { EdgeLabelingResult } from "./edgeLabeling";
 import { labelEdges } from "./edgeLabeling";
 import { cleanParcelRing, COLLINEAR_MERGE_MAX_FT, COLLINEAR_MERGE_RETRY_FT, type Ring } from "./geometry";
@@ -290,14 +292,34 @@ export async function deriveEnvelopeDraw(
       );
     }
     const refPoint = hasPoint && point ? { lng: point.lng, lat: point.lat } : null;
+    // The card's edge roles (property-boundary-edge atoms) name a corner the
+    // OSM labeler cannot see (an unnamed street). Best-effort: a refused or
+    // failed read leaves the labeling exactly as the labeler made it.
+    let boundaryEdges: CornerAtomEdge[] = [];
+    if (parcelNodeIdValue) {
+      try {
+        const read = await loadBoundaryEdgeFactAtom(parcelNodeIdValue);
+        if (read.state === "present") {
+          boundaryEdges = read.edges.map((e) => ({
+            role: e.role,
+            edgeEndpoints: e.interior?.edgeEndpoints ?? null,
+          }));
+        }
+      } catch {
+        boundaryEdges = [];
+      }
+    }
     const composeOn = (maxChordFt: number) => {
       const ring = cleanParcelRing(parcel.ring, maxChordFt);
-      const labeling = labelEdges({
+      const labeled = labelEdges({
         ring,
         roads,
         refPoint,
         situsAddress: parcel.situsAddress,
       });
+      const labeling = labeled
+        ? promoteCornerFromBoundaryEdges(labeled, ring, boundaryEdges)
+        : null;
       if (!labeling) return { ring, labeling: null, composed: null };
       const composed = composeBuildableEnvelopeDerivation({
         ring,

@@ -172,6 +172,14 @@ vi.mock("./spineZoningDistrict", () => ({
   spineZoningProvenanceNote: () => "",
 }));
 
+/** The card's edge roles. Default: no atoms (a refused read), exactly as before; a test sets `boundaryEdgeRead`. */
+let boundaryEdgeRead: unknown = { state: "refused", code: "atom-miss", source: "property-boundary-edge", tried: [], reason: "test" };
+const loadBoundaryEdgeFactAtomMock = vi.hoisted(() => vi.fn());
+vi.mock("../boundaryEdgeFactRead", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../boundaryEdgeFactRead")>();
+  return { ...actual, loadBoundaryEdgeFactAtom: loadBoundaryEdgeFactAtomMock };
+});
+
 vi.mock("./envelopeDimensions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./envelopeDimensions")>();
   return { ...actual, computeEnvelopeDimensions: vi.fn(actual.computeEnvelopeDimensions) };
@@ -211,6 +219,7 @@ function presentLedger() {
 }
 
 afterEach(() => {
+  boundaryEdgeRead = { state: "refused", code: "atom-miss", source: "property-boundary-edge", tried: [], reason: "test" };
   parcelZoning = "R-MD";
   parcelNodeIdStamped = BASTROP_PARCEL_NODE_ID;
   parcelSitusAddress = "1209 Main St, Bastrop, TX 78602";
@@ -224,6 +233,7 @@ afterEach(() => {
 
 beforeEach(() => {
   presentLedger();
+  loadBoundaryEdgeFactAtomMock.mockImplementation(async () => boundaryEdgeRead);
   queryGisLayerGeoJsonMock.mockClear();
   fetchPropertyAtomChainMock.mockClear();
   fetchNearbyRoadsMock.mockClear();
@@ -268,6 +278,51 @@ describe("tryComposeEnvelopeModelForDraw — positive control (48021:34049-shape
     expect(d.frontFacingBearingDeg).toBeCloseTo(180, 0);
     expect(d).toMatchObject({ basis: "modelled from setbacks", status: "modelled" });
     expect(d.fitRectFt.x1 - d.fitRectFt.x0).toBeCloseTo(d.maxWidthFt, 1);
+  });
+
+  it("corner: a boundary-edge atom marking the west edge side_corner insets it by the corner setback (15), not the side setback (10)", async () => {
+    // 100 x 200 lot, street south. The OSM labeler sees no second street, so the west edge is a side. The atoms say it is the corner side.
+    const m = (ft: number) => ft / (3937 / 1200);
+    const edge = (role: string, a: [number, number], b: [number, number], i: number) => ({
+      entityId: `${BASTROP_PARCEL_NODE_ID}:boundary:${i}`,
+      edgeIndex: i,
+      role,
+      adjacencyKind: "ROW",
+      interior: { edgeEndpoints: [[m(a[0]) + 7, m(a[1]) - 3], [m(b[0]) + 7, m(b[1]) - 3]] },
+    });
+    const withRoles = (west: string) => ({
+      state: "present",
+      edges: [
+        edge("front", [-50, -100], [50, -100], 0),
+        edge("side", [50, -100], [50, 100], 1),
+        edge("rear", [50, 100], [-50, 100], 2),
+        edge(west, [-50, 100], [-50, -100], 3),
+      ],
+    });
+    const before = await tryComposeEnvelopeModelForDraw({
+      parcelNodeId: BASTROP_PARCEL_NODE_ID,
+      queryPoint: { latitude: BASTROP_LAT, longitude: BASTROP_LNG },
+    });
+    if (before.state !== "modelled") throw new Error("unreachable");
+    expect(before.model.dimensions!.maxWidthFt).toBeCloseTo(80, 0);
+
+    boundaryEdgeRead = withRoles("side");
+    const plain = await tryComposeEnvelopeModelForDraw({
+      parcelNodeId: BASTROP_PARCEL_NODE_ID,
+      queryPoint: { latitude: BASTROP_LAT, longitude: BASTROP_LNG },
+    });
+    if (plain.state !== "modelled") throw new Error("unreachable");
+    expect(plain.model.dimensions!.maxWidthFt).toBeCloseTo(80, 0);
+
+    boundaryEdgeRead = withRoles("side_corner");
+    const corner = await tryComposeEnvelopeModelForDraw({
+      parcelNodeId: BASTROP_PARCEL_NODE_ID,
+      queryPoint: { latitude: BASTROP_LAT, longitude: BASTROP_LNG },
+    });
+    if (corner.state !== "modelled") throw new Error("unreachable");
+    // 100 - 10 (east side) - 15 (west corner side)
+    expect(corner.model.dimensions!.maxWidthFt).toBeGreaterThan(74.5);
+    expect(corner.model.dimensions!.maxWidthFt).toBeLessThanOrEqual(75.1);
   });
 
   it("site-to-house: a throw inside the dimensions computation leaves the envelope draw untouched and serves no dimensions", async () => {
