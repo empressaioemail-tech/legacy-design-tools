@@ -289,12 +289,12 @@ describe("Burnet `on`: stub depth from the reader", () => {
       );
     });
 
-    it("no reader geometry: the stub is unchanged (no draw, no invented shape, no bake fallback)", async () => {
+    it("no reader geometry and no boundary atoms: no draw (the bake placement is tried, no shape is invented)", async () => {
       reader({ [BURNET_PARCEL]: { body: burnetReaderBody("on", burnetFacts({ parcelGeometry: odState("not-loaded") })) } });
       const res = await brief(BURNET_PARCEL, "stub");
       expect(res.status).toBe(200);
       expect(res.body).not.toHaveProperty("draw");
-      expect(bakeReads).toBe(0);
+      expect(bakeReads).toBe(1);
     });
 
     it("the array (batch) stub is unchanged: no draw on any row", async () => {
