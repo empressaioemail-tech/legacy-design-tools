@@ -201,8 +201,8 @@ function resolveChromeExecutable() {
 
 /** 1x1 JPEG. The gate must not call Mapbox with a live token. */
 const TINY_JPEG = Buffer.from(
-  "ffd8ffe000104a46494600010100000100010000ffdb004300080606070605080707070909080a0c140d0c0b0b0c1912130f141d1a1f1e1d1a1c1c20242e2720222c231c1c2837292c30313434341f27393d38323c2e333432ffc0000b080001000101011100ffc4001f0000010501010101010100000000000000000102030405060708090a0bffc400b5100002010303020403050504040000017d01020300041105122131410613516107227114328191a1082342b1c11552d1f02433627282090a161718191a25262728292a3435363738393a434445464748494a535455565758595a636465666768696a737475767778797a838485868788898a92939495969798999aa2a3a4a5a6a7a8a9aab2b3b4b5b6b7b8b9bac2c3c4c5c6c7c8c9cad3d4d5d6d7d8d9dae1e2e3e4e5e6e7e8e9eaf1f2f3f4f5f6f7f8f9faffda00080001000100003f00fbffd9",
-  "hex",
+  "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=",
+  "base64",
 );
 
 /** Round 3: the card requests aerial tiles from OUR route (the server adds the Mapbox token). No token, no Mapbox host. */
@@ -212,6 +212,19 @@ function aerialTileUrl(raw) {
     if (u.origin !== "https://mcp.smartsite.cloud") return false;
     if (u.search) return false;
     return /^\/tiles\/aerial\/\d+\/\d+\/\d+\.jpg$/.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+/** Round 4: the direct tile the card falls back to when our proxy errors. Carries the public pk. token. */
+function directTileUrl(raw) {
+  try {
+    const u = new URL(raw);
+    if (u.origin !== "https://api.mapbox.com") return false;
+    if (!/^\/v4\/mapbox\.satellite\/\d+\/\d+\/\d+\.jpg90$/.test(u.pathname)) return false;
+    const token = u.searchParams.get("access_token") || "";
+    return token.startsWith("pk.");
   } catch {
     return false;
   }
@@ -243,6 +256,8 @@ const browser = await chromium.launch({ executablePath: exe, headless: true });
 let failures = 0;
 for (const [sn, seq] of Object.entries(sequences)) {
   for (const [rn, result] of Object.entries(shapes)) {
+  /* proxyDown: the proxy answers 502, as it did in production; the card must fall back to a direct tile. */
+  for (const proxyDown of [false, true]) {
     const page = await browser.newPage({ viewport: { width: 760, height: 600 } });
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e.message).slice(0, 200)));
@@ -253,17 +268,25 @@ for (const [sn, seq] of Object.entries(sequences)) {
       if (
         /mcp\.smartsite\.cloud\/health/i.test(text) ||
         /Access-Control-Allow-Origin/i.test(text) ||
-        /net::ERR_FAILED/i.test(text)
+        /net::ERR_FAILED/i.test(text) ||
+        /Failed to load resource: the server responded with a status of 502/i.test(text)
       ) {
         return;
       }
       errors.push("console: " + text.slice(0, 200));
     });
     let aerialTiles = 0;
+    let directTiles = 0;
     await page.route("https://api.mapbox.com/**", async (route) => {
       const url = route.request().url();
+      if (directTileUrl(url)) {
+        if (!proxyDown) errors.push("direct mapbox tile requested while the proxy was healthy");
+        directTiles += 1;
+        await route.fulfill({ status: 200, contentType: "image/jpeg", body: TINY_JPEG });
+        return;
+      }
       if (!probeTileUrl(url)) {
-        errors.push("direct mapbox request: " + url.slice(0, 180));
+        errors.push("unexpected mapbox request: " + url.slice(0, 180));
         await route.abort();
         return;
       }
@@ -281,6 +304,10 @@ for (const [sn, seq] of Object.entries(sequences)) {
         return;
       }
       aerialTiles += 1;
+      if (proxyDown) {
+        await route.fulfill({ status: 502, contentType: "application/json", body: "{\"error\":\"tile_unavailable\"}" });
+        return;
+      }
       await route.fulfill({ status: 200, contentType: "image/jpeg", body: TINY_JPEG });
     });
     await page.route("https://server.arcgisonline.com/**", async (route) => {
@@ -300,7 +327,8 @@ for (const [sn, seq] of Object.entries(sequences)) {
       : false;
     const stuck = /Reading this tool result/i.test(body);
     if (aerialTiles === 0) errors.push("no aerial tile requested from /tiles/aerial/");
-    const label = `${sn}/${rn}`;
+    if (proxyDown && directTiles === 0) errors.push("proxy failed but no direct mapbox fallback tile was requested");
+    const label = `${sn}/${rn}/${proxyDown ? "proxyDown" : "proxy"}`;
     if (errors.length || stuck || !ring || prose.length) {
       failures += 1;
       console.error(
@@ -311,7 +339,8 @@ for (const [sn, seq] of Object.entries(sequences)) {
     }
     await page.close();
   }
+  }
 }
 await browser.close();
 if (failures) process.exit(1);
-console.log(JSON.stringify({ variants: 9, failures: 0 }));
+console.log(JSON.stringify({ variants: 18, failures: 0 }));

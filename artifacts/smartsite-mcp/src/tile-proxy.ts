@@ -20,6 +20,20 @@ export const TILE_ROUTE = "/tiles/aerial/:z/:x/:y.jpg";
 export const TILE_CACHE_CONTROL = "public, max-age=604800, immutable";
 const UPSTREAM_BASE = "https://api.mapbox.com/v4/mapbox.satellite";
 const UPSTREAM_TIMEOUT_MS = 8000;
+
+/** Our own origin: a URL-restricted public token normally allows it, and a server fetch has no Referer of its own. */
+export const DEFAULT_TILE_REFERER = "https://mcp.smartsite.cloud";
+
+export function tileReferer(): string {
+  return process.env.MAPBOX_TILE_REFERER?.trim() || DEFAULT_TILE_REFERER;
+}
+
+/** Optional server-only token (MAPBOX_SERVER_TOKEN) is preferred; the card token is the fallback. */
+export function tileUpstreamToken(): string {
+  const server = process.env.MAPBOX_SERVER_TOKEN?.trim();
+  if (server && !/\s/.test(server)) return server;
+  return requireMapboxCardToken();
+}
 const CACHE_MAX_ENTRIES = 400;
 
 /** Texas with a margin: Smart Site does not draw outside it. */
@@ -89,7 +103,7 @@ export async function handleTileRequest(req: Request, res: Response): Promise<vo
   }
   let token: string;
   try {
-    token = requireMapboxCardToken();
+    token = tileUpstreamToken();
   } catch {
     res.status(503).json({ error: "tile_source_not_configured" });
     return;
@@ -97,10 +111,14 @@ export async function handleTileRequest(req: Request, res: Response): Promise<vo
   try {
     const upstream = await fetch(
       `${UPSTREAM_BASE}/${key}.jpg90?access_token=${encodeURIComponent(token)}`,
-      { signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) },
+      {
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        headers: { Referer: tileReferer() + "/", Origin: tileReferer() },
+      },
     );
     if (!upstream.ok) {
-      // The upstream status and url are never echoed: the url carries the token.
+      // The status is logged so the next failure is diagnosable; the url and token never are.
+      console.warn(JSON.stringify({ event: "tile_upstream_not_ok", status: upstream.status }));
       res.status(upstream.status === 404 ? 404 : 502).json({ error: "tile_unavailable" });
       return;
     }
@@ -111,7 +129,8 @@ export async function handleTileRequest(req: Request, res: Response): Promise<vo
       if (oldest !== undefined) cache.delete(oldest);
     }
     send(body);
-  } catch {
+  } catch (err) {
+    console.warn(JSON.stringify({ event: "tile_upstream_failed", name: err instanceof Error ? err.name : "unknown" }));
     res.status(502).json({ error: "tile_unavailable" });
   }
 }

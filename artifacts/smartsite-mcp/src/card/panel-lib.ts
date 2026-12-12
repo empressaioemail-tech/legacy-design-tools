@@ -4,6 +4,7 @@
  * which htmlContractViolations refuses on the served page). Values are pinned
  * to the package by tests/vocabulary.test.ts. */
 import type { PrecheckData } from "./precheck-html.js";
+import { requireMapboxCardToken } from "../mapbox-card-token.js";
 import type { AnchorReadStatus, ParcelAnchor } from "../parcel-anchor.js";
 import { iccNoticeHtml } from "@workspace/icc-notice";
 
@@ -1371,8 +1372,26 @@ export function groundPct(value: number, span: number): string {
  * aspect ratio is the viewBox's, so a percentage here is a viewBox unit there.
  */
 /** A tile the host will not load hides the whole ground layer: the outline then sits on a plain ground, never a broken-image icon. */
+/**
+ * Round 4. The proxy comes first; on its error the tile swaps ONCE to the direct Mapbox url carried in data-fb (the
+ * pre-round-3 behaviour), so a proxy outage never darkens the ground. Only when that fails too is the layer hidden.
+ */
+export const GROUND_DIRECT_TILE_TEMPLATE = "https://api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}.jpg90";
+
+export function groundDirectTileUrl(z: number, x: number, y: number): string | null {
+  try {
+    const token = requireMapboxCardToken();
+    return (
+      GROUND_DIRECT_TILE_TEMPLATE.replace("{z}", String(z)).replace("{x}", String(x)).replace("{y}", String(y)) +
+      "?access_token=" + encodeURIComponent(token)
+    );
+  } catch {
+    return null;
+  }
+}
+
 export const TILE_ONERROR =
-  "this.style.display='none';var g=this.parentNode;if(g){g.style.display='none';var w=g.parentNode;if(w&&w.setAttribute)w.setAttribute('data-ground','off');}";
+  "var f=this.getAttribute('data-fb');if(f&&!this.getAttribute('data-fbd')){this.setAttribute('data-fbd','1');this.src=f;return;}this.style.display='none';var g=this.parentNode;if(g){g.style.display='none';var w=g.parentNode;if(w&&w.setAttribute)w.setAttribute('data-ground','off');}";
 
 export function groundLayerHtml(plan: GroundPlan): string {
   const fit = plan.fit;
@@ -1389,8 +1408,9 @@ export function groundLayerHtml(plan: GroundPlan): string {
       groundPct(t.size, fit.w) +
       ";height:" +
       groundPct(t.size, fit.h);
+    const fb = groundDirectTileUrl(t.z, t.x, t.y);
     imgs +=
-      `<img class="gt" alt="" draggable="false" decoding="async" referrerpolicy="origin" data-tile="${t.z}/${t.x}/${t.y}" onerror="${TILE_ONERROR}"` +
+      `<img class="gt" alt="" draggable="false" decoding="async" referrerpolicy="origin" data-tile="${t.z}/${t.x}/${t.y}"${fb ? ` data-fb="${escapeHtml(fb)}"` : ""} onerror="${TILE_ONERROR}"` +
       ` src="${escapeHtml(t.url)}" style="${style}">`;
   }
   return `<div class="ground" aria-hidden="true" data-ground-z="${plan.z}" data-ground-tiles="${plan.tiles.length}">${imgs}</div>`;

@@ -118,3 +118,75 @@ describe("card uses the proxy (round 3 item 1)", () => {
     vi.unstubAllEnvs();
   });
 });
+
+describe("round 4: upstream referer, server token, logging", () => {
+  const realFetch2 = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch2;
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+  async function hit(): Promise<{ calls: Array<{ url: string; init: RequestInit }>; status: number }> {
+    _clearTileCacheForTests();
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const a = express();
+    registerTileProxy(a);
+    let status = 0;
+    await withHttpServer(a, async (base) => {
+      globalThis.fetch = ((input: unknown, init?: RequestInit) => {
+        if (String(input).startsWith("http://127.0.0.1")) return realFetch2(input as never, init as never);
+        calls.push({ url: String(input), init: init ?? {} });
+        return Promise.resolve(new Response("no", { status: 403 }));
+      }) as never;
+      status = (await realFetch2(`${base}/tiles/aerial/${OK.z}/${OK.x}/${OK.y}.jpg`)).status;
+    });
+    return { calls, status };
+  }
+  it("sends our own origin as Referer and Origin, configurable by MAPBOX_TILE_REFERER", async () => {
+    vi.stubEnv("MAPBOX_CARD_TOKEN", "pk.card");
+    let r = await hit();
+    expect((r.calls[0]!.init.headers as Record<string, string>).Referer).toBe("https://mcp.smartsite.cloud/");
+    expect((r.calls[0]!.init.headers as Record<string, string>).Origin).toBe("https://mcp.smartsite.cloud");
+    vi.stubEnv("MAPBOX_TILE_REFERER", "https://example.test");
+    r = await hit();
+    expect((r.calls[0]!.init.headers as Record<string, string>).Origin).toBe("https://example.test");
+  });
+  it("prefers MAPBOX_SERVER_TOKEN, falls back to the card token", async () => {
+    vi.stubEnv("MAPBOX_CARD_TOKEN", "pk.card");
+    let r = await hit();
+    expect(r.calls[0]!.url).toContain("access_token=pk.card");
+    vi.stubEnv("MAPBOX_SERVER_TOKEN", "sk.server");
+    r = await hit();
+    expect(r.calls[0]!.url).toContain("access_token=sk.server");
+  });
+  it("logs the upstream status, never the url or token", async () => {
+    vi.stubEnv("MAPBOX_CARD_TOKEN", "pk.secret-card");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const r = await hit();
+    expect(r.status).toBe(502);
+    const logged = warn.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(logged).toContain('"status":403');
+    expect(logged).not.toMatch(/pk\.|access_token|mapbox\.com/);
+  });
+});
+
+describe("round 4: the card falls back to the direct tile when the proxy errors", () => {
+  it("each tile carries a direct url with the card token and an onerror that swaps once", async () => {
+    vi.stubEnv("MAPBOX_CARD_TOKEN", "pk.fallback-test");
+    const { groundLayerHtml, TILE_ONERROR } = await import("../src/card/panel-lib.js");
+    const html = groundLayerHtml({
+      z: 16,
+      lat: 30,
+      lon: -98,
+      metresPerPixel: 1,
+      pixelsPerFoot: 1,
+      fit: { w: 320, h: 220 },
+      tiles: [{ z: 16, x: 1, y: 2, url: "https://mcp.smartsite.cloud/tiles/aerial/16/1/2.jpg", left: 0, top: 0, size: 100 }],
+    } as never);
+    expect(html).toContain('src="https://mcp.smartsite.cloud/tiles/aerial/16/1/2.jpg"');
+    expect(html).toContain('data-fb="https://api.mapbox.com/v4/mapbox.satellite/16/1/2.jpg90?access_token=pk.fallback-test"');
+    expect(TILE_ONERROR).toContain("data-fbd");
+    expect(TILE_ONERROR).toContain("this.src=f");
+    vi.unstubAllEnvs();
+  });
+});
