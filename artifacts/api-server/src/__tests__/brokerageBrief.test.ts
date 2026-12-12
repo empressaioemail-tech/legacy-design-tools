@@ -5,6 +5,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { anthropicChatShim } from "./anthropicChatShim";
 import request from "supertest";
+import { mintSessionToken } from "../lib/sessionToken";
+import { DEFAULT_TENANT_ID } from "../middlewares/session";
 import type { Express } from "express";
 import { ctx } from "./test-context";
 
@@ -208,7 +210,6 @@ const mockAtom = {
 beforeEach(() => {
   process.env.BROKERAGE_API_KEYS = TEST_API_KEY;
   process.env.SERVICE_API_KEY = TEST_SERVICE_TOKEN;
-  process.env.BROKERAGE_WALLET_BYPASS = "1";
   resetBrokerageApiKeysForTests();
   __resetServiceApiKeyCacheForTests();
   recordGtmEventMock.mockReset();
@@ -253,7 +254,6 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env.BROKERAGE_API_KEYS;
   delete process.env.SERVICE_API_KEY;
-  delete process.env.BROKERAGE_WALLET_BYPASS;
   resetBrokerageApiKeysForTests();
   __resetServiceApiKeyCacheForTests();
   setBriefingLlmClient(null);
@@ -379,8 +379,21 @@ describe.skipIf(!hasDb)("POST /api/brokerage/v1/brief", () => {
     )).toBe(true);
   });
 
+  it("refuses a signed-in user session on POST /brief with 403 (no brief price is ruled)", async () => {
+    const token = mintSessionToken({
+      audience: "user",
+      tenantId: DEFAULT_TENANT_ID,
+      requestor: { kind: "user", id: "user-brief-refused" },
+    });
+    const res = await request(getApp())
+      .post("/api/brokerage/v1/brief")
+      .set({ Authorization: `Bearer ${token}` })
+      .send({ address: "251 Cool Water Dr, Bastrop, TX 78602" });
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe("brief_not_available_to_user_sessions");
+  });
+
   it("service token path skips install id and surfaces billable signal", async () => {
-    process.env.BROKERAGE_WALLET_BYPASS = "0";
     const res = await request(getApp())
       .post("/api/brokerage/v1/brief")
       .set({ Authorization: `Bearer ${TEST_SERVICE_TOKEN}` })

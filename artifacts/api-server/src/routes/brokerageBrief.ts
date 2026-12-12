@@ -35,6 +35,7 @@ import {
   requireBrokerageAuthOrServiceToken,
 } from "../middlewares/brokerageServiceAuth";
 import { brokerageCors } from "../middlewares/brokerageCors";
+import { refuseUserTierBrief } from "../middlewares/briefUserTierRefused";
 import { logger } from "../lib/logger";
 import {
   generateReasoningSummary,
@@ -507,7 +508,7 @@ function toBriefAtom(atom: RetrievedAtom, label?: string): BriefAtomInput {
   };
 }
 
-brokerageV1.post("/brief", async (req: Request, res: Response) => {
+brokerageV1.post("/brief", refuseUserTierBrief, async (req: Request, res: Response) => {
   const parse = BRIEF_BODY.safeParse(req.body);
   if (!parse.success) {
     res
