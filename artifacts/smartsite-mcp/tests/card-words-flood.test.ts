@@ -162,3 +162,26 @@ describe("carousel on an `on` county reads the row's own rails", () => {
     expect(by.Flood!.value).toBe("Not on record");
   });
 });
+
+describe("carousel: each item's answer line matches its facts", () => {
+  const flat = (n: number) => ({
+    parcelNodeId: `48021:${n}`, label: `${n} FAYETTE ST , BASTROP, TX 78602`, url: "https://smartsite.cloud/x",
+    situs: "present", zoning: "present", landUse: "present", flood: "present", drainage: "unread", envelope: "present",
+    anchor: null, anchorRead: { status: "ok" },
+  });
+  it("a row whose rails are present never answers Not available yet (live find_nearest_parcels, Bastrop 12-11)", () => {
+    const card = composeInlineCard({ parcels: [32324, 36833, 32333].map(flat) } as never, null, () => null)!;
+    expect(card.layout).toBe("carousel");
+    for (const item of card.items) {
+      expect(item.answer).not.toContain("Not available yet");
+      for (const f of item.facts!) expect(item.answer).toContain(`${f.label}: ${f.value}`);
+    }
+  });
+  it("an unread rail says Not available yet in both the answer and the fact", () => {
+    const rows = [1, 2, 3].map((n) => ({ ...flat(n), zoning: "unread" }));
+    const card = composeInlineCard({ parcels: rows } as never, null, () => null)!;
+    const item = card.items[0]!;
+    const zoning = item.facts!.find((f) => f.label === "Zoning")!;
+    expect(item.answer).toContain(`Zoning: ${zoning.value}`);
+  });
+});
