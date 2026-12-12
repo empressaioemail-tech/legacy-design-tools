@@ -896,6 +896,10 @@ svg.ring.set .pll{stroke:var(--ss-t6);stroke-width:1;stroke-dasharray:2 2;pointe
 .scr .btn{margin-left:auto}
 .sortc{cursor:pointer;text-decoration:underline dotted;margin-left:6px}
 .brief{font:var(--ss-fs-meta)/1.4 var(--ss-font);color:var(--ss-t5);background:var(--ss-void);border-radius:6px;padding:8px;margin:6px 0 0;white-space:pre-wrap;word-break:break-word;overflow-x:auto}
+.card.af-fit .acts{position:static}
+html:has(.af-fit){scrollbar-width:none}
+html:has(.af-fit)::-webkit-scrollbar,html:has(.af-fit) body::-webkit-scrollbar{display:none;width:0;height:0}
+.af-acts .btn{flex:0 0 auto}
 .card.af-fit{min-height:0;overflow:visible;background:var(--color-background-primary);color:var(--color-text-primary);border-color:var(--color-border-primary)}
 #root:has(.af-fit){min-height:0}
 .af{overflow:visible}
