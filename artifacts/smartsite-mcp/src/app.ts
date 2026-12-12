@@ -34,7 +34,6 @@ import {
   oauthProtectedResourceMetadata,
 } from "./oauth-metadata.js";
 import { registerTools } from "./tools.js";
-import { mcpHostKindForRequest, type McpHostKind } from "./mcp-host-kind.js";
 import {
   recordMapRenderCardReport,
   snapshotMapRenderMetrics,
@@ -64,12 +63,12 @@ export function serverImplementation(): {
   };
 }
 
-async function buildPerRequestMcp(hostKind: McpHostKind): Promise<{
+async function buildPerRequestMcp(): Promise<{
   transport: StreamableHTTPServerTransport;
   close: () => Promise<void>;
 }> {
   const mcpServer = new McpServer(serverImplementation(), { instructions: SMARTSITE_INSTRUCTIONS });
-  registerTools(mcpServer, hostKind);
+  registerTools(mcpServer);
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
   });
@@ -407,12 +406,7 @@ export function createSmartsiteMcpApp(
       mcpAuth(req, res, next);
     },
     async (req, res) => {
-      const { transport, close } = await buildPerRequestMcp(
-        mcpHostKindForRequest({
-          userAgent: req.get("user-agent"),
-          body: req.body,
-        }),
-      );
+      const { transport, close } = await buildPerRequestMcp();
       res.on("close", () => {
         void close();
       });
