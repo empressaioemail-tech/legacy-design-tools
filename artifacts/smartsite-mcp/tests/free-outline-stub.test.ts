@@ -59,8 +59,8 @@ describe("free single-parcel lookup with the outline", () => {
     const m = modelOf(stubWithOutline);
     const facts = m.inlineCard!.facts;
     expect(facts.find((f) => f.label === "Zoning")).toMatchObject({ value: HELD_PLAIN, state: "refused" });
-    expect(facts.find((f) => f.label === "Land use")).toMatchObject({ value: "In the full read", state: "present" });
-    expect(facts.find((f) => f.label === "Flood")).toMatchObject({ value: "In the full read", state: "present" });
+    expect(facts.find((f) => f.label === "Land use")).toMatchObject({ value: "On record", state: "present" });
+    expect(facts.find((f) => f.label === "Flood")).toMatchObject({ value: "On record", state: "present" });
     expect(JSON.stringify(m.inlineCard)).not.toContain("Could not be read");
   });
 

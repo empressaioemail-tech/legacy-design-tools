@@ -24,6 +24,14 @@ import type { CityLimitsFactServed } from "./cityLimitsFactServeCutover";
 import type { ZoningFactRead } from "./zoningFactFromParcelRecord";
 import type { SetbacksFactRead } from "./setbacksFactFromParcelRecord";
 import type { LandUseFactRead } from "./landUseFactRead";
+import type { FloodHazardFactRead } from "./floodHazardFactRead";
+import {
+  compactStubValues,
+  floodDisplay,
+  landUseDisplay,
+  zoningDisplay,
+  type SmartSiteStubValues,
+} from "./smartSiteStubValues";
 import type { EnvelopeDrawOutcome } from "./buildableEnvelope/envelopeDrawOutcome";
 
 export const SMART_SITE_RAIL_STATES = [
@@ -57,6 +65,11 @@ export type SmartSiteStub = {
   flood: SmartSiteRailState;
   drainage: SmartSiteRailState;
   envelope: SmartSiteRailState;
+  /**
+   * Free-lookup display strings for the public facts whose rail state is present (Nick 12-12).
+   * Never owner, mailing, dollar or exemption fields. Absent unless a value was read.
+   */
+  values?: SmartSiteStubValues;
 };
 
 export type RailReadKind = "pipeline" | "sd" | "flood" | "other";
@@ -196,6 +209,8 @@ export function composeSmartSiteStub(input: {
    * path is unchanged.
    */
   cityLimitsFact?: CityLimitsFactServed | null;
+  /** Free-lookup values (Nick 12-12): the flood read whose state `flood` already carries. Display only. */
+  floodFact?: FloodHazardFactRead | null;
 }): SmartSiteStub {
   const root = asRecord(input.facets) ?? {};
   const baseFacts = asRecord(root.baseFacts) ?? {};
@@ -236,11 +251,28 @@ export function composeSmartSiteStub(input: {
   const drainage = input.drainage?.attempted
     ? railStateFromRead(input.drainage)
     : railStateFromSectionDisposition(drainageDisposition(root.drainage ?? null));
+  const zoningFact = input.parcelRecordZoningFact;
+  const landUseFact = input.landUseFact;
+  const floodFact = input.floodFact;
+  const landUseRecovered = (asRecord(root.provenance)?.landUseAddressRecovered ?? false) === true;
+  const values = compactStubValues({
+    zoning:
+      zoningFact && zoningFact.state === "present" ? (zoningDisplay(zoningFact.district) ?? undefined) : undefined,
+    landUse:
+      !landUseRecovered && landUseFact && landUseFact.state === "present"
+        ? (landUseDisplay(landUseFact.landUseLabel) ?? undefined)
+        : undefined,
+    flood:
+      floodFact && floodFact.state === "present" && flood === "present"
+        ? (floodDisplay(floodFact.zones, floodFact.floodZone) ?? undefined)
+        : undefined,
+  });
   return {
     parcelNodeId: input.parcelNodeId,
     label: situs.label,
     url: `${SMARTSITE_PARCEL_URL_PREFIX}${input.parcelNodeId}`,
     situs: situs.situs,
+    ...(values ? { values } : {}),
     zoning: input.parcelRecordZoningFact
       ? railStateFromZoningFact(input.parcelRecordZoningFact)
       : railStateFromSectionDisposition(zoningDisposition(root.zoning)),

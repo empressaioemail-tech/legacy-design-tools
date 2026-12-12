@@ -132,6 +132,7 @@ import {
   readSmartSiteStub,
   type StubModeProbe,
 } from "../lib/smartSiteStubServe";
+import { withoutStubValues } from "../lib/smartSiteStubValues";
 import { resolveNearestParcelsQueryable } from "../lib/nearestParcelsDb";
 import { searchNearestParcels } from "../lib/txgioNearestParcels";
 import { loadNearestParcelFactRow } from "../lib/nearestParcelFacts";
@@ -1616,7 +1617,7 @@ router.post(
         return stubRead.kind === "stub"
           ? {
               id,
-              row: stubRead.stub,
+              row: withoutStubValues(stubRead.stub),
               readerNotFound: false,
               noStore: !!stubRead.record && recordHasFailedFact(stubRead.record),
             }

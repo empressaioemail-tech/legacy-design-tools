@@ -105,11 +105,21 @@ describe("1. aerial: ChatGPT reads openai/widgetCSP; the stub places its ground 
   });
 });
 
-describe("2. a present rail with no value never reads \"On record\" alone", () => {
-  it("find_parcel stub facts say what they hold, on every host", () => {
-    const card = composeInlineCard(stub as never, null, () => null)!;
-    for (const f of card.facts) expect(f.value).not.toBe("On record");
-    expect(card.facts.find((f) => f.label === "Land use")?.value).toBe("In the full read");
+describe("2. the free card shows the public VALUES the stub carries (Nick 12-12)", () => {
+  const withValues = { ...stub, zoning: "present", values: { zoning: "R-1", landUse: "Single family residence", flood: "Zone X" } };
+  it("prints zoning district, land use and flood zone, not \"On record\"", () => {
+    const card = composeInlineCard(withValues as never, null, () => null)!;
+    const by = Object.fromEntries(card.facts.map((f) => [f.label, f.value]));
+    expect(by.Zoning).toBe("R-1");
+    expect(by["Land use"]).toBe("Single family residence");
+    expect(by.Flood).toBe("Zone X");
+  });
+  it("a present rail with no value keeps \"On record\" as the last resort; refused and absent keep their words", () => {
+    const card = composeInlineCard({ ...stub, landUse: "absent" } as never, null, () => null)!;
+    const by = Object.fromEntries(card.facts.map((f) => [f.label, f.value]));
+    expect(by.Flood).toBe("On record");
+    expect(by.Zoning).toBe("Not confirmed yet");
+    expect(by["Land use"]).toBe("Not on record");
   });
 });
 

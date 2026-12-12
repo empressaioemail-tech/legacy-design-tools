@@ -247,6 +247,7 @@ describe("Burnet `on`: stub depth from the reader", () => {
       flood: "present",
       drainage: "unread",
       envelope: "present",
+      values: { zoning: "R-1", flood: "Zone X" },
     });
     expect(draw.ring.length).toBeGreaterThanOrEqual(3);
   });
@@ -285,7 +286,7 @@ describe("Burnet `on`: stub depth from the reader", () => {
       expect(res.body).not.toHaveProperty("owner");
       expect(res.body.draw.attrs).toEqual({});
       expect(Object.keys(res.body).sort()).toEqual(
-        ["draw", "drainage", "envelope", "flood", "label", "landUse", "parcelNodeId", "situs", "url", "zoning"].sort(),
+        ["draw", "drainage", "envelope", "flood", "label", "landUse", "parcelNodeId", "situs", "url", "values", "zoning"].sort(),
       );
     });
 
