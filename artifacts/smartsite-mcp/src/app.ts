@@ -81,6 +81,83 @@ async function buildPerRequestMcp(): Promise<{
   };
 }
 
+const PROBE_MAX_PER_MINUTE = 120;
+const PROBE_KEYS = [
+  "v",
+  "kind",
+  "tool",
+  "hasContent",
+  "contentTypes",
+  "firstTextIsJson",
+  "hasStructured",
+  "structuredKeyCount",
+  "hasMeta",
+  "hasOpenai",
+  "openaiHasToolOutput",
+  "messagesSeen",
+] as const;
+const PROBE_CONTENT_TYPES = ["text", "resource", "resource_link", "image"];
+
+type MapRenderProbe = {
+  v: 1;
+  kind: "empty" | "unreadable";
+  tool: string | null;
+  hasContent: boolean;
+  contentTypes: string[];
+  firstTextIsJson: boolean;
+  hasStructured: boolean;
+  structuredKeyCount: number;
+  hasMeta: boolean;
+  hasOpenai: boolean;
+  openaiHasToolOutput: boolean;
+  messagesSeen: number;
+};
+
+/** Strict: exactly the probe's keys, each of exactly its type. Anything else is null. */
+export function parseMapRenderProbe(body: unknown): MapRenderProbe | null {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  const b = body as Record<string, unknown>;
+  const keys = Object.keys(b);
+  if (keys.length !== PROBE_KEYS.length) return null;
+  for (const k of PROBE_KEYS) if (!(k in b)) return null;
+  const smallInt = (x: unknown): x is number =>
+    typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 50;
+  const types = b.contentTypes;
+  if (
+    b.v !== 1 ||
+    (b.kind !== "empty" && b.kind !== "unreadable") ||
+    !(b.tool === null || (typeof b.tool === "string" && /^[a-z_]{1,40}$/.test(b.tool))) ||
+    typeof b.hasContent !== "boolean" ||
+    !Array.isArray(types) ||
+    types.length > 4 ||
+    !types.every((t) => typeof t === "string" && PROBE_CONTENT_TYPES.includes(t)) ||
+    new Set(types).size !== types.length ||
+    typeof b.firstTextIsJson !== "boolean" ||
+    typeof b.hasStructured !== "boolean" ||
+    !smallInt(b.structuredKeyCount) ||
+    typeof b.hasMeta !== "boolean" ||
+    typeof b.hasOpenai !== "boolean" ||
+    typeof b.openaiHasToolOutput !== "boolean" ||
+    !smallInt(b.messagesSeen)
+  ) {
+    return null;
+  }
+  return {
+    v: 1,
+    kind: b.kind,
+    tool: b.tool as string | null,
+    hasContent: b.hasContent,
+    contentTypes: [...(types as string[])],
+    firstTextIsJson: b.firstTextIsJson,
+    hasStructured: b.hasStructured,
+    structuredKeyCount: b.structuredKeyCount,
+    hasMeta: b.hasMeta,
+    hasOpenai: b.hasOpenai,
+    openaiHasToolOutput: b.openaiHasToolOutput,
+    messagesSeen: b.messagesSeen,
+  };
+}
+
 export type CreateSmartsiteMcpAppOptions = {
   authConfig?: AuthConfig;
 };
@@ -89,7 +166,10 @@ export function createSmartsiteMcpApp(
   options: CreateSmartsiteMcpAppOptions = {},
 ): Express {
   const app = express();
-  app.use(express.json({ limit: "4mb" }));
+  const PROBE_PATH = "/internal/map-render-probe";
+  const bigJson = express.json({ limit: "4mb" });
+  // The probe route carries its own 2kb parser; every other route keeps 4mb.
+  app.use((req, res, next) => (req.path === PROBE_PATH ? next() : bigJson(req, res, next)));
   app.set("trust proxy", 1);
 
   const authConfig = options.authConfig ?? loadAuthConfig();
@@ -216,6 +296,35 @@ export function createSmartsiteMcpApp(
       res.status(204).end();
     },
   );
+
+  /**
+   * Card no-data probe: the widget got a result with nothing drawable and
+   * waited 5s. Fixed shape of enums, booleans and small ints, no auth (the
+   * widget has no token when it has no result), strict validation, global rate
+   * cap, one log line with only the validated fields.
+   */
+  const probeAccepted: number[] = [];
+  app.post(PROBE_PATH, express.json({ limit: "2kb" }), (req: express.Request, res: express.Response) => {
+    const probe = parseMapRenderProbe(req.body);
+    if (!probe) {
+      res.status(400).json({ ok: false });
+      return;
+    }
+    const now = Date.now();
+    while (probeAccepted.length > 0 && now - (probeAccepted[0] as number) > 60_000) {
+      probeAccepted.shift();
+    }
+    if (probeAccepted.length >= PROBE_MAX_PER_MINUTE) {
+      res.status(429).json({ ok: false });
+      return;
+    }
+    probeAccepted.push(now);
+    console.log(JSON.stringify({ event: "map_render.probe", ...probe }));
+    res.status(204).end();
+  }, (_err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    // Oversized or malformed JSON on the probe route is a plain 400.
+    res.status(400).json({ ok: false });
+  });
 
   app.get("/llms.txt", (_req, res) => {
     res

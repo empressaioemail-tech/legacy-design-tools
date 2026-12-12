@@ -667,7 +667,7 @@ export function extractServedScript(html: string): string {
 type Posted = Record<string, unknown> & { method?: string; id?: unknown; params?: Record<string, unknown> };
 type MsgListener = (ev: { data: unknown; source: unknown }) => void;
 
-function fresh() {
+function fresh(globals: Record<string, unknown> = {}) {
   const script = extractServedScript(app.buildAppHtml());
   const boot = el();
   const root = el();
@@ -677,6 +677,8 @@ function fresh() {
   let listener: MsgListener | null = null;
   const posted: Posted[] = [];
   const timers = new Map<number, { fn: () => void; ms: number }>();
+  const fetches: Array<{ url: string; body: string }> = [];
+  const globalsListeners: Record<string, Array<() => void>> = {};
   let tid = 0;
   const sandbox: Record<string, unknown> = {
     document: {
@@ -704,14 +706,21 @@ function fresh() {
     },
     addEventListener: (type: string, fn: MsgListener) => {
       if (type === "message") listener = fn;
+      else (globalsListeners[type] ??= []).push(fn as () => void);
     },
     console,
     URL,
-    fetch: () => Promise.reject(new Error("no fetch in served-script vm")),
+    fetch: (url: string, init?: { body?: string }) => {
+      fetches.push({ url, body: init?.body ?? "" });
+      return Promise.reject(new Error("no fetch in served-script vm"));
+    },
+    __fetches: fetches,
+    __globalsListeners: globalsListeners,
     location: { search: "" },
   };
   /* window === the sandbox global, so window.parent is the capture above. */
   sandbox.window = sandbox;
+  Object.assign(sandbox, globals);
   vm.createContext(sandbox);
   vm.runInContext(script, sandbox);
   const host = sandbox.parent;
@@ -837,6 +846,7 @@ describe("served iframe script", () => {
     const f = fresh();
     f.init();
     f.toolResult("not json");
+    f.fire(5000);
     expect(f.text()).toContain(COPY.unreadable);
     for (const s of ALL_SENTENCES.filter((x) => x !== COPY.unreadable)) {
       expect(f.text(), s).not.toContain(s);
@@ -900,8 +910,8 @@ describe("served iframe script", () => {
   it("unreadable: a missing text part paints Result not readable; a later text part is found by scanning", () => {
     const f = fresh();
     f.init();
-    f.toolResult(BOARD);
     f.toolResult(null, [{ type: "image", data: "AAAA", mimeType: "image/png" }]);
+    f.fire(5000);
     expect(f.text()).toContain(COPY.unreadable);
     expect(f.text()).not.toContain(COPY.empty);
     expect(f.openButtons()).toBe(0);
@@ -917,6 +927,7 @@ describe("served iframe script", () => {
     const h = fresh();
     h.init();
     h.toolResult(null, []);
+    h.fire(5000);
     expect(h.text()).toContain(COPY.unreadable);
   });
 
@@ -1034,9 +1045,9 @@ describe("served iframe script", () => {
   it("sticky: a delivered result never ends as dead-Open, even when rows or overlays are not arrays; a later result clears a dead line", () => {
     const f = fresh();
     f.init();
-    f.toolResult(BOARD);
     f.open("48021:34137");
     expect(() => f.toolResult({ rows: "abc" })).not.toThrow();
+    f.fire(5000);
     expect(f.armed(OPEN_DEAD_MS)).toBe(0);
     expect(f.fire(OPEN_DEAD_MS)).toBe(0);
     expect(f.text()).not.toContain(COPY.dead);
@@ -2291,6 +2302,7 @@ describe("P-91 v2 board (served)", () => {
     const w = fresh();
     w.init();
     w.toolResult({ status: "weird", reason: "x" });
+    w.fire(5000);
     expect(w.root.innerHTML).not.toContain("data-declared");
     /* a body with no screen in it is not the screening board: it gets the plain empty-result copy */
     expect(w.text()).toContain("Nothing to draw for this result");
@@ -3498,6 +3510,7 @@ describe("card-side findings (MCP UI library review)", () => {
     const f = fresh();
     f.init();
     f.toolResult("x", [{ type: "text", text: "Gateway says hello, not JSON" }, { type: "text", text: VOCAB_PART }]);
+    f.fire(5000);
     expect(f.text()).toContain("Result not readable");
     expect(f.text()).not.toContain(COPY.empty);
   });
@@ -3562,3 +3575,159 @@ describe("card-side findings (MCP UI library review)", () => {
     expect(f.lastText()).toContain("48021:32342");
   });
 });
+
+/*
+ * Grok P0: the host may hand the widget a stub (no JSON body) before, or
+ * instead of, the real result. The card waits for a drawable result.
+ */
+describe("served iframe script: waits for a drawable result", () => {
+  const REPORT = { correlationId: "cid-1", reportToken: "tok-1" };
+  const DRAWABLE = { ...GOLD, mapRenderReport: REPORT };
+  const reports = (f: ReturnType<typeof fresh>) =>
+    (f.sandbox.__fetches as Array<{ url: string; body: string }>).filter((x) => x.url.endsWith("/map-render-report"));
+  const probes = (f: ReturnType<typeof fresh>) =>
+    (f.sandbox.__fetches as Array<{ url: string; body: string }>).filter((x) => x.url.endsWith("/map-render-probe"));
+  const setOpenAi = (f: ReturnType<typeof fresh>, v: unknown) => {
+    f.sandbox.openai = v;
+  };
+  const fireGlobals = (f: ReturnType<typeof fresh>) => {
+    for (const fn of (f.sandbox.__globalsListeners as Record<string, Array<() => void>>)["openai:set_globals"] ?? []) fn();
+  };
+
+  it("an empty tool-result then a drawable one within 5s draws; the fallback is never painted", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult("stub text, not json");
+    expect(f.text()).not.toContain(COPY.unreadable);
+    expect(f.text()).not.toContain("Nothing to draw for this result");
+    expect(f.armed(5000)).toBe(1);
+    f.toolResult(DRAWABLE);
+    expect(f.root.innerHTML).toContain('aria-label="parcel ring"');
+    expect(f.armed(5000)).toBe(0);
+    expect(f.fire(5000)).toBe(0);
+    expect(f.text()).not.toContain(COPY.unreadable);
+    expect(reports(f).length).toBe(1);
+    expect(probes(f).length).toBe(0);
+  });
+
+  it("an empty tool-result with no follow-up shows the skeleton, then the fallback at 5000 ms and sends a fixed-shape probe", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult({ secretPayloadWord: "Zebra-9000", mapRenderReport: REPORT, note: "x" });
+    expect(f.text()).not.toContain("Nothing to draw for this result");
+    expect(f.fire(5000)).toBe(1);
+    expect(f.text()).toContain("Nothing to draw for this result");
+    expect(reports(f).length).toBe(1);
+    const sent = probes(f);
+    expect(sent.length).toBe(1);
+    expect(sent[0]!.url.endsWith("/internal/map-render-probe")).toBe(true);
+    const body = JSON.parse(sent[0]!.body) as Record<string, unknown>;
+    expect(body).toEqual({
+      v: 1,
+      kind: "empty",
+      tool: null,
+      hasContent: true,
+      contentTypes: ["text"],
+      firstTextIsJson: true,
+      hasStructured: false,
+      structuredKeyCount: 0,
+      hasMeta: false,
+      hasOpenai: false,
+      openaiHasToolOutput: false,
+      messagesSeen: 1,
+    });
+    expect(sent[0]!.body).not.toContain("Zebra");
+    expect(sent[0]!.body).not.toContain("tok-1");
+  });
+
+  it("an unreadable stub probes as unreadable with its content types", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult(null, [{ type: "image", data: "AAAA", mimeType: "image/png" }, { type: "weird" }]);
+    f.fire(5000);
+    const body = JSON.parse(probes(f)[0]!.body) as Record<string, unknown>;
+    expect(body.kind).toBe("unreadable");
+    expect(body.contentTypes).toEqual(["image"]);
+    expect(body.firstTextIsJson).toBe(false);
+  });
+
+  it("a drawable panel showing then an empty tool-result: still drawn, no repaint, no probe", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult(DRAWABLE);
+    expect(f.root.innerHTML).toContain('aria-label="parcel ring"');
+    f.toolResult("not json");
+    f.toolResult({ nothing: true });
+    expect(f.armed(5000)).toBe(0);
+    expect(f.root.innerHTML).toContain('aria-label="parcel ring"');
+    expect(probes(f).length).toBe(0);
+    expect(reports(f).length).toBe(1);
+  });
+
+  it("window.openai.toolOutput holding a drawable payload draws with no tool-result message (boot)", () => {
+    const script = extractServedScript(app.buildAppHtml());
+    expect(script).toContain("tryOpenAiGlobals");
+    const f = fresh({ openai: { toolOutput: DRAWABLE } });
+    f.init();
+    expect(f.root.innerHTML).toContain('aria-label="parcel ring"');
+    expect(reports(f).length).toBe(1);
+    expect(JSON.parse(reports(f)[0]!.body).correlationId).toBe("cid-1");
+    /* the same object is not committed twice */
+    fireGlobals(f);
+    f.fire(300);
+    expect(reports(f).length).toBe(1);
+  });
+
+  it("window.openai.toolOutput set later: openai:set_globals and the poll both pick it up", () => {
+    const f = fresh();
+    f.init();
+    expect(f.root.innerHTML).not.toContain("parcel ring");
+    setOpenAi(f, { toolOutput: DRAWABLE, toolResponseMetadata: { tool: "find_parcel" } });
+    fireGlobals(f);
+    expect(f.root.innerHTML).toContain('aria-label="parcel ring"');
+    expect(reports(f).length).toBe(1);
+
+    const g = fresh();
+    g.init();
+    setOpenAi(g, { toolOutput: DRAWABLE });
+    g.fire(300);
+    expect(g.root.innerHTML).toContain('aria-label="parcel ring"');
+  });
+
+  it("a throwing or non-drawable openai global never breaks the card", () => {
+    const f = fresh();
+    f.init();
+    f.sandbox.openai = {
+      get toolOutput() {
+        throw new Error("boom");
+      },
+    };
+    expect(() => fireGlobals(f)).not.toThrow();
+    expect(() => f.fire(300)).not.toThrow();
+    f.sandbox.openai = { toolOutput: { nothing: true } };
+    fireGlobals(f);
+    expect(f.root.innerHTML).not.toContain("parcel ring");
+  });
+
+  it("the globals poll stops after 17 ticks", () => {
+    const f = fresh();
+    f.init();
+    let ticks = 0;
+    while (f.armed(300) > 0 && ticks < 40) {
+      f.fire(300);
+      ticks += 1;
+    }
+    expect(ticks).toBe(17);
+  });
+
+  it("a screen result with nothing to draw still commits immediately", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult(f_emptyScreen());
+    expect(f.armed(5000)).toBe(0);
+    expect(f.text()).toContain(COPY.empty);
+  });
+});
+function f_emptyScreen(): unknown {
+  return { screen: { name: "Empty", rows: [] }, rows: [], parcels: [] };
+}

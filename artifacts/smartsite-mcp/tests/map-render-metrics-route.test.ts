@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 
 import { createSmartsiteMcpApp } from "../src/app.js";
 import {
@@ -68,6 +68,80 @@ describe("map render metrics routes (P-456b)", () => {
       };
       expect(body.hosts["claude.ai"]?.drawn).toBe(1);
       expect(body.hosts["claude.ai"]?.unconfirmed).toBe(0);
+    });
+  });
+
+  describe("POST /internal/map-render-probe", () => {
+    const valid = {
+      v: 1,
+      kind: "empty",
+      tool: "find_parcel",
+      hasContent: true,
+      contentTypes: ["text"],
+      firstTextIsJson: false,
+      hasStructured: false,
+      structuredKeyCount: 0,
+      hasMeta: false,
+      hasOpenai: false,
+      openaiHasToolOutput: false,
+      messagesSeen: 1,
+    };
+    const post = (base: string, body: unknown, raw?: string) =>
+      fetch(`${base}/internal/map-render-probe`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: raw ?? JSON.stringify(body),
+      });
+
+    it("accepts a valid body with 204, no auth, and logs one validated line", async () => {
+      const lines: string[] = [];
+      const spy = vi.spyOn(console, "log").mockImplementation((m: unknown) => {
+        lines.push(String(m));
+      });
+      try {
+        await withHttpServer(createSmartsiteMcpApp(), async (base) => {
+          const res = await post(base, valid);
+          expect(res.status).toBe(204);
+        });
+      } finally {
+        spy.mockRestore();
+      }
+      const logged = lines.map((l) => JSON.parse(l) as Record<string, unknown>).filter((l) => l.event === "map_render.probe");
+      expect(logged).toEqual([{ event: "map_render.probe", ...valid }]);
+    });
+
+    it("rejects an extra key, a string field, a bad enum, and an oversized body with 400", async () => {
+      await withHttpServer(createSmartsiteMcpApp(), async (base) => {
+        expect((await post(base, { ...valid, extra: 1 })).status).toBe(400);
+        expect((await post(base, { ...valid, messagesSeen: "1" })).status).toBe(400);
+        expect((await post(base, { ...valid, tool: "Find Parcel!" })).status).toBe(400);
+        expect((await post(base, { ...valid, kind: "drawn" })).status).toBe(400);
+        expect((await post(base, { ...valid, contentTypes: ["text", "text"] })).status).toBe(400);
+        expect((await post(base, { ...valid, structuredKeyCount: 51 })).status).toBe(400);
+        const { hasMeta: _drop, ...missing } = valid;
+        expect((await post(base, missing)).status).toBe(400);
+        expect((await post(base, [valid])).status).toBe(400);
+        expect((await post(base, null, "{not json")).status).toBe(400);
+        const big = await post(base, { ...valid, pad: "x".repeat(4000) });
+        expect(big.status).toBe(400);
+        expect(await big.json()).toEqual({ ok: false });
+      });
+    });
+
+    it("caps accepted probes at 120 per minute with 429", async () => {
+      const spy = vi.spyOn(console, "log").mockImplementation(() => {});
+      try {
+        await withHttpServer(createSmartsiteMcpApp(), async (base) => {
+          for (let i = 0; i < 120; i += 1) {
+            expect((await post(base, valid)).status).toBe(204);
+          }
+          expect((await post(base, valid)).status).toBe(429);
+          /* a rejected body does not need a slot to be told no */
+          expect((await post(base, { ...valid, extra: 1 })).status).toBe(400);
+        });
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 });
