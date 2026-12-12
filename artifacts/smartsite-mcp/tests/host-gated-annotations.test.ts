@@ -63,11 +63,11 @@ describe("mcpHostKindForRequest", () => {
     expect(mcpHostKindForRequest({ body: init("claude-ai") })).toBe("claude");
     expect(mcpHostKindForRequest({ userAgent: "Anthropic/ClaudeAI", body: init("openai-mcp") })).toBe("other");
   });
-  it("falls back to the host the user last initialized with", () => {
+  it("a remembered Claude initialize does not grant read-only to a non-Claude request", () => {
     resetMcpClientContextForTests();
     noteMcpClientFromInitializeBody("u1", init("claude-ai"));
-    expect(mcpHostKindForRequest({ userId: "u1", body: { method: "tools/list" } })).toBe("claude");
-    expect(mcpHostKindForRequest({ userId: "u2", body: { method: "tools/list" } })).toBe("other");
+    expect(mcpHostKindForRequest({ userAgent: "openai-mcp/1.0.0", body: { method: "tools/list" } })).toBe("other");
+    expect(mcpHostKindForRequest({ body: { method: "tools/list" } })).toBe("other");
     resetMcpClientContextForTests();
   });
 });

@@ -35,7 +35,6 @@ import {
 } from "./oauth-metadata.js";
 import { registerTools } from "./tools.js";
 import { mcpHostKindForRequest, type McpHostKind } from "./mcp-host-kind.js";
-import { getAuthContext } from "./request-context.js";
 import {
   recordMapRenderCardReport,
   snapshotMapRenderMetrics,
@@ -412,7 +411,6 @@ export function createSmartsiteMcpApp(
         mcpHostKindForRequest({
           userAgent: req.get("user-agent"),
           body: req.body,
-          userId: getAuthContext()?.userId,
         }),
       );
       res.on("close", () => {

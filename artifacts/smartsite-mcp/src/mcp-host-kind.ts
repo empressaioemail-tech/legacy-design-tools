@@ -6,16 +6,14 @@
  * not-read-only hint so the host shows its own Allow prompt (fail toward asking).
  *
  * The server is stateless: every POST builds a fresh McpServer, and tools/list
- * carries no clientInfo (only `initialize` does). So the signals, in order, are:
- *   1. clientInfo.name in THIS request body (an initialize), if present;
- *   2. the User-Agent header of this request ("Anthropic/ClaudeAI" for Claude);
- *   3. the host last named by this user's initialize (in-process memory, so it
- *      does not survive a restart or cross pods).
- * Only a positive Claude signal yields "claude".
+ * carries no clientInfo (only `initialize` does). Only a positive Claude signal
+ * on THIS request grants read-only: clientInfo.name in this body, or the
+ * User-Agent header ("Anthropic/ClaudeAI"). A remembered host from an earlier
+ * initialize is deliberately NOT used: it can fail open when the same user
+ * switches to ChatGPT. Everything else asks.
  */
 
 import { readClientIdentity } from "./connection-record.js";
-import { renderHostKeyForUser } from "./mcp-client-context.js";
 import { mcpRenderHostKeyFromClientName } from "./mcp-host-key.js";
 
 export type McpHostKind = "claude" | "other";
@@ -28,13 +26,11 @@ function isClaudeUserAgent(userAgent: string | undefined): boolean {
 export function mcpHostKindForRequest(input: {
   userAgent?: string | undefined;
   body?: unknown;
-  userId?: string | undefined;
 }): McpHostKind {
   const identity = readClientIdentity(input.body);
   if (identity) {
     return mcpRenderHostKeyFromClientName(identity.name) === "other" ? "other" : "claude";
   }
   if (isClaudeUserAgent(input.userAgent)) return "claude";
-  if (input.userId && renderHostKeyForUser(input.userId) !== "other") return "claude";
   return "other";
 }
