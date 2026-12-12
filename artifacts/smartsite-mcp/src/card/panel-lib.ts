@@ -466,9 +466,12 @@ export function mapCardOutcomeFromModel(model: PanelModel): {
   return { outcome: "fallback", reasonCode: model.kind || "unknown" };
 }
 
-export function appMetaFor(name: string): { ui: { resourceUri: string } } | undefined {
+export function appMetaFor(
+  name: string,
+): { ui: { resourceUri: string }; "openai/outputTemplate": string } | undefined {
   if ((APP_HOST_TOOLS as readonly string[]).includes(name)) {
-    return { ui: { resourceUri: APP_RESOURCE_URI } };
+    /* ChatGPT binds the widget from the tool descriptor, so the result needs no resource_link (a file attachment to it). */
+    return { ui: { resourceUri: APP_RESOURCE_URI }, "openai/outputTemplate": APP_RESOURCE_URI };
   }
   return undefined;
 }
@@ -3511,6 +3514,25 @@ export function anchorFrom(value: unknown, read: PanelAnchorRead | null): PanelA
 }
 
 /**
+ * The free single-parcel lookup (find_parcel before the full read) skips the anchor lane
+ * ("anchor_read_stub_depth") but its draw frame names the centroid the outline is centred on.
+ * When no anchor was read ok, that declared centroid places the aerial; it is read only when the
+ * frame says origin "centroid" and both components are finite, non zero and on the world.
+ */
+export function anchorFromDrawFrame(draw: Record<string, unknown> | null): PanelAnchor | null {
+  const frame = draw ? asRecord(draw.frame) : null;
+  if (!frame || frame.origin !== "centroid") return null;
+  const a = asRecord(frame.anchor);
+  if (!a) return null;
+  const lat = numberOrNull(a.lat);
+  const lon = numberOrNull(a.lon !== undefined ? a.lon : a.lng);
+  if (lat === null || lon === null) return null;
+  if (lat === 0 || lon === 0) return null;
+  if (lat > 85 || lat < -85 || lon > 180 || lon < -180) return null;
+  return { lat: lat, lon: lon, precision: "frame", source: "draw.frame" };
+}
+
+/**
  * M-4: the array's own declaration of what its anchor phase did. A body whose
  * anchorBatch is not an object with whole-number counts is read as no
  * declaration, which prints no truncation note rather than a made up one.
@@ -3935,6 +3957,13 @@ function parseToolResultInner(text: string): PanelModel {
       const anchor = anchorFrom(rec.anchor, anchorRead);
       if (anchor) model.anchor = anchor;
     }
+    if (!model.anchor) {
+      const framed = anchorFromDrawFrame(parcelDraw);
+      if (framed) {
+        model.anchor = framed;
+        model.anchorRead = { status: "ok", reason: null };
+      }
+    }
     /* M-5: this branch paints parcels[0] alone. When the body carried more than
      * one parcel, the whole set travels with the model so the panel can name
      * every parcel it did not draw. The set is attached, never drawn: the canvas
@@ -4021,6 +4050,13 @@ function parseToolResultInner(text: string): PanelModel {
         model.anchorRead = anchorRead;
         const anchor = anchorFrom(rec.anchor, anchorRead);
         if (anchor) model.anchor = anchor;
+      }
+      if (!model.anchor) {
+        const framed = anchorFromDrawFrame(drawOnly);
+        if (framed) {
+          model.anchor = framed;
+          model.anchorRead = { status: "ok", reason: null };
+        }
       }
       attachOwnerDisplay(model, rec);
       attachNearestNeighbors(model, rec);
