@@ -175,6 +175,49 @@ describe("parcel constraint projection", () => {
     expect(live.marketValue.number).toBeNull();
   });
 
+  it("reads the REAL baked CAD cells ({ v, source, vintage }), not only bare numbers", () => {
+    // Shape from cadRollValue.ts CadRollBakedDollar / CadRollBakedYear, as the tier-1 bake writes them.
+    const cell = (v: number, extra: Record<string, unknown> = {}) => ({
+      v,
+      source: "cad_property",
+      vintage: "2026",
+      ...extra,
+    });
+    const real = {
+      ...IN_CITY_ZONED,
+      baseFacts: {
+        ...IN_CITY_ZONED.baseFacts,
+        cadRoll: {
+          marketValue: cell(412000, { valueBasis: "county-assessed" }),
+          assessedValue: cell(400000, { valueBasis: "county-assessed" }),
+          landValue: cell(0, { valueBasis: "county-assessed" }),
+          improvementValue: cell(312000, { valueBasis: "county-assessed" }),
+          livingAreaSqft: cell(1800),
+        },
+        yearBuilt: cell(1998),
+      },
+    };
+    const cells = project(real, "in-city").cells;
+    expect(cells.marketValue).toMatchObject({ state: "present", number: 412000 });
+    expect(cells.landValue).toMatchObject({ state: "present", number: 0 });
+    expect(cells.improvementValue).toMatchObject({ state: "present", number: 312000 });
+    expect(cells.yearBuilt).toMatchObject({ state: "present", number: 1998 });
+    // The wire form is read too; an absent wire cell is unmeasured, never a zero.
+    const wire = {
+      ...IN_CITY_ZONED,
+      baseFacts: {
+        ...IN_CITY_ZONED.baseFacts,
+        cadRoll: {
+          marketValue: { state: "present", v: 9, source: "cad_property", vintage: null },
+          landValue: { state: "absent", source: "cad_property", vintage: null, basis: "x" },
+        },
+      },
+    };
+    const w = project(wire, "in-city").cells;
+    expect(w.marketValue).toMatchObject({ state: "present", number: 9 });
+    expect(w.landValue.state).toBe("unknown");
+  });
+
   it("treats a flood atom-miss as unmeasured and a typed absence as a mapped negative", () => {
     const miss = project(IN_CITY_ZONED, "in-city", {
       flood: { state: "refused", code: "atom-miss" },

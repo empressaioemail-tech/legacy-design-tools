@@ -57,6 +57,8 @@ afterEach(() => {
 
 describe("GET /api/brokerage/v1/place/constraint-search", () => {
   it("returns all three sets", async () => {
+    // The fixture leaves flood 76 percent unmeasured, above the default ceiling; this test is about the three sets.
+    process.env.CONSTRAINT_SEARCH_UNMEASURED_REFUSE_ABOVE_PCT = "off";
     const res = await request(buildApp())
       .get("/api/brokerage/v1/place/constraint-search")
       .query({ countyFips: "48021", filters: FILTERS });
@@ -102,12 +104,40 @@ describe("GET /api/brokerage/v1/place/constraint-search", () => {
     });
   });
 
-  it("applies no ceiling at all when the operator has ruled none", async () => {
+  it("declines a flood filter on a rail 100 percent unmeasured with NO env set (the live Williamson case)", async () => {
+    setConstraintSearchQueryableForTests({
+      query: async <T extends Record<string, unknown>>() => ({
+        rows: [
+          {
+            tally: {
+              ...TALLY,
+              county_parcels: "1000",
+              matched: "0",
+              excluded: "0",
+              not_evaluated: "1000",
+              un_acreage_0: "0",
+              un_flood_1: "1000",
+            },
+            page: [],
+          },
+        ] as unknown as T[],
+      }),
+    });
+    const res = await request(buildApp())
+      .get("/api/brokerage/v1/place/constraint-search")
+      .query({ countyFips: "48491", filters: FILTERS });
+    expect(res.status).toBe(422);
+    expect(res.body.error).toBe("constraint_rail_unmeasured");
+    expect(res.body.detail).toMatchObject({ rail: "flood", unmeasuredPct: 100 });
+  });
+
+  it("applies no ceiling when the operator turns the gate off", async () => {
+    process.env.CONSTRAINT_SEARCH_UNMEASURED_REFUSE_ABOVE_PCT = "off";
     const res = await request(buildApp())
       .get("/api/brokerage/v1/place/constraint-search")
       .query({ countyFips: "48021", filters: FILTERS });
     expect(res.status).toBe(200);
-    // Coverage is still reported. Unset means "no gate", never "hide it".
+    // Coverage is still reported.
     expect(res.body.unmeasuredPctByRail).toEqual({ acreage: 0.6, flood: 76.3 });
   });
 
