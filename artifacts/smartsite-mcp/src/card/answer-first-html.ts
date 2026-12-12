@@ -106,11 +106,15 @@ function factsHtml(card: InlineCard): string {
   if (!facts.length) return "";
   const tiles = facts
     .map((f, i) => {
-      const detail = f.detail ? escapeHtml(f.detail) : "Source not on record.";
+      /* No source on the fact: no detail line, and nothing to open. "Source not on record." is not customer wording. */
+      const detail = f.detail && f.detail !== "Source not on record." ? escapeHtml(f.detail) : "";
+      const body =
+        `<span class="ss-tile-k">${escapeHtml(f.label)}</span>` +
+        `<span class="ss-tile-v">${markerHtml(f.state)}<span class="af-v">${escapeHtml(f.value)}</span></span>`;
+      if (!detail) return `<div class="ss-tile" data-i="${i}" data-state="${escapeHtml(f.state)}">${body}</div>`;
       return (
         `<button type="button" class="ss-tile" data-act="tile" data-i="${i}" data-state="${escapeHtml(f.state)}" onclick="window.__ss&&window.__ss.tile(this)">` +
-        `<span class="ss-tile-k">${escapeHtml(f.label)}</span>` +
-        `<span class="ss-tile-v">${markerHtml(f.state)}<span class="af-v">${escapeHtml(f.value)}</span></span>` +
+        body +
         `<span class="ss-tile-detail" hidden>${detail}</span>` +
         `</button>`
       );
@@ -121,7 +125,11 @@ function factsHtml(card: InlineCard): string {
 
 function actionButtons(card: InlineCard, single: boolean, model?: PanelModel): string {
   if (!single) return "";
-  const expand = `<button type="button" class="btn primary" data-act="expand" onclick="window.__ss&&window.__ss.expand(this)">Expand map</button>`;
+  /* A stub read has nothing more to expand: its primary action is Open (the full read). */
+  const expand =
+    model?.stubRead && model.parcelNodeId
+      ? `<button type="button" class="btn primary" data-act="open" data-node="${escapeHtml(model.parcelNodeId)}" onclick="window.__ss&&window.__ss.open(this)">Open</button>`
+      : `<button type="button" class="btn primary" data-act="expand" onclick="window.__ss&&window.__ss.expand(this)">Expand map</button>`;
   const shareHref = httpsHref(card.shareUrl);
   const share = shareHref
     ? pageAnchorHtml({ href: shareHref, label: "Share", act: "share" })
