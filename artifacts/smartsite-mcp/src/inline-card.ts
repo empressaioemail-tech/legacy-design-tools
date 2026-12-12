@@ -12,6 +12,7 @@ import {
   landUseNameFromCode,
   oneDoorLandUseValue,
   plainHeldWords,
+  HELD_PLAIN,
   floodMixHeadline,
 } from "./card/panel-lib.js";
 import { customerBriefReason, isMachineCustomerString } from "./customer-brief-reason.js";
@@ -545,11 +546,35 @@ function withExtraFacts(host: Record<string, unknown>, base: InlineFact[]): Inli
   return [...(owner ? [owner] : []), ...core, ...(lot ? [lot] : []), ...(envelope ? [envelope] : []), ...(vacant ? [vacant] : [])];
 }
 
+/**
+ * A single-parcel STUB read (find_parcel before the full read is paid): the flat rail states sit on the record
+ * and no brief section does. Its draw is the free outline (ring and frame only). The facts are the rails' own
+ * states, never a value the stub does not carry.
+ */
+export function isFlatStubHost(host: Record<string, unknown>): boolean {
+  if (sectionsOf(host).length > 0) return false;
+  if (!str(host.parcelNodeId)) return false;
+  return STUB_FACTS.some(([, , rail]) => typeof host[rail] === "string");
+}
+
 function singleCard(
   host: Record<string, unknown>,
   shareUrl: string | null,
 ): InlineCard {
   const address = addressOf(host);
+  if (isFlatStubHost(host)) {
+    const facts = carouselFacts(host);
+    return {
+      layout: "single",
+      title: address,
+      answer: carouselAnswerLine(host, facts),
+      facts,
+      expandUrl: shareUrl,
+      shareUrl,
+      items: [],
+      moreCount: 0,
+    };
+  }
   return {
     layout: "single",
     title: address,
@@ -574,7 +599,9 @@ function railPhrase(name: string, raw: unknown): string {
   const label = RAIL_WORDS[name] ?? name;
   if (raw === "present") return `${label} on record`;
   if (raw === "absent" || raw === "absent-verified") return `${label} not on record`;
-  if (raw === "refused" || raw === "unknown" || raw === "unread") return `${label} not available yet`;
+  /* The one door's held / plan-gated state reaches a stub as "refused": it is not confirmed yet, never "could not be read". */
+  if (raw === "refused") return `${label} not confirmed yet`;
+  if (raw === "unknown" || raw === "unread") return `${label} not available yet`;
   return `${label} not available yet`;
 }
 
@@ -644,6 +671,7 @@ function carouselFacts(host: Record<string, unknown>): InlineFact[] {
     if (word === "present") out.push({ label, value: "On record", state: "present" });
     else if (word === "absent" || word === "absent-verified") out.push({ label, value: NOT_ON_RECORD, state: "absent-verified" });
     else if (have && have.state !== "absent") out.push(have);
+    else if (word === "refused") out.push({ label, value: HELD_PLAIN, state: "refused" });
     else out.push({ label, value: NOT_AVAILABLE_YET, state: stateOf(word) });
   }
   return out;

@@ -64,6 +64,7 @@ import {
   resolveOneDoorPlacement,
 } from "./brokerageNodeFacets";
 import { oneDoorParcelGeometry } from "../lib/oneDoor/oneDoorParcelGeometry";
+import { oneDoorStubOutlineDraw } from "../lib/oneDoor/oneDoorStubOutline";
 import {
   oneDoorEntitlementsFor,
   oneDoorModeOf,
@@ -1549,7 +1550,10 @@ router.post(
         if (stubRead.record && recordHasFailedFact(stubRead.record)) {
           res.setHeader("Cache-Control", "no-store");
         }
-        res.json(stubRead.stub);
+        // Free lookup outline (Nick 12-12): the ring and frame from the SAME reader record the
+        // rails came from; no second read. Absent when the reader has no geometry value.
+        const outline = oneDoorStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.record);
+        res.json(outline ? { ...stubRead.stub, draw: outline } : stubRead.stub);
         return;
       }
       // The full read spends the property lookup (100 credits, once per property per 30

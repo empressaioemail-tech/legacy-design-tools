@@ -121,7 +121,11 @@ function factsHtml(card: InlineCard): string {
 
 function actionButtons(card: InlineCard, single: boolean, model?: PanelModel): string {
   if (!single) return "";
-  const expand = `<button type="button" class="btn primary" data-act="expand" onclick="window.__ss&&window.__ss.expand(this)">Expand map</button>`;
+  /* A stub read has nothing more to expand: its primary action is Open (the full read). */
+  const expand =
+    model?.stubRead && model.parcelNodeId
+      ? `<button type="button" class="btn primary" data-act="open" data-node="${escapeHtml(model.parcelNodeId)}" onclick="window.__ss&&window.__ss.open(this)">Open</button>`
+      : `<button type="button" class="btn primary" data-act="expand" onclick="window.__ss&&window.__ss.expand(this)">Expand map</button>`;
   const shareHref = httpsHref(card.shareUrl);
   const share = shareHref
     ? pageAnchorHtml({ href: shareHref, label: "Share", act: "share" })

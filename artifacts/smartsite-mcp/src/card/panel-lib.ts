@@ -382,6 +382,8 @@ export type PanelModel = {
   anchorBatch?: PanelAnchorBatch;
   /** P-448: present only when the tool result carried `inlineCard`. The panel does not compose it. */
   inlineCard?: InlineCard;
+  /** A single-parcel stub read: flat rail states and the free outline, no brief sections (find_parcel before the full read). */
+  stubRead?: boolean;
   /** A-331 / P-474: owner of record for the fullscreen deeper view only. */
   ownerDisplay?: OwnerPanelDisplay;
   /** P-474: address lookup or tool failure card. */
@@ -483,7 +485,8 @@ export const RAIL_STATE_WORDS: Record<CellState, string> = {
   present: "On record",
   "absent-verified": "Not on record",
   unknown: "Not confirmed",
-  refused: "Could not be read",
+  /* The one door's held state reaches a stub rail as "refused" (dispositionForOneDoorState). Same words as HELD_PLAIN. */
+  refused: "Not confirmed yet",
   unread: "Not available yet",
 };
 
@@ -3952,6 +3955,7 @@ function parseToolResultInner(text: string): PanelModel {
     if (frame) model.frame = frame;
     const sections = sectionsFromBrief(host);
     if (sections.length > 0) model.sections = sections;
+    else if (STUB_RAIL_KEYS.some((k) => typeof host[k] === "string")) model.stubRead = true;
     /* M-2: the anchor lane attaches its outcome at the TOP level of the body, as
      * siblings of draw, so it is read off rec and never off the draw or a parcel
      * row. An array result carries a "skipped" read and no coordinate. */

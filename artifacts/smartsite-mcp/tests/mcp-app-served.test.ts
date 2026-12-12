@@ -3331,6 +3331,30 @@ describe("P-428 served board reads tool results by shape", () => {
     expect(f.text()).toContain("1202 S WATER STREET");
   });
 
+  it("Nick 12-12: a free find_parcel stub WITH the outline draws the map and the status facts, not a screening board", () => {
+    const stub = attachInlineCardForFindings({
+      parcelNodeId: "48053:49296", label: "1202 S WATER STREET", url: "https://smartsite.cloud/p/48053:49296",
+      situs: "present", zoning: "refused", landUse: "present", flood: "present", drainage: "unread", envelope: "unread",
+      anchor: null, anchorRead: { status: "unavailable" }, hits: [{ parcelNodeId: "48053:49296" }], cardContract: "single-parcel",
+      draw: {
+        node: "48053:49296", kind: "parcel", label: "1202 S WATER STREET", url: "https://smartsite.cloud/p/48053:49296", asOf: null,
+        frame: { units: "ft", origin: "centroid", yAxis: "true-north", convertedFrom: "local-enu-m", factor: "us-survey-foot", quality: "gis-approximate", anchor: { lat: 30.75, lng: -98.23 } },
+        ring: [[-60, -70], [60, -70], [60, 70], [-60, 70]], ringOrder: "ccw", attrs: {}, overlays: [], confidence: "seed",
+      },
+    }, "https://smartsite.cloud/c/abc");
+    const f = fresh();
+    f.init();
+    notifyToolResult(f, { content: [{ type: "text", text: JSON.stringify(stub) }], structuredContent: stub });
+    f.fire(5000);
+    expect(f.root.innerHTML).toContain('aria-label="parcel ring"');
+    expect(f.text()).not.toContain("Screening board");
+    expect(f.text()).not.toContain("by completeness");
+    expect(f.text()).toContain("1202 S WATER STREET");
+    expect(f.text()).toContain("Not confirmed yet");
+    expect(f.text()).not.toContain("Could not be read");
+    expect(f.root.innerHTML).toContain('data-act="open"');
+  });
+
   it("P-437: a node read with brief sections but no draw paints the parcel panel, not the empty board", () => {
     const f = fresh();
     f.init();
