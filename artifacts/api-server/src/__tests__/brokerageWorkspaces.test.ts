@@ -1,5 +1,5 @@
 /**
- * Brokerage V1 — workspaces, wallet paywall, admin graph.
+ * Brokerage V1 — workspaces, attachments and share, admin graph.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from "vitest";
@@ -96,7 +96,7 @@ const { resetBrokerageApiKeysForTests } = await import(
   "../middlewares/brokerageAuth"
 );
 const { setBriefingLlmClient } = await import("../lib/briefingLlmClient");
-const { gtmConsent, brokerageWallets } = await import("@workspace/db");
+const { gtmConsent } = await import("@workspace/db");
 const { listingKeyFromAddress } = await import("../lib/brokerageWorkspace");
 
 let getApp: () => Express;
@@ -110,7 +110,6 @@ const authHeaders = {
 };
 
 beforeAll(async () => {
-  process.env.BROKERAGE_FREE_BRIEFS_CAP = "3";
   if (!ctx.schema) return;
   const here = dirname(fileURLToPath(import.meta.url));
   const sql42 = readFileSync(
@@ -178,18 +177,11 @@ beforeEach(async () => {
     graphOptIn: true,
     updatedAt: new Date(),
   });
-  await ctx.schema.db
-    .update(brokerageWallets)
-    .set({ freeBriefsUsed: 0, balanceCents: 0 })
-    .where(eq(brokerageWallets.installId, OWNER_INSTALL));
 });
 
 afterEach(() => {
   delete process.env.BROKERAGE_API_KEYS;
   delete process.env.BROKERAGE_ADMIN_API_KEYS;
-  delete process.env.BROKERAGE_WALLET_BYPASS;
-  delete process.env.BROKERAGE_WALLET_START_BALANCE_CENTS;
-  delete process.env.BROKERAGE_COMPUTE_COST_CENTS;
   resetBrokerageApiKeysForTests();
   setBriefingLlmClient(null);
 });
@@ -229,11 +221,6 @@ describe("brokerage brief response shape", () => {
         },
       ],
     });
-
-    await request(getApp())
-      .post("/api/brokerage/v1/wallet/top-up")
-      .set(authHeaders)
-      .send({ amountCents: 500 });
 
     const address = "1904 Heathwood Cir, Round Rock, TX 78664";
     const brief = await request(getApp())
@@ -300,93 +287,8 @@ describe("brokerage brief response shape", () => {
   });
 });
 
-describe("brokerage wallet paywall", () => {
-  it("allows first brief under free cap at zero balance", async () => {
-    const brief = await request(getApp())
-      .post("/api/brokerage/v1/brief")
-      .set(authHeaders)
-      .send({
-        address: "251 Cool Water Dr, Bastrop, TX 78602",
-        page_url: "https://matrix.example/listing/1",
-      });
-    expect(brief.status).toBe(200);
-
-    const wallet = await request(getApp())
-      .get("/api/brokerage/v1/wallet")
-      .set(authHeaders);
-    expect(wallet.body.freeBriefsUsed).toBeGreaterThanOrEqual(1);
-  });
-
-  it("blocks brief after free cap but allows workspace read", async () => {
-    process.env.BROKERAGE_FREE_BRIEFS_CAP = "1";
-    await request(getApp()).get("/api/brokerage/v1/wallet").set(authHeaders);
-    if (!ctx.schema) throw new Error("schema missing");
-    await ctx.schema.db
-      .update(brokerageWallets)
-      .set({ freeBriefsUsed: 1, balanceCents: 0 })
-      .where(eq(brokerageWallets.installId, OWNER_INSTALL));
-
-    const blocked = await request(getApp())
-      .post("/api/brokerage/v1/brief")
-      .set(authHeaders)
-      .send({
-        address: "252 Cool Water Dr, Bastrop, TX 78602",
-        page_url: "https://matrix.example/listing/2",
-      });
-    expect(blocked.status).toBe(402);
-    expect(blocked.body.error).toBe("upgrade_required");
-    expect(blocked.body.upgradeCta).toBe("pro_subscription");
-
-    const topUp = await request(getApp())
-      .post("/api/brokerage/v1/wallet/top-up")
-      .set(authHeaders)
-      .send({ amountCents: 500 });
-    expect(topUp.status).toBe(200);
-    expect(topUp.body.wallet.balanceCents).toBe(500);
-
-    const brief = await request(getApp())
-      .post("/api/brokerage/v1/brief")
-      .set(authHeaders)
-      .send({
-        address: "251 Cool Water Dr, Bastrop, TX 78602",
-        page_url: "https://matrix.example/listing/1",
-      });
-    expect(brief.status).toBe(200);
-
-    const recent = await request(getApp())
-      .get("/api/brokerage/v1/workspaces/recent")
-      .set(authHeaders);
-    expect(recent.status).toBe(200);
-    expect(recent.body.workspaces.length).toBeGreaterThan(0);
-    expect(recent.body.workspaces[0].sourceListingUrl).toBe(
-      "https://matrix.example/listing/1",
-    );
-
-    await request(getApp())
-      .post("/api/brokerage/v1/wallet/top-up")
-      .set(authHeaders)
-      .send({ amountCents: 500 });
-    const drain = await request(getApp())
-      .post("/api/brokerage/v1/brief")
-      .set(authHeaders)
-      .send({ address: "999 Other St, Bastrop, TX 78602" });
-    expect(drain.status).toBe(200);
-
-    const read = await request(getApp())
-      .get(`/api/brokerage/v1/workspaces/${recent.body.workspaces[0].id}`)
-      .set(authHeaders);
-    expect(read.status).toBe(200);
-    expect(read.body.brief).toBeTruthy();
-  });
-});
-
 describe("brokerage workspace attachments and share", () => {
   it("CRUD attachments and collaborator read via share token", async () => {
-    await request(getApp())
-      .post("/api/brokerage/v1/wallet/top-up")
-      .set(authHeaders)
-      .send({ amountCents: 500 });
-
     const brief = await request(getApp())
       .post("/api/brokerage/v1/brief")
       .set(authHeaders)
@@ -452,52 +354,8 @@ describe("brokerage workspace attachments and share", () => {
   });
 });
 
-describe("brokerage wallet auto-refill", () => {
-  it("auto-refills $5 before compute when balance is zero", async () => {
-    process.env.BROKERAGE_FREE_BRIEFS_CAP = "0";
-    if (!ctx.schema) throw new Error("schema missing");
-    await ctx.schema.db
-      .update(brokerageWallets)
-      .set({ freeBriefsUsed: 0, balanceCents: 0 })
-      .where(eq(brokerageWallets.installId, OWNER_INSTALL));
-
-    await request(getApp())
-      .post("/api/brokerage/v1/wallet/settings")
-      .set(authHeaders)
-      .send({ autoRefillEnabled: true });
-
-    await request(getApp())
-      .post("/api/brokerage/v1/wallet/top-up")
-      .set(authHeaders)
-      .send({ amountCents: 500 });
-
-    if (!ctx.schema) throw new Error("schema missing");
-    await ctx.schema.db
-      .update(brokerageWallets)
-      .set({ balanceCents: 0 })
-      .where(eq(brokerageWallets.installId, OWNER_INSTALL));
-
-    const brief = await request(getApp())
-      .post("/api/brokerage/v1/brief")
-      .set(authHeaders)
-      .send({ address: "51 Refill Rd, Bastrop, TX 78602" });
-    expect(brief.status).toBe(200);
-
-    const wallet = await request(getApp())
-      .get("/api/brokerage/v1/wallet")
-      .set(authHeaders);
-    expect(wallet.body.balanceCents).toBe(400);
-    expect(wallet.body.autoRefillEnabled).toBe(true);
-  });
-});
-
 describe("brokerage admin graph", () => {
   it("returns consent-filtered nodes and share edges", async () => {
-    await request(getApp())
-      .post("/api/brokerage/v1/wallet/top-up")
-      .set(authHeaders)
-      .send({ amountCents: 500 });
-
     const brief = await request(getApp())
       .post("/api/brokerage/v1/brief")
       .set(authHeaders)
@@ -536,14 +394,6 @@ describe("brokerage admin graph", () => {
       graphOptIn: false,
       updatedAt: new Date(),
     });
-
-    await request(getApp())
-      .post("/api/brokerage/v1/wallet/top-up")
-      .set({
-        Authorization: `Bearer ${TEST_API_KEY}`,
-        "X-Hauska-Install-Id": NO_OPT,
-      })
-      .send({ amountCents: 500 });
 
     await request(getApp())
       .post("/api/brokerage/v1/brief")

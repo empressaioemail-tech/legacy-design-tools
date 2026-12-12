@@ -25,12 +25,6 @@ export function isUserRateLimitExemptPath(
   if (path === "/api/brokerage/v1/billing/stripe/webhook") {
     return true;
   }
-  if (
-    path === "/api/brokerage/v1/billing/checkout-complete" ||
-    path === "/api/brokerage/v1/billing/checkout-cancel"
-  ) {
-    return true;
-  }
   if (path === "/api/auth" || path.startsWith("/api/auth/")) {
     return true;
   }
@@ -39,13 +33,7 @@ export function isUserRateLimitExemptPath(
   if (path.startsWith("/api/brokerage/v1/map-data")) {
     return true;
   }
-  if (path === "/api/brokerage/v1/entitlement" && verb === "GET") {
-    return true;
-  }
   if (path === "/api/brokerage/v1/coverage" && verb === "GET") {
-    return true;
-  }
-  if (path === "/api/brokerage/v1/profile" && verb === "GET") {
     return true;
   }
 
@@ -54,7 +42,7 @@ export function isUserRateLimitExemptPath(
 
 /**
  * Per-user daily API rate limit for authenticated Cortex web sessions.
- * Anonymous and internal sessions pass through (extension has its own limits).
+ * Anonymous and internal sessions pass through.
  */
 export const userRateLimitMiddleware: RequestHandler = async (
   req: Request,

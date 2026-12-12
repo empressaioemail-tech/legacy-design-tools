@@ -1,5 +1,5 @@
 /**
- * Attach anonymous extension install history to exactly one user on sign-in.
+ * Attach anonymous install history to exactly one user on sign-in.
  * ADR-005/017: never pool into shared/public assets.
  */
 

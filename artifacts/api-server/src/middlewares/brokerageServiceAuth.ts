@@ -5,9 +5,8 @@
  *   - `Authorization: Bearer <SERVICE_API_KEY>` — MCP service caller
  *     (no install id; wallet paywall skipped; metering signal surfaced)
  *   - Brokerage operator keys (`BROKERAGE_OPERATOR_API_KEYS`,
- *     `BROKERAGE_API_KEYS`) via {@link brokerageAuth}. The chrome-extension
- *     key (`BROKERAGE_EXTENSION_PUBLIC_KEY`) is retired (2026-09-07) and is
- *     never a recognized key — see brokerageAuth.ts.
+ *     `BROKERAGE_API_KEYS`) via {@link brokerageAuth}. The retired
+ *     chrome-extension key is never a recognized key — see brokerageAuth.ts.
  *
  * cc-agent-M's `legacy-client.ts` sends the same bearer token as the L-surface
  * routes (`SERVICE_API_KEY` / `LEGACY_BACKEND_API_KEY`).
@@ -90,7 +89,7 @@ export const requireBrokerageAuthOrServiceToken: RequestHandler = (
   brokerageAuth(req, res, next);
 };
 
-/** Skip extension brokerage key check when the MCP service path already authenticated. */
+/** Skip the brokerage key check when the MCP service path already authenticated. */
 export const requireBrokerageExtensionAuthUnlessService: RequestHandler = (
   req: Request,
   res: Response,

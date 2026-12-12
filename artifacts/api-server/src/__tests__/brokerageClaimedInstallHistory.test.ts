@@ -1,5 +1,5 @@
 /**
- * User-aware entitlement + workspace history across claimed installs.
+ * User-aware workspace and brief history across claimed installs.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -108,7 +108,6 @@ vi.mock("../lib/briefingLlmClient", async () => {
   };
 });
 
-const EXT_KEY = "brokerage-user-entitlement-ext-key";
 const INSTALL_MAX = "install-user-entitlement-max";
 const INSTALL_NEW = "install-user-entitlement-new";
 const USER_ID = "user-entitlement-cross-install";
@@ -132,7 +131,6 @@ const { resetBrokerageApiKeysForTests } = await import(
 const { setBriefingLlmClient } = await import("../lib/briefingLlmClient");
 const {
   brokerageBriefRuns,
-  brokerageWallets,
   brokerageWorkspaces,
 } = await import("@workspace/db");
 
@@ -194,11 +192,8 @@ function mockLlmResponses() {
 
 beforeEach(async () => {
   // A real recognized key, so brokerageAuth's keys-configured gate passes for
-  // the sessionHeaders (session-JWT) tests in this file — unrelated to the
-  // one test below that exercises the now-retired extension_public branch.
+  // the sessionHeaders (session-JWT) tests in this file.
   process.env.BROKERAGE_OPERATOR_API_KEYS = "brokerage-user-entitlement-operator-key";
-  process.env.BROKERAGE_EXTENSION_PUBLIC_KEY = EXT_KEY;
-  process.env.BROKERAGE_WALLET_BYPASS = "1";
   resetBrokerageApiKeysForTests();
 
   if (!ctx.schema) return;
@@ -208,33 +203,6 @@ beforeEach(async () => {
     "utf8",
   );
   await ctx.schema.pool.query(sql42);
-
-  for (const installId of [INSTALL_MAX, INSTALL_NEW]) {
-    await ctx.schema.db
-      .insert(brokerageWallets)
-      .values({ installId, balanceCents: 0, updatedAt: new Date() })
-      .onConflictDoNothing();
-  }
-
-  await ctx.schema.db
-    .update(brokerageWallets)
-    .set({
-      subscriptionTier: "max",
-      subscriptionStatus: "active",
-      subscriptionPeriodEnd: new Date(Date.now() + 86400000),
-      freeBriefsUsed: 0,
-    })
-    .where(eq(brokerageWallets.installId, INSTALL_MAX));
-
-  await ctx.schema.db
-    .update(brokerageWallets)
-    .set({
-      subscriptionTier: null,
-      subscriptionStatus: null,
-      subscriptionPeriodEnd: null,
-      freeBriefsUsed: 0,
-    })
-    .where(eq(brokerageWallets.installId, INSTALL_NEW));
 
   await claimInstallHistoryForUser(INSTALL_MAX, USER_ID);
   await claimInstallHistoryForUser(INSTALL_NEW, USER_ID);
@@ -300,7 +268,7 @@ describe("briefRunAccessibleToCaller", () => {
     ).toBe(true);
   });
 
-  it("rejects cross-install runs for extension_public callers", () => {
+  it("rejects cross-install runs for callers with no owner", () => {
     expect(
       briefRunAccessibleToCaller({
         run: { installId: INSTALL_MAX, ownerUserId: USER_ID },
@@ -327,29 +295,7 @@ describe("workspaceAccessibleToCaller", () => {
   });
 });
 
-describe("user-aware brokerage entitlement + workspaces", () => {
-  it("GET /entitlement returns Max from a different install when tier user", async () => {
-    const res = await request(getApp())
-      .get("/api/brokerage/v1/entitlement")
-      .set(sessionHeaders(INSTALL_NEW));
-
-    expect(res.status).toBe(200);
-    expect(res.body.maxActive).toBe(true);
-    expect(res.body.subscriptionTier).toBe("max");
-  });
-
-  it("GET /entitlement: the old extension_public key is unauthorized (tier retired 2026-09-07)", async () => {
-    const res = await request(getApp())
-      .get("/api/brokerage/v1/entitlement")
-      .set({
-        Authorization: `Bearer ${EXT_KEY}`,
-        "X-Hauska-Install-Id": INSTALL_NEW,
-      });
-
-    expect(res.status).toBe(401);
-    expect(res.body.error).toBe("unauthorized");
-  });
-
+describe("user-aware brokerage workspaces and research chat", () => {
   it("GET /workspaces/recent returns workspaces across claimed installs for tier user", async () => {
     const res = await request(getApp())
       .get("/api/brokerage/v1/workspaces/recent")
@@ -358,15 +304,6 @@ describe("user-aware brokerage entitlement + workspaces", () => {
     expect(res.status).toBe(200);
     expect(res.body.workspaces).toHaveLength(1);
     expect(res.body.workspaces[0].address).toContain("Max Install Ln");
-  });
-
-  it("GET /entitlement works without install id for signed-in user (web portal path)", async () => {
-    const res = await request(getApp())
-      .get("/api/brokerage/v1/entitlement")
-      .set(sessionHeaders());
-
-    expect(res.status).toBe(200);
-    expect(res.body.maxActive).toBe(true);
   });
 
   it("POST /research/chat resolves a brief run from another claimed install", async () => {
@@ -397,39 +334,6 @@ describe("user-aware brokerage entitlement + workspaces", () => {
 
     expect(res.status).toBe(200);
     expect(res.body.message).toMatch(/ADU/i);
-  });
-
-  it("brief package tier resolves Max from another claimed install (C7b)", async () => {
-    const { resolveInvestorPackageTier } = await import("../lib/brokerageTierGate");
-    const { getEntitlementSnapshotForUser, entitlementPackageTier } =
-      await import("../lib/brokerageEntitlement");
-
-    const snapshot = await getEntitlementSnapshotForUser({
-      ownerUserId: USER_ID,
-      requestInstallId: INSTALL_NEW,
-    });
-    expect(snapshot?.maxActive).toBe(true);
-
-    const packageTier = resolveInvestorPackageTier({
-      brokerageAuthTier: "user",
-      profileTier: "pro",
-      entitlementTier: snapshot ? entitlementPackageTier(snapshot) : null,
-    });
-    expect(packageTier).toBe("max");
-  });
-
-  it("POST /brief passes Max packageTier into site-context fetch", async () => {
-    fetchBrokerageSiteContextMock.mockClear();
-    const res = await request(getApp())
-      .post("/api/brokerage/v1/brief")
-      .set(sessionHeaders(INSTALL_NEW))
-      .send({ address: "500 Brief Tier Rd, Austin, TX 78701" });
-
-    expect(fetchBrokerageSiteContextMock).toHaveBeenCalledWith(
-      expect.objectContaining({ packageTier: "max" }),
-    );
-    expect(res.status).toBe(200);
-    expect(res.body.packageTier).toBe("max");
   });
 
   it("GET /workspaces/:id opens a workspace from another claimed install", async () => {

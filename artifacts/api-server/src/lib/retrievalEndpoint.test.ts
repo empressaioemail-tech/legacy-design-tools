@@ -16,8 +16,6 @@
  *   - `RetrievalBaseUrlUnsetError` is raised by the four readers when the key is
  *     mounted and the ADDRESS is unset. Restore a default host and the call
  *     succeeds against it instead of rejecting.
- *   - `BillingPublicBaseUrlUnsetError` is raised by the billing helper. Restore a
- *     default and it returns that host instead of throwing.
  *   - the coverage source keeps its three-valued vocabulary and reports
  *     `indeterminate` NAMING the variable -- never `covered`, never
  *     `not-covered`, and never a throw.
@@ -50,18 +48,12 @@ import {
   requireRetrievalBaseUrl,
   retrievalBaseUrlFromEnv,
 } from "./retrievalEndpoint";
-import {
-  BillingPublicBaseUrlUnsetError,
-  brokerageBillingPublicBaseUrl,
-  defaultCheckoutSuccessUrl,
-} from "./brokerageBillingUrls";
 
 const ENV_NAMES = [
   ...RETRIEVAL_BASE_URL_ENV_NAMES,
   "HAUSKA_RETRIEVAL_API_KEY",
   "RETRIEVAL_API_KEY",
   "BRIEF_RETRIEVAL_API_KEY",
-  "BROKERAGE_BILLING_PUBLIC_BASE_URL",
 ] as const;
 
 let savedEnv: Record<string, string | undefined>;
@@ -212,41 +204,5 @@ describe("placeCoverageSource — a structured refusal, still indeterminate, nev
     // attempted, and conflating the two sends a reader after the wrong thing.
     expect(reason).not.toMatch(/call failed/);
     expect(fetchSpy).not.toHaveBeenCalled();
-  });
-});
-
-describe("brokerageBillingUrls — the Stripe return origin has no default", () => {
-  it("VIOLATION: unset -> named refusal, and it is raised when the return URL is built", () => {
-    expect(() => brokerageBillingPublicBaseUrl()).toThrowError(
-      BillingPublicBaseUrlUnsetError,
-    );
-    let thrown: unknown;
-    try {
-      defaultCheckoutSuccessUrl();
-    } catch (err) {
-      thrown = err;
-    }
-    expect(thrown).toBeInstanceOf(BillingPublicBaseUrlUnsetError);
-    expect((thrown as BillingPublicBaseUrlUnsetError).refusal).toBe(
-      "billing_public_base_url_unset",
-    );
-    expect((thrown as BillingPublicBaseUrlUnsetError).message).toContain(
-      "BROKERAGE_BILLING_PUBLIC_BASE_URL",
-    );
-  });
-
-  it("CONTROL: configured -> the configured origin, trailing slashes trimmed", () => {
-    process.env.BROKERAGE_BILLING_PUBLIC_BASE_URL = "https://api.test.invalid/";
-    expect(brokerageBillingPublicBaseUrl()).toBe("https://api.test.invalid");
-    expect(defaultCheckoutSuccessUrl()).toBe(
-      "https://api.test.invalid/api/brokerage/v1/billing/checkout-complete",
-    );
-  });
-
-  it("VIOLATION: blank is unset, not a value", () => {
-    process.env.BROKERAGE_BILLING_PUBLIC_BASE_URL = "   ";
-    expect(() => brokerageBillingPublicBaseUrl()).toThrowError(
-      BillingPublicBaseUrlUnsetError,
-    );
   });
 });

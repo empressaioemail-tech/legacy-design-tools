@@ -1,6 +1,6 @@
 /**
  * Property Brief site-context layers — federal environmental + Cotality
- * investor depth for the Chrome extension wedge (no engagement /
+ * investor depth for the brokerage brief (no engagement /
  * briefing_sources row).
  *
  * Read order: permanent place_layer_snapshots → adapter_response_cache
@@ -91,7 +91,7 @@ export interface FetchBrokerageSiteContextInput {
   jurisdictionCity?: string | null;
   jurisdictionState?: string | null;
   packageTier?: InvestorPackageTier | null;
-  brokerageAuthTier?: "operator" | "extension_public" | "user" | null;
+  brokerageAuthTier?: "operator" | "user" | null;
   depthMeterRemaining?: number | null;
   /** W4 — warming mode: Cotality from snapshots only; no live Cotality upstream. */
   snapshotsOnly?: boolean;

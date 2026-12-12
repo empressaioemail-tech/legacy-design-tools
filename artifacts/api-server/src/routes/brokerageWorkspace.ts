@@ -28,7 +28,6 @@ import {
   upsertWorkspaceFromBrief,
 } from "../lib/brokerageWorkspace";
 import { recordGtmEvent } from "../lib/recordGtmEvent";
-import { requireBrokerageDevClient } from "../lib/brokerageExtensionPublic";
 import { isBrokerageServiceCaller } from "../middlewares/brokerageServiceAuth";
 
 async function loadWorkspaceForCaller(
@@ -139,8 +138,6 @@ brokerageWorkspaceRouter.get(
     });
   },
 );
-
-brokerageWorkspaceRouter.use(requireBrokerageDevClient);
 
 brokerageWorkspaceRouter.get(
   "/recent",

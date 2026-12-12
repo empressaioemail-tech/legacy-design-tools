@@ -3,21 +3,11 @@ import { verifySessionToken } from "../lib/sessionToken";
 import { isAnonymousOwnerId } from "../lib/anonymousOwnerCookie";
 
 /**
- * RETIRED (operator ruling, 2026-09-07: "cut the chrome extension we don't
- * need it"). "extension_public" was the ONLY tier the chrome extension
- * (hauska-brief-extension) ever authenticated as — confirmed dead in
- * production before retiring: 248 brokerage_brief_runs total, ever, since
- * 2026-05-26, ZERO since 2026-08-09. Kept in the type union (rather than
- * deleted outright) because `/brief`, `/brief/summarize`, and
- * `/research/chat` still branch on `isExtensionPublicClient` for their own
- * rate-limiting/billing logic — that branching is now permanently dead code
- * (this tier can never be assigned again, see loadBrokerageApiKeys and
- * resolveBrokerageClientTier below), not a route deletion. A caller
- * presenting the old BROKERAGE_EXTENSION_PUBLIC_KEY now falls straight
- * through brokerageAuth's own unauthorized path — same 401 an unrecognized
- * key already got, no new response shape.
+ * The Chrome extension's "extension_public" tier was retired 2026-09-07 and its
+ * code deleted 2026-12-12 (operator ruling). A caller presenting the old
+ * BROKERAGE_EXTENSION_PUBLIC_KEY gets the same 401 an unrecognized key gets.
  */
-export type BrokerageClientTier = "operator" | "extension_public" | "user";
+export type BrokerageClientTier = "operator" | "user";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -34,9 +24,8 @@ let cachedKeys: Set<string> | null = null;
 export function loadBrokerageApiKeys(): Set<string> {
   if (cachedKeys) return cachedKeys;
   const keys = new Set<string>();
-  // RETIRED: "BROKERAGE_EXTENSION_PUBLIC_KEY" deliberately removed from this
-  // list (see the BrokerageClientTier doc comment above) — a caller
-  // presenting that key must no longer authenticate as anything.
+  // BROKERAGE_EXTENSION_PUBLIC_KEY is deliberately not in this list: a caller
+  // presenting that key must not authenticate as anything.
   for (const envName of [
     "BROKERAGE_OPERATOR_API_KEYS",
     "BROKERAGE_API_KEYS",
@@ -58,15 +47,7 @@ export function resetBrokerageApiKeysForTests(): void {
 }
 
 export function resolveBrokerageClientTier(_providedKey: string): BrokerageClientTier {
-  // RETIRED: never resolves "extension_public" — a second, independent
-  // enforcement point alongside loadBrokerageApiKeys' own removal of
-  // BROKERAGE_EXTENSION_PUBLIC_KEY from the recognized-key set, so re-adding
-  // the key to only one of the two spots still can't reopen the tier.
   return "operator";
-}
-
-export function isExtensionPublicClient(req: Request): boolean {
-  return req.brokerageAuth?.tier === "extension_public";
 }
 
 /** Signed-in brokerage user (session Bearer → tier `user`). */

@@ -51,13 +51,7 @@ describe("isUserRateLimitExemptPath", () => {
       isUserRateLimitExemptPath("/api/brokerage/v1/map-data/gis-layers", "GET"),
     ).toBe(true);
     expect(
-      isUserRateLimitExemptPath("/api/brokerage/v1/entitlement", "GET"),
-    ).toBe(true);
-    expect(
       isUserRateLimitExemptPath("/api/brokerage/v1/coverage", "GET"),
-    ).toBe(true);
-    expect(
-      isUserRateLimitExemptPath("/api/brokerage/v1/profile", "GET"),
     ).toBe(true);
   });
 
@@ -68,15 +62,6 @@ describe("isUserRateLimitExemptPath", () => {
     );
     expect(
       isUserRateLimitExemptPath("/api/brokerage/v1/research/chat", "POST"),
-    ).toBe(false);
-    expect(
-      isUserRateLimitExemptPath("/api/brokerage/v1/profile", "PATCH"),
-    ).toBe(false);
-    expect(
-      isUserRateLimitExemptPath(
-        "/api/brokerage/v1/profile/verdict-action",
-        "POST",
-      ),
     ).toBe(false);
   });
 });

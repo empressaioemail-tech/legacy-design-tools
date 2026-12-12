@@ -1,4 +1,4 @@
-/** Mirrors hauska-brief-extension/src/lib/brief-engine.js CODE_QUERIES */
+/** Code-retrieval queries run for every property brief. */
 export const BROKERAGE_CODE_QUERIES = [
   "accessory dwelling unit ADU requirements",
   "setback requirements residential",
