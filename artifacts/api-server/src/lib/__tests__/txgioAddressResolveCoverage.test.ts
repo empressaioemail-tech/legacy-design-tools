@@ -332,3 +332,52 @@ describe("city-first query reaches the coverage check with its locality (QA 2026
     expect(result.coverageCheckUnavailableReason).toBeUndefined();
   });
 });
+
+/**
+ * 2026-12-12 Wichita Falls / Clay. A Wichita Falls address (76309, Wichita County 48485) was
+ * answered "Clay County (48077) is not covered" because the county came from the city name.
+ * The ZIP's Census county set must veto a named county that it does not contain.
+ */
+describe("county verdict is never decided from city/ZIP alone (Wichita Falls)", () => {
+  const clayVerdict: CoverageVerdict = {
+    status: "not-covered",
+    countyFips: "48077",
+    countyName: "Clay",
+    state: "TX",
+  };
+  const wichitaVerdict: CoverageVerdict = {
+    status: "not-covered",
+    countyFips: "48485",
+    countyName: "Wichita",
+    state: "TX",
+  };
+  const run = (verdict: CoverageVerdict, zipCounties: string[]) =>
+    searchPlaceByPrefix({
+      query: "3302 Seymour Hwy, Wichita Falls, TX 76309",
+      database: emptyDb() as never,
+      coverageSource: fixedCoverageSource(verdict),
+      resolveZipCounties: async () => zipCounties,
+    });
+
+  it("a Clay verdict for a ZIP inside Wichita County is never returned as Clay", async () => {
+    const result = await run(clayVerdict, ["48485"]);
+    expect(result.missClass).toBe("county_unconfirmed");
+    expect(result.outOfCoverageCounty).toBeUndefined();
+  });
+
+  it("a Wichita verdict for a ZIP inside Wichita County names 48485", async () => {
+    const result = await run(wichitaVerdict, ["48485"]);
+    expect(result.missClass).toBe("county_out_of_coverage");
+    expect(result.outOfCoverageCounty?.countyFips).toBe("48485");
+  });
+
+  it("a split ZIP is never decided from the ZIP alone", async () => {
+    const result = await run(wichitaVerdict, ["48485", "48077"]);
+    expect(result.missClass).toBe("county_unconfirmed");
+  });
+
+  it("no ZIP evidence leaves the verdict untouched", async () => {
+    const result = await run(wichitaVerdict, []);
+    expect(result.missClass).toBe("county_out_of_coverage");
+  });
+});

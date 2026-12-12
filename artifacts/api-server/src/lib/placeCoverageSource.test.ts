@@ -15,6 +15,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   COVERAGE_FETCH_BUDGET_MS,
+  clearCoverageVerdictCache,
+  guardVerdictCounty,
   fetchCoverageFromRetrievalApi,
   retrievalApiCoverageSource,
 } from "./placeCoverageSource";
@@ -52,6 +54,7 @@ function configureRetrievalEndpoint(): void {
 let savedEnv: Record<string, string | undefined>;
 
 beforeEach(() => {
+  clearCoverageVerdictCache();
   savedEnv = {};
   for (const k of ENV_KEYS) {
     savedEnv[k] = process.env[k];
@@ -363,5 +366,36 @@ describe("retrievalApiCoverageSource budget (P-479)", () => {
     );
 
     expect(verdict).toEqual({ status: "covered" });
+  });
+});
+
+describe("coverage verdict cache and county guard (2026-12-12)", () => {
+  it("a definitive verdict is cached: the second ask makes no network call (FAILS ON MAIN: no cache)", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ status: "covered" }) }));
+    vi.stubGlobal("fetch", fetchMock);
+    configureRetrievalEndpoint();
+    const input = { city: "WICHITA FALLS", state: "TX", zip: "76309", rawQuery: "x" };
+    await fetchCoverageFromRetrievalApi(input);
+    const second = await fetchCoverageFromRetrievalApi(input);
+    expect(second.status).toBe("covered");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("an indeterminate answer is never cached", async () => {
+    const fetchMock = vi.fn(async () => ({ ok: false, status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+    configureRetrievalEndpoint();
+    const input = { city: "WICHITA FALLS", state: "TX", zip: "76309", rawQuery: "x" };
+    await fetchCoverageFromRetrievalApi(input);
+    await fetchCoverageFromRetrievalApi(input);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("guardVerdictCounty rewrites a Clay verdict for a Wichita-only ZIP and keeps a matching one", () => {
+    const clay = { status: "not-covered", countyFips: "48077", countyName: "Clay", state: "TX" } as const;
+    expect(guardVerdictCounty(clay, ["48485"]).status).toBe("county-unconfirmed");
+    expect(guardVerdictCounty(clay, ["48077"])).toEqual(clay);
+    expect(guardVerdictCounty(clay, [])).toEqual(clay);
+    expect(guardVerdictCounty({ status: "covered" }, ["48485"])).toEqual({ status: "covered" });
   });
 });
