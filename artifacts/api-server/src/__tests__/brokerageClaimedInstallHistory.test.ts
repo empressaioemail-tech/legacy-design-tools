@@ -306,7 +306,10 @@ describe("user-aware brokerage workspaces and research chat", () => {
     expect(res.body.workspaces[0].address).toContain("Max Install Ln");
   });
 
-  it("POST /research/chat resolves a brief run from another claimed install", async () => {
+  // The extension wallet branch (a signed-in session with an install id got a model answer) went with the extension.
+  // A signed-in session now meets the Ask-AI-removed refusal like every other user session; only the service token
+  // (the MCP app) gets an answer. This pins that deleting the branch did not open chat to user sessions.
+  it("POST /research/chat refuses a signed-in session with an install id (410 ask_ai_removed), even with a claimed-install brief run", async () => {
     const address = "400 Cross Install Rd, Austin, TX 78701";
     const listingKey = listingKeyFromAddress(address);
 
@@ -323,6 +326,7 @@ describe("user-aware brokerage workspaces and research chat", () => {
       },
     });
 
+    completeChatMock.mockClear();
     const res = await request(getApp())
       .post("/api/brokerage/v1/research/chat")
       .set(sessionHeaders(INSTALL_NEW))
@@ -332,8 +336,9 @@ describe("user-aware brokerage workspaces and research chat", () => {
         history: [],
       });
 
-    expect(res.status).toBe(200);
-    expect(res.body.message).toMatch(/ADU/i);
+    expect(res.status).toBe(410);
+    expect(res.body.error).toBe("ask_ai_removed");
+    expect(completeChatMock).not.toHaveBeenCalled();
   });
 
   it("GET /workspaces/:id opens a workspace from another claimed install", async () => {
