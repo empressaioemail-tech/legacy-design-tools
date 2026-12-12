@@ -10,14 +10,15 @@
  * build ledger `pe_parcel_constraint_index_builds`. It is run by an operator
  * through scripts/build-constraint-index.mts, never from a request path.
  *
- * Rails this build can fill: acreage, landUse and zoning from the tier-1 bake.
- * Not filled here, and left in their honest state (never invented): flood and
- * specialDistrict (their atoms live in the substrate store, not this one; the
- * cell is `unknown`), cityLimits and the zoning-absence half that depends on
- * `landing_parcel_jurisdiction` (no row read, so null disposition), etj
- * (declared ahead), and the three CAD dollar rails and yearBuilt (empty in the
- * bake). A filter on one of those comes back notEvaluated or
- * constraint_rail_unmeasured, never as a match.
+ * Rails this build fills from the bake: acreage (baseFacts.acreage.value), landUse
+ * (baseFacts.landUse.code), zoningDistrict (zoning.district), and the CAD rails marketValue,
+ * landValue, improvementValue (baseFacts.cadRoll.<field>.v) and yearBuilt (baseFacts.yearBuilt.v).
+ * The bake stores those CAD cells as { v, source, vintage } objects, not bare numbers.
+ * NOT in the bake, so never filled here and left in their honest state (unknown, never invented):
+ * flood and specialDistrict (parcel_record / substrate atoms, not this store), cityLimits and the
+ * zoning-absence half (landing_parcel_jurisdiction / parcel_record, no row read), and etj (declared
+ * ahead). A filter on one of those is declined with constraint_rail_unmeasured once its county share
+ * is over the ceiling, or comes back notEvaluated below it, never as a match.
  */
 
 import { randomUUID } from "node:crypto";

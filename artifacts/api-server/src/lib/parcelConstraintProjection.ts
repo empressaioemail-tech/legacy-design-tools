@@ -196,8 +196,24 @@ function nonEmptyString(value: unknown): string | null {
  * it carries nothing that separates them. So this returns `unknown`, never
  * `absent-verified`. Zero is a real value and stays one.
  */
+/**
+ * The number inside a baked CAD cell. The real tier-1 bake does NOT store a bare number: each dollar
+ * field and `yearBuilt` is `{ v, source: "cad_property", vintage[, valueBasis] }` (cadRollValue.ts
+ * CadRollBakedDollar / CadRollBakedYear), or the wire form `{ state: "present" | "zero", v, ... }`.
+ * A bare finite number is still accepted (older hand-built rows); an `absent` wire cell, a null and
+ * anything else yield null.
+ */
+function bakedCadNumber(raw: unknown): number | null {
+  const bare = finiteNumber(raw);
+  if (bare !== null) return bare;
+  const record = asRecord(raw);
+  if (!record) return null;
+  if (record.state === "absent") return null;
+  return finiteNumber(record.v);
+}
+
 function numericCell(raw: unknown, sourceBasis: string): ConstraintCell {
-  const n = finiteNumber(raw);
+  const n = bakedCadNumber(raw);
   if (n === null) return unknown(sourceBasis);
   return {
     state: "present",
