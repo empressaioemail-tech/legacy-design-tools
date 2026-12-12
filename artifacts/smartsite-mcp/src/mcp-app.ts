@@ -747,8 +747,6 @@ html[data-debug="1"] .boot{display:block}
 #root{padding:2px;min-height:420px}
 .card{border:1px solid var(--ss-line-14);border-radius:var(--ss-r-tip);background:var(--ss-ink);overflow:visible;display:flex;flex-direction:column;min-height:400px}
 .hdr{display:flex;align-items:center;gap:8px;padding:10px 12px;color:var(--ss-t5);flex:0 0 auto}
-.mark{width:12px;height:12px;border:1.5px solid var(--ss-t5);border-radius:50%;position:relative;flex:0 0 12px}
-.mark:after{content:"";position:absolute;inset:3px;border:1.5px solid var(--ss-t5);border-radius:50%}
 .well{margin:0 10px 10px;background:var(--ss-void);border-radius:var(--ss-r-8);padding:10px 12px;overflow:visible}
 .req{font-size:var(--ss-fs-meta);color:var(--ss-t5);margin:0 0 8px}
 table{width:100%;border-collapse:collapse}

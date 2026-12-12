@@ -28,8 +28,8 @@ import {
 const ENVELOPE_AREA_UNSTATED = "Modelled from the setback table on record. The area is not stated.";
 
 /* The logo is the app's mark (hauska-map Wordmark.tsx): charcoal tile, white crosshair, orange dot. It is the only gold on the card. */
-const LOGO =
-  `<div class="ss-brand" data-wordmark="1">` +
+/** The mark alone (no words): the card header uses it in place of a generic glyph, so every host shows the real logo. */
+export const MARK_SVG =
   `<svg class="ss-mark" width="18" height="18" viewBox="0 0 76 76" aria-hidden="true" focusable="false">` +
   `<rect width="76" height="76" rx="18" fill="var(--ss-logo-tile)"></rect>` +
   `<g transform="translate(14 14)" stroke="var(--ss-on-logo-tile)" stroke-width="3.5" stroke-linecap="round" fill="none">` +
@@ -37,7 +37,11 @@ const LOGO =
   `<line x1="24" y1="2" x2="24" y2="10"></line><line x1="24" y1="38" x2="24" y2="46"></line>` +
   `<line x1="2" y1="24" x2="10" y2="24"></line><line x1="38" y1="24" x2="46" y2="24"></line>` +
   `<circle cx="24" cy="24" r="3" fill="var(--ss-logo-dot)" stroke="none"></circle>` +
-  `</g></svg>` +
+  `</g></svg>`;
+
+const LOGO =
+  `<div class="ss-brand" data-wordmark="1">` +
+  MARK_SVG +
   `<span class="ss-smart">SMART</span> <span class="ss-site">SITE</span>` +
   `</div>`;
 

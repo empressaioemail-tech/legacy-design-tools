@@ -160,7 +160,7 @@ import {
   OPEN_THE_LOOKUP,
   iccNoticeForCardHtml,
 } from "./panel-lib.js";
-import { answerFirstCarouselHtml, answerFirstSingleHtml, loadingSkeletonHtml } from "./answer-first-html.js";
+import { MARK_SVG, answerFirstCarouselHtml, answerFirstSingleHtml, loadingSkeletonHtml } from "./answer-first-html.js";
 import { detailHtml } from "./detail-html.js";
 import { precheckInlineHtml, precheckDeepHtml, PRECHECK_CARD_TITLE } from "./precheck-html.js";
 
@@ -645,10 +645,10 @@ declare const __SS_CARD_DATA__: {
     var diag=showDebug?' <span data-script="ran" class="diag">script-ran</span>':"";
     var cls=(fit?"card af-fit":"card")+(extra?" "+extra:"");
     if(extra&&extra.indexOf("ss-board")===0){
-      var brand='<span class="ss-brand" data-wordmark="1"><span class="ss-smart">SMART</span> <span class="ss-site">SITE</span></span> ';
+      var brand='<span class="ss-brand" data-wordmark="1">'+MARK_SVG+'<span class="ss-smart">SMART</span> <span class="ss-site">SITE</span></span> ';
       return '<div class="'+cls+'"><div class="hdr">'+brand+title+diag+"</div>"+inner+"</div>";
     }
-    return '<div class="'+cls+'"><div class="hdr"><span class="mark"></span>Smart Site · '+title+diag+"</div>"+inner+"</div>";
+    return '<div class="'+cls+'"><div class="hdr">'+MARK_SVG+'Smart Site · '+title+diag+"</div>"+inner+"</div>";
   }
   function cardV2(inner,clip){
     var hidden=clip?'<span class="ss-clip" aria-hidden="true">'+esc(clip)+"</span>":"";
