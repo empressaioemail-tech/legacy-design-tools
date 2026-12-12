@@ -110,6 +110,33 @@ describe("the model-facing payload carries customer words only", () => {
   });
 });
 
+describe("carousel: live flat street-mode rows", () => {
+  const flat = (n: number) => ({
+    parcelNodeId: `48053:${n}`, label: `${n} E LEAGUE ST`, url: "https://smartsite.cloud/x",
+    situs: "present", zoning: "refused", landUse: "present", flood: "present", drainage: "unread", envelope: "unread",
+    anchor: null, anchorRead: { status: "unavailable" },
+  });
+  it("reads the flat rail keys on the row", () => {
+    const card = composeInlineCard({ oneDoorMode: "on", parcels: [1, 2, 3].map(flat) } as never, null, () => null)!;
+    expect(card.items).toHaveLength(3);
+    for (const item of card.items) {
+      const by = Object.fromEntries(item.facts!.map((f) => [f.label, f]));
+      expect(by["Land use"]!.value).toBe("On record");
+      expect(by.Flood!.value).toBe("On record");
+      expect(by.Zoning!.value).toBe("Not available yet");
+      expect(JSON.stringify(item.facts)).not.toContain("Source not on record");
+    }
+  });
+});
+
+describe("flood headline: the live Burnet 48053:49296 shares", () => {
+  it("A 0.015872, X 0.98187, AE 0.002258 reads Mostly Zone X; 2% in a special flood hazard area (A, AE)", () => {
+    const data = { floodZone: "A", zones: [zone("A", 0.015872, true), zone("X", 0.98187, false), zone("AE", 0.002258, true)] };
+    const card = composeInlineCard(parcel([flood(data)]) as never, null, () => null);
+    expect(fact(card, "Flood").value).toBe("Mostly Zone X; 2% in a special flood hazard area (A, AE)");
+  });
+});
+
 describe("carousel on an `on` county reads the row's own rails", () => {
   const row = (id: string, stub: Record<string, string>) => ({ parcelNodeId: id, label: `${id} E LEAGUE ST`, stub });
   it("never says Not available yet for a rail the row marks present", () => {

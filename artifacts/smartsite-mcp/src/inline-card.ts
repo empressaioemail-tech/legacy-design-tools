@@ -626,8 +626,8 @@ const STUB_FACTS: Array<[string, (typeof FACT_ORDER)[number], string]> = [
  */
 function carouselFacts(host: Record<string, unknown>): InlineFact[] {
   const base = fourFacts(host).filter((f) => f.label !== "Setbacks");
-  const stub = asRecord(host.stub) ?? asRecord(host.rails);
-  if (!stub) return base;
+  /* Live street-mode rows carry FLAT rail states (zoning, landUse, flood on the row); stub and rails are fallbacks. */
+  const stub = asRecord(host.stub) ?? asRecord(host.rails) ?? host;
   const out: InlineFact[] = [];
   for (const [label, id, rail] of STUB_FACTS) {
     const have = base.find((f) => f.label === label);
