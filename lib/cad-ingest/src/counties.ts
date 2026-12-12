@@ -87,16 +87,6 @@ export const CAD_COUNTIES: Record<string, CadCounty> = {
     format: "dcad-certified",
     bulkPage: "https://www.dallascad.org/DataProducts.aspx",
   },
-  // Wichita / WAD (2026-12-12): PACS "Appraisal Export Layout 8.0.25" (the layout PDF is posted beside the roll). The 2026
-  // certified real roll is a free open download on the district's Data for Download page; no terms are stated there. Open
-  // fetch (sources.ts CAD_BULK_SOURCES) so stage 3's `--county=48485 --target=production` needs no --file.
-  "48485": {
-    fips: "48485",
-    name: "Wichita",
-    cad: "WAD",
-    format: "pacs",
-    bulkPage: "https://www.wadtx.com/reports/",
-  },
 
   // ---------------------------------------------------------------------
   // BURNET (48053) — deliberately NOT listed here (OPS-24 Phase 1 research,
@@ -196,6 +186,28 @@ export const COUNTY_PUBLISHED_COUNTIES: Record<string, CadCounty> = {
       label: "per Montgomery appraisal district records",
       sourceUrl: "https://drive.google.com/file/d/1lEns8GOonlUyrixsq4Wx2DfaslETwD8P/view?usp=sharing",
       districtName: "Montgomery Central Appraisal District",
+      year: 2026,
+    },
+  },
+  // 48485 Wichita (WAD), 2026-12-12, operator ruling "yes credit Wichita like Montgomery" (Nick, 2026-12-12): the district's own 2026
+  // certified real roll, a free public download on https://www.wadtx.com/reports/ ("Data for Download"); the page states no terms,
+  // so it is declared `published_download` and used with attribution, exactly as 48339. PACS "Appraisal Export Layout 8.0.25" (the
+  // layout PDF is posted beside the roll); the zip's date-stamped members match the generic PACS patterns. The improvement vocabulary
+  // differs from Montgomery's (living area is typeCd LV / LV15 / LV20 ..., see sources.ts PACS_EXPORT_DECLARATIONS["48485"]).
+  // Open-fetch source in sources.ts CAD_BULK_SOURCES, so `--county=48485 --target=production` needs no --file. Declared with
+  // hauska-factory COUNTY_PUBLISHED_SOURCES["48485"] after its validation run (valid, join rate 0.9875).
+  "48485": {
+    fips: "48485",
+    name: "Wichita",
+    cad: "WAD",
+    format: "pacs",
+    bulkPage: "https://www.wadtx.com/reports/",
+    tier: "county-published",
+    attribution: {
+      text: "Source: Wichita Appraisal District appraisal records, 2026 certified roll",
+      label: "per Wichita appraisal district records",
+      sourceUrl: "https://wadtx.com/wp-content/uploads/2026/07/2026-CERTIFIED-REAL-ROLL.zip",
+      districtName: "Wichita Appraisal District",
       year: 2026,
     },
   },

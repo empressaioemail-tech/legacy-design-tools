@@ -57,11 +57,11 @@ describe("resolveDeclaredCadVintage", () => {
     });
   });
 
-  it("returns Wichita (48485) declared cad-export/2026 (operator expedite 2026-12-12) — threw FAIL CLOSED before this entry", () => {
+  it("returns Wichita (48485) declared county-published/2026 (operator expedite + ruling 2026-12-12) — threw FAIL CLOSED before this entry", () => {
     expect(resolveDeclaredCadVintage("48485")).toEqual({
       countyFips: "48485",
       taxYear: 2026,
-      tier: "cad-export",
+      tier: "county-published",
     });
   });
 

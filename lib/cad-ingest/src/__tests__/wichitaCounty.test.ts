@@ -1,5 +1,5 @@
 /**
- * Wichita (48485, WAD) cad-export declaration, 2026-12-12. Everything here is SYNTHETIC: rows are built from the layout's
+ * Wichita (48485, WAD) county-published declaration, 2026-12-12 (operator: "yes credit Wichita like Montgomery"), the 48339 pattern. Everything here is SYNTHETIC: rows are built from the layout's
  * own spans, never from the real roll. The real file was only measured in aggregate (record length 9,714 for
  * APPRAISAL_INFO, 622 for APPRAISAL_IMPROVEMENT_DETAIL; PACS layout 8.0.25 posted beside the roll).
  */
@@ -7,7 +7,7 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { CAD_COUNTIES, resolveCounty } from "../counties";
+import { CAD_COUNTIES, COUNTY_PUBLISHED_COUNTIES, assertCountyPublishedEntry, resolveCounty } from "../counties";
 import {
   CAD_BULK_SOURCES,
   resolveCadBulkSource,
@@ -35,17 +35,24 @@ const MEMBERS = [
 ];
 
 describe("48485 Wichita declaration", () => {
-  it("declares the 2026 certified roll on the cad-export tier", () => {
-    expect(DECLARED_CAD_VINTAGES["48485"]).toEqual({ taxYear: 2026, tier: "cad-export" });
-    expect(resolveDeclaredCadVintage("48485")).toEqual({ countyFips: "48485", taxYear: 2026, tier: "cad-export" });
+  it("declares the 2026 certified roll on the county-published tier, like 48339", () => {
+    expect(DECLARED_CAD_VINTAGES["48485"]).toEqual({ taxYear: 2026, tier: "county-published" });
+    expect(DECLARED_CAD_VINTAGES["48485"]).toEqual({ ...DECLARED_CAD_VINTAGES["48339"] });
+    expect(resolveDeclaredCadVintage("48485")).toEqual({ countyFips: "48485", taxYear: 2026, tier: "county-published" });
   });
 
-  it("is a registered PACS county the CLI resolves by fips, name and CAD", () => {
-    expect(CAD_COUNTIES["48485"]).toMatchObject({ fips: "48485", name: "Wichita", cad: "WAD", format: "pacs" });
-    expect(CAD_COUNTIES["48485"]!.tier).toBeUndefined(); // absent = cad-export
-    expect(resolveCounty("48485")).toBe(CAD_COUNTIES["48485"]);
-    expect(resolveCounty("wichita")).toBe(CAD_COUNTIES["48485"]);
-    expect(resolveCounty("WAD")).toBe(CAD_COUNTIES["48485"]);
+  it("is a county-published PACS county (not an untagged cad-export), resolves by fips, carries attribution", () => {
+    const c = resolveCounty("48485")!;
+    expect(c).toBe(COUNTY_PUBLISHED_COUNTIES["48485"]);
+    expect(CAD_COUNTIES["48485"]).toBeUndefined();
+    expect(c).toMatchObject({ fips: "48485", name: "Wichita", cad: "WAD", format: "pacs", tier: "county-published" });
+    expect(assertCountyPublishedEntry(c).attribution).toEqual({
+      text: "Source: Wichita Appraisal District appraisal records, 2026 certified roll",
+      label: "per Wichita appraisal district records",
+      sourceUrl: "https://wadtx.com/wp-content/uploads/2026/07/2026-CERTIFIED-REAL-ROLL.zip",
+      districtName: "Wichita Appraisal District",
+      year: 2026,
+    });
   });
 
   it("has an open-fetch-zip source, so stage 3's `--county --target` run needs no --file", () => {
@@ -223,5 +230,23 @@ describe("Wichita PACS export parses (synthetic rows)", () => {
     expect(r.yearBuilt).toBe(1985);
     expect(r.livingAreaSqft).toBe(2000);
     expect(r.propertyUseCode).toBe("A1");
+  });
+
+  it("county-published parse: main-improvement rollup, stated acres, per-county-record tags, no owner in the tags", async () => {
+    const { info, det } = await fixtures();
+    const county = resolveCounty("48485")!;
+    const recs = [];
+    for await (const r of parsePacsExport(
+      { countyFips: "48485", infoFile: info, improvementDetailFile: det, countyPublished: county.tier === "county-published" },
+      newCounters(),
+    )) recs.push(r);
+    const r = recs[0]!;
+    expect(r.legalAcres).toBe("5.2500");
+    expect(r.yearBuilt).toBe(1985);
+    expect(r.livingAreaSqft).toBe(2000);
+    expect(r.factSources).toMatchObject({ yearBuilt: "per-county-record", livingAreaSqft: "per-county-record", legalAcres: "per-county-record" });
+    expect(JSON.stringify(r.factSources)).not.toMatch(/owner|mailing/i);
+    const m = await readImprovementRollups((await fixtures()).det, "48485", "main-improvement");
+    expect(m.get("7:2026")).toEqual({ yearBuilt: 1985, livingAreaSqft: 2000 });
   });
 });
