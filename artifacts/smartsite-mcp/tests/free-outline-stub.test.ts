@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { attachInlineCard } from "../src/inline-card.js";
 import { RAIL_STATE_WORDS, HELD_PLAIN, parseToolResult } from "../src/card/panel-lib.js";
+import { buildAppHtml } from "../src/mcp-app.js";
 import { answerFirstSingleHtml } from "../src/card/answer-first-html.js";
 
 /* Nick 12-12: "yes include the outline in the free lookup". The live flat-stub shape plus the free outline (ring + frame only). */
@@ -80,5 +81,9 @@ describe("free single-parcel lookup with the outline", () => {
     expect(html).not.toContain("Source not on record");
     expect(html).not.toContain("ss-tile-detail");
     expect(html).toContain("Not confirmed yet");
+  });
+
+  it("a tile with no source is not interactive: default cursor", () => {
+    expect(buildAppHtml()).toMatch(/div\.ss-tile\{cursor:default\}/);
   });
 });
