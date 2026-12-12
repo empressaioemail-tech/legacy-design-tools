@@ -205,13 +205,13 @@ const TINY_JPEG = Buffer.from(
   "hex",
 );
 
-function satelliteTileUrl(raw) {
+/** Round 3: the card requests aerial tiles from OUR route (the server adds the Mapbox token). No token, no Mapbox host. */
+function aerialTileUrl(raw) {
   try {
     const u = new URL(raw);
-    if (u.origin !== "https://api.mapbox.com") return false;
-    if (!/^\/v4\/mapbox\.satellite\/\d+\/\d+\/\d+\.jpg90$/.test(u.pathname)) return false;
-    const token = u.searchParams.get("access_token") || "";
-    return token.startsWith("pk.") && !token.startsWith("sk.");
+    if (u.origin !== "https://mcp.smartsite.cloud") return false;
+    if (u.search) return false;
+    return /^\/tiles\/aerial\/\d+\/\d+\/\d+\.jpg$/.test(u.pathname);
   } catch {
     return false;
   }
@@ -259,21 +259,29 @@ for (const [sn, seq] of Object.entries(sequences)) {
       }
       errors.push("console: " + text.slice(0, 200));
     });
-    let mapboxTiles = 0;
+    let aerialTiles = 0;
     await page.route("https://api.mapbox.com/**", async (route) => {
       const url = route.request().url();
-      const ground = satelliteTileUrl(url);
-      if (!ground && !probeTileUrl(url)) {
-        errors.push("mapbox request: " + url.slice(0, 180));
+      if (!probeTileUrl(url)) {
+        errors.push("direct mapbox request: " + url.slice(0, 180));
         await route.abort();
         return;
       }
-      if (ground) mapboxTiles += 1;
       await route.fulfill({
         status: 200,
         contentType: "image/jpeg",
         body: TINY_JPEG,
       });
+    });
+    await page.route("https://mcp.smartsite.cloud/tiles/**", async (route) => {
+      const url = route.request().url();
+      if (!aerialTileUrl(url)) {
+        errors.push("bad aerial tile request: " + url.slice(0, 180));
+        await route.abort();
+        return;
+      }
+      aerialTiles += 1;
+      await route.fulfill({ status: 200, contentType: "image/jpeg", body: TINY_JPEG });
     });
     await page.route("https://server.arcgisonline.com/**", async (route) => {
       errors.push("esri imagery host requested");
@@ -291,7 +299,7 @@ for (const [sn, seq] of Object.entries(sequences)) {
         )
       : false;
     const stuck = /Reading this tool result/i.test(body);
-    if (mapboxTiles === 0) errors.push("no mapbox satellite tile requested");
+    if (aerialTiles === 0) errors.push("no aerial tile requested from /tiles/aerial/");
     const label = `${sn}/${rn}`;
     if (errors.length || stuck || !ring || prose.length) {
       failures += 1;
