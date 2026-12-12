@@ -325,6 +325,41 @@ describe("tryComposeEnvelopeModelForDraw — positive control (48021:34049-shape
     expect(corner.model.dimensions!.maxWidthFt).toBeLessThanOrEqual(75.1);
   });
 
+  it("fail closed: atoms and labeling disagree on an edge role (atoms: east is rear, labeler: north is rear) draws the outline but states NO dimensions", async () => {
+    const m = (ft: number) => ft / (3937 / 1200);
+    const edge = (role: string, a: [number, number], b: [number, number], i: number) => ({
+      entityId: `${BASTROP_PARCEL_NODE_ID}:boundary:${i}`,
+      edgeIndex: i,
+      role,
+      adjacencyKind: "ROW",
+      interior: { edgeEndpoints: [[m(a[0]), m(a[1])], [m(b[0]), m(b[1])]] },
+    });
+    const roles = (north: string, east: string) => ({
+      state: "present",
+      edges: [
+        edge("front", [-50, -100], [50, -100], 0),
+        edge(east, [50, -100], [50, 100], 1),
+        edge(north, [50, 100], [-50, 100], 2),
+        edge("side", [-50, 100], [-50, -100], 3),
+      ],
+    });
+    const call = () =>
+      tryComposeEnvelopeModelForDraw({
+        parcelNodeId: BASTROP_PARCEL_NODE_ID,
+        queryPoint: { latitude: BASTROP_LAT, longitude: BASTROP_LNG },
+      });
+    boundaryEdgeRead = roles("rear", "side");
+    const agree = await call();
+    if (agree.state !== "modelled") throw new Error("unreachable");
+    expect(agree.model.dimensions).toBeDefined();
+
+    boundaryEdgeRead = roles("side", "rear");
+    const disagree = await call();
+    if (disagree.state !== "modelled") throw new Error("unreachable");
+    expect(disagree.model.ringLngLat.length).toBeGreaterThanOrEqual(4);
+    expect(disagree.model.dimensions).toBeUndefined();
+  });
+
   it("site-to-house: a throw inside the dimensions computation leaves the envelope draw untouched and serves no dimensions", async () => {
     vi.mocked(computeEnvelopeDimensions).mockImplementationOnce(() => {
       throw new Error("boom");

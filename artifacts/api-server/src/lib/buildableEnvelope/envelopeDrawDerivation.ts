@@ -64,7 +64,7 @@ import {
   firstParcelRing,
 } from "./composeBuildableEnvelopeDerivation";
 import { loadBoundaryEdgeFactAtom } from "../boundaryEdgeFactRead";
-import { promoteCornerFromBoundaryEdges, type CornerAtomEdge } from "./boundaryEdgeCorner";
+import { labelingDisagreesWithBoundaryEdges, promoteCornerFromBoundaryEdges, type CornerAtomEdge } from "./boundaryEdgeCorner";
 import type { EdgeLabelingResult } from "./edgeLabeling";
 import { labelEdges } from "./edgeLabeling";
 import { cleanParcelRing, COLLINEAR_MERGE_MAX_FT, COLLINEAR_MERGE_RETRY_FT, type Ring } from "./geometry";
@@ -210,6 +210,12 @@ export type EnvelopeDrawDerivation =
       wireStatus: ComposedEnvelope["wireStatus"];
       honesty: ComposedEnvelope["honesty"];
       derivePath: ComposedEnvelope["derivePath"];
+      /**
+       * True when the boundary-edge atoms and the labeling still disagree on an
+       * edge role after corner promotion. The outline draws; a width and depth
+       * must not be stated (see `labelingDisagreesWithBoundaryEdges`).
+       */
+      roleDisagreement: boolean;
       /**
        * Set when a polygon was derived and then withheld. `wireStatus` is
        * `geometry-validation-failed`. The customer sentence is `sanity.sentence`;
@@ -423,6 +429,7 @@ export async function deriveEnvelopeDraw(
       wireStatus,
       honesty,
       derivePath,
+      roleDisagreement: labelingDisagreesWithBoundaryEdges(labeling, drawn.ring, boundaryEdges),
       ...(sanity ? { sanity } : {}),
     };
   } catch (error) {

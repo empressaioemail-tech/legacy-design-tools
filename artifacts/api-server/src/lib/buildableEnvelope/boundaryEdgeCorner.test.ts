@@ -13,7 +13,7 @@ import { labelEdges } from "./edgeLabeling";
 import { mapDistrict } from "./districtMapping";
 import { deriveBuildableEnvelope } from "./derive";
 import { computeEnvelopeDimensions } from "./envelopeDimensions";
-import { promoteCornerFromBoundaryEdges, type CornerAtomEdge } from "./boundaryEdgeCorner";
+import { labelingDisagreesWithBoundaryEdges, promoteCornerFromBoundaryEdges, type CornerAtomEdge } from "./boundaryEdgeCorner";
 
 const LNG0 = -97.31;
 const LAT0 = 30.11;
@@ -159,5 +159,27 @@ describe("promoteCornerFromBoundaryEdges: 48021:32342 fixture", () => {
         expect(after.edges[i]!.label).toBe(before.edges[i]!.label);
       }
     }
+  });
+});
+
+describe("labelingDisagreesWithBoundaryEdges: 48021:32342 fixture", () => {
+  it("the atoms say the south alley is rear and the east is a side, the labeler says east is rear: disagreement, even after corner promotion", () => {
+    const labeling = promoteCornerFromBoundaryEdges(labelFixture(), ring, atomEdges(ROLES));
+    expect(labeling.edges.map((e) => e.label)).toEqual(["side_corner", "front", "side", "rear"]);
+    expect(labelingDisagreesWithBoundaryEdges(labeling, ring, atomEdges(ROLES))).toBe(true);
+  });
+
+  it("agreeing roles (south side, east rear in the atoms too) is not a disagreement", () => {
+    const agreeing = ["side_corner", "front", "side", "rear"];
+    const labeling = promoteCornerFromBoundaryEdges(labelFixture(), ring, atomEdges(agreeing));
+    expect(labelingDisagreesWithBoundaryEdges(labeling, ring, atomEdges(agreeing))).toBe(false);
+  });
+
+  it("no atoms, role-less atoms or unreadable endpoints are not a disagreement", () => {
+    const labeling = labelFixture();
+    expect(labelingDisagreesWithBoundaryEdges(labeling, ring, null)).toBe(false);
+    expect(labelingDisagreesWithBoundaryEdges(labeling, ring, [])).toBe(false);
+    expect(labelingDisagreesWithBoundaryEdges(labeling, ring, atomEdges([null, null, null, null]))).toBe(false);
+    expect(labelingDisagreesWithBoundaryEdges(labeling, ring, atomEdges(ROLES).map((e) => ({ ...e, edgeEndpoints: 1 })))).toBe(false);
   });
 });

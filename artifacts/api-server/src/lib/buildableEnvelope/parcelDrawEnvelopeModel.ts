@@ -262,8 +262,10 @@ export async function tryComposeEnvelopeModelForDraw(args: {
       // Dimensions are an ADD-ON to a drawn envelope: whatever goes wrong computing them (a throw, a hostile ring)
       // yields no dimensions and leaves the envelope draw exactly as it was.
       let dimensions: ReturnType<typeof computeEnvelopeDimensions> = null;
+      // Fail closed: the atoms and the labeling disagree on an edge role, so which edge is front and which is
+      // rear is not settled. The outline still draws; no width and depth is stated.
       try {
-        dimensions = computeEnvelopeDimensions({
+        if (!outcome.roleDisagreement) dimensions = computeEnvelopeDimensions({
           cleanedRing: outcome.cleanedRing,
           envelopeRing: coordinates as [number, number][],
           labeling: outcome.labeling,

@@ -61,20 +61,20 @@ function distToSeg(p: XY, s: Seg): number {
 }
 
 /**
- * Promote `side` edges the atoms record as `side_corner`. Returns the same
- * labeling object when nothing changed, else a copy.
+ * For each ring edge (aligned to `labeling.edges`), the role of the nearest
+ * roughly-parallel atom edge within reach, or null when none matches (or the
+ * atoms cannot be placed). Null for the whole result when nothing is usable.
  */
-export function promoteCornerFromBoundaryEdges(
+function nearestAtomRoles(
   labeling: EdgeLabelingResult,
   cleanedRing: Ring,
   atomEdges: ReadonlyArray<CornerAtomEdge> | null | undefined,
-): EdgeLabelingResult {
-  if (!atomEdges || atomEdges.length === 0) return labeling;
-  if (!atomEdges.some((e) => e.role === "side_corner")) return labeling;
+): (string | null)[] | null {
+  if (!atomEdges || atomEdges.length === 0) return null;
   const segs = atomEdges.map(parseSeg).filter((s): s is Seg => s !== null);
-  if (segs.length < 3 || !segs.some((s) => s.role === "side_corner")) return labeling;
+  if (segs.length < 3) return null;
   const proj = projectRing(cleanedRing);
-  if (!proj || proj.points.length !== labeling.edges.length) return labeling;
+  if (!proj || proj.points.length !== labeling.edges.length) return null;
   const pts = proj.points;
 
   // The atoms' frame and the ring's frame share a scale and axes but not an
@@ -90,16 +90,11 @@ export function promoteCornerFromBoundaryEdges(
     b: { x: s.b.x + shift.x, y: s.b.y + shift.y },
   }));
 
-  let promoted = 0;
-  const edges = labeling.edges.map((e, i) => {
-    if (e.label !== "side") return e;
-    const a = pts[i]!;
+  return pts.map((a, i) => {
     const b = pts[(i + 1) % pts.length]!;
     const len = Math.hypot(b.x - a.x, b.y - a.y);
-    if (len === 0) return e;
+    if (len === 0) return null;
     const mid: XY = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-    // The nearest roughly-parallel atom edge decides, whatever its role: an
-    // adjacent side edge must not lose to a corner edge on the far side.
     let best: { d: number; role: string | null } | null = null;
     for (const s of placed) {
       const sl = Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y);
@@ -109,7 +104,25 @@ export function promoteCornerFromBoundaryEdges(
       const d = distToSeg(mid, s);
       if (d <= MATCH_MAX_M && (!best || d < best.d)) best = { d, role: s.role };
     }
-    if (best?.role !== "side_corner") return e;
+    return best ? best.role : null;
+  });
+}
+
+/**
+ * Promote `side` edges the atoms record as `side_corner`. Returns the same
+ * labeling object when nothing changed, else a copy.
+ */
+export function promoteCornerFromBoundaryEdges(
+  labeling: EdgeLabelingResult,
+  cleanedRing: Ring,
+  atomEdges: ReadonlyArray<CornerAtomEdge> | null | undefined,
+): EdgeLabelingResult {
+  if (!atomEdges?.some((e) => e.role === "side_corner")) return labeling;
+  const roles = nearestAtomRoles(labeling, cleanedRing, atomEdges);
+  if (!roles) return labeling;
+  let promoted = 0;
+  const edges = labeling.edges.map((e, i) => {
+    if (e.label !== "side" || roles[i] !== "side_corner") return e;
     promoted++;
     return { ...e, label: "side_corner" as const };
   });
@@ -124,4 +137,21 @@ export function promoteCornerFromBoundaryEdges(
       labeling.note.replace(/\.$/, "") +
       ". Corner lot: the property-boundary-edge record marks a street-side edge; corner-side setback applied there.",
   };
+}
+
+/**
+ * True when, on any ring edge the atoms can be matched to, the atoms carry a
+ * role (front/rear/side/side_corner) different from the labeling's. Call it
+ * AFTER promotion. A stated width and depth rest on which edge is front and
+ * which is rear, so a disagreement withholds the figure (the outline still
+ * draws). No atoms, an unmatched edge or a role-less atom is not a disagreement.
+ */
+export function labelingDisagreesWithBoundaryEdges(
+  labeling: EdgeLabelingResult,
+  cleanedRing: Ring,
+  atomEdges: ReadonlyArray<CornerAtomEdge> | null | undefined,
+): boolean {
+  const roles = nearestAtomRoles(labeling, cleanedRing, atomEdges);
+  if (!roles) return false;
+  return labeling.edges.some((e, i) => roles[i] != null && roles[i] !== e.label);
 }
