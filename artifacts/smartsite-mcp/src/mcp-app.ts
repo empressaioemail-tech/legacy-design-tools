@@ -3,6 +3,7 @@
 import { mapGroundReasonWords } from "./map-reason-words.js";
 import { mapRenderReportUrl } from "./oauth-metadata.js";
 import { THEME_SCRIPT, buildThemeCss } from "./card-theme.js";
+import { requireMapboxCardToken } from "./mapbox-card-token.js";
 import { requireParcelTilesOrigin } from "./parcel-tiles-origin.js";
 import { loadCardIife } from "./card/load-card-iife.js";
 export * from "./card/panel-lib.js";
@@ -1128,6 +1129,7 @@ ${boardPhoneCss()}
   var UPSTREAM_KEY=${JSON.stringify(UPSTREAM_KEY)};
   var SORT_COMPLETENESS_LABEL=${JSON.stringify(SORT_COMPLETENESS_LABEL)};
   var DECLARED_STATUSES=${JSON.stringify(DECLARED_STATUSES)};
+  var MAPBOX_CARD_TOKEN=${JSON.stringify(requireMapboxCardToken())};
   var GROUND_TILE_URL_TEMPLATE=${JSON.stringify(GROUND_TILE_URL_TEMPLATE)};
   var GROUND_TILE_PX=${JSON.stringify(GROUND_TILE_PX)};
   var GROUND_EQUATOR_MPP=${JSON.stringify(GROUND_EQUATOR_MPP)};

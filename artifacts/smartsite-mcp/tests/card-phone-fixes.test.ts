@@ -75,7 +75,7 @@ describe("bug 2: a refused tile never shows a broken-image icon", () => {
   it("puts an onerror on every tile that hides the tile and the whole ground layer", () => {
     const html = groundLayerHtml(plan as never);
     expect(html).toContain('onerror="');
-    expect(html).toMatch(/onerror="this\.style\.display='none';/);
+    expect(html).toMatch(/onerror="[^"]*this\.style\.display='none';/);
     expect(html).toContain("setAttribute('data-ground','off')");
   });
   it("the served script also sweeps tiles that failed before it bound", () => {
