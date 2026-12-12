@@ -293,7 +293,7 @@ export function createSmartsiteMcpApp(
     "/internal/map-render-report",
     textJsonBody("16kb"),
     requireSeatMetricsOrReportToken,
-    (req, res) => {
+    (req: express.Request, res: express.Response) => {
       const body = req.body as Record<string, unknown>;
       const outcome = body?.outcome;
       if (
