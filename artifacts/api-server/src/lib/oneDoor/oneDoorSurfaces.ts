@@ -537,6 +537,17 @@ const VALUE_KEY_HINT: Record<string, string> = {
  * Diff an OLD body against the reader, one row per rail the reader returned
  * and the surface shows, where state, value or words differ.
  */
+/** The reader fact's detail code: detail.code, else detail.reasonCode; null when absent. */
+export function readerCodeOf(fact: { detail?: Record<string, unknown> }): string | null {
+  const d = fact.detail;
+  if (!d) return null;
+  for (const k of ["code", "reasonCode"]) {
+    const v = d[k];
+    if (typeof v === "string" && v.trim()) return v.trim();
+  }
+  return null;
+}
+
 export function oneDoorShadowDiffRows(args: {
   surface: OneDoorSurface;
   parcelNodeId: string;
@@ -588,6 +599,7 @@ export function oneDoorShadowDiffRows(args: {
       readerState: fact.state,
       readerValue: fact.state === "value" && !redact ? fact.value : null,
       readerWords: fact.words,
+      readerCode: readerCodeOf(fact),
       mode: args.record.mode,
       observedAt,
     });

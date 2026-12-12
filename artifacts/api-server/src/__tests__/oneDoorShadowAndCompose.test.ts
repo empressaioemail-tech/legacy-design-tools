@@ -38,6 +38,7 @@ function row(fact: string): OneDoorShadowDiffRow {
     readerState: "held",
     readerValue: null,
     readerWords: "Held while we verify this source",
+    readerCode: null,
     mode: "shadow",
     observedAt: "2026-10-13T00:00:00.000Z",
   };
@@ -125,6 +126,28 @@ describe("shadow comparison: what the old body showed vs the reader", () => {
     expect(zoning.readerWords).toBe(OD_WORDS["not-applicable"]);
     expect(zoning.mode).toBe("shadow");
     expect(rows.find((r) => r.fact === "flood")).toBeUndefined();
+  });
+
+  it("readerCode: a not-loaded SETBACK_TABLE_NOT_ACQUIRED fact carries its detail code; a value fact carries null", () => {
+    const rec = parseOneDoorRecord(
+      odReaderBody("shadow", {
+        ...odDefaultFacts(),
+        setbackFrontFt: { ...odState("not-loaded"), detail: { code: "SETBACK_TABLE_NOT_ACQUIRED", basis: {} } },
+        setbackSideFt: { ...odState("not-loaded"), detail: { reasonCode: "SETBACK_ZONE_UNRESOLVED" } },
+      }),
+      OD_PARCEL,
+    )!;
+    const oldBody = {
+      facets: { baseFacts: { apn: "R-SYNTH-1", situsAddress: "999 OTHER RD" } },
+      setbacksFact: { frontFt: 25, sideFt: 5 },
+    };
+    const rows = oneDoorShadowDiffRows({ surface: "cortex-facets", parcelNodeId: OD_PARCEL, record: rec, oldBody });
+    const byFact = Object.fromEntries(rows.map((r) => [r.fact, r]));
+    expect(byFact.setbackFrontFt?.readerState).toBe("not-loaded");
+    expect(byFact.setbackFrontFt?.readerCode).toBe("SETBACK_TABLE_NOT_ACQUIRED");
+    expect(byFact.setbackSideFt?.readerCode).toBe("SETBACK_ZONE_UNRESOLVED");
+    expect(byFact.situsAddress?.readerState).toBe("value");
+    expect(byFact.situsAddress?.readerCode).toBeNull();
   });
 
   it("gated rails are compared but their values never leave the process", () => {
