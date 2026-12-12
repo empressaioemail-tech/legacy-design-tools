@@ -2,6 +2,7 @@
  * P-466. Prints `inlineCard` already on the model. Does not compose the
  * answer, the facts, or a figure. Layout follows the v2 handback.
  */
+import { httpsHref, pageAnchorHtml } from "./link-html.js";
 import {
   type InlineCard,
   type OverlayRow,
@@ -121,8 +122,9 @@ function factsHtml(card: InlineCard): string {
 function actionButtons(card: InlineCard, single: boolean, model?: PanelModel): string {
   if (!single) return "";
   const expand = `<button type="button" class="btn primary" data-act="expand" onclick="window.__ss&&window.__ss.expand(this)">Expand map</button>`;
-  const share = card.shareUrl
-    ? `<button type="button" class="btn" data-act="share" data-url="${escapeHtml(card.shareUrl)}" onclick="window.__ss&&window.__ss.share(this)">Share</button>`
+  const shareHref = httpsHref(card.shareUrl);
+  const share = shareHref
+    ? pageAnchorHtml({ href: shareHref, label: "Share", act: "share" })
     : `<button type="button" class="btn" data-act="share" disabled data-state="absent">Share</button>`;
   const note = !card.shareUrl ? `<p class="af-note" data-state="absent">Card page link is not on this result.</p>` : "";
   /* Save and Find listing history: the old single-parcel panel is the only place these lived. Same markup, same handlers, same chat turn. */
@@ -182,9 +184,12 @@ export function answerFirstCarouselHtml(model: PanelModel): string {
         ? aerialHtml(parcel.ring, parcel.anchor, parcel.anchorRead, [], true)
         : { html: "", credited: false };
       if (aerial.credited) anyCredit = true;
-      const open = item.actionUrl
-        ? `<button type="button" class="btn primary" data-act="open" data-url="${escapeHtml(item.actionUrl)}"${item.parcelNodeId ? ` data-node="${escapeHtml(item.parcelNodeId)}"` : ""} onclick="window.__ss&&window.__ss.open(this)">Open</button>`
-        : item.parcelNodeId
+      const actionHref = httpsHref(item.actionUrl);
+      const open = actionHref
+        ? pageAnchorHtml({ href: actionHref, label: "Open", act: "open", cls: "btn primary", node: item.parcelNodeId })
+        : item.actionUrl
+          ? `<button type="button" class="btn primary" data-act="open" data-url="${escapeHtml(item.actionUrl)}"${item.parcelNodeId ? ` data-node="${escapeHtml(item.parcelNodeId)}"` : ""} onclick="window.__ss&&window.__ss.open(this)">Open</button>`
+          : item.parcelNodeId
           ? `<button type="button" class="btn primary" data-act="open" data-node="${escapeHtml(item.parcelNodeId)}" onclick="window.__ss&&window.__ss.open(this)">Open</button>`
           : `<button type="button" class="btn" data-act="open" disabled data-state="absent">Open</button>`;
       return (

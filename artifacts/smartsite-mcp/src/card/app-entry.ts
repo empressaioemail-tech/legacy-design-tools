@@ -162,6 +162,7 @@ import {
 } from "./panel-lib.js";
 import { MARK_SVG, answerFirstCarouselHtml, answerFirstSingleHtml, loadingSkeletonHtml } from "./answer-first-html.js";
 import { detailHtml } from "./detail-html.js";
+import { httpsHref, pageAnchorHtml } from "./link-html.js";
 import { precheckInlineHtml, precheckDeepHtml, PRECHECK_CARD_TITLE } from "./precheck-html.js";
 
 declare const __SS_CARD_DATA__: {
@@ -398,6 +399,7 @@ declare const __SS_CARD_DATA__: {
   var mapTy=0;
   var mapScale=1;
   var mapDrag=null;
+  var openLinksCap=false;
   var rpcId=1;
   var initId=rpcId++;
   var ready=false;
@@ -416,6 +418,7 @@ declare const __SS_CARD_DATA__: {
     /* M-5: the ONE place the preview channel's precondition is read. Absent,
      * null or false is not a capability; only a declared serverTools is. */
     serverToolsCap=hc.serverTools!=null&&hc.serverTools!==false;
+    openLinksCap=hc.openLinks!=null&&hc.openLinks!==false;
     var keys=[];
     for(var k in hc){if(Object.prototype.hasOwnProperty.call(hc,k)&&k!=="message") keys.push(k)}
     capText="caps="+(keys.length?keys.join(","):"empty");
@@ -678,7 +681,7 @@ declare const __SS_CARD_DATA__: {
         return hdr+sortBoardRows(grp.rows,sortKey,sortDir).map(function(r){
         var i=pos++;
         var open=r.parcelNodeId&&r.resolution==="resolved"
-          ?'<button type="button" class="btn" data-act="open" data-node="'+esc(r.parcelNodeId)+'" onclick="window.__ss&&window.__ss.open(this)">Open</button>'
+          ?pageAnchorHtml({href:parcelPageUrl(r.parcelNodeId),label:"Open",act:"open",node:r.parcelNodeId})
           :'<div class="slot">'+NOTHING_TO_OPEN+"</div>"+lookupControlHtml(r);
         return '<tr class="row" data-i="'+i+'"><td>'+queryCell(r)+'</td><td class="pn atom idcol">'+esc(r.parcelNodeId||"—")+"</td>"+RAILS.map(function(k){
           var g=glyph(r.rails[k]);
@@ -688,7 +691,8 @@ declare const __SS_CARD_DATA__: {
         }).join("");
       }).join("");
       var note=model.stubsDegraded===true?'<p class="note">'+RAILS_PARTLY_UNREAD+"</p>":"";
-      var boardShare=model.inlineCard&&model.inlineCard.shareUrl?'<button type="button" class="btn" data-act="share" data-url="'+esc(model.inlineCard.shareUrl)+'" onclick="window.__ss&&window.__ss.share(this)">Share</button>':"";
+      var boardShareHref=model.inlineCard?httpsHref(model.inlineCard.shareUrl):null;
+      var boardShare=boardShareHref?pageAnchorHtml({href:boardShareHref,label:"Share",act:"share"}):"";
       root.innerHTML=card(esc(boardCardTitle(model.screenName,model.search)),stateLines()+'<div class="well">'+searchSummaryHtml(model.search)+(model.rows.length===0?'<p class="empty"><b>No parcels matched.</b></p>':"")+railLegendHtml()+'<div class="req">Rows <span class="sortc" data-k="completeness" data-sort-active="'+(sortKey==="completeness"?"1":"0")+'">'+SORT_COMPLETENESS_LABEL+'</span></div><table data-sort="'+esc(sortKey)+'" data-dir="'+sortDir+'"><thead>'+head+"</thead><tbody>"+body+"</tbody></table>"+degradedNotesHtml(model.degraded||null)+"</div>"+(model.nearestNeighbors&&model.nearestNeighbors.length?'<div class="well">'+nearestNeighborsListHtml(model.nearestSubjectParcelNodeId||null,model.nearestNeighbors)+"</div>":"")+note+
         '<div class="af-acts"><button type="button" class="btn primary" data-act="board" onclick="window.__ss&&window.__ss.expand(this)">'+(model.search?"Expand results":"Open board")+'</button>'+boardShare+"</div>",false,"ss-board");
     } else if(model.kind==="parcel"){
@@ -876,11 +880,16 @@ declare const __SS_CARD_DATA__: {
       if(!t||typeof t.closest!=="function") return;
       var outer=t.closest("[data-map-outer]");
       if(!outer) return;
-      mapDrag={x:ev.clientX-mapTx,y:ev.clientY-mapTy,id:ev.pointerId,el:outer};
-      outer.setPointerCapture(ev.pointerId);
+      /* Capture is taken only once the finger has moved: capturing on pointerdown retargets the click to the map and kills taps on parcels inside it. */
+      mapDrag={x:ev.clientX-mapTx,y:ev.clientY-mapTy,id:ev.pointerId,el:outer,sx:ev.clientX,sy:ev.clientY,cap:false};
     });
     document.body.addEventListener("pointermove",function(ev){
       if(!mapDrag||mapDrag.id!==ev.pointerId) return;
+      if(!mapDrag.cap){
+        if(Math.abs(ev.clientX-mapDrag.sx)+Math.abs(ev.clientY-mapDrag.sy)<8) return;
+        mapDrag.cap=true;
+        try{ mapDrag.el.setPointerCapture(ev.pointerId); }catch(e){}
+      }
       mapTx=ev.clientX-mapDrag.x;
       mapTy=ev.clientY-mapDrag.y;
       applyMapTransform();
@@ -996,6 +1005,15 @@ declare const __SS_CARD_DATA__: {
     if(!model.parcelNodeId||!status||SAVE_STATUSES.indexOf(status)<0) return;
     host.sendMessage(saveMessage(model.parcelNodeId,status));
   }
+  /* Phone-tap fix: the tap on a real anchor. Only when the host declared openLinks do we take the tap over and post ui/open-link;
+   * otherwise the anchor's own navigation (target=_blank) runs, which works when the host ignores or drops the message. */
+  function sendLink(el,ev){
+    var url=attr(el,"href")||attr(el,"data-url");
+    if(!httpsHref(url)) return;
+    if(!openLinksCap) return;
+    if(ev&&typeof ev.preventDefault==="function") ev.preventDefault();
+    openLink(url);
+  }
   /* F1: the control's own https url, through the same ui/open-link path as the district. */
   function sendCite(btn){
     var url=attr(btn,"data-url");
@@ -1026,7 +1044,7 @@ declare const __SS_CARD_DATA__: {
     groundOn=!groundOn;
     render();
   }
-  window.__ss={listing:sendListing,open:sendOpen,expand:sendExpand,collapse:sendCollapse,share:sendShare,save:sendSave,cite:sendCite,why:sendWhy,addToScreen:sendAddToScreen,report:toggleReport,ground:toggleGround,useCandidate:sendUseCandidate,lookup:sendLookup,reopen:sendReopen,tile:sendTile,row:sendRow,layer:sendLayer,sheet:sendSheet,fp:function(){return fingerprint(model)},parse:parseToolResult};
+  window.__ss={link:sendLink,listing:sendListing,open:sendOpen,expand:sendExpand,collapse:sendCollapse,share:sendShare,save:sendSave,cite:sendCite,why:sendWhy,addToScreen:sendAddToScreen,report:toggleReport,ground:toggleGround,useCandidate:sendUseCandidate,lookup:sendLookup,reopen:sendReopen,tile:sendTile,row:sendRow,layer:sendLayer,sheet:sendSheet,fp:function(){return fingerprint(model)},parse:parseToolResult};
   document.body.addEventListener("click",function(ev){
     var el=ev.target;
     if(!el||!el.closest) return;

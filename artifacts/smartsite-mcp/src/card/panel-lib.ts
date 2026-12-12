@@ -3088,7 +3088,7 @@ export function plansLinkHtml(url: unknown): string {
   const safe = httpsUrlOrNull(url);
   if (!safe) return "";
   const u = escapeHtml(safe);
-  return `<a class="plans-link" data-plans-link="1" data-url="${u}" href="${u}" target="_blank" rel="noopener noreferrer" onclick="return window.__ss?(window.__ss.cite(this),false):true">${PLANS_LINK_LABEL}</a>`;
+  return `<a class="plans-link" data-plans-link="1" data-url="${u}" href="${u}" target="_blank" rel="noopener noreferrer" onclick="window.__ss&&window.__ss.link(this,event)">${PLANS_LINK_LABEL}</a>`;
 }
 
 /** True when the text is an HTML document or fragment (an upstream error page), not a sentence. */
