@@ -14,7 +14,12 @@
  * (baseFacts.landUse.code), zoningDistrict (zoning.district), and the CAD rails marketValue,
  * landValue, improvementValue (baseFacts.cadRoll.<field>.v) and yearBuilt (baseFacts.yearBuilt.v).
  * The bake stores those CAD cells as { v, source, vintage } objects, not bare numbers.
- * NOT in the bake, so never filled here and left in their honest state (unknown, never invented):
+ * The four rails below are NOT in the bake. They stay unmeasured unless the operator supplies a
+ * --parcel-facts-file (parcelFactsFile.ts), exported read-only from the Factory's parcel_record; a
+ * parcel the file states a determination for gets that rail filled through the SAME projection cells
+ * (flood, specialDistrict, cityLimits) and an etj cell of the same shape; every other parcel is as
+ * before. Without the file nothing changes.
+ * NOT in the bake, so never filled here without that file and left in their honest state (unknown, never invented):
  * flood and specialDistrict (parcel_record / substrate atoms, not this store), cityLimits and the
  * zoning-absence half (landing_parcel_jurisdiction / parcel_record, no row read), and etj (declared
  * ahead). A filter on one of those is declined with constraint_rail_unmeasured once its county share
@@ -31,6 +36,7 @@ import {
   type ConstraintCell,
   type ConstraintProjectionRow,
 } from "./parcelConstraintProjection";
+import { type ParcelFactRail, type ParcelFacts, type ParcelFactsLoad } from "./parcelFactsFile";
 
 export const CONSTRAINT_BUILD_TIER1_ADAPTER_KEY = "node-facets:tier1";
 export const CONSTRAINT_BUILD_BATCH = 1_000;
@@ -159,21 +165,80 @@ export function indexRowFromBake(
   bake: BakeRow,
   countyFips: string,
   ctx: { buildRunId: string; builtAt: Date },
+  facts?: ParcelFacts,
 ): ConstraintIndexColumns | null {
   const propId = propIdFromPlaceKey(bake.placeKey, countyFips);
   if (!propId) return null;
-  const projected = projectConstraintCells({
+  const input = {
     parcelNodeId: `${countyFips}:${propId}`,
     countyFips,
     propId,
     tier1: bake.payloadJson,
     bakeSnapshotAt: bake.snapshotAt ? new Date(bake.snapshotAt).toISOString() : null,
     jurisdictionDisposition: null,
-    flood: null,
-    specialDistrict: null,
-  });
+    flood: factsFlood(facts),
+    specialDistrict: factsSpecialDistrict(facts),
+  };
+  const projected = projectConstraintCells(input);
+  if (facts?.cityLimits) {
+    // Only the cityLimits cell is taken from the jurisdiction input: the same projection also derives
+    // zoning from it (unincorporated + no district = verified no municipal zoning), and a facts file
+    // for four named rails must not move zoning.
+    projected.cells.cityLimits = projectConstraintCells({
+      ...input,
+      jurisdictionDisposition: facts.cityLimits,
+    }).cells.cityLimits;
+  }
+  if (facts?.etj) projected.cells.etj = etjCell(facts.etj);
   return columnsFromProjection(projected, ctx);
 }
+
+function factsFlood(facts: ParcelFacts | undefined) {
+  if (!facts?.flood) return null;
+  return {
+    state: "present" as const,
+    inSpecialFloodHazardArea: facts.flood.sfha,
+    floodZone: facts.flood.zone,
+  };
+}
+
+function factsSpecialDistrict(facts: ParcelFacts | undefined) {
+  const sd = facts?.specialDistrict;
+  if (!sd) return null;
+  return sd.kind === "present"
+    ? { state: "present" as const, districtId: sd.districtId, districtType: null }
+    : { state: "absent" as const, suffix: "parcel-facts-file" };
+}
+
+/** The projection leaves etj unread on every row; a facts-file determination fills it, same cell shape. */
+function etjCell(etj: NonNullable<ParcelFacts["etj"]>): ConstraintCell {
+  return etj.kind === "present"
+    ? { state: "present", number: null, text: etj.city, flag: null, basis: "parcel-facts-file-etj" }
+    : { state: "absent-verified", number: null, text: null, flag: null, basis: "parcel-facts-file-etj-absence" };
+}
+
+/** Per-rail count of rows holding a determination (present or absent-verified) for the four file rails. */
+export type FactsRailMeasured = Record<ParcelFactRail, number>;
+
+function addMeasured(out: FactsRailMeasured, r: ConstraintIndexColumns): void {
+  const evaluable = (s: string) => s === "present" || s === "absent-verified";
+  if (evaluable(r.floodState)) out.flood++;
+  if (evaluable(r.cityLimitsState)) out.cityLimits++;
+  if (evaluable(r.etjState)) out.etj++;
+  if (evaluable(r.specialDistrictState)) out.specialDistrict++;
+}
+
+/** What the facts file contributed, reported by a dry run and a write alike. */
+export type FactsFileReport = {
+  linesRead: number;
+  malformed: number;
+  ignoredKeys: number;
+  duplicateKeys: number;
+  unusableByRail: Record<ParcelFactRail, number>;
+  /** Rows this build writes that hold a determination, per rail (the number the >50% refusal reads). */
+  measuredRows: FactsRailMeasured;
+  rowsWritten: number;
+};
 
 /** The slice of the database handle the build needs; a test can fake it. */
 export type ConstraintBuildStore = {
@@ -216,6 +281,7 @@ export type ConstraintBuildResult =
       excludedNotInParcelRecord: number | null;
       rowsWritten: number;
       removed: number;
+      factsFile?: FactsFileReport;
     }
   | {
       ok: true;
@@ -225,6 +291,7 @@ export type ConstraintBuildResult =
       excludedNotInParcelRecord: number | null;
       wouldWrite: number;
       wouldRemove: number;
+      factsFile?: FactsFileReport;
     }
   | { ok: false; refused: true; reason: string }
   | { ok: false; refused?: false; buildRunId: string; error: string };
@@ -265,6 +332,8 @@ export async function buildConstraintIndexForCounty(input: {
    * node:48491:100001); a dry run without it still reports but is unfiltered.
    */
   parcelKeys?: ReadonlySet<string>;
+  /** The loaded --parcel-facts-file. Absent = the build is exactly as before. */
+  parcelFacts?: ParcelFactsLoad;
 }): Promise<ConstraintBuildResult> {
   const { countyFips, store } = input;
   const now = input.now ?? (() => new Date());
@@ -276,6 +345,15 @@ export async function buildConstraintIndexForCounty(input: {
     };
   }
   const dryRun = input.dryRun === true;
+  if (input.parcelFacts?.truncated) {
+    return {
+      ok: false,
+      refused: true,
+      reason:
+        `The --parcel-facts-file load was cut short (${input.parcelFacts.truncated}) after ${input.parcelFacts.linesRead} lines; ` +
+        "a partial file would leave some parcels unmeasured for no reason. Nothing was done.",
+    };
+  }
   if (!dryRun && (!input.parcelKeys || input.parcelKeys.size === 0)) {
     return {
       ok: false,
@@ -309,8 +387,9 @@ async function runBuild(input: {
   dryRun: boolean;
   allowShrink?: boolean;
   parcelKeys?: ReadonlySet<string>;
+  parcelFacts?: ParcelFactsLoad;
 }): Promise<ConstraintBuildResult> {
-  const { countyFips, store, dryRun, parcelKeys } = input;
+  const { countyFips, store, dryRun, parcelKeys, parcelFacts } = input;
   let excluded = 0;
   const buildRunId = randomUUID();
   const startedAt = input.now();
@@ -325,6 +404,7 @@ async function runBuild(input: {
   let bakeRowsRead = 0;
   let rowsWritten = 0;
   const seen = new Set<string>();
+  const factsMeasured: FactsRailMeasured = { flood: 0, cityLimits: 0, etj: 0, specialDistrict: 0 };
   let snapshotMax: Date | null = null;
   let propLo: string | null = null;
   let propHi: string | null = null;
@@ -347,7 +427,13 @@ async function runBuild(input: {
       // same prop id: keep the last in the batch.
       const byProp = new Map<string, ConstraintIndexColumns>();
       for (const bake of batch) {
-        const row = indexRowFromBake(bake, countyFips, { buildRunId, builtAt: startedAt });
+        const propId = propIdFromPlaceKey(bake.placeKey, countyFips);
+        const row = indexRowFromBake(
+          bake,
+          countyFips,
+          { buildRunId, builtAt: startedAt },
+          propId ? parcelFacts?.facts.get(parcelRecordKeyForProp(countyFips, propId)) : undefined,
+        );
         if (!row) continue;
         if (parcelKeys && !parcelKeys.has(parcelRecordKeyForProp(countyFips, row.propId))) {
           excluded++;
@@ -362,6 +448,7 @@ async function runBuild(input: {
         }
         if (propLo === null || row.propId < propLo) propLo = row.propId;
         if (propHi === null || row.propId > propHi) propHi = row.propId;
+        if (parcelFacts && !seen.has(row.propId)) addMeasured(factsMeasured, row);
         seen.add(row.propId);
       }
       if (rows.length > 0 && !dryRun) {
@@ -379,6 +466,17 @@ async function runBuild(input: {
             : `Read ${bakeRowsRead} tier-1 bake rows under ${lo}, but none had a usable parcel id; nothing was written.`,
       );
     }
+    const factsFile: FactsFileReport | undefined = parcelFacts
+      ? {
+          linesRead: parcelFacts.linesRead,
+          malformed: parcelFacts.malformed,
+          ignoredKeys: parcelFacts.ignoredKeys,
+          duplicateKeys: parcelFacts.duplicateKeys,
+          unusableByRail: parcelFacts.unusableByRail,
+          measuredRows: factsMeasured,
+          rowsWritten: rowsWritten,
+        }
+      : undefined;
     if (dryRun) {
       let wouldRemove = 0;
       let cursor: string | null = null;
@@ -396,6 +494,7 @@ async function runBuild(input: {
         excludedNotInParcelRecord: parcelKeys ? excluded : null,
         wouldWrite: rowsWritten,
         wouldRemove,
+        ...(factsFile ? { factsFile } : {}),
       };
     }
     if (
@@ -421,6 +520,7 @@ async function runBuild(input: {
       excludedNotInParcelRecord: parcelKeys ? excluded : null,
       rowsWritten,
       removed,
+      ...(factsFile ? { factsFile } : {}),
     };
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err);
