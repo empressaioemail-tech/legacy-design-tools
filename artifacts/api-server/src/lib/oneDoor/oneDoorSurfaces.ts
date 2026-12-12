@@ -161,6 +161,7 @@ export function dispositionForOneDoorState(state: OneDoorState): string {
       return "unread";
     case "held":
     case "plan-gated":
+    case "lookup-gated":
       return "refused";
     case "failed":
       return "unknown";

@@ -24,7 +24,6 @@ import { logger } from "./logger";
 import { applyCheckoutCompleted, isSmartsiteCheckoutKind } from "@workspace/db/smartsite-credits";
 import { smartsiteStripePort } from "./smartsiteCredits";
 import {
-  commitPeStripeEntitlementChange,
   recordPeStripeWebhookOutcome,
 } from "./peStripeWebhookLedger";
 import { claimInstallHistoryForUser } from "./brokerageInstallClaim";

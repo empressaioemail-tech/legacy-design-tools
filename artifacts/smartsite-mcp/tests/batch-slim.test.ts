@@ -11,7 +11,7 @@ describe("multi-parcel read slimming (F13)", () => {
     buildingFootprintFact: { state: "present", footprintGeometry: { type: "Polygon" }, footprints: [{ footprintId: "primary", footprintGeometry: {} }] },
     setbackRulesFact: { districtCode: "SF-1", note: "long internal note" },
     cityLimitsFact: { status: "incorporated", cityName: "Bastrop", basis: "long", etjFact: { status: "absent", basis: "long", settledBy: "incorporation" } },
-    onRecord: { cadRoll: { marketValue: { state: "refused", code: "studio-gated", reason: "County tax-assessed valuation (market/land/...) is Studio or Team only." } } },
+    onRecord: { cadRoll: { marketValue: { state: "refused", code: "studio-gated", reason: "County tax-assessed valuation (market/land/...) is included in the $1 property lookup." } } },
   };
 
   it("drops duplicates and repeated text but keeps every fact the card and Claude use", () => {
@@ -25,7 +25,8 @@ describe("multi-parcel read slimming (F13)", () => {
     expect(p.setbackRulesFact).toEqual({ districtCode: "SF-1" });
     expect(p.cityLimitsFact).toEqual({ status: "incorporated", cityName: "Bastrop", etjFact: { status: "absent", settledBy: "incorporation" } });
     expect(p.onRecord.cadRoll.marketValue).toEqual({ state: "refused", code: "studio-gated" });
-    expect(out.gatedValueNote).toMatch(/Studio and Team/);
+    expect(out.gatedValueNote).toMatch(/\$1 property lookup/);
+    expect(out.gatedValueNote).not.toMatch(/Studio|Team/);
   });
 
   it("passes non-batch and unparseable text through", () => {

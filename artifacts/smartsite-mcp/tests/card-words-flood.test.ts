@@ -123,7 +123,7 @@ describe("carousel: live flat street-mode rows", () => {
       const by = Object.fromEntries(item.facts!.map((f) => [f.label, f]));
       expect(by["Land use"]!.value).toBe("On record");
       expect(by.Flood!.value).toBe("On record");
-      expect(by.Zoning!.value).toBe("Not available yet");
+      expect(by.Zoning!.value).toBe("Not confirmed yet");
       expect(JSON.stringify(item.facts)).not.toContain("Source not on record");
     }
   });
@@ -151,7 +151,7 @@ describe("carousel on an `on` county reads the row's own rails", () => {
       const by = Object.fromEntries(item.facts!.map((f) => [f.label, f]));
       expect(by["Land use"]!.value).toBe("On record");
       expect(by.Flood!.value).toBe("On record");
-      expect(by.Zoning!.value).toBe("Not available yet");
+      expect(by.Zoning!.value).toBe("Not confirmed yet");
     }
   });
   it("shows an absent rail as Not on record", () => {

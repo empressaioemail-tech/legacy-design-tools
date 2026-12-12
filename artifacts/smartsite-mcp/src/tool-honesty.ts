@@ -587,13 +587,12 @@ export function sanitizeExternalDraw(
 }
 
 /**
- * P-220. `ownerFact` (ownerName, ownerMailingAddress, exemptionFlags) is a
- * Studio/Team-gated read this server's own tool descriptions promise never
- * ships at any depth -- but `/research/brief` is a single shared upstream
+ * P-220. `ownerFact` (ownerName, ownerMailingAddress, exemptionFlags) is part
+ * of the $1 property lookup, and this server's own tool descriptions promise it
+ * never ships without one -- but `/research/brief` is a single shared upstream
  * response and this package composes get_smart_site and run_report from it
- * verbatim, so a caller whose account-wide tier and per-parcel property
- * unlock both fail to grant it must never see it here regardless of what
- * upstream sent. Defense in depth, mirroring brokerageNodeFacets.ts's own
+ * verbatim, so a caller whose property lookup is not paid (and who is not the
+ * operator dev role) must never see it here regardless of what upstream sent. Defense in depth, mirroring brokerageNodeFacets.ts's own
  * belt-and-suspenders posture on the facets path (`sanitizeNodeFacetPayload`)
  * rather than trusting the upstream gate alone. Replaces the whole value
  * with a typed refusal -- never a bare delete -- so a consumer sees a
@@ -604,10 +603,10 @@ export function sanitizeExternalDraw(
  */
 export const OWNER_FACT_NOT_CARRIED_FOR_CALLER = {
   state: "refused",
-  code: "studio-gated",
+  code: "lookup-gated",
   source: "owner-fact",
   reason:
-    "owner-fact is Studio or Team only, or requires an active property unlock on this parcel. This tool does not carry owner data at any depth without one of those.",
+    "Owner of record is included in the $1 property lookup. This tool does not carry owner data at any depth without it.",
 } as const;
 
 export function stripOwnerFactForCaller<T extends Record<string, unknown>>(
@@ -625,7 +624,7 @@ export function stripOwnerFactForCaller<T extends Record<string, unknown>>(
  * with the same grantsCadRollValuation/grantsOwnerCoGatedFields predicate
  * this file's own `canSeeOwner` already carries, but this package composes
  * get_smart_site and run_report from that same upstream response verbatim,
- * so a caller whose tier and per-parcel unlock both fail to grant it must
+ * so a caller whose lookup is unpaid (and who is not the dev role) must
  * never see a raw dollar figure here even if a future upstream regression
  * reopens the gap P-246 found live. Not a new tier check -- reuses the
  * identical `canSeeOwner` boolean already threaded through this file for
@@ -641,9 +640,9 @@ const VALUE_HISTORY_DOLLAR_KEYS = [
 
 export const VALUE_HISTORY_DOLLAR_NOT_CARRIED_FOR_CALLER = {
   state: "refused",
-  code: "studio-gated",
+  code: "lookup-gated",
   reason:
-    "County tax-assessed valuation (market/land/improvement/assessed value) is Studio or Team only. Anonymous, free, Solo, unlock, and identified-only callers receive no dollar value.",
+    "County tax-assessed valuation (market/land/improvement/assessed value) is included in the $1 property lookup. Callers without a paid lookup on this property receive no dollar value.",
 } as const;
 
 export function stripValueHistoryDollarsForCaller<
@@ -687,7 +686,7 @@ export const ONE_DOOR_GATED_RAILS = [
   "salesHistory",
 ] as const;
 
-export const ONE_DOOR_PLAN_GATED_GUARD_WORDS = "Included in Studio";
+export const ONE_DOOR_PLAN_GATED_GUARD_WORDS = "Included in the property lookup";
 
 export function stripOneDoorGatedFactsForCaller<T extends Record<string, unknown>>(
   body: T,
@@ -709,9 +708,9 @@ export function stripOneDoorGatedFactsForCaller<T extends Record<string, unknown
     const rec = fact as Record<string, unknown>;
     if (rec.state !== "value" && !("value" in rec)) continue;
     const { value: _dropped, ...rest } = rec;
-    // Guard copy of the reader's default plan-gated phrase (spec §2); only
+    // Guard copy of the reader's default gated phrase (spec §2); only
     // ever seen if the reader failed to project this rail itself.
-    next[rail] = { ...rest, state: "plan-gated", words: ONE_DOOR_PLAN_GATED_GUARD_WORDS };
+    next[rail] = { ...rest, state: "lookup-gated", words: ONE_DOOR_PLAN_GATED_GUARD_WORDS };
     changed = true;
   }
   return changed ? { ...body, facts: next } : body;
@@ -984,7 +983,7 @@ export function mapGetSmartSiteNonOk(
 }
 
 /** The ledger's refusal tokens, as the api-server routes send them in a 402 body. */
-const CREDIT_REFUSAL_TOKENS = ["add_card", "out_of_credit", "payment_failed", "monthly_cap", "licensed_locked", "lookup_not_paid"];
+const CREDIT_REFUSAL_TOKENS = ["add_card", "out_of_credit", "payment_failed", "monthly_cap", "lookup_not_paid"];
 export function isCreditRefusalToken(v: unknown): boolean {
   return typeof v === "string" && CREDIT_REFUSAL_TOKENS.includes(v);
 }
@@ -1014,10 +1013,10 @@ export function mapScreensCreditsNonOk(httpStatus: number, bodyText: string): To
  * Batch node rows keep per-parcel brief honesty; stubs pass through.
  *
  * `canSeeOwner` for a batch (an array `parcelNodeId`, `stub-or-batch` mode
- * with node-depth rows) is account-wide only (Studio|Team), never a
- * per-parcel property-unlock lookup: the unlock table is a per-parcel async
- * read and this function is a pure text transform. A caller holding an
- * unlock on one parcel in a batch is under-served here (that parcel's owner
+ * with node-depth rows) is decided once for the whole request (the dev role),
+ * never per parcel: the paid-lookup check is a per-parcel async read and this
+ * function is a pure text transform. A caller who paid the lookup on one
+ * parcel in a batch is under-served here (that parcel's owner
  * row reads refused rather than granted) rather than over-served -- the
  * conservative direction for a P1 privacy strip. The single-node path below
  * carries the real per-parcel check; run_report (always single-parcel) does

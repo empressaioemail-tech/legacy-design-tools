@@ -60,7 +60,7 @@ function baseFacts(): Record<string, Fact> {
     flood: fact({ zone: "X", panel: "48209C0391F" }, "Zone X · panel 48209C0391F", "fema-nfhl"),
     zoningDistrict: fact("SF-6", "SF-6"),
     maxHeightFt: fact(35, "35 ft"),
-    marketValue: { state: "plan-gated", words: "Included in Studio" },
+    marketValue: { state: "plan-gated", words: "Included in the property lookup" },
   };
 }
 
@@ -213,7 +213,7 @@ describe("detectWatchChanges", () => {
   it("appraisal changes are titled without numbers and read with the user's plan", async () => {
     await seedUser("studio", [["48021:1", null]]);
     await q(
-      `INSERT INTO pe_user_entitlements (owner_user_id, access_tier, subscription_tier) VALUES ('studio', 'paid', 'studio')`,
+      `INSERT INTO pe_user_entitlements (owner_user_id, access_tier, dev_role) VALUES ('studio', 'paid', true)`,
     );
     reader["48021:1"]!.marketValue = fact(412000, "$412,000");
     await detectWatchChanges(undefined, { now: new Date("2026-10-20T00:00:00Z") });

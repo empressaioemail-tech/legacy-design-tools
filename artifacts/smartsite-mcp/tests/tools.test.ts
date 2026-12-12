@@ -57,8 +57,6 @@ beforeEach(() => {
 const defaultAuth: SmartsiteAuthContext = {
   userId: "user-test-1",
   email: "test@example.com",
-  accessTier: "paid",
-  subscriptionTier: "studio",
   devRole: false,
   hostSession: { clientName: "vitest", uiCapable: true },
 };
@@ -2109,8 +2107,8 @@ describe("Flood and Drainage export and my_account through the public MCP surfac
 
   function authOf(tier: "free" | "solo" | "studio"): SmartsiteAuthContext {
     return tier === "free"
-      ? { userId: "user-free", email: "free@example.com", accessTier: "free", subscriptionTier: null, devRole: false }
-      : { userId: `user-${tier}`, email: `${tier}@example.com`, accessTier: "paid", subscriptionTier: tier, devRole: false };
+      ? { userId: "user-free", email: "free@example.com", devRole: false }
+      : { userId: `user-${tier}`, email: `${tier}@example.com`, devRole: false };
   }
 
   async function call(name: string, args: Record<string, unknown>) {

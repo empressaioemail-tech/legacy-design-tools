@@ -85,10 +85,10 @@ describe("GET /api/auth/session", () => {
     expect(res.body.user).toMatchObject({
       id: userId,
       email: "sess@example.com",
-      plan: "free",
       planStatus: "none",
       providers: ["google"],
     });
+    expect("plan" in res.body.user).toBe(false); // the plan ladder is gone (credits build)
     expect(typeof res.body.user.createdAt).toBe("string");
     // A fresh token is not re-minted.
     expect(res.body.session).toBeUndefined();

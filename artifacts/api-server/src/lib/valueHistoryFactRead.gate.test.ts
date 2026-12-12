@@ -81,7 +81,7 @@ describe("gateValueHistoryFactValuation", () => {
         expect(entry[field]).toEqual({
           state: "refused",
           code: "studio-gated",
-          reason: expect.stringContaining("Studio or Team only"),
+          reason: expect.stringContaining("included in the $1 property lookup"),
         });
       }
     }

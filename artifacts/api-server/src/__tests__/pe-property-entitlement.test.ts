@@ -220,7 +220,7 @@ describe("GET /entitlement property block (pinned contract)", () => {
     );
     expect(res.status).toBe(200);
     expect(res.body.authenticated).toBe(false);
-    expect(res.body.tier).toBe("free");
+    expect("tier" in res.body).toBe(false); // dropped by the credits build (A2)
     expect(res.body.property).toBeUndefined();
   });
 
@@ -244,29 +244,11 @@ describe("GET /entitlement property block (pinned contract)", () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       authenticated: true,
-      tier: "free",
       property: {
         parcelNodeId: PARCEL,
         unlocked: false,
-        freeMessagesUsed: 0,
-        freeMessagesLimit: 3,
       },
     });
-  });
-
-  it("free user's property block reflects the persisted message count", async () => {
-    await db.insert(peChatMessageCounts).values({
-      ownerUserId: USER_FREE,
-      parcelNodeId: PARCEL,
-      count: 2,
-    });
-    const res = await asUser(
-      request(getApp()).get(
-        `/api/property-explorer/v1/entitlement?parcelNodeId=${encodeURIComponent(PARCEL)}`,
-      ),
-      USER_FREE,
-    );
-    expect(res.body.property.freeMessagesUsed).toBe(2);
   });
 
   it("property-unlocked user shows unlocked=true on that parcel only", async () => {
@@ -276,7 +258,7 @@ describe("GET /entitlement property block (pinned contract)", () => {
       ),
       USER_UNLOCKED,
     );
-    expect(unlockedRes.body.tier).toBe("free");
+    expect("tier" in unlockedRes.body).toBe(false);
     expect(unlockedRes.body.property.unlocked).toBe(true);
 
     const otherRes = await asUser(
@@ -295,7 +277,7 @@ describe("GET /entitlement property block (pinned contract)", () => {
       ),
       USER_PAID,
     );
-    expect(res.body.tier).toBe("paid");
+    expect("tier" in res.body).toBe(false);
     expect(res.body.property.unlocked).toBe(false);
     const paidParcel = await asUser(
       request(getApp()).get(
@@ -317,22 +299,12 @@ describe("GET /entitlement property block (pinned contract)", () => {
  * changes.
  */
 describe("GET /entitlement without a parcel (P-98 account scope)", () => {
-  // P-104 appended `studioGranted` LAST to this base body. The pins below still
-  // assert an EXACT key list and an exact order, so the seven fields ahead of it
-  // and their order remain pinned; only the tail grew. The field is the answer to
-  // "does this account get Studio", computed on the server so no consumer writes a
-  // fourth copy of subscriptionTierGrantsStudio. Adding it here is a deliberate
-  // widening of the R1 contract, not a test loosened to go green: removing any of
-  // the first seven, or reordering them, still fails every assertion below.
   const MAIN_BASE_KEYS = [
     "authenticated",
-    "tier",
-    "subscriptionTier",
     "tenantId",
     "userId",
     "devRole",
     "entitlementSource",
-    "studioGranted",
     "canRunPaid",
   ];
 
@@ -344,7 +316,6 @@ describe("GET /entitlement without a parcel (P-98 account scope)", () => {
     expect(res.status).toBe(200);
     expect(Object.keys(res.body)).toEqual([
       ...MAIN_BASE_KEYS,
-      "seatsPurchased",
       "billingInterval",
       // A-062 appends hasBillingAccount to the ACCOUNT body only, so the
       // with-parcel contract the PE BFF pins does not move. Deliberate
@@ -359,8 +330,9 @@ describe("GET /entitlement without a parcel (P-98 account scope)", () => {
       // Smart Site credits: the balance block rides on the account body only.
       "credits",
     ]);
-    expect(res.body.tier).toBe("paid");
-    expect(res.body.seatsPurchased).toBeNull();
+    for (const k of ["tier", "subscriptionTier", "studioGranted", "seatsPurchased"]) {
+      expect(k in res.body).toBe(false);
+    }
     expect(res.body.billingInterval).toBeNull();
     expect("property" in res.body).toBe(false);
   });
@@ -374,7 +346,6 @@ describe("GET /entitlement without a parcel (P-98 account scope)", () => {
     );
     expect(res.status).toBe(200);
     expect(res.body.billingInterval).toBeNull();
-    expect(res.body.seatsPurchased).toBeNull();
   });
 
   it("VIOLATION: the WITH-parcel response keys are unchanged by P-98", async () => {
@@ -391,12 +362,7 @@ describe("GET /entitlement without a parcel (P-98 account scope)", () => {
     );
     expect(res.status).toBe(200);
     expect(Object.keys(res.body)).toEqual([...MAIN_BASE_KEYS, "property"]);
-    expect(Object.keys(res.body.property)).toEqual([
-      "parcelNodeId",
-      "unlocked",
-      "freeMessagesUsed",
-      "freeMessagesLimit",
-    ]);
+    expect(Object.keys(res.body.property)).toEqual(["parcelNodeId", "unlocked"]);
     expect("billingInterval" in res.body).toBe(false);
     expect("seatsPurchased" in res.body).toBe(false);
   });
@@ -455,10 +421,9 @@ describe("GET /entitlement without a parcel (P-98 account scope)", () => {
       USER_FREE,
     );
     expect(res.status).toBe(200);
-    expect(res.body.tier).toBe("paid");
-    expect(res.body.subscriptionTier).toBe("team");
+    expect(res.body.devRole).toBe(true);
+    expect("subscriptionTier" in res.body).toBe(false);
     expect(res.body.billingInterval).toBeNull();
-    expect(res.body.seatsPurchased).toBeNull();
   });
 });
 
@@ -657,8 +622,8 @@ describe("internal dev-role route (WDLL 2026-08-05 item 4)", () => {
       request(getApp()).get("/api/property-explorer/v1/entitlement"),
       USER_FREE,
     );
+    expect("tier" in entitlement.body).toBe(false);
     expect(entitlement.body).toMatchObject({
-      tier: "paid",
       devRole: true,
       entitlementSource: "dev",
     });
@@ -693,7 +658,7 @@ describe("internal dev-role route (WDLL 2026-08-05 item 4)", () => {
       request(getApp()).get("/api/property-explorer/v1/entitlement"),
       USER_FREE,
     );
-    expect(entitlement.body.tier).toBe("free");
+    expect("tier" in entitlement.body).toBe(false);
     expect(entitlement.body.devRole).toBe(false);
     expect(entitlement.body.entitlementSource).toBeNull();
 
@@ -718,7 +683,7 @@ describe("internal dev-role route (WDLL 2026-08-05 item 4)", () => {
       request(getApp()).get("/api/property-explorer/v1/entitlement"),
       brandNewUser,
     );
-    expect(entitlement.body.tier).toBe("paid");
+    expect("tier" in entitlement.body).toBe(false);
     expect(entitlement.body.devRole).toBe(true);
   });
 });

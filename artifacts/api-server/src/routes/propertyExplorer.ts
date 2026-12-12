@@ -25,8 +25,6 @@ import { createDrizzleScreenSaveStore } from "../lib/peScreenSaveDb";
 import { cortexNodeLookup, cortexQueryResolver } from "../lib/peScreenSaveResolve";
 import type { NodeLookup } from "../lib/peScreenSave";
 import {
-  PE_FREE_CHAT_MESSAGE_LIMIT,
-  getPeFreeChatMessagesUsed,
   hasPeDevPaidBypass,
   isPePropertyEntitled,
   requirePeAuthenticated,
@@ -42,19 +40,10 @@ import { chargeOrRefuse, creditsBlock, ensureFreeGrant, reverseCharge } from "..
 import { readSavedPropertyStubs } from "../lib/savedPropertyStubs";
 import { getPeUserEmail, setPeDevRole } from "../lib/peIdentity";
 import { readAiConnections } from "../lib/peAiConnections";
-import { readActiveUnlocks } from "../lib/peUnlocksRead";
 import {
   parseActivationEvent,
   recordActivationEvent,
 } from "../lib/peActivationEvents";
-import {
-  cancelTeamInvitation,
-  createTeamInvitation,
-  patchTeamMemberRole,
-  readTeamRoster,
-  removeTeamMember,
-  teamErrorBody,
-} from "../lib/peTeamRoster";
 import { requireServiceToken } from "../middlewares/serviceAuth";
 import { DEFAULT_TENANT_ID } from "../middlewares/session";
 import {
@@ -64,6 +53,7 @@ import {
   resolveOneDoorPlacement,
 } from "./brokerageNodeFacets";
 import { oneDoorParcelGeometry } from "../lib/oneDoor/oneDoorParcelGeometry";
+import { legacyStubOutlineDraw, oneDoorStubOutlineDraw } from "../lib/oneDoor/oneDoorStubOutline";
 import {
   oneDoorEntitlementsFor,
   oneDoorModeOf,
@@ -701,17 +691,12 @@ router.get("/property-explorer/v1/entitlement", async (req: Request, res: Respon
     res.status(400).json({ error: "invalid_parcel_node_id" });
     return;
   }
-  const [unlocked, freeMessagesUsed] = await Promise.all([
-    isPePropertyEntitled(snap.userId, trimmed),
-    getPeFreeChatMessagesUsed(snap.userId, trimmed),
-  ]);
+  const unlocked = await isPePropertyEntitled(snap.userId, trimmed);
   res.json({
     ...peEntitlementBaseBody(snap),
     property: {
       parcelNodeId: trimmed,
       unlocked,
-      freeMessagesUsed,
-      freeMessagesLimit: PE_FREE_CHAT_MESSAGE_LIMIT,
     },
   });
 });
@@ -1524,7 +1509,7 @@ router.post(
       // instead of failing closed).
       return grantsOwnerCoGatedFields(
         peSnap?.userId ?? null,
-        peSnap?.subscriptionTier ?? null,
+        peSnap?.devRole === true,
         parcelNodeId,
       );
     }
@@ -1549,7 +1534,21 @@ router.post(
         if (stubRead.record && recordHasFailedFact(stubRead.record)) {
           res.setHeader("Cache-Control", "no-store");
         }
-        res.json(stubRead.stub);
+        // Free lookup outline (Nick 12-12): the ring and frame from the SAME reader record the
+        // rails came from; no second read. Absent when the reader has no geometry value.
+        let outline: Awaited<ReturnType<typeof legacyStubOutlineDraw>>;
+        if (!stubRead.record) {
+          outline = await legacyStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.queryPoint);
+        } else {
+          outline = oneDoorStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.record);
+          // ONE DOOR `on` with no reader geometry: the same fallback node depth takes there (the bake's
+          // placement point plus the boundary-edge atoms). Not when the reader was unreachable.
+          if (!outline && !stubRead.transportFailed) {
+            const placement = await resolveOneDoorPlacement(parcelNodeId, stubRead.record);
+            outline = await legacyStubOutlineDraw(parcelNodeId, stubRead.stub.label, placement.queryPoint);
+          }
+        }
+        res.json(outline ? { ...stubRead.stub, draw: outline } : stubRead.stub);
         return;
       }
       // The full read spends the property lookup (100 credits, once per property per 30
@@ -1656,16 +1655,13 @@ const NearestParcelsBodySchema = z
 
 /**
  * N nearest parcels by boundary distance in the txgio parcel store, with stub
- * facts under the same entitlement gate as research/brief. No owner or dollar
- * fields (stub depth only).
+ * facts. Signed-in only: the 2 cent call price is charged by the caller (MCP
+ * wrapper), and there is no $1 lookup gate on the subject because the result
+ * never carries an owner or a dollar field (stub depth only).
  */
 router.post(
   "/property-explorer/v1/research/nearest-parcels",
   requirePeAuthenticated,
-  requirePePaidOrPropertyUnlocked((req) => {
-    const body = req.body as { parcelNodeId?: unknown };
-    return typeof body?.parcelNodeId === "string" ? body.parcelNodeId.trim() : null;
-  }),
   async (req: Request, res: Response) => {
     const parsed = NearestParcelsBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
@@ -1717,7 +1713,6 @@ router.post(
 router.post(
   "/property-explorer/v1/research/hydrology",
   requirePeAuthenticated,
-  requirePePaidOrPropertyUnlocked(),
   async (req: Request, res: Response) => {
     res.status(503).json({
       error: "spine_degraded",
@@ -1731,7 +1726,6 @@ router.post(
 router.post(
   "/property-explorer/v1/research/subsurface",
   requirePeAuthenticated,
-  requirePePaidOrPropertyUnlocked(),
   async (req: Request, res: Response) => {
     res.status(503).json({
       error: "spine_degraded",
@@ -2498,19 +2492,6 @@ router.post(
   },
 );
 
-const PeTeamInviteBodySchema = z.object({
-  email: z.string().min(3).max(320),
-  role: z.enum(["owner", "member"]),
-});
-
-const PeTeamRoleBodySchema = z.object({
-  role: z.enum(["owner", "member"]),
-});
-
-function teamUserId(req: Request): string | null {
-  return resolvePeOwnerUserId(req);
-}
-
 /**
  * P-87 Claude Sync — which AI clients have connected to this account.
  *
@@ -2536,160 +2517,6 @@ router.get(
       res.status(200).json(await readAiConnections(ownerUserId));
     } catch {
       res.status(500).json({ error: "ai_connections_unavailable" });
-    }
-  },
-);
-
-router.get(
-  "/property-explorer/v1/team/members",
-  requirePeAuthenticated,
-  async (req: Request, res: Response) => {
-    const userId = teamUserId(req);
-    if (!userId) {
-      res.status(401).json({ error: "authentication_required" });
-      return;
-    }
-    try {
-      const roster = await readTeamRoster(userId);
-      res.status(200).json(roster);
-    } catch (err) {
-      const mapped = teamErrorBody(err);
-      res.status(mapped.status).json(mapped.body);
-    }
-  },
-);
-
-router.post(
-  "/property-explorer/v1/team/invitations",
-  requirePeAuthenticated,
-  async (req: Request, res: Response) => {
-    const userId = teamUserId(req);
-    if (!userId) {
-      res.status(401).json({ error: "authentication_required" });
-      return;
-    }
-    const parsed = PeTeamInviteBodySchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({
-        error: parsed.error.issues.some((i) => i.path[0] === "role")
-          ? "invalid_role"
-          : "invalid_email",
-      });
-      return;
-    }
-    try {
-      const created = await createTeamInvitation(userId, parsed.data);
-      res.status(201).json(created);
-    } catch (err) {
-      const mapped = teamErrorBody(err);
-      res.status(mapped.status).json(mapped.body);
-    }
-  },
-);
-
-router.delete(
-  "/property-explorer/v1/team/invitations/:id",
-  requirePeAuthenticated,
-  async (req: Request, res: Response) => {
-    const userId = teamUserId(req);
-    if (!userId) {
-      res.status(401).json({ error: "authentication_required" });
-      return;
-    }
-    const id = typeof req.params.id === "string" ? req.params.id : "";
-    if (!id) {
-      res.status(400).json({ error: "invitation_not_found" });
-      return;
-    }
-    try {
-      await cancelTeamInvitation(userId, id);
-      res.status(204).end();
-    } catch (err) {
-      const mapped = teamErrorBody(err);
-      res.status(mapped.status).json(mapped.body);
-    }
-  },
-);
-
-router.delete(
-  "/property-explorer/v1/team/members/:email",
-  requirePeAuthenticated,
-  async (req: Request, res: Response) => {
-    const userId = teamUserId(req);
-    if (!userId) {
-      res.status(401).json({ error: "authentication_required" });
-      return;
-    }
-    const email = typeof req.params.email === "string" ? req.params.email : "";
-    try {
-      await removeTeamMember(userId, email);
-      res.status(204).end();
-    } catch (err) {
-      const mapped = teamErrorBody(err);
-      res.status(mapped.status).json(mapped.body);
-    }
-  },
-);
-
-router.patch(
-  "/property-explorer/v1/team/members/:email",
-  requirePeAuthenticated,
-  async (req: Request, res: Response) => {
-    const userId = teamUserId(req);
-    if (!userId) {
-      res.status(401).json({ error: "authentication_required" });
-      return;
-    }
-    const parsed = PeTeamRoleBodySchema.safeParse(req.body ?? {});
-    if (!parsed.success) {
-      res.status(400).json({ error: "invalid_role" });
-      return;
-    }
-    const email = typeof req.params.email === "string" ? req.params.email : "";
-    try {
-      await patchTeamMemberRole(userId, email, parsed.data.role);
-      res.status(204).end();
-    } catch (err) {
-      const mapped = teamErrorBody(err);
-      res.status(mapped.status).json(mapped.body);
-    }
-  },
-);
-
-/**
- * P-98 — every ACTIVE unlock on this account, with its expiry.
- *
- * `GET /entitlement` with `?parcelNodeId=` answers "is this one parcel
- * unlocked". It cannot answer "what is unlocked, and what is about to lapse",
- * which is the next-action rail's highest-intent rung. This route is that
- * read, and it is a sibling of `/entitlement` rather than a widening of it:
- * the existing route's shape is pinned by the R1 contract and stays untouched.
- *
- * Signed in only. There is no account-less answer to an account question.
- * Anonymous callers get 401, not an empty list — an empty list would say
- * "you have unlocked nothing", which is a claim about an account that was
- * never identified.
- *
- * IMPORTANT, CLIENT SIDE: this path must be in `DEEP_GET_EXACT` in
- * hauska-map `apps/property-explorer/api/_lib/deep-allowlist.ts` or it
- * returns 403 and the rail reads that as a failed read.
- */
-router.get(
-  "/property-explorer/v1/entitlement/unlocks",
-  requirePeAuthenticated,
-  async (req: Request, res: Response) => {
-    const ownerUserId = resolvePeOwnerUserId(req);
-    if (!ownerUserId) {
-      res.status(401).json({ error: "authentication_required" });
-      return;
-    }
-    try {
-      res.status(200).json(await readActiveUnlocks(ownerUserId));
-    } catch {
-      // Fail LOUD. An unreadable unlock list must not degrade to an empty
-      // one: the rail would then go quiet, which is indistinguishable from
-      // an account that genuinely has nothing expiring.
-      res.status(500).json({ error: "unlocks_unavailable" });
     }
   },
 );

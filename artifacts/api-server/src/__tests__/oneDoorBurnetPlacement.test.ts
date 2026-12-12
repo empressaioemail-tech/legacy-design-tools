@@ -236,7 +236,8 @@ describe("Burnet `on`: stub depth from the reader", () => {
     reader({ [BURNET_PARCEL]: { body: burnetReaderBody("on") } });
     const res = await brief(BURNET_PARCEL, "stub");
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({
+    const { draw, ...flat } = res.body;
+    expect(flat).toEqual({
       parcelNodeId: BURNET_PARCEL,
       label: "100 SYNTHETIC ST, MARBLE FALLS, TX",
       url: `https://smartsite.cloud/p/${BURNET_PARCEL}`,
@@ -246,6 +247,62 @@ describe("Burnet `on`: stub depth from the reader", () => {
       flood: "present",
       drainage: "unread",
       envelope: "present",
+    });
+    expect(draw.ring.length).toBeGreaterThanOrEqual(3);
+  });
+
+  describe("free lookup outline (Nick 12-12): the single stub carries the ring and frame only", () => {
+    it("draw.ring + frame, from the one reader read; attrs and overlays empty; no bake read", async () => {
+      const asked = reader({ [BURNET_PARCEL]: { body: burnetReaderBody("on") } });
+      const res = await brief(BURNET_PARCEL, "stub");
+      expect(res.status).toBe(200);
+      const draw = res.body.draw;
+      expect(draw.kind).toBe("parcel");
+      expect(draw.frame.anchor).toEqual({ lat: BURNET_POINT.lat, lng: BURNET_POINT.lng });
+      expect(draw.ring).toHaveLength(4);
+      expect(draw.ringOrder).toBe("ccw");
+      expect(draw.attrs).toEqual({});
+      expect(draw.overlays).toEqual([]);
+      expect(draw).not.toHaveProperty("edges");
+      expect(draw).not.toHaveProperty("envelopeDimensions");
+      expect(asked).toEqual([BURNET_PARCEL]);
+      expect(bakeReads).toBe(0);
+    });
+
+    it("carries no owner, value, zoning or setback detail anywhere in the body", async () => {
+      reader({
+        [BURNET_PARCEL]: {
+          body: burnetReaderBody("on", burnetFacts({ zoningDistrict: odState("held"), owner: odValue("SYNTHETIC OWNER LLC"), marketValue: odValue(987654) })),
+        },
+      });
+      const res = await brief(BURNET_PARCEL, "stub");
+      expect(res.status).toBe(200);
+      expect(res.body.zoning).toBe("refused");
+      const text = JSON.stringify(res.body);
+      expect(text).not.toContain("SYNTHETIC OWNER");
+      expect(text).not.toContain("987654");
+      expect(text).not.toContain("R-1");
+      expect(res.body).not.toHaveProperty("owner");
+      expect(res.body.draw.attrs).toEqual({});
+      expect(Object.keys(res.body).sort()).toEqual(
+        ["draw", "drainage", "envelope", "flood", "label", "landUse", "parcelNodeId", "situs", "url", "zoning"].sort(),
+      );
+    });
+
+    it("no reader geometry and no boundary atoms: no draw (the bake placement is tried, no shape is invented)", async () => {
+      reader({ [BURNET_PARCEL]: { body: burnetReaderBody("on", burnetFacts({ parcelGeometry: odState("not-loaded") })) } });
+      const res = await brief(BURNET_PARCEL, "stub");
+      expect(res.status).toBe(200);
+      expect(res.body).not.toHaveProperty("draw");
+      expect(bakeReads).toBe(1);
+    });
+
+    it("the array (batch) stub is unchanged: no draw on any row", async () => {
+      reader({ [BURNET_PARCEL]: { body: burnetReaderBody("on") } });
+      const res = await brief([BURNET_PARCEL], "stub");
+      expect(res.status).toBe(200);
+      expect(res.body.parcels).toHaveLength(1);
+      expect(res.body.parcels[0]).not.toHaveProperty("draw");
     });
   });
 

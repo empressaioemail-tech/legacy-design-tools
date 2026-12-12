@@ -1963,7 +1963,7 @@ const DECLARED_S8 = {
   cortex: { status: "degraded", reason: "cortex_not_configured", message: "Smart Site MCP cannot reach the workbench backend." },
   exportDown: { status: "degraded", tool: "export_instrument", reason: "export_unavailable", dependency: "export-service", message: "PDF export is temporarily unavailable. Everything else still works. Try again in a minute.", exportService: { state: "down" } },
   notReady: { status: "not_ready", tool: "export_instrument", reason: "P-87 export honesty", message: "export_instrument is not available on Smart Site MCP yet." },
-  upgrade: { status: "credit_required", reason: "deep_report", tier: "free", subscriptionTier: null, message: "Deep report needs Solo or above." },
+  upgrade: { status: "credit_required", reason: "deep_report", message: "Deep report needs credit." },
 };
 const PARITY_S8: Record<string, unknown> = {
   screenS8: SCREEN_S8,
@@ -2262,7 +2262,7 @@ describe("P-91 v2 board (served)", () => {
       ["cortex", DECLARED_S8.cortex, [`${COPY3.notReturned}: Smart Site's data source is not available right now.`, "Smart Site MCP cannot reach the workbench backend."]],
       ["exportDown", DECLARED_S8.exportDown, [`${COPY3.notReturned}: That file is not available right now.`, "tool export_instrument", "PDF export is temporarily unavailable. Everything else still works. Try again in a minute."]],
       ["notReady", DECLARED_S8.notReady, [`export_instrument ${COPY3.notReady}: P-87 export honesty`, "export_instrument is not available on Smart Site MCP yet."]],
-      ["upgrade", DECLARED_S8.upgrade, [COPY.refused, "reason deep_report", "tier free", "Deep report needs Solo or above."]],
+      ["upgrade", DECLARED_S8.upgrade, [COPY.refused, "reason deep_report", "Deep report needs credit."]],
     ];
     for (const [name, body, sentences] of cases) {
       const f = fresh();
@@ -3331,6 +3331,30 @@ describe("P-428 served board reads tool results by shape", () => {
     expect(f.text()).toContain("1202 S WATER STREET");
   });
 
+  it("Nick 12-12: a free find_parcel stub WITH the outline draws the map and the status facts, not a screening board", () => {
+    const stub = attachInlineCardForFindings({
+      parcelNodeId: "48053:49296", label: "1202 S WATER STREET", url: "https://smartsite.cloud/p/48053:49296",
+      situs: "present", zoning: "refused", landUse: "present", flood: "present", drainage: "unread", envelope: "unread",
+      anchor: null, anchorRead: { status: "unavailable" }, hits: [{ parcelNodeId: "48053:49296" }], cardContract: "single-parcel",
+      draw: {
+        node: "48053:49296", kind: "parcel", label: "1202 S WATER STREET", url: "https://smartsite.cloud/p/48053:49296", asOf: null,
+        frame: { units: "ft", origin: "centroid", yAxis: "true-north", convertedFrom: "local-enu-m", factor: "us-survey-foot", quality: "gis-approximate", anchor: { lat: 30.75, lng: -98.23 } },
+        ring: [[-60, -70], [60, -70], [60, 70], [-60, 70]], ringOrder: "ccw", attrs: {}, overlays: [], confidence: "seed",
+      },
+    }, "https://smartsite.cloud/c/abc");
+    const f = fresh();
+    f.init();
+    notifyToolResult(f, { content: [{ type: "text", text: JSON.stringify(stub) }], structuredContent: stub });
+    f.fire(5000);
+    expect(f.root.innerHTML).toContain('aria-label="parcel ring"');
+    expect(f.text()).not.toContain("Screening board");
+    expect(f.text()).not.toContain("by completeness");
+    expect(f.text()).toContain("1202 S WATER STREET");
+    expect(f.text()).toContain("Not confirmed yet");
+    expect(f.text()).not.toContain("Could not be read");
+    expect(f.root.innerHTML).toContain('data-act="open"');
+  });
+
   it("P-437: a node read with brief sections but no draw paints the parcel panel, not the empty board", () => {
     const f = fresh();
     f.init();
@@ -3385,12 +3409,12 @@ describe("card-side findings (MCP UI library review)", () => {
   it("1 upgrade link: plansUrl travels through every credit_required card as a real https link in a new tab", () => {
     const declared = fresh();
     declared.init();
-    declared.toolResult({ status: "credit_required", reason: "studio_screens", tier: "free", message: "Studio is required.", plansUrl: PLANS });
+    declared.toolResult({ status: "credit_required", reason: "add_card", message: "Add a card to keep going.", plansUrl: PLANS });
     const html = declared.root.innerHTML;
     expect(html).toContain(`href="${PLANS}"`);
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');
-    expect(declared.text()).toContain("See plans");
+    expect(declared.text()).toContain("Add credit");
 
     const other = fresh();
     other.init();
@@ -3412,7 +3436,7 @@ describe("card-side findings (MCP UI library review)", () => {
     for (const bad of ["http://plans.example.test/x", "javascript:alert(1)", "/plans", "data:text/html,x", "https://x.test/a b"]) {
       const f = fresh();
       f.init();
-      f.toolResult({ status: "credit_required", reason: "studio_screens", tier: "free", plansUrl: bad });
+      f.toolResult({ status: "credit_required", reason: "add_card", plansUrl: bad });
       expect(f.root.innerHTML, bad).not.toContain("<a ");
       expect(f.root.innerHTML, bad).not.toContain("href=");
     }

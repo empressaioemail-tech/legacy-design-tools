@@ -4,7 +4,7 @@
  */
 
 import { and, eq } from "drizzle-orm";
-import type { PeOidcProvider, PeSubscriptionTier } from "@workspace/db/schema";
+import type { PeOidcProvider } from "@workspace/db/schema";
 import {
   db,
   peUserEntitlements,
@@ -13,8 +13,6 @@ import {
 } from "@workspace/db";
 
 export type PeEntitlementRow = {
-  accessTier: "free" | "paid";
-  subscriptionTier: PeSubscriptionTier | null;
   devRole: boolean;
 };
 
@@ -33,16 +31,12 @@ function normalizeEmail(email: string | undefined | null): string | null {
 async function getPeEntitlementRow(userId: string): Promise<PeEntitlementRow> {
   const [row] = await db
     .select({
-      accessTier: peUserEntitlements.accessTier,
-      subscriptionTier: peUserEntitlements.subscriptionTier,
       devRole: peUserEntitlements.devRole,
     })
     .from(peUserEntitlements)
     .where(eq(peUserEntitlements.ownerUserId, userId))
     .limit(1);
   return {
-    accessTier: row?.accessTier === "paid" ? "paid" : "free",
-    subscriptionTier: row?.subscriptionTier ?? null,
     devRole: row?.devRole === true,
   };
 }

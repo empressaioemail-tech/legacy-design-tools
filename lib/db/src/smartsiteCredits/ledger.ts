@@ -205,7 +205,6 @@ export type ChargeRefusal =
   /** The customer's own monthly cap would be passed. */
   | "monthly_cap"
   /** Third-party item before the first paid $10. */
-  | "licensed_locked"
   /** The same run reference was used and reversed before; use a fresh one. */
   | "ref_reused";
 
@@ -246,8 +245,8 @@ export interface ChargeInput {
  * insert) happens under the per-account row lock, so two concurrent spends of the
  * last credit cannot both win, and two lookups of one property charge once.
  *
- * Third-party (licensed) items ask the ledger first: they refuse with
- * `licensed_locked` until a grant_paid row exists, and the caller must not call
+ * Third-party (licensed) items ask the ledger first, under the same rules as any
+ * other priced action (the free $10 can buy them), and the caller must not call
  * the provider unless this returns ok.
  */
 export async function charge(pool: PoolLike, input: ChargeInput): Promise<ChargeResult> {
@@ -306,7 +305,6 @@ export async function charge(pool: PoolLike, input: ChargeInput): Promise<Charge
       await client.query("COMMIT");
       return { ok: false, error, balance: st.balance, needed: cost };
     };
-    if (spec.thirdParty && !st.hasPaid) return refuse("licensed_locked");
     if (st.paused) return refuse("payment_failed");
     if (st.monthlyCap !== null && st.monthUse + cost > st.monthlyCap) return refuse("monthly_cap");
     if (st.balance < cost) {

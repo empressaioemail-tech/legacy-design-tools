@@ -32,13 +32,5 @@ export function canSeePaidLookup(snap: SmartsiteEntitlementSnapshot): boolean {
   return snap.devRole || snap.lookupPaid;
 }
 
-/**
- * Reports are charged per run by credits.ts before the engine is called; the
- * call site that reaches the engine has already been charged. Kept as the one
- * name the older call sites use for "this caller may run a paid report".
- */
-export const canRunStudioReport = canSeePaidLookup;
-export const canRunDeepReport = canSeePaidLookup;
-
 /** Where a person adds a card or credit (the account screen). */
 export const SMARTSITE_CREDITS_URL = "https://smartsite.cloud/?account=credits";

@@ -32,8 +32,6 @@ export const STATE_WORDS = {
   refused: "refused",
   unread: "unread",
 } as const;
-/** The shared atom-contract copy; the card paints OPEN_THE_LOOKUP below instead (no plans). */
-export const UPGRADE_TO_OPEN = "Upgrade to open this parcel";
 /** What the card says when a parcel needs its lookup opened (credits build, no plans). */
 export const OPEN_THE_LOOKUP = "Open the lookup to see this parcel";
 
@@ -335,10 +333,9 @@ export type DeclaredBody = {
   depth?: string;
   tool?: string;
   upstreamStatus?: number | "unmeasured";
-  tier?: string;
   /** Only under upstream_non_json: the upstream text, shown verbatim and escaped. Never HTML (see looksLikeHtml). */
   brief?: string;
-  /** Where to change plan. Carried only when it is an https link. */
+  /** Where to add credit. Carried only when it is an https link. */
   plansUrl?: string;
   /** The server's plain sentence for a refusal. Shown instead of the raw reason token. */
   reasonDisplayText?: string;
@@ -382,6 +379,8 @@ export type PanelModel = {
   anchorBatch?: PanelAnchorBatch;
   /** P-448: present only when the tool result carried `inlineCard`. The panel does not compose it. */
   inlineCard?: InlineCard;
+  /** A single-parcel stub read: flat rail states and the free outline, no brief sections (find_parcel before the full read). */
+  stubRead?: boolean;
   /** A-331 / P-474: owner of record for the fullscreen deeper view only. */
   ownerDisplay?: OwnerPanelDisplay;
   /** P-474: address lookup or tool failure card. */
@@ -483,7 +482,8 @@ export const RAIL_STATE_WORDS: Record<CellState, string> = {
   present: "On record",
   "absent-verified": "Not on record",
   unknown: "Not confirmed",
-  refused: "Could not be read",
+  /* The one door's held state reaches a stub rail as "refused" (dispositionForOneDoorState). Same words as HELD_PLAIN. */
+  refused: "Not confirmed yet",
   unread: "Not available yet",
 };
 
@@ -521,14 +521,8 @@ export function railState(value: unknown): CellState {
 /** Plan 4.4 sentences. One state, one sentence; unknown, refused, and unread never share one. */
 export const OPEN_SENT = "Sent to chat. Press Send to open.";
 export const NOT_RETURNED = "Not returned";
-/* P-101 item 10. UPGRADE_TO_OPEN is about a PARCEL and is not reused for a
- * screen: a user told "Upgrade to open this parcel" after clicking Add to
- * screen is told about the wrong thing. This is its sibling, keyed off the
- * refusal reason the api-server screens gate emits (`studio_screens`), which
- * travels intact because declareUpstreamNonOk carries the upstream body's own
- * `reason`. The screens gate is the only producer of that string today. */
-export const UPGRADE_SCREENS_REASON = "studio_screens";
-export const UPGRADE_TO_SCREEN = "Upgrade to build a screen";
+/** What the card says when an action needs credit (a refused screen build, for example). */
+export const ADD_CREDIT = "Add credit";
 export const OPEN_REFUSED = "Open refused";
 export const RESULT_NOT_READABLE = "Result not readable";
 export const RESULT_NOT_READABLE_BODY = "The tool result carried no JSON text part. Ask again in the chat.";
@@ -3080,10 +3074,10 @@ export function httpsUrlOrNull(value: unknown): string | null {
   return v;
 }
 
-export const PLANS_LINK_LABEL = "See plans";
-/** Used only where the wire names an upgrade but carries no link of its own (a refused row, the map-panel note). */
+export const PLANS_LINK_LABEL = "Add credit";
+/** Used only where the wire names a credit refusal but carries no link of its own (a refused row, the map-panel note). */
 export const DEFAULT_PLANS_URL = "https://smartsite.cloud/?account=credits";
-/** A real link on an upgrade card: plain words, new tab, https only. Empty when the url is not https. */
+/** A real link on a credit card: plain words, new tab, https only. Empty when the url is not https. */
 export function plansLinkHtml(url: unknown): string {
   const safe = httpsUrlOrNull(url);
   if (!safe) return "";
@@ -3148,7 +3142,7 @@ export const REFUSAL_PLAIN: Record<string, string> = {
   billing_unavailable: "Billing could not be checked just now.",
   baked_snapshot_not_found: "There is no saved snapshot for that parcel yet.",
   anchor_read_stub_depth: "A short read does not include a map position.",
-  lookup_not_paid: "That needs the paid lookup first.",
+  lookup_not_paid: "Open the $1 lookup first to see that.",
   unauthorized: "Sign in to continue.",
   file_unavailable: "That file is not available.",
   invalid_outcome: "That outcome is not one Smart Site accepts.",
@@ -3179,8 +3173,9 @@ export const REFUSAL_PLAIN: Record<string, string> = {
   anchor_read_batch_cap: "Map positions were read for the first parcels only.",
   authentication_required: "Sign in to continue.",
   serve_refused: "Smart Site declined that request.",
-  "studio-gated": "That part is in the paid lookup.",
-  gated: "That part is in the paid lookup.",
+  "studio-gated": "That part is in the $1 lookup.",
+  "lookup-gated": "That part is in the $1 lookup.",
+  gated: "That part is in the $1 lookup.",
 };
 export const REFUSAL_GENERIC = "Smart Site could not run this request as asked.";
 
@@ -3223,26 +3218,7 @@ export function declaredLineHtml(d: DeclaredBody): string {
   const reason = d.reason ? d.reason : UNSTATED;
   const bits: string[] = [];
   let head = "";
-  if (
-    (d.status === "credit_required" || d.status === "error") &&
-    d.reason === UPGRADE_SCREENS_REASON
-  ) {
-    /* OPS-16 A-101: create_screen/add_to_screen now reshape a recognised
-     * screens-gate 402 into the same declared upgrade_required envelope
-     * export_instrument's local gate returns (status "upgrade_required", no
-     * upstreamStatus — see mapScreensGateNonOk). status "error" stays here
-     * too as the fallback path: if that reshape ever declines (a 402 body
-     * missing a field it always sends today), the refusal still arrives via
-     * the generic upstream-error envelope, with reason carried through
-     * unchanged by declareUpstreamNonOk, and still paints as an upgrade
-     * prompt rather than a bare failure. Painted as an upgrade prompt either
-     * way, because it is neither a fault nor a bare refusal: it is a rung
-     * the account does not hold. */
-    head = UPGRADE_TO_SCREEN;
-    if (d.plansUrl) bits.push(plansLinkHtml(d.plansUrl));
-    if (typeof d.upstreamStatus === "number") bits.push(`<span class="mono" data-upstream-status="${d.upstreamStatus}">${UPSTREAM_KEY} ${d.upstreamStatus}</span>`);
-    if (d.tier) bits.push(reasonLineHtml("tier", d.tier));
-  } else if (d.status === "error" || d.status === "degraded") {
+  if (d.status === "error" || d.status === "degraded") {
     head = `${NOT_RETURNED}: ${escapeHtml(refusalHeadline(d.reason, d.reasonDisplayText))}`;
     if (typeof d.upstreamStatus === "number") bits.push(`<span class="mono" data-upstream-status="${d.upstreamStatus}">${UPSTREAM_KEY} ${d.upstreamStatus}</span>`);
     if (d.tool) bits.push(reasonLineHtml("tool", d.tool));
@@ -3259,9 +3235,8 @@ export function declaredLineHtml(d: DeclaredBody): string {
   } else if (d.status === "not_ready") {
     head = `${escapeHtml(d.tool ? d.tool : "This tool")} ${NOT_READY_INFIX}: ${escapeHtml(reason)}`;
   } else {
-    head = OPEN_THE_LOOKUP;
+    head = /^(add_card|out_of_credit|payment_failed|monthly_cap)$/.test(d.reason || "") ? ADD_CREDIT : OPEN_THE_LOOKUP;
     bits.push(reasonLineHtml("reason", reason));
-    if (d.tier) bits.push(reasonLineHtml("tier", d.tier));
     if (d.plansUrl) bits.push(plansLinkHtml(d.plansUrl));
   }
   if (d.message && !looksLikeHtml(d.message)) bits.push(reasonLineHtml("message", d.message));
@@ -3779,8 +3754,6 @@ export function declaredFrom(rec: Record<string, unknown>): DeclaredBody | null 
   const up = rec.upstreamStatus;
   if (typeof up === "number" && Number.isFinite(up)) out.upstreamStatus = up;
   else if (up === "unmeasured") out.upstreamStatus = "unmeasured";
-  const tier = stringOrNull(rec.tier);
-  if (tier) out.tier = tier;
   if (out.reason === "upstream_non_json") {
     const brief = stringOrNull(rec.brief);
     if (brief) out.brief = brief;
@@ -3952,6 +3925,7 @@ function parseToolResultInner(text: string): PanelModel {
     if (frame) model.frame = frame;
     const sections = sectionsFromBrief(host);
     if (sections.length > 0) model.sections = sections;
+    else if (STUB_RAIL_KEYS.some((k) => typeof host[k] === "string")) model.stubRead = true;
     /* M-2: the anchor lane attaches its outcome at the TOP level of the body, as
      * siblings of draw, so it is read off rec and never off the draw or a parcel
      * row. An array result carries a "skipped" read and no coordinate. */
@@ -4078,7 +4052,7 @@ const STUB_RAIL_KEYS = ["situs", "zoning", "landUse", "flood", "drainage", "enve
 export function ownerDisplayFrom(ownerFact: unknown): OwnerPanelDisplay | null {
   const rec = asRecord(ownerFact);
   if (!rec) return null;
-  if (rec.state === "refused" && rec.code === "studio-gated") return { kind: "gated" };
+  if (rec.state === "refused" && (rec.code === "studio-gated" || rec.code === "lookup-gated")) return { kind: "gated" };
   if (rec.state !== "present") return null;
   const name = stringOrNull(rec.ownerName);
   const mailingAddress = stringOrNull(rec.ownerMailingAddress);
@@ -4095,7 +4069,7 @@ export function ownerDisplayFrom(ownerFact: unknown): OwnerPanelDisplay | null {
 /**
  * ONE DOOR `on` (WP-L): the owner row from the reader's `owner` fact. A
  * value prints its name and mailing address; every other state prints the
- * reader's words (e.g. its plan-gated phrase), never a local plan name.
+ * reader's words (e.g. its gated phrase), never a local plan name.
  */
 export function ownerDisplayFromOneDoor(ownerFact: unknown): OwnerPanelDisplay | null {
   const rec = asRecord(ownerFact);

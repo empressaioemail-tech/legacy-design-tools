@@ -1,9 +1,7 @@
 /**
  * T1-A (2026-10-22) — the `user` object of the shared auth contract:
- * `{id, email, plan, planStatus, providers, createdAt}`.
+ * `{id, email, planStatus, providers, createdAt}`.
  *
- * - `plan`: the paid ladder rung ("solo" | "studio" | "team"), "paid" for a
- *   paid row with no recorded rung (legacy pre-ladder), else "free".
  * - `planStatus`: "active" for a paid entitlement, "none" otherwise. This is
  *   the stored entitlement mirror, read without a live Stripe call (the
  *   session check runs on every app open); the live renewal / scheduled-
@@ -19,7 +17,6 @@ import { getPeEntitlementRow } from "./peIdentity";
 export type PeSessionUser = {
   id: string;
   email: string | null;
-  plan: string;
   planStatus: "active" | "none";
   providers: string[];
   createdAt: string;
@@ -47,7 +44,6 @@ export async function readPeSessionUser(
   return {
     id: user.id,
     email: user.email ?? identities.find((i) => i.email)?.email ?? null,
-    plan: paid ? (entitlement.subscriptionTier ?? "paid") : "free",
     planStatus: paid ? "active" : "none",
     providers,
     createdAt: user.createdAt.toISOString(),

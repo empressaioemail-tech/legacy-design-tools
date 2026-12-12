@@ -269,19 +269,16 @@ describe.skipIf(!HAS_DB)("smartsite credits ledger", () => {
     });
   });
 
-  describe("proof: a licensed-data lookup is locked during the free $10", () => {
-    it("refuses with licensed_locked, writes nothing, opens after the first paid $10", async () => {
+  describe("proof: the free $10 can buy a licensed-data lookup", () => {
+    it("charges the licensed owner record against the free grant with no first-paid lock", async () => {
       await grantFree(pool, { owner, email: "g@example.com", emailVerified: true });
       const cost = licensedOwnerCredits(12.4); // our cost x 3, rounded up
       expect(cost).toBe(38);
       const before = await readState(pool, owner);
-      const locked = await charge(pool, { owner, action: "licensed_owner", credits: cost, parcelNodeId: "48021:R5", ref: "lic-1" });
-      expect(locked).toMatchObject({ ok: false, error: "licensed_locked" });
-      expect((await readState(pool, owner)).balance).toBe(before.balance);
-      const rows = await pool.query(`SELECT count(*)::int AS n FROM smartsite_credit_ledger WHERE owner_user_id=$1 AND kind='spend'`, [owner]);
-      expect(rows.rows[0].n).toBe(0);
-      await grantPaid(pool, { owner, paymentRef: "pi:g", stripeCustomerId: "cus_test_1", paymentMethodId: "pm_test_1" });
-      expect(await charge(pool, { owner, action: "licensed_owner", credits: cost, parcelNodeId: "48021:R5", ref: "lic-2" })).toMatchObject({ ok: true, charged: true, credits: 38 });
+      expect(before.hasPaid).toBe(false);
+      const bought = await charge(pool, { owner, action: "licensed_owner", credits: cost, parcelNodeId: "48021:R5", ref: "lic-1" });
+      expect(bought).toMatchObject({ ok: true, charged: true, credits: 38 });
+      expect((await readState(pool, owner)).balance).toBe(before.balance - 38);
     });
   });
 

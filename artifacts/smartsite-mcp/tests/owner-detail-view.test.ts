@@ -30,10 +30,10 @@ const STUDIO_OWNER = {
 
 const GATED_OWNER = {
   state: "refused",
-  code: "studio-gated",
+  code: "lookup-gated",
   source: "owner-fact",
   reason:
-    "owner-fact is Studio or Team only, or requires an active property unlock on this parcel. This tool does not carry owner data at any depth without one of those.",
+    "Owner of record is included in the $1 property lookup. This tool does not carry owner data at any depth without it.",
 } as const;
 
 const DETAIL_OPTS = {

@@ -313,7 +313,6 @@ describe("P-456c panel display literals match @empressaio/atom-contract/display"
     expect(panel.NOT_ON_FILE_PREFIX).toBe(display.NOT_ON_FILE_PREFIX);
     expect(panel.OPEN_DID_NOT_REACH_ME).toBe(display.OPEN_DID_NOT_REACH_ME);
     expect(panel.STATE_WORDS).toEqual(display.STATE_WORDS);
-    expect(panel.UPGRADE_TO_OPEN).toBe(display.UPGRADE_TO_OPEN);
     expect(panel.HUMAN_ATOM_PATH_PENDING).toBe(display.envelopeHuman("atom_path_pending"));
   });
 });
