@@ -31,8 +31,6 @@ vi.mock("../src/cortex-client.js", () => ({
 const defaultAuth: SmartsiteAuthContext = {
   userId: "user-test-1",
   email: "test@example.com",
-  accessTier: "paid",
-  subscriptionTier: "studio",
   devRole: false,
 };
 let mockAuth: SmartsiteAuthContext = { ...defaultAuth };

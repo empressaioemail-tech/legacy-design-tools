@@ -263,7 +263,7 @@ export async function isRailPlanGatedOnRecord(
   try {
     const record = await fetchParcelRecord(placeKey);
     const rail = record?.rails?.[railKey];
-    return rail?.serve === "refused" && rail.refusal?.code === "plan-gated";
+    return rail?.serve === "refused" && (rail.refusal?.code === "plan-gated" || rail.refusal?.code === "lookup-gated");
   } catch {
     return false;
   }

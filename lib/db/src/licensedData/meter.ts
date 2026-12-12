@@ -14,7 +14,7 @@
  *
  * Debits go through the existing credits ledger `charge`, so insufficient-credit
  * behaviour is the paid lookup's: add_card, out_of_credit, payment_failed,
- * monthly_cap, licensed_locked.
+ * monthly_cap.
  */
 import { charge, readState, reverse, type ChargeRefusal, type PoolLike } from "../smartsiteCredits/ledger";
 import { periodOf } from "../smartsiteCredits/period";
@@ -213,7 +213,6 @@ export async function run(pool: PoolLike, deps: RunDeps, input: RunInput): Promi
   // Refuse up front when the whole view cannot be paid, so we do not stop half-way
   // and leave the person with a partial result they did not expect.
   const st = await readState(pool, input.accountId, now);
-  if (!st.hasPaid) return refusal("licensed_locked", [], { balance: st.balance, needed: q.totalCredits });
   if (st.paused) return refusal("payment_failed", [], { balance: st.balance, needed: q.totalCredits });
   if (st.balance < q.totalCredits && !st.hasCard) return refusal("out_of_credit", [], { balance: st.balance, needed: q.totalCredits });
 

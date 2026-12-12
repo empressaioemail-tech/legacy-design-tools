@@ -126,7 +126,8 @@ describe("PE entitlement gate", () => {
     );
     expect(res.status).toBe(200);
     expect(res.body.authenticated).toBe(false);
-    expect(res.body.tier).toBe("free");
+    // The credits build dropped `tier` from /entitlement (gating audit A2, Nick 2026-12-12).
+    expect("tier" in res.body).toBe(false);
   });
 
   it("authed free user GET entitlement shows free tier", async () => {
@@ -136,7 +137,8 @@ describe("PE entitlement gate", () => {
     );
     expect(res.status).toBe(200);
     expect(res.body.authenticated).toBe(true);
-    expect(res.body.tier).toBe("free");
+    // The credits build dropped `tier` from /entitlement (gating audit A2, Nick 2026-12-12).
+    expect("tier" in res.body).toBe(false);
   });
 
   it("anonymous POST research/brief returns 401", async () => {

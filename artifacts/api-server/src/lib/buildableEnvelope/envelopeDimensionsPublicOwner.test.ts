@@ -58,7 +58,7 @@ describe("wiring: both draw paths run the envelope outcome through the public-ow
 describe("dropDimensionsForPublicOwner", () => {
   it("FALSIFIER: the owner rails are plan-gated (unentitled caller) but publicOwnerSuppress is true: dimensions are dropped", async () => {
     serve({
-      owner: { state: "plan-gated", words: "Included in Studio", source: src },
+      owner: { state: "plan-gated", words: "Included in the property lookup", source: src },
       publicOwnerSuppress: { state: "value", value: true, words: "", source: src },
     });
     expect(await dims()).toBeUndefined();

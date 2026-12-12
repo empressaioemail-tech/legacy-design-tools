@@ -1,14 +1,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-import type { PeSubscriptionTier } from "@workspace/db/schema";
-
 import type { HostSessionSnapshot } from "./host-ui-capability.js";
 
 export type SmartsiteAuthContext = {
   userId: string;
   email: string | null;
-  accessTier: "free" | "paid";
-  subscriptionTier: PeSubscriptionTier | null;
   devRole: boolean;
   /** P-447; absent in older test seams defaults to non-UI in tool wrappers. */
   hostSession?: HostSessionSnapshot;

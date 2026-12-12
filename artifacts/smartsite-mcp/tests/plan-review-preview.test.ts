@@ -10,7 +10,7 @@ import {
 } from "../src/plan-review-preview.js";
 import { runWithAuth } from "../src/request-context.js";
 
-const ctx = (email: string | null) => ({ userId: "u1", email, accessTier: "paid" as const, subscriptionTier: null, devRole: false });
+const ctx = (email: string | null) => ({ userId: "u1", email, devRole: false });
 
 function fakeServer() {
   const tools: { name: string; config: Record<string, unknown>; handler: () => Promise<any> }[] = [];

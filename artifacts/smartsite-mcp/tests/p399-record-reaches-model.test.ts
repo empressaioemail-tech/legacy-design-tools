@@ -23,8 +23,6 @@ vi.mock("../src/property-unlock.js", () => ({
 const mockAuth: SmartsiteAuthContext = {
   userId: "user-test-1",
   email: "test@example.com",
-  accessTier: "paid",
-  subscriptionTier: "solo",
   devRole: false,
   hostSession: { clientName: "vitest", uiCapable: true },
 };

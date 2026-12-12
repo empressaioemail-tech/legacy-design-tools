@@ -1415,7 +1415,7 @@ const S8_DECLARED = {
   cortex: { status: "degraded", reason: "cortex_not_configured", message: "Smart Site MCP cannot reach the workbench backend." },
   exportDown: { status: "degraded", tool: "export_instrument", reason: "export_unavailable", dependency: "export-service", message: "PDF export is temporarily unavailable. Everything else still works. Try again in a minute.", exportService: { state: "down" } },
   notReady: { status: "not_ready", tool: "export_instrument", reason: "P-87 export honesty", message: "export_instrument is not available on Smart Site MCP yet." },
-  upgrade: { status: "credit_required", reason: "deep_report", tier: "free", subscriptionTier: null, message: "Deep report needs Solo or above." },
+  upgrade: { status: "credit_required", reason: "deep_report", message: "Deep report needs credit." },
 };
 
 describe("P-91 v2 board (exported twins)", () => {
@@ -1618,7 +1618,7 @@ describe("P-91 v2 board (exported twins)", () => {
     expect(parse(S8_DECLARED.cortex).declared).toEqual({ status: "degraded", reason: "cortex_not_configured", message: "Smart Site MCP cannot reach the workbench backend." });
     expect(parse(S8_DECLARED.exportDown).declared).toEqual({ status: "degraded", reason: "export_unavailable", tool: "export_instrument", message: "PDF export is temporarily unavailable. Everything else still works. Try again in a minute." });
     expect(parse(S8_DECLARED.notReady).declared).toEqual({ status: "not_ready", reason: "P-87 export honesty", tool: "export_instrument", message: "export_instrument is not available on Smart Site MCP yet." });
-    expect(parse(S8_DECLARED.upgrade).declared).toEqual({ status: "credit_required", reason: "deep_report", tier: "free", message: "Deep report needs Solo or above." });
+    expect(parse(S8_DECLARED.upgrade).declared).toEqual({ status: "credit_required", reason: "deep_report", message: "Deep report needs credit." });
     /* a brief outside upstream_non_json is not shown; junk fields are not carried; a status off the enum is not declared */
     expect(parse({ status: "error", reason: "x", brief: "y", cap: "25", upstreamStatus: "502", tool: 4 }).declared).toEqual({ status: "error", reason: "x" });
     expect(parse({ status: "error" }).declared).toEqual({ status: "error", reason: null });
@@ -1656,8 +1656,8 @@ describe("P-91 v2 board (exported twins)", () => {
     const up = line(S8_DECLARED.upgrade);
     expect(up).toContain(`<b>${OPEN_THE_LOOKUP}</b>`);
     expect(up).toContain('<span class="key">reason</span> <span class="reason">deep_report</span>');
-    expect(up).toContain('<span class="key">tier</span> <span class="reason">free</span>');
-    expect(up).toContain("Deep report needs Solo or above.");
+    expect(up).not.toContain('<span class="key">tier</span>');
+    expect(up).toContain("Deep report needs credit.");
     expect(line({ status: "error" })).toContain(`<b>${NOT_RETURNED}: ${refusalHeadline(null)}</b>`);
     for (const b of Object.values(S8_DECLARED)) expect(declaredLineHtml(declaredFrom(b)!)).not.toContain(EMPTY_BOARD_TITLE);
   });

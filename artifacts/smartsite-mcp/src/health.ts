@@ -65,7 +65,7 @@ export function renderLlmsTxt(publicHost = "https://mcp.smartsite.cloud"): strin
 
   return `# Smart Site MCP
 
-Smart Site is the Empressa property intelligence product. This MCP server exposes Smart Site jobs at the caller's plan.
+Smart Site is the Empressa property intelligence product. This MCP server exposes Smart Site jobs, each charged from the caller's credit.
 
 Endpoint: ${publicHost}/mcp
 Protocol: Streamable HTTP (MCP 2025-03-26)

@@ -25,7 +25,6 @@ import { setSubscriptionEntitlement } from "./brokerageEntitlement";
 import { applyCheckoutCompleted, isSmartsiteCheckoutKind } from "@workspace/db/smartsite-credits";
 import { smartsiteStripePort } from "./smartsiteCredits";
 import {
-  commitPeStripeEntitlementChange,
   recordPeStripeWebhookOutcome,
 } from "./peStripeWebhookLedger";
 import { claimInstallHistoryForUser } from "./brokerageInstallClaim";

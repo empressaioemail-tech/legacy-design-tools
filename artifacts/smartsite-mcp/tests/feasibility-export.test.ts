@@ -16,7 +16,6 @@ const PARCEL = "48021:34137";
 // granted:false refusal-surfacing behavior this lane adds.
 const ENTITLED_SNAPSHOT: SmartsiteEntitlementSnapshot = {
   tier: "paid",
-  subscriptionTier: "studio",
   devRole: false,
 };
 const ARGS = { parcelNodeId: PARCEL, callerTier: "public-paid" as const, entitlement: ENTITLED_SNAPSHOT };

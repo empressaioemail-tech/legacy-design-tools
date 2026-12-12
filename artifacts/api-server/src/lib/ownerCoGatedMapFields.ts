@@ -23,19 +23,18 @@
  * the key is omitted, never sent as null.
  */
 
-import type { PeSubscriptionTier } from "@workspace/db";
 import { parcelNodeId as buildParcelNodeId } from "./parcelNodeId";
 
 /** Mirrors the shape `resolveOwnerFactCaller` returns; `null` = no identified user. */
 export type OwnerCoGateCaller = {
   userId: string | null;
-  subscriptionTier: PeSubscriptionTier | null;
+  devRole: boolean;
 } | null;
 
 /** Signature of `grantsOwnerCoGatedFields` (peEntitlement.ts). */
 export type OwnerCoGrant = (
   userId: string | null,
-  subscriptionTier: PeSubscriptionTier | null,
+  devRole: boolean,
   parcelNodeId: string,
 ) => Promise<boolean>;
 
@@ -163,8 +162,8 @@ export async function gateOwnerCoGatedFields<T>(
   const decide = async (nodeId: string | null): Promise<boolean> => {
     if (caller == null) return false;
     return nodeId
-      ? grant(caller.userId, caller.subscriptionTier, nodeId)
-      : grant(null, caller.subscriptionTier, "");
+      ? grant(caller.userId, caller.devRole, nodeId)
+      : grant(null, caller.devRole, "");
   };
 
   const nodeIds = new Set<string | null>();

@@ -25,8 +25,6 @@ vi.mock("../src/property-unlock.js", () => ({
 const soloAuth: SmartsiteAuthContext = {
   userId: "user-solo-1",
   email: "solo@example.com",
-  accessTier: "paid",
-  subscriptionTier: "solo",
   devRole: false,
   hostSession: { clientName: "vitest", uiCapable: true },
 };
@@ -163,6 +161,12 @@ describe("find_nearest_parcels catalog", () => {
     expect(tool?.description).not.toMatch(/\u2014|\u2013/);
   });
 
+  it("does not claim the $1 property lookup is required on the subject", () => {
+    expect(tool?.description).toMatch(/does not need the \$1 property lookup/);
+    expect(tool?.description).not.toMatch(/Requires the same entitlement/);
+    expect(tool?.description).toMatch(/no owner data and no dollar values/);
+  });
+
   it("is distinct from find_parcels constraint search", () => {
     const plural = SMARTSITE_MCP_TOOLS.find((t) => t.name === "find_parcels");
     expect(plural?.description).toContain("filters");
@@ -236,6 +240,32 @@ describe("find_nearest_parcels tools/list and handler", () => {
       expect(text).not.toContain("PLANTED OWNER");
       expect(text).not.toContain("999999");
     });
+  });
+
+  it("works for a credits user with NO paid lookup on the subject: neighbours come back, no owner and no dollars, and no lookup is demanded", async () => {
+    // A user holding only the free allocation: no tier, lookup not paid.
+    mockAuth = { userId: "user-credits-only", email: "credits@example.com", devRole: false, hostSession: { clientName: "vitest", uiCapable: true } };
+    const seenPaths: string[] = [];
+    mockCortexFetch.mockImplementation(async (_config: unknown, path: string) => {
+      seenPaths.push(String(path));
+      if (String(path).includes("nearest-parcels")) {
+        return new Response(JSON.stringify(NEAREST_OK), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+    await withTestClient(async (client) => {
+      const result = await client.callTool({
+        name: "find_nearest_parcels",
+        arguments: { parcelNodeId: "48021:32342", cap: 5 },
+      });
+      expect(result.isError).toBe(false);
+      const parsed = firstJson(result);
+      expect(parsed.status).not.toBe("credit_required");
+      expect(parsed.reason).not.toBe("lookup_not_paid");
+      expect((parsed.nearestNeighbors as unknown[]).length).toBe(2);
+      assertNoOwnerOrDollarField(parsed);
+    });
+    expect(seenPaths.some((p) => p.includes("nearest-parcels"))).toBe(true);
   });
 
   it("query address resolves one hit then calls the live nearest route", async () => {

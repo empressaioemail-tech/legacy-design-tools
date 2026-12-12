@@ -237,9 +237,9 @@ describe.skipIf(!HAS_DB)("licensed data meter", () => {
         [a],
       );
       await expectRefused("out_of_credit", { accountId: a, userId: a });
-      // before the first paid $10: locked
+      // the free $10 alone is not a lock: an account that has not paid yet is refused only by the balance rules
       const f = await newAccount({ paid: false });
-      await expectRefused("licensed_locked", { accountId: f, userId: f });
+      expect((await readState(pool, f)).hasPaid).toBe(false);
     });
 
     it("a card on file lets use run past zero (billed monthly), like the paid lookup", async () => {

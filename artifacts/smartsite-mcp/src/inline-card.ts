@@ -303,7 +303,7 @@ function stampFact(host: Record<string, unknown>, id: (typeof FACT_ORDER)[number
   const refusal = asRecord(sec?.refusal);
   const code = str(refusal?.code);
   let next = fact;
-  if (code === "studio-gated" || code === "gated") {
+  if (code === "studio-gated" || code === "lookup-gated" || code === "gated") {
     next = { ...fact, state: "gated", value: "Paid lookup" };
   }
   return { ...next, detail: factDetail(sec, next.state) };
@@ -329,6 +329,7 @@ const ONE_DOOR_INLINE_STATE: Record<string, InlineFactState> = {
   "not-loaded": "not-read",
   held: "refused",
   "plan-gated": "gated",
+  "lookup-gated": "gated",
   failed: "unknown",
 };
 

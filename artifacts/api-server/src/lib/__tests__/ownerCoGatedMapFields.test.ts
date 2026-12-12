@@ -44,11 +44,11 @@ function fc(...features: unknown[]) {
   return { layer: "parcels", geojson: { type: "FeatureCollection", features } };
 }
 
-/** Same contract as grantsOwnerCoGatedFields: plan first, then per-parcel unlock. */
+/** Same contract as grantsOwnerCoGatedFields: dev role first, then per-parcel paid lookup. */
 function stubGrant(unlocked: Set<string>, calls: string[] = []): OwnerCoGrant {
-  return async (userId, tier, nodeId) => {
-    calls.push(`${userId ?? "null"}|${tier ?? "null"}|${nodeId}`);
-    if (tier === "studio" || tier === "team") return true;
+  return async (userId, devRole, nodeId) => {
+    calls.push(`${userId ?? "null"}|${devRole ? "dev" : "null"}|${nodeId}`);
+    if (devRole) return true;
     if (!userId) return false;
     return unlocked.has(nodeId);
   };
@@ -135,18 +135,18 @@ describe("gateOwnerCoGatedFields", () => {
     }
   });
 
-  it("Studio keeps gated fields on every parcel, including one with no node id", async () => {
+  it("The dev role keeps gated fields on every parcel, including one with no node id", async () => {
     const out = await gateOwnerCoGatedFields(fc(parcel("48999:1"), parcel(null)), {
-      caller: { userId: "u-studio", subscriptionTier: "studio" },
+      caller: { userId: "u-studio", devRole: true },
       grant: stubGrant(new Set()),
     });
     const fs = out.geojson.features as Array<{ properties: Record<string, unknown> }>;
     expect(fs.every((f) => f.properties.owner === SYNTH)).toBe(true);
   });
 
-  it("Solo gets nothing", async () => {
+  it("A credits user with no paid lookup gets nothing", async () => {
     const out = await gateOwnerCoGatedFields(fc(parcel("48999:1")), {
-      caller: { userId: "u-solo", subscriptionTier: "solo" },
+      caller: { userId: "u-solo", devRole: false },
       grant: stubGrant(new Set()),
     });
     expect(hasOwnerCoGatedKey(out)).toBe(false);
@@ -157,7 +157,7 @@ describe("gateOwnerCoGatedFields", () => {
     const out = await gateOwnerCoGatedFields(
       fc(parcel("48999:1"), parcel("48999:2"), parcel(null)),
       {
-        caller: { userId: "u-free", subscriptionTier: null },
+        caller: { userId: "u-free", devRole: false },
         grant: stubGrant(new Set(["48999:1", ""]), calls),
       },
     );
@@ -180,7 +180,7 @@ describe("gateOwnerCoGatedFields", () => {
       },
     };
     const out = await gateOwnerCoGatedFields(fc(f), {
-      caller: { userId: "u-free", subscriptionTier: null },
+      caller: { userId: "u-free", devRole: false },
       grant: stubGrant(new Set(["48999:7"])),
     });
     const props = (out.geojson.features[0] as { properties: Record<string, unknown> })
@@ -191,14 +191,14 @@ describe("gateOwnerCoGatedFields", () => {
   it("keys outside features follow the context parcel", async () => {
     const body = { mapData: { layers: [{ attributes: { owner: SYNTH, apn: "1" } }] } };
     const denied = await gateOwnerCoGatedFields(body, {
-      caller: { userId: "u-free", subscriptionTier: null },
+      caller: { userId: "u-free", devRole: false },
       grant: stubGrant(new Set(["48999:1"])),
       contextParcelNodeId: "48999:2",
     });
     expect(hasOwnerCoGatedKey(denied)).toBe(false);
     expect(denied.mapData.layers[0]!.attributes.apn).toBe("1");
     const granted = await gateOwnerCoGatedFields(body, {
-      caller: { userId: "u-free", subscriptionTier: null },
+      caller: { userId: "u-free", devRole: false },
       grant: stubGrant(new Set(["48999:1"])),
       contextParcelNodeId: "48999:1",
     });

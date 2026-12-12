@@ -238,10 +238,10 @@ describe("P-220: ownerFact never survives for a caller this server does not gran
     });
     expect(body.ownerFact).toEqual({
       state: "refused",
-      code: "studio-gated",
+      code: "lookup-gated",
       source: "owner-fact",
       reason:
-        "owner-fact is Studio or Team only, or requires an active property unlock on this parcel. This tool does not carry owner data at any depth without one of those.",
+        "Owner of record is included in the $1 property lookup. This tool does not carry owner data at any depth without it.",
     });
     // Falsifier: no owner-shaped string survives ANYWHERE in the serialized
     // body, not just at the top-level key this function knows to replace.
@@ -269,8 +269,8 @@ describe("P-220: ownerFact never survives for a caller this server does not gran
           taxYear: 2025,
           marketValue: {
             state: "refused",
-            code: "studio-gated",
-            reason: expect.stringContaining("Studio or Team only"),
+            code: "lookup-gated",
+            reason: expect.stringContaining("included in the $1 property lookup"),
           },
         },
       ],
@@ -346,7 +346,7 @@ describe("P-220: ownerFact never survives for a caller this server does not gran
       brief: { sections: [], disclosure: [] },
     });
     const denied = buildRunReportEnvelope("48453:289990", cortexBody);
-    expect(denied.ownerFact).toMatchObject({ state: "refused", code: "studio-gated" });
+    expect(denied.ownerFact).toMatchObject({ state: "refused", code: "lookup-gated" });
     expect(JSON.stringify(denied)).not.toContain("SMITH, RICHARD");
 
     const granted = buildRunReportEnvelope("48453:289990", cortexBody, true);
@@ -365,7 +365,7 @@ describe("P-220: ownerFact never survives for a caller this server does not gran
     expect(deniedText).not.toContain("SMITH, RICHARD");
     const denied = JSON.parse(deniedText) as { parcels: Array<{ ownerFact: unknown }> };
     for (const row of denied.parcels) {
-      expect(row.ownerFact).toMatchObject({ state: "refused", code: "studio-gated" });
+      expect(row.ownerFact).toMatchObject({ state: "refused", code: "lookup-gated" });
     }
 
     const grantedText = normalizeGetSmartSiteResponseText(cortexBody, "stub-or-batch", true);
@@ -384,7 +384,7 @@ describe("P-220: ownerFact never survives for a caller this server does not gran
     const deniedText = normalizeGetSmartSiteResponseText(cortexBody, "single-node", false);
     expect(deniedText).not.toContain("908 PINE ST");
     const denied = JSON.parse(deniedText) as { ownerFact: unknown };
-    expect(denied.ownerFact).toMatchObject({ state: "refused", code: "studio-gated" });
+    expect(denied.ownerFact).toMatchObject({ state: "refused", code: "lookup-gated" });
   });
 
   // P-246: same coverage, one rail down, for valueHistoryFact's dollar keys.
@@ -427,7 +427,7 @@ describe("P-220: ownerFact never survives for a caller this server does not gran
     ).entries[0];
     expect(deniedEntry.marketValue).toMatchObject({
       state: "refused",
-      code: "studio-gated",
+      code: "lookup-gated",
     });
     expect(deniedEntry.taxYear).toBe(2025);
     expect(deniedEntry.viaCrosswalk).toBe(false);
@@ -453,7 +453,7 @@ describe("P-220: ownerFact never survives for a caller this server does not gran
     for (const row of denied.parcels) {
       expect(row.valueHistoryFact.entries[0].marketValue).toMatchObject({
         state: "refused",
-        code: "studio-gated",
+        code: "lookup-gated",
       });
     }
 
@@ -479,7 +479,7 @@ describe("P-220: ownerFact never survives for a caller this server does not gran
     };
     expect(denied.valueHistoryFact.entries[0].marketValue).toMatchObject({
       state: "refused",
-      code: "studio-gated",
+      code: "lookup-gated",
     });
   });
 });

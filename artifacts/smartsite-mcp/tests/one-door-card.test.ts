@@ -32,7 +32,8 @@ const WORDS: Record<OneDoorState, string> = {
   "not-applicable": "Unincorporated — the county does not zone",
   "not-loaded": "Not available for this county yet",
   held: "Held while we verify this source",
-  "plan-gated": "Included in Studio",
+  "plan-gated": "Included in the property lookup",
+  "lookup-gated": "Included in the property lookup",
   failed: "Couldn't load this just now — retry",
 };
 
@@ -186,7 +187,7 @@ describe("tool result labels and gating in `on` mode", () => {
     const body = { oneDoorMode: "on", facts: { owner: v({ ownerName: "SYNTHETIC OWNER" }), apn: v("R1") } };
     const stripped = stripOneDoorGatedFactsForCaller(body, false);
     expect(JSON.stringify(stripped)).not.toContain("SYNTHETIC OWNER");
-    expect((stripped.facts as Record<string, { state: string }>).owner.state).toBe("plan-gated");
+    expect((stripped.facts as Record<string, { state: string }>).owner.state).toBe("lookup-gated");
     expect(stripOneDoorGatedFactsForCaller(body, true)).toBe(body);
   });
 

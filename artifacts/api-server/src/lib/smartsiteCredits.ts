@@ -70,10 +70,6 @@ export const CREDIT_REFUSAL_COPY: Record<ChargeRefusal, { message: string; butto
     message: "You've reached the monthly cap you set. Raise it in your account to keep going.",
     button: "raise_cap",
   },
-  licensed_locked: {
-    message: "Owner records from licensed data open once you've added a card and paid your first $10.",
-    button: "add_card",
-  },
   ref_reused: { message: "That run was already reversed; start a new one.", button: null },
 };
 
