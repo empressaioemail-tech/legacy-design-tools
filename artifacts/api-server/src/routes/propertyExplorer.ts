@@ -132,6 +132,7 @@ import {
   readSmartSiteStub,
   type StubModeProbe,
 } from "../lib/smartSiteStubServe";
+import { withoutStubValues } from "../lib/smartSiteStubValues";
 import { resolveNearestParcelsQueryable } from "../lib/nearestParcelsDb";
 import { searchNearestParcels } from "../lib/txgioNearestParcels";
 import { loadNearestParcelFactRow } from "../lib/nearestParcelFacts";
@@ -1538,7 +1539,12 @@ router.post(
         // rails came from; no second read. Absent when the reader has no geometry value.
         let outline: Awaited<ReturnType<typeof legacyStubOutlineDraw>>;
         if (!stubRead.record) {
-          outline = await legacyStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.queryPoint);
+          // `off`/`shadow` county (Nick 12-12, "outline from master table"): the outline from the master-table
+          // record this row already read for its mode (no new read); every fact stays on the old path. The
+          // boundary-edge atoms remain the fallback when the reader has no geometry for the parcel.
+          outline =
+            oneDoorStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.outlineRecord ?? null) ??
+            (await legacyStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.queryPoint));
         } else {
           outline = oneDoorStubOutlineDraw(parcelNodeId, stubRead.stub.label, stubRead.record);
           // ONE DOOR `on` with no reader geometry: the same fallback node depth takes there (the bake's
@@ -1616,7 +1622,7 @@ router.post(
         return stubRead.kind === "stub"
           ? {
               id,
-              row: stubRead.stub,
+              row: withoutStubValues(stubRead.stub),
               readerNotFound: false,
               noStore: !!stubRead.record && recordHasFailedFact(stubRead.record),
             }

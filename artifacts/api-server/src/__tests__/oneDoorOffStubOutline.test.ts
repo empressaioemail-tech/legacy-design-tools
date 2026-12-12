@@ -128,6 +128,22 @@ describe.each(["off", "shadow"] as const)("`%s` county free lookup outline", (mo
     expect(res.body.situs).toBeDefined();
   });
 
+  it("master-table geometry present: the outline is the reader ring (Nick 12-12), the old-path atoms are never read, the rails stay old-path", async () => {
+    setOneDoorFetcherForTests(async () => ({
+      kind: "ok",
+      status: 200,
+      body: { parcelNodeId: OFF_PARCEL, countyFips: "48491", contract: "one-door-v1", mode, readAt: "2026-10-15T12:00:00.000Z", facts: burnetFacts() },
+    }));
+    const res = await brief(OFF_PARCEL);
+    expect(res.status).toBe(200);
+    expect(res.body.draw.ring).toHaveLength(4);
+    expect(res.body.draw.frame.anchor).toEqual({ lat: BURNET_POINT.lat, lng: BURNET_POINT.lng });
+    expect(res.body.draw.attrs).toEqual({});
+    expect(res.body.draw.overlays).toEqual([]);
+    expect(loadBoundaryEdgeFactAtom).not.toHaveBeenCalled();
+    expect(res.body.situs).toBeDefined();
+  });
+
   it("the batch stub carries no draw", async () => {
     readerOn();
     const res = await brief([OFF_PARCEL]);

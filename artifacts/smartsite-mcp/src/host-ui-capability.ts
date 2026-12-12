@@ -75,6 +75,14 @@ export function ingestHostSessionFromBody(
   return { clientName, uiCapable: false };
 }
 
+/**
+ * ChatGPT treats every resource_link in a tool result as a file attachment and asks the user to approve
+ * "materializing" it. It binds the card from the tool's `openai/outputTemplate`, so it never needs the link.
+ */
+export function isOpenAiHost(session: Pick<HostSessionSnapshot, "clientName">): boolean {
+  return /openai|chatgpt/i.test(session.clientName ?? "");
+}
+
 /** Test hook */
 export function resetHostSessionsForTests(): void {
   memory.clear();

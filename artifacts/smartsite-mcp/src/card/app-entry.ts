@@ -465,8 +465,17 @@ declare const __SS_CARD_DATA__: {
   function openParcelMessage(node){
     return OPEN_TURN_OPENER+" "+node+". "+OPEN_TURN_INSTRUCTION;
   }
+  /* ChatGPT: the host opens a link only through window.openai.openExternal; a chat message or ui/open-link does nothing there. */
+  function openExternalAi(url){
+    try{
+      var oa=window.openai;
+      if(oa&&typeof oa.openExternal==="function"&&httpsHref(url)){ oa.openExternal({href:url}); return true; }
+    }catch(e){}
+    return false;
+  }
   function openLink(url){
     if(!url) return;
+    if(openExternalAi(url)) return;
     parent.postMessage({jsonrpc:"2.0",id:rpcId++,method:"ui/open-link",params:{url:url}},"*");
   }
   /* M-5 paint only preview channel. Bounds, all four stated in the module doc:
@@ -790,7 +799,13 @@ declare const __SS_CARD_DATA__: {
     /* documentElement.scrollHeight is never below the frame's own height, so it can only grow a frame. An inline card measures its body and can also shrink. */
     var measured=fit?Math.ceil(Math.max(document.body.scrollHeight,rootNow?rootNow.scrollHeight:0)):Math.ceil(Math.max(document.body.scrollHeight,document.documentElement.scrollHeight,420));
     document.documentElement.style.height=measured+"px";
-    if(force===true||measured!==lastSentHeight){ lastSentHeight=measured; parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/size-changed",params:{height:measured}},"*"); }
+    if(force===true||measured!==lastSentHeight){
+      lastSentHeight=measured;
+      parent.postMessage({jsonrpc:"2.0",method:"ui/notifications/size-changed",params:{height:measured}},"*");
+      /* Hosts that do not read the MCP Apps notification: the MCP-UI resize message (Grok) and the Apps SDK call (ChatGPT). */
+      try{ parent.postMessage({type:"ui-size-change",payload:{height:measured}},"*"); }catch(e){}
+      try{ var oaH=window.openai; if(oaH&&typeof oaH.notifyIntrinsicHeight==="function") oaH.notifyIntrinsicHeight(measured); }catch(e){}
+    }
   }
   var lastSentHeight=-1;
   /* A host can resize the frame after first paint (rotation, a narrower column, fonts landing). Without this the frame kept its first height and the card scrolled inside it. */
@@ -974,6 +989,9 @@ declare const __SS_CARD_DATA__: {
     }
     var url=attr(btn,"data-url");
     if(url){ openLink(url); return; }
+    /* ChatGPT: Open goes to the parcel's card page, never to a chat message the user must press Send on. */
+    var cardPage=model.inlineCard?httpsHref(model.inlineCard.shareUrl):null;
+    if(cardPage&&openExternalAi(cardPage)) return;
     armOpenWait(node);
     host.sendMessage(openParcelMessage(node));
   }
@@ -1010,6 +1028,7 @@ declare const __SS_CARD_DATA__: {
   function sendLink(el,ev){
     var url=attr(el,"href")||attr(el,"data-url");
     if(!httpsHref(url)) return;
+    if(openExternalAi(url)){ if(ev&&typeof ev.preventDefault==="function") ev.preventDefault(); return; }
     if(!openLinksCap) return;
     if(ev&&typeof ev.preventDefault==="function") ev.preventDefault();
     openLink(url);

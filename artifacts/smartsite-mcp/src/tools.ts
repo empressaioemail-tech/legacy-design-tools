@@ -70,7 +70,7 @@ import {
   wireFindParcelsForMap,
 } from "./map-tool-wire.js";
 import type { McpRenderHostKey } from "./mcp-host-key.js";
-import { hostKeyFromSession } from "./host-ui-capability.js";
+import { hostKeyFromSession, isOpenAiHost } from "./host-ui-capability.js";
 import { applyHostTierToResult, ensureStructuredContent } from "./host-tier-result.js";
 import { applyCreditRefusalWording } from "./plan-refusal.js";
 import { plainifyResult } from "./plain-codes.js";
@@ -878,13 +878,14 @@ function attachStandingVocabBlock(
         shaped = withVocab;
       }
     }
+    // ChatGPT would ask the user to approve "materializing" a resource_link as a file attachment.
+    // It binds the card from the tool's openai/outputTemplate, so it gets no link in the result.
+    const tiered = applyHostTierToResult(toolName, shaped, hostSession, auth.userId);
+    const forHost = isOpenAiHost(hostSession)
+      ? { ...tiered, content: tiered.content.filter((part) => part.type !== "resource_link") }
+      : tiered;
     // Codes stay in structuredContent; the text the assistant reads carries one plain sentence.
-    return plainifyResult(
-      ensureStructuredContent(
-        applyHostTierToResult(toolName, shaped, hostSession, auth.userId),
-        [STANDING_VOCAB_CONTENT_PART.text],
-      ),
-    );
+    return plainifyResult(ensureStructuredContent(forHost, [STANDING_VOCAB_CONTENT_PART.text]));
   };
 }
 

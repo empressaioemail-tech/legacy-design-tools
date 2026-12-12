@@ -1230,6 +1230,12 @@ export function registerMcpApp(server: {
               resourceDomains: [...resourceCspDomains()],
             },
           },
+          /* ChatGPT (Apps SDK) reads its own snake_case key and does not read ui.csp: without it
+           * the aerial tiles (api.mapbox.com) are blocked and the parcel draws on a flat ground. */
+          "openai/widgetCSP": {
+            connect_domains: [...probeCspDomains()],
+            resource_domains: [...resourceCspDomains()],
+          },
         },
       },
     ],
