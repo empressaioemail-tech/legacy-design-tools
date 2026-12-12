@@ -195,9 +195,17 @@ export function probeCspDomains(): string[] {
  * wired handler, which is worse than a declared not_ready text result.
  */
 
+/**
+ * Hosts the ground can be served from besides the template's own origin. The card loads plain <img> tiles from
+ * api.mapbox.com only (no style, sprite, glyph or events requests, so nothing else is connected to), but a CDN
+ * redirect of a raster tile is checked against img-src too, so Mapbox's tile hosts are declared with the images.
+ */
+export const GROUND_TILE_REDIRECT_ORIGINS: readonly string[] = ["https://*.tiles.mapbox.com"];
+
 export function resourceCspDomains(): string[] {
   const out: string[] = probeCspDomains();
   if (out.indexOf(GROUND_TILE_ORIGIN) < 0) out.push(GROUND_TILE_ORIGIN);
+  for (const origin of GROUND_TILE_REDIRECT_ORIGINS) if (out.indexOf(origin) < 0) out.push(origin);
   return out;
 }
 

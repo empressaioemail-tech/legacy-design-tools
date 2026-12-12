@@ -62,6 +62,22 @@ describe("one-door stub values", () => {
     expect(stub.values?.flood).toBe("Mostly Zone X");
   });
 
+  it("FALSIFIER: the lead is the largest share, not row 0, and the flood-hazard share is disclosed (Grok QA 12-12: Mostly Zone A)", () => {
+    const stub = composeOneDoorSmartSiteStub(
+      NODE,
+      record({ flood: value([{ zone: "A", areaShare: 0.01, isSfha: true }, { zone: "AE", areaShare: 0.01, isSfha: true }, { zone: "X", areaShare: 0.98 }]) }),
+    );
+    expect(stub.values?.flood).toBe("Mostly Zone X; 2% in a special flood hazard area (A, AE)");
+  });
+
+  it("no zone above half reads Largest share", () => {
+    const stub = composeOneDoorSmartSiteStub(
+      NODE,
+      record({ flood: value([{ zone: "AE", areaShare: 0.4, isSfha: true }, { zone: "X", areaShare: 0.6 }, { zone: "A", areaShare: 0.0, isSfha: true }]) }),
+    );
+    expect(stub.values?.flood).toBe("Mostly Zone X; 40% in a special flood hazard area (AE)");
+  });
+
   it("the batch / list stub drops the values", () => {
     const stub = composeOneDoorSmartSiteStub(NODE, record({ zoningDistrict: value("R-1") }));
     expect(stub.values).toEqual({ zoning: "R-1" });

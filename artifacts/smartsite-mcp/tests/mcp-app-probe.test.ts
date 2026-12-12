@@ -9,7 +9,7 @@ import {
   PROBE_RESOURCE_URI,
   buildAppHtml,
   htmlContractViolations,
-  probeCspDomains,
+  probeCspDomains, resourceCspDomains,
   probeNetTargets,
   registerMcpApp,
 } from "../src/mcp-app.js";
@@ -162,7 +162,7 @@ describe("p559 registration", () => {
     expect(calls[1].config.mimeType).toBe("text/plain");
     const ui = (boardMeta as { ui?: { csp?: { connectDomains?: string[]; resourceDomains?: string[] } } })?.ui;
     expect(ui?.csp?.connectDomains).toEqual([...probeCspDomains()]);
-    expect(ui?.csp?.resourceDomains).toEqual([...probeCspDomains()]);
+    expect(ui?.csp?.resourceDomains).toEqual([...resourceCspDomains()]);
     expect(probeText).toBe(PROBE_RESOURCE_TEXT);
   });
 });

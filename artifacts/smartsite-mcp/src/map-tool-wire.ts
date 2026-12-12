@@ -10,6 +10,7 @@ import type { CortexClientConfig } from "./cortex-client.js";
 import { cortexFetch } from "./cortex-client.js";
 import { cardViewFromToolPayload, injectCardContract } from "./card-contract.js";
 import { mapGroundReasonWords } from "./map-reason-words.js";
+import { freeLookupAllowList } from "./free-lookup-allow-list.js";
 import { LIST_NODE_DEPTH_CAP } from "./map-reliability.js";
 import {
   attachAnchorToResponseText,
@@ -96,6 +97,7 @@ async function fetchNodeBriefWire(
   userId: string,
   ids: string[],
   canSeeOwner: boolean,
+  freeLookup = false,
 ): Promise<BriefWire> {
   if (ids.length === 0) return { ok: false, reason: "map_no_parcel_hits" };
   const capIds = ids.slice(0, LIST_NODE_DEPTH_CAP);
@@ -104,7 +106,9 @@ async function fetchNodeBriefWire(
   // which exceeded the connector's wall clock on bare-street searches (P-496).
   // The full (node) read is the paid lookup: find_parcel is candidates only (2c), so the
   // panel reads the node brief only when this caller's lookup is already paid.
-  const briefDepth = capIds.length === 1 && canSeeOwner ? "node" : "stub";
+  // find_parcel (freeLookup) NEVER reads node depth, whoever calls: operator accounts are "paid" too, and the node
+  // read carries owner, dollar values and year built, which belong to the $1 get_smart_site read only.
+  const briefDepth = !freeLookup && capIds.length === 1 && canSeeOwner ? "node" : "stub";
   const res = await cortexFetch(config, `/api/property-explorer/v1/research/brief`, {
     method: "POST",
     userId,
@@ -120,8 +124,8 @@ async function fetchNodeBriefWire(
   }
   const normalized = normalizeGetSmartSiteResponseText(
     body,
-    capIds.length === 1 ? "single-node" : "stub-or-batch",
-    canSeeOwner,
+    capIds.length === 1 && !freeLookup ? "single-node" : "stub-or-batch",
+    freeLookup ? false : canSeeOwner,
   );
   if (capIds.length === 1) {
     const anchorOutcome = await readParcelAnchor(config, capIds[0]!);
@@ -138,7 +142,7 @@ export async function wireFindParcelForMap(
   config: CortexClientConfig,
   userId: string,
   bodyText: string,
-  canSeeOwner: boolean,
+  _canSeeOwner: boolean,
 ): Promise<string> {
   if (!mapWireEnabled()) return bodyText;
   let parsed: unknown;
@@ -161,7 +165,7 @@ export async function wireFindParcelForMap(
     return injectCardContract(JSON.stringify(withMapNote(rec, reason)), view).text;
   }
 
-  const wired = await fetchNodeBriefWire(config, userId, ids, canSeeOwner);
+  const wired = await fetchNodeBriefWire(config, userId, ids, false, true);
   if (!wired.ok) {
     const merged = withMapNote({ ...rec, mapWiring: wiringState(wired.reason) }, wired.reason, wired.httpStatus);
     const view = cardViewFromToolPayload("find_parcel", merged);
@@ -175,7 +179,8 @@ export async function wireFindParcelForMap(
     const merged = withMapNote({ ...rec, mapWiring: "failed" }, "map_wiring_failed");
     return injectCardContract(JSON.stringify(merged), "none").text;
   }
-  const merged = { ...rec, ...briefRec, findParcelHits: rec.hits };
+  // Free lookup boundary: only the allow-listed brief fields join the result.
+  const merged = { ...rec, ...freeLookupAllowList(briefRec), findParcelHits: rec.hits };
   const view = cardViewFromToolPayload("find_parcel", merged);
   return injectCardContract(JSON.stringify(merged), view).text;
 }
@@ -185,7 +190,7 @@ export async function wireFindParcelsForMap(
   config: CortexClientConfig,
   userId: string,
   bodyText: string,
-  canSeeOwner: boolean,
+  _canSeeOwner: boolean,
 ): Promise<string> {
   if (!mapWireEnabled()) return bodyText;
   let parsed: unknown;
@@ -204,7 +209,7 @@ export async function wireFindParcelsForMap(
     return injectCardContract(JSON.stringify(merged), view).text;
   }
 
-  const wired = await fetchNodeBriefWire(config, userId, ids, canSeeOwner);
+  const wired = await fetchNodeBriefWire(config, userId, ids, false, true);
   if (!wired.ok) {
     const merged = withMapNote({ ...rec, mapWiring: wiringState(wired.reason) }, wired.reason, wired.httpStatus);
     const view = cardViewFromToolPayload("find_parcels", merged);
@@ -220,7 +225,7 @@ export async function wireFindParcelsForMap(
   }
   const merged = {
     ...rec,
-    ...briefRec,
+    ...freeLookupAllowList(briefRec),
     constraintMatched: rec.matched,
     constraintExcluded: rec.excluded,
     constraintNotEvaluated: rec.notEvaluated,
