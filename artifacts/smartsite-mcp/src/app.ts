@@ -96,10 +96,12 @@ const PROBE_KEYS = [
   "openaiHasToolOutput",
   "messagesSeen",
 ] as const;
+/** v2 adds the structuredContent key NAMES (our own schema words, never values) and what the JSON text part parses to. */
+const PROBE_V2_KEYS = [...PROBE_KEYS, "structuredKeys", "textKind"] as const;
 const PROBE_CONTENT_TYPES = ["text", "resource", "resource_link", "image"];
 
 type MapRenderProbe = {
-  v: 1;
+  v: 1 | 2;
   kind: "empty" | "unreadable";
   tool: string | null;
   hasContent: boolean;
@@ -111,6 +113,8 @@ type MapRenderProbe = {
   hasOpenai: boolean;
   openaiHasToolOutput: boolean;
   messagesSeen: number;
+  structuredKeys?: string[];
+  textKind?: string | null;
 };
 
 /** Strict: exactly the probe's keys, each of exactly its type. Anything else is null. */
@@ -118,13 +122,14 @@ export function parseMapRenderProbe(body: unknown): MapRenderProbe | null {
   if (!body || typeof body !== "object" || Array.isArray(body)) return null;
   const b = body as Record<string, unknown>;
   const keys = Object.keys(b);
-  if (keys.length !== PROBE_KEYS.length) return null;
-  for (const k of PROBE_KEYS) if (!(k in b)) return null;
+  const want = b.v === 2 ? PROBE_V2_KEYS : PROBE_KEYS;
+  if (keys.length !== want.length) return null;
+  for (const k of want) if (!(k in b)) return null;
   const smallInt = (x: unknown): x is number =>
     typeof x === "number" && Number.isInteger(x) && x >= 0 && x <= 50;
   const types = b.contentTypes;
   if (
-    b.v !== 1 ||
+    (b.v !== 1 && b.v !== 2) ||
     (b.kind !== "empty" && b.kind !== "unreadable") ||
     !(b.tool === null || (typeof b.tool === "string" && /^[a-z_]{1,40}$/.test(b.tool))) ||
     typeof b.hasContent !== "boolean" ||
@@ -142,8 +147,22 @@ export function parseMapRenderProbe(body: unknown): MapRenderProbe | null {
   ) {
     return null;
   }
+  let v2: { structuredKeys: string[]; textKind: string | null } | null = null;
+  if (b.v === 2) {
+    const sk = b.structuredKeys;
+    if (
+      !Array.isArray(sk) ||
+      sk.length > 40 ||
+      !sk.every((k) => typeof k === "string" && /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(k)) ||
+      new Set(sk).size !== sk.length ||
+      !(b.textKind === null || (typeof b.textKind === "string" && /^[a-z_-]{1,24}$/.test(b.textKind)))
+    ) {
+      return null;
+    }
+    v2 = { structuredKeys: [...(sk as string[])], textKind: b.textKind as string | null };
+  }
   return {
-    v: 1,
+    v: b.v as 1 | 2,
     kind: b.kind,
     tool: b.tool as string | null,
     hasContent: b.hasContent,
@@ -155,6 +174,7 @@ export function parseMapRenderProbe(body: unknown): MapRenderProbe | null {
     hasOpenai: b.hasOpenai,
     openaiHasToolOutput: b.openaiHasToolOutput,
     messagesSeen: b.messagesSeen,
+    ...(v2 ?? {}),
   };
 }
 

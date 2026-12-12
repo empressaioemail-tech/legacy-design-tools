@@ -4358,11 +4358,19 @@ export function parseToolContent(result: unknown): PanelModel {
     return parseToolResult(JSON.stringify(rec));
   }
   const structured = rec.structuredContent;
+  const text = firstJsonObjectTextPart(rec.content);
   if (structured !== undefined && structured !== null) {
     const record = asRecord(structured);
-    if (record) return parseToolResult(JSON.stringify(structured));
+    if (record) {
+      const fromStructured = parseToolResult(JSON.stringify(structured));
+      /* Some hosts (Grok) hand the card a trimmed structuredContent: when it has nothing
+         to draw, the full JSON text part is the record. */
+      if (fromStructured.kind !== "empty" && fromStructured.kind !== "unreadable") return fromStructured;
+      if (fromStructured.screenResult || text === null) return fromStructured;
+      const fromText = parseToolResult(text);
+      return fromText.kind !== "empty" && fromText.kind !== "unreadable" ? fromText : fromStructured;
+    }
   }
-  const text = firstJsonObjectTextPart(rec.content);
   if (text === null) return contentCarriesHtml(rec.content) ? outageModel() : emptyModel("unreadable");
   return parseToolResult(text);
 }
