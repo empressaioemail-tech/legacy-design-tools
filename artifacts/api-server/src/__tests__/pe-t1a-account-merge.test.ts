@@ -271,6 +271,8 @@ describe("T1-A duplicate-account merge", () => {
     const w = await request(getApp()).get("/api/auth/session").set("Authorization", `Bearer ${winner.token}`);
     expect(w.body.signedIn).toBe(true);
     expect(w.body.user.providers).toEqual(["email", "google"]);
-    expect(w.body.user.plan).toBe("solo");
+    // No plan on the session user since the credits build; the paid survivor reads planStatus active.
+    expect("plan" in w.body.user).toBe(false);
+    expect(w.body.user.planStatus).toBe("active");
   });
 });

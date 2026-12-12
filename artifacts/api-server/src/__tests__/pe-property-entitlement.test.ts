@@ -220,7 +220,7 @@ describe("GET /entitlement property block (pinned contract)", () => {
     );
     expect(res.status).toBe(200);
     expect(res.body.authenticated).toBe(false);
-    expect(res.body.tier).toBe("free");
+    expect("tier" in res.body).toBe(false); // dropped by the credits build (A2)
     expect(res.body.property).toBeUndefined();
   });
 
@@ -258,7 +258,7 @@ describe("GET /entitlement property block (pinned contract)", () => {
       ),
       USER_UNLOCKED,
     );
-    expect(unlockedRes.body.tier).toBe("free");
+    expect("tier" in unlockedRes.body).toBe(false);
     expect(unlockedRes.body.property.unlocked).toBe(true);
 
     const otherRes = await asUser(
@@ -277,7 +277,7 @@ describe("GET /entitlement property block (pinned contract)", () => {
       ),
       USER_PAID,
     );
-    expect(res.body.tier).toBe("paid");
+    expect("tier" in res.body).toBe(false);
     expect(res.body.property.unlocked).toBe(false);
     const paidParcel = await asUser(
       request(getApp()).get(
@@ -622,8 +622,8 @@ describe("internal dev-role route (WDLL 2026-08-05 item 4)", () => {
       request(getApp()).get("/api/property-explorer/v1/entitlement"),
       USER_FREE,
     );
+    expect("tier" in entitlement.body).toBe(false);
     expect(entitlement.body).toMatchObject({
-      tier: "paid",
       devRole: true,
       entitlementSource: "dev",
     });
@@ -658,7 +658,7 @@ describe("internal dev-role route (WDLL 2026-08-05 item 4)", () => {
       request(getApp()).get("/api/property-explorer/v1/entitlement"),
       USER_FREE,
     );
-    expect(entitlement.body.tier).toBe("free");
+    expect("tier" in entitlement.body).toBe(false);
     expect(entitlement.body.devRole).toBe(false);
     expect(entitlement.body.entitlementSource).toBeNull();
 
@@ -683,7 +683,7 @@ describe("internal dev-role route (WDLL 2026-08-05 item 4)", () => {
       request(getApp()).get("/api/property-explorer/v1/entitlement"),
       brandNewUser,
     );
-    expect(entitlement.body.tier).toBe("paid");
+    expect("tier" in entitlement.body).toBe(false);
     expect(entitlement.body.devRole).toBe(true);
   });
 });

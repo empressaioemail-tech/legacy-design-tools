@@ -143,10 +143,10 @@ describe("POST /api/auth/email/verify {email, code}", () => {
     expect(res.body.returnTo).toBe("/p/48021:25420?tool=flood");
     expect(res.body.user).toMatchObject({
       email: "ok@example.com",
-      plan: "free",
       planStatus: "none",
       providers: ["email"],
     });
+    expect("plan" in res.body.user).toBe(false); // the plan ladder is gone (credits build)
     // A code works once.
     const again = await verify({ email: "ok@example.com", code: lastCode() });
     expect(again.status).toBe(400);
