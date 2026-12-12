@@ -8,6 +8,12 @@
  *   ... --county=48021 --write                                          # writes
  *   ... --county=48021 --write --allow-shrink                           # accept a much smaller bake
  *   ... --county=48021 --parcel-keys-file=<path>                        # only parcels in parcel_record
+ *   ... --county=48021 --parcel-keys-file=<keys> --parcel-facts-file=<ndjson>   # also fill flood, cityLimits, etj, specialDistrict
+ *
+ * --parcel-facts-file (optional): NDJSON exported read-only from the Factory's parcel_record, one object per
+ * parcel; the format, the bounds and what counts as measured are in src/lib/parcelFactsFile.ts. Without it the
+ * build is unchanged. With it, keys outside the parcel-keys set are ignored, malformed lines are skipped and
+ * counted, and the dry run prints per-rail measured counts. A truncated load (lines or wall clock cap) is refused.
  *
  * --parcel-keys-file: newline-separated parcel_record place keys, "<fips>:<acct>" (no "node:" prefix);
  * a bake row "node:<fips>:<acct>" is written only when its "<fips>:<acct>" is listed. The bake also holds
@@ -28,21 +34,23 @@
  * Before it does anything it prints which database (host and database name,
  * never the user or password) and which county it is pointed at.
  */
-import { readFileSync } from "node:fs";
+import { createReadStream, readFileSync } from "node:fs";
 import {
   buildConstraintIndexForCounty,
   createDrizzleConstraintBuildStore,
   parseParcelKeysFile,
 } from "../src/lib/parcelConstraintIndexBuild";
+import { loadParcelFacts, type ParcelFactsLoad } from "../src/lib/parcelFactsFile";
 
 const args = process.argv.slice(2);
 const county = args.find((a) => a.startsWith("--county="))?.slice("--county=".length) ?? "";
 const write = args.includes("--write");
 const allowShrink = args.includes("--allow-shrink");
+const factsPath = args.find((a) => a.startsWith("--parcel-facts-file="))?.slice("--parcel-facts-file=".length) ?? "";
 const keysPath = args.find((a) => a.startsWith("--parcel-keys-file="))?.slice("--parcel-keys-file=".length) ?? "";
 if (!/^\d{5}$/.test(county)) {
   console.error(
-    "usage: build-constraint-index.mts --county=<5-digit fips> [--parcel-keys-file=<path>] [--write [--allow-shrink]]",
+    "usage: build-constraint-index.mts --county=<5-digit fips> [--parcel-keys-file=<path>] [--parcel-facts-file=<path>] [--write [--allow-shrink]]",
   );
   process.exit(2);
 }
@@ -61,6 +69,30 @@ if (keysPath) {
   console.warn(
     "WARNING: no --parcel-keys-file; this dry run is UNFILTERED and will count non-parcel accounts in the bake. " +
       "A --write would be refused.",
+  );
+}
+
+let parcelFacts: ParcelFactsLoad | undefined;
+if (factsPath) {
+  parcelFacts = await loadParcelFacts(createReadStream(factsPath, { encoding: "utf8" }), {
+    countyFips: county,
+    keys: parcelKeys,
+  });
+  if (parcelFacts.truncated) {
+    console.error(`--parcel-facts-file load was cut short (${parcelFacts.truncated}) after ${parcelFacts.linesRead} lines. Nothing was done.`);
+    process.exit(2);
+  }
+  console.log(
+    JSON.stringify({
+      event: "build-constraint-index.facts-file",
+      linesRead: parcelFacts.linesRead,
+      malformed: parcelFacts.malformed,
+      ignoredKeys: parcelFacts.ignoredKeys,
+      duplicateKeys: parcelFacts.duplicateKeys,
+      parcels: parcelFacts.facts.size,
+      measuredInFile: parcelFacts.measuredInFile,
+      unusableByRail: parcelFacts.unusableByRail,
+    }),
   );
 }
 
@@ -85,6 +117,7 @@ console.log(
     database: target.database,
     allowShrink,
     parcelKeys: parcelKeys ? parcelKeys.size : null,
+    parcelFacts: parcelFacts ? parcelFacts.facts.size : null,
   }),
 );
 
@@ -96,6 +129,7 @@ const result = await buildConstraintIndexForCounty({
   dryRun: !write,
   allowShrink,
   parcelKeys,
+  parcelFacts,
 });
 console.log(JSON.stringify({ mode: write ? "write" : "dry-run", county, result }, null, 2));
 process.exit(result.ok ? 0 : 1);
