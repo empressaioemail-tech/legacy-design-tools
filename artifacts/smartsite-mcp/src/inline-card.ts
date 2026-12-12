@@ -12,6 +12,7 @@ import {
   landUseNameFromCode,
   oneDoorLandUseValue,
   plainHeldWords,
+  floodMixHeadline,
 } from "./card/panel-lib.js";
 import { customerBriefReason, isMachineCustomerString } from "./customer-brief-reason.js";
 
@@ -175,7 +176,7 @@ function factDetail(sec: Record<string, unknown> | null, state: InlineFactState)
   if (!sec) return SOURCE_NOT_ON_RECORD;
   const data = asRecord(sec.data);
   const refusal = asRecord(sec.refusal);
-  const sourceRaw = str(data?.sourceAdapter) || str(refusal?.producer) || str(data?.provenance);
+  const sourceRaw = str(data?.sourceAdapter) || str(refusal?.producer) || str(data?.source) || str(data?.provenance);
   const vintageRaw = str(sec.asOf) || str(data?.asOf) || str(data?.sourceVintage) || str(data?.vintage);
   const source =
     httpsCitationLabel(sec) ??
@@ -256,6 +257,8 @@ function floodFact(host: Record<string, unknown>): InlineFact {
     return { label: "Flood", value: sec ? absentValue(state) : NOT_AVAILABLE_YET, state: sec ? state : "absent" };
   }
   const data = asRecord(sec.data);
+  const mix = floodMixHeadline(data);
+  if (mix) return { label: "Flood", value: safeCustomer(mix, NOT_ON_RECORD), state: "present" };
   const zone = floodZoneCode(data);
   if (!zone) {
     return { label: "Flood", value: NOT_ON_RECORD, state: "present" };
@@ -347,6 +350,8 @@ function oneDoorValueText(id: (typeof FACT_ORDER)[number], data: Record<string, 
   if (id === "zoning") return str(data.district);
   if (id === "land-use") return oneDoorLandUseValue(data);
   if (id === "flood") {
+    const mix = floodMixHeadline(data);
+    if (mix) return mix;
     const zone = str(data.floodZone) ?? str(data.zone);
     if (zone) {
       const point = str(data.method) === "point-on-surface" ? ", read at a point on the parcel" : "";
@@ -609,6 +614,41 @@ function carousel(
   };
 }
 
+const STUB_FACTS: Array<[string, (typeof FACT_ORDER)[number], string]> = [
+  ["Zoning", "zoning", "zoning"],
+  ["Land use", "land-use", "landUse"],
+  ["Flood", "flood", "flood"],
+];
+
+/**
+ * A parcel in a list carries its own section only when a full read was made. Where it carries none, the row's own
+ * rail state speaks: a rail the row marks present is never "Not available yet", and with no value text it says "On record".
+ */
+function carouselFacts(host: Record<string, unknown>): InlineFact[] {
+  const base = fourFacts(host).filter((f) => f.label !== "Setbacks");
+  /* Live street-mode rows carry FLAT rail states (zoning, landUse, flood on the row); stub and rails are fallbacks. */
+  const stub = asRecord(host.stub) ?? asRecord(host.rails) ?? host;
+  const out: InlineFact[] = [];
+  for (const [label, id, rail] of STUB_FACTS) {
+    const have = base.find((f) => f.label === label);
+    const sec = section(host, id);
+    const word = str(stub[rail]);
+    if (have && sec && (!word || have.state === "present")) {
+      out.push(have);
+      continue;
+    }
+    if (!word) {
+      if (have) out.push(have);
+      continue;
+    }
+    if (word === "present") out.push({ label, value: "On record", state: "present" });
+    else if (word === "absent" || word === "absent-verified") out.push({ label, value: NOT_ON_RECORD, state: "absent-verified" });
+    else if (have && have.state !== "absent") out.push(have);
+    else out.push({ label, value: NOT_AVAILABLE_YET, state: stateOf(word) });
+  }
+  return out;
+}
+
 function itemsFromParcels(
   parcels: unknown[],
   mint: (id: string) => string | null,
@@ -624,7 +664,7 @@ function itemsFromParcels(
       actionLabel: "Open",
       actionUrl: id ? mint(id) : null,
       title: addressOf(host),
-      facts: fourFacts(host).filter((f) => f.label !== "Setbacks"),
+      facts: carouselFacts(host),
     });
   }
   return { items, moreCount };
