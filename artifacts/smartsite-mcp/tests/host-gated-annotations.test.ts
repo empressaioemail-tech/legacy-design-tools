@@ -42,11 +42,10 @@ describe("get_smart_site annotations per host", () => {
     const t = (await listTools("other")).find((x) => x.name === "find_parcel")!;
     expect(t.annotations?.readOnlyHint).toBe(true);
   });
-  it("description states the $1 price near the start", async () => {
+  it("description names no dollar amount", async () => {
     const t = (await listTools("other")).find((x) => x.name === "get_smart_site")!;
-    expect(t.description).toContain("$1");
-    expect(t.description!.indexOf("$1")).toBeLessThan(600); // first sentence after the shared voice line
-    expect(t.description).toContain("Full property read: $1 per property, good for 30 days");
+    // Nick 12-12 late: no dollar amount in the get_smart_site description.
+    expect(t.description).not.toMatch(/\$\d/);
   });
 });
 
