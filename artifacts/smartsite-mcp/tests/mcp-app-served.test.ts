@@ -944,7 +944,8 @@ describe("served iframe script", () => {
     expect(rowGlyphs(f.root.innerHTML, "48021:900099")).toEqual(ALL_UNREAD);
     expect(f.text()).not.toContain(COPY.empty);
     expect(f.text()).not.toContain(COPY.absentPrefix);
-    expect(f.root.innerHTML).not.toContain("smartsite.cloud");
+    /* phone-tap fix: the only smartsite.cloud text on a board is each row's own parcel-page anchor */
+    expect(f.root.innerHTML.replace(/https:\/\/smartsite\.cloud\/p\/48021%3A\d+/g, "")).not.toContain("smartsite.cloud");
   });
 
   it("p556 live batch: flat rails on each parcel paint as glyphs (never six unread), one Open per parcel, node unresolved for the notFound id", () => {
@@ -961,7 +962,8 @@ describe("served iframe script", () => {
     expect(f.text()).toContain(COPY.nothingToOpen);
     expect(f.text()).not.toContain(COPY.empty);
     expect(f.text()).not.toContain(COPY.railsPartlyUnread);
-    expect(f.root.innerHTML).not.toContain("smartsite.cloud");
+    /* phone-tap fix: the only smartsite.cloud text on a board is each row's own parcel-page anchor */
+    expect(f.root.innerHTML.replace(/https:\/\/smartsite\.cloud\/p\/48021%3A\d+/g, "")).not.toContain("smartsite.cloud");
   });
 
   it("screen: resolved rows carry rails from stub at first paint; a skipped read stays unread; stubsDegraded is declared", () => {
@@ -3770,5 +3772,103 @@ describe("card header shows the real Smart Site mark", () => {
     expect(MARK_SVG).toContain("var(--ss-logo-dot)");
     const html = app.buildAppHtml();
     expect(html).not.toContain('<span class="mark"></span>');
+  });
+});
+
+describe("phone tap (Nick 12-12): every page-opening control is a real anchor and nothing hides behind hover or an overlay", () => {
+  const SHARE = "https://smartsite.cloud/card#abc";
+  const anchors = (html: string) => [...html.matchAll(/<a\b[^>]*>/g)].map((m) => m[0]);
+  const attrOf = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? null;
+  const paintedBoard = () => {
+    const f = fresh();
+    f.init();
+    f.toolResult({
+      screen: { name: "Phone" },
+      rows: [
+        { query: "1 PINE ST", parcelNodeId: "48021:1", resolution: "resolved" },
+        { query: "2 PINE ST", parcelNodeId: "48021:2", resolution: "resolved" },
+      ],
+      inlineCard: { layout: "carousel", answer: "2 parcels.", facts: [], items: [], moreCount: 0, expandUrl: SHARE, shareUrl: SHARE },
+    });
+    return f;
+  };
+
+  it("board Open per row is an anchor to the smartsite.cloud parcel page that opens in a new tab", () => {
+    const f = paintedBoard();
+    const opens = anchors(f.root.innerHTML).filter((a) => attrOf(a, "data-act") === "open");
+    expect(opens.length).toBe(2);
+    for (const a of opens) {
+      expect(attrOf(a, "href")).toMatch(/^https:\/\/smartsite\.cloud\/p\/48021%3A\d$/);
+      expect(attrOf(a, "target")).toBe("_blank");
+      expect(attrOf(a, "rel")).toContain("noopener");
+    }
+    expect(f.root.innerHTML).not.toMatch(/<button[^>]*data-act="open"[^>]*data-node="48021:[12]"/);
+  });
+
+  it("board Share is an anchor to the card page, not a clipboard-only button", () => {
+    const f = paintedBoard();
+    const share = anchors(f.root.innerHTML).filter((a) => attrOf(a, "data-act") === "share");
+    expect(share.length).toBe(1);
+    expect(attrOf(share[0] as string, "href")).toBe(SHARE);
+    expect(attrOf(share[0] as string, "target")).toBe("_blank");
+  });
+
+  it("single-parcel and carousel cards render Share and a url Open as anchors", () => {
+    const rec = attachInlineCardForFindings(findingsParcelRecord(), SHARE);
+    const f = fresh();
+    f.init();
+    f.toolResult(rec);
+    const share = anchors(f.root.innerHTML).filter((a) => attrOf(a, "data-act") === "share");
+    expect(share.length).toBe(1);
+    expect(attrOf(share[0] as string, "href")).toBe(SHARE);
+  });
+
+  it("a tap on an anchor is left to the browser unless the host declared openLinks", () => {
+    const f = paintedBoard();
+    const ss = f.ss() as unknown as Record<string, (el: unknown, ev?: unknown) => void>;
+    expect(typeof ss.link).toBe("function");
+    const el = f.btn({ href: "https://smartsite.cloud/p/48021%3A1", "data-url": "https://smartsite.cloud/p/48021%3A1" });
+    let prevented = 0;
+    ss.link!(el, { preventDefault: () => (prevented += 1) });
+    expect(prevented).toBe(0);
+    expect(f.openLinks()).toHaveLength(0);
+
+    const g = fresh();
+    g.deliver({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2026-01-26", hostCapabilities: { message: {}, openLinks: {} } } });
+    const gs = g.ss() as unknown as Record<string, (el: unknown, ev?: unknown) => void>;
+    gs.link!(g.btn({ href: "https://smartsite.cloud/p/1" }), { preventDefault: () => (prevented += 1) });
+    expect(prevented).toBe(1);
+    expect(g.openLinks()).toHaveLength(1);
+    /* a non-https target is never opened either way */
+    gs.link!(g.btn({ href: "http://evil.test/" }), { preventDefault: () => (prevented += 1) });
+    expect(g.openLinks()).toHaveLength(1);
+  });
+
+  it("no card control is revealed by hover, and no control sits inside a hover-driven element", () => {
+    const f = paintedBoard();
+    expect(f.root.innerHTML).not.toMatch(/onmouse(over|enter|leave)|onpointer(enter|over)/);
+    const css = app.buildAppHtml();
+    for (const m of css.matchAll(/([^{}]*:hover[^{}]*)\{([^}]*)\}/g)) {
+      expect(m[2], m[1]).not.toMatch(/display\s*:|visibility\s*:|opacity\s*:\s*0|pointer-events/);
+    }
+  });
+
+  it("served css: nothing that holds a control sets pointer-events:none, and controls opt into touch taps at 44px", () => {
+    const css = app.buildAppHtml();
+    for (const m of css.matchAll(/([^{}]+)\{([^}]*pointer-events\s*:\s*none[^}]*)\}/g)) {
+      expect(m[1], "pointer-events:none on a control holder").not.toMatch(/\.btn|\.acts|\.af-acts|\.card\b|\.ss-tile|\.ss-row|#root|\bbody\b|\ba\b|button/);
+    }
+    expect(css).toMatch(/\.btn,[^{]*\{[^}]*touch-action:manipulation/);
+    expect(css).toMatch(/@media \(pointer:coarse\)\{[^}]*\.btn[^}]*min-height:44px/);
+    expect(css).toMatch(/a\.btn\{[^}]*display:inline-flex/);
+  });
+
+  it("the map drag does not capture the pointer on pointerdown, so taps on parcels inside it still click", () => {
+    const script = extractServedScript(app.buildAppHtml());
+    const at = script.indexOf('document.body.addEventListener("pointerdown"');
+    expect(at).toBeGreaterThan(0);
+    const next = script.indexOf('document.body.addEventListener("pointermove"', at);
+    expect(script.slice(at, next)).not.toContain("setPointerCapture");
+    expect(script.slice(next)).toContain("setPointerCapture");
   });
 });

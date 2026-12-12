@@ -852,6 +852,9 @@ svg.ring.set .pll{stroke:var(--ss-t6);stroke-width:1;stroke-dasharray:2 2;pointe
 .acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;padding:8px 10px 12px;flex:0 0 auto;position:sticky;bottom:0;background:var(--ss-ink);z-index:2}
 .btn{font:var(--ss-fw-medium) var(--ss-fs-14)/1.2 var(--ss-font);border:1px solid var(--ss-outline);background:var(--ss-panel);color:var(--ss-text);border-radius:var(--ss-r-full);padding:7px 12px;cursor:pointer}
 .btn.primary{background:var(--ss-accent);color:var(--ss-on-accent);border-color:var(--ss-accent)}
+a.btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;text-decoration:none}
+.btn,.ss-tile,.ss-row,.plans-link,.ss-sheet-handle{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+@media (pointer:coarse){.btn,.plans-link{min-height:44px}.plans-link{display:inline-flex;align-items:center}}
 .btn:hover{filter:brightness(1.08)}
 .btn:active{filter:brightness(0.92)}
 .btn:disabled{cursor:default;filter:none;opacity:.72}
