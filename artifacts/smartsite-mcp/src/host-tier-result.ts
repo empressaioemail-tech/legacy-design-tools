@@ -14,6 +14,7 @@ import {
 import type { HostSessionSnapshot } from "./host-ui-capability.js";
 import { hostKeyFromSession } from "./host-ui-capability.js";
 import { attachInlineCard } from "./inline-card.js";
+import { customerizePayload } from "./customer-payload.js";
 import {
   buildReadingLayoutText,
   injectCardPageLink,
@@ -100,6 +101,9 @@ export function applyHostTierToResult(
       scope: { kind: "parcel", parcelNodeId },
     }).url;
   });
+
+  /* The card has read the raw words; the model gets customer words only. */
+  data = customerizePayload(data);
 
   if (!uiCapable && link) {
     const reading = buildReadingLayoutText(data, link, {

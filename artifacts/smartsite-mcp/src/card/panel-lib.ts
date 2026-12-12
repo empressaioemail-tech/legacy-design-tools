@@ -2358,6 +2358,36 @@ export function sectionReasonText(s: Pick<BriefSection, "reason" | "refusal" | "
   return s.reason ? s.reason : s.refusal && s.refusal.reason ? s.refusal.reason : null;
 }
 
+/**
+ * Flood headline for a parcel split across several zones. The lead is the largest areaShare, the special flood
+ * hazard area (SFHA) share is summed and disclosed. Null for a single zone, a point read, or shares not stated.
+ */
+export function floodMixHeadline(data: Record<string, unknown> | null | undefined): string | null {
+  if (!data || stringOrNull(data.method) === "point-on-surface") return null;
+  const raw = Array.isArray(data.zones) ? data.zones : [];
+  const zones: Array<{ zone: string; sfha: boolean; share: number }> = [];
+  for (const item of raw) {
+    const z = asRecord(item);
+    const name = z ? stringOrNull(z.zone) : null;
+    const share = z ? numberOrNull(z.areaShare) : null;
+    if (!z || !name || share === null) return null;
+    zones.push({ zone: name, sfha: z.isSfha === true, share });
+  }
+  if (zones.length < 2) return null;
+  const total = zones.reduce((n, z) => n + z.share, 0);
+  const scale = total > 1.5 ? 1 : 100;
+  let lead = zones[0]!;
+  for (const z of zones) if (z.share > lead.share) lead = z;
+  const leadPct = lead.share * scale;
+  const sfhaZones = zones.filter((z) => z.sfha && z.share > 0).sort((a, b) => b.share - a.share);
+  const sfhaPct = sfhaZones.reduce((n, z) => n + z.share, 0) * scale;
+  const head = leadPct > 50 ? `Mostly Zone ${lead.zone}` : `Largest share Zone ${lead.zone}`;
+  if (sfhaPct <= 0) return head;
+  const pct = sfhaPct < 1 ? "under 1%" : `${Math.round(sfhaPct)}%`;
+  const names = [...new Set(sfhaZones.map((z) => z.zone))].join(", ");
+  return `${head}; ${pct} in a special flood hazard area (${names})`;
+}
+
 /** The reader's internal "held" sentence, said plainly. Other reader sentences pass through verbatim. */
 export const HELD_PLAIN = "Not confirmed yet";
 export function plainHeldWords(words: string): string {
