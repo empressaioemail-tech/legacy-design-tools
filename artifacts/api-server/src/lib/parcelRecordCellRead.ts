@@ -59,6 +59,7 @@
  */
 
 import { fetchGateVerdict, fetchParcelRecord } from "./parcelRecordReaderClient.js";
+import { companionsFollowCell } from "./parcelGeometryCompanions.js";
 
 export const PARCEL_RECORD_SOURCE = "parcel_record" as const;
 
@@ -207,7 +208,7 @@ export function parcelRecordQueryableFromEnv(): ParcelRecordQueryable | null {
             `parcel_record refuses ${placeKey} (${record.refused.reason}); cannot serve any rail`,
           );
         }
-        const companions = record.rails[railKey]?.companions ?? [];
+        const companions = companionsFollowCell(railKey, record.rails[railKey]?.cell, record.rails[railKey]?.companions ?? []);
         return {
           rows: (
             companions as Array<{ rowIndex: number; payload: unknown; source: string; vintage: string }>
@@ -328,7 +329,7 @@ export function interpretParcelRecordCell(
             : null,
         disposition,
         rowCount: asNullableNumber(rec.rowCount),
-        companionRows: interpretCompanionRows(companionRows),
+        companionRows: interpretCompanionRows(companionsFollowCell(railKey, rec, companionRows)),
         raw: rec,
       };
     }
