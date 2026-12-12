@@ -15,6 +15,7 @@ import { dispositionForOneDoorState } from "./oneDoorSurfaces";
 import { SMARTSITE_PARCEL_URL_PREFIX } from "../parcelDrawStub";
 import { composeSitusLabel } from "../situsCompose";
 import type { SmartSiteRailState, SmartSiteStub } from "../smartSiteStub";
+import { compactStubValues, floodDisplay, landUseDisplay, zoningDisplay } from "../smartSiteStubValues";
 
 function str(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
@@ -62,17 +63,36 @@ export function composeOneDoorSmartSiteStub(
     : situsFact
       ? oneDoorRailState(record, "situsAddress")
       : "unread";
+  const zoning = oneDoorRailState(record, STUB_PRIMARY_RAIL.zoning);
+  const landUse = oneDoorRailState(record, STUB_PRIMARY_RAIL.landUse);
+  const flood = oneDoorRailState(record, STUB_PRIMARY_RAIL.flood);
+  const values = compactStubValues({
+    ...(zoning === "present" ? { zoning: zoningDisplay(valueOf(record, "zoningDistrict")) ?? undefined } : {}),
+    ...(landUse === "present" ? { landUse: landUseDisplay(valueOf(record, "landUseDescription")) ?? undefined } : {}),
+    ...(flood === "present" ? { flood: oneDoorFloodDisplay(record) ?? undefined } : {}),
+  });
   return {
     parcelNodeId,
     label: street ? composed.label : parcelNodeId,
     url: `${SMARTSITE_PARCEL_URL_PREFIX}${parcelNodeId}`,
     situs,
-    zoning: oneDoorRailState(record, STUB_PRIMARY_RAIL.zoning),
-    landUse: oneDoorRailState(record, STUB_PRIMARY_RAIL.landUse),
-    flood: oneDoorRailState(record, STUB_PRIMARY_RAIL.flood),
+    zoning,
+    landUse,
+    flood,
     drainage: oneDoorRailState(record, STUB_PRIMARY_RAIL.drainage),
     envelope: oneDoorRailState(record, STUB_PRIMARY_RAIL.envelope),
+    ...(values ? { values } : {}),
   };
+}
+
+/** The flood rail's rows (the reader lists every zone, largest share first) or a single zone object. */
+function oneDoorFloodDisplay(record: OneDoorRecord): string | null {
+  const fact = record.facts.flood;
+  if (!fact || fact.state !== "value") return null;
+  const raw = fact.value;
+  const rows = Array.isArray(raw) ? raw : raw && typeof raw === "object" ? [raw] : [];
+  const first = rows[0] && typeof rows[0] === "object" ? (rows[0] as Record<string, unknown>) : null;
+  return floodDisplay(rows, first ? (first.zone ?? first.floodZone) : null);
 }
 
 /**

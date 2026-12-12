@@ -38,6 +38,7 @@ import {
 } from "./oneDoor/oneDoorReaderClient";
 import { ONE_DOOR_SURFACE_RAILS } from "./oneDoor/oneDoorSurfaces";
 import { composeOneDoorSmartSiteStub } from "./oneDoor/oneDoorStub";
+import { withoutStubValues } from "./smartSiteStubValues";
 
 function floodReadToRail(flood: FloodHazardFactRead): RailReadInput {
   return {
@@ -158,7 +159,7 @@ export async function assembleSmartSiteStubBody(
   probe?: StubModeProbe,
 ): Promise<SmartSiteStub | null> {
   const read = await readSmartSiteStub(parcelNodeId, probe);
-  return read.kind === "stub" ? read.stub : null;
+  return read.kind === "stub" ? withoutStubValues(read.stub) : null;
 }
 
 /** Today's bake-backed stub (`off` / `shadow`). */
@@ -205,6 +206,7 @@ async function assembleLegacySmartSiteStubBody(
     parcelNodeId,
     facets: snapshot.facets,
     flood: floodReadToRail(floodHazardFact),
+    floodFact: floodHazardFact,
     drainage: { attempted: false },
     envelopeBriefRefusal: snapshot.envelopeBriefRefusal,
     parcelRecordZoningFact,

@@ -127,6 +127,8 @@ function stateOf(dispositionWord: string): InlineFactState {
 /** Plain words, one wording rule: "Not on record" when a fact was read and is absent; "Not available yet" when it was not read or could not be. */
 export const NOT_ON_RECORD = "Not on record";
 export const NOT_AVAILABLE_YET = "Not available yet";
+/** A rail the row marks present whose value was not carried: the last resort (the free lookup carries the value). */
+export const PRESENT_NO_VALUE = "On record";
 
 function absentValue(state: InlineFactState): string {
   if (state === "gated") return "Paid lookup";
@@ -645,6 +647,13 @@ function carousel(
   };
 }
 
+/** The free lookup's display value for a public rail (Nick 12-12), from the stub's own `values`. */
+function stubValue(host: Record<string, unknown>, stub: Record<string, unknown>, rail: string): string | null {
+  const values = asRecord(stub.values) ?? asRecord(host.values);
+  const v = values ? str(values[rail]) : null;
+  return v ? safeCustomer(v, "") || null : null;
+}
+
 const STUB_FACTS: Array<[string, (typeof FACT_ORDER)[number], string]> = [
   ["Zoning", "zoning", "zoning"],
   ["Land use", "land-use", "landUse"],
@@ -653,7 +662,7 @@ const STUB_FACTS: Array<[string, (typeof FACT_ORDER)[number], string]> = [
 
 /**
  * A parcel in a list carries its own section only when a full read was made. Where it carries none, the row's own
- * rail state speaks: a rail the row marks present is never "Not available yet", and with no value text it says "On record".
+ * rail state speaks: a rail the row marks present is never "Not available yet", and with no value text it says "On record" as a last resort (the free lookup carries `values`).
  */
 function carouselFacts(host: Record<string, unknown>): InlineFact[] {
   const base = fourFacts(host).filter((f) => f.label !== "Setbacks");
@@ -672,7 +681,7 @@ function carouselFacts(host: Record<string, unknown>): InlineFact[] {
       if (have) out.push(have);
       continue;
     }
-    if (word === "present") out.push({ label, value: "On record", state: "present" });
+    if (word === "present") out.push({ label, value: stubValue(host, stub, rail) ?? PRESENT_NO_VALUE, state: "present" });
     else if (word === "absent" || word === "absent-verified") out.push({ label, value: NOT_ON_RECORD, state: "absent-verified" });
     else if (have && have.state !== "absent") out.push(have);
     else if (word === "refused") out.push({ label, value: HELD_PLAIN, state: "refused" });
