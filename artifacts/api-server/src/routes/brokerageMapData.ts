@@ -33,10 +33,6 @@ import { buildMapReasoningOverlays } from "../lib/brokerageMapReasoningOverlays"
 import { buildInvestorVerdict } from "../lib/brokerageInvestorVerdict";
 import type { BrokerageSiteContextLayer } from "../lib/brokerageSiteContext";
 import {
-  entitlementPackageTier,
-  resolveEntitlementSnapshot,
-} from "../lib/brokerageEntitlement";
-import {
   listGisLayerEndpoints,
   queryGisLayerGeoJson,
   normalizeGisLayerBbox,
@@ -103,15 +99,9 @@ async function resolveMapDataPackageTier(
     profileRow = rows[0] ?? null;
   }
 
-  const entitlementSnapshot = await resolveEntitlementSnapshot(req);
-  const entitlementTier = entitlementSnapshot
-    ? entitlementPackageTier(entitlementSnapshot)
-    : null;
-
   const packageTier = resolveInvestorPackageTier({
     brokerageAuthTier: req.brokerageAuth?.tier ?? null,
     profileTier: packageTierFromProfile(profileRow),
-    entitlementTier,
     tier: mapDataMaxInstallOverride(installId),
   });
 

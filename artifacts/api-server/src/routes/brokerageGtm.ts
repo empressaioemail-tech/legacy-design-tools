@@ -1,10 +1,7 @@
 /**
  * GTM observation layer — consent + events for Empressa wedge operator loop.
  *
- *   POST /api/brokerage/v1/gtm/consent
- *   POST /api/brokerage/v1/gtm/events
  *   POST /api/brokerage/v1/gtm/mcp-event
- *   GET  /api/brokerage/v1/gtm/consent/:installId
  *   GET  /api/brokerage/v1/gtm/digest
  *   GET  /api/brokerage/v1/gtm/triage
  *   POST /api/brokerage/v1/gtm/outbound/attempt  (Tier 1 — hard-disabled in v1)
@@ -14,7 +11,6 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
 import { db, gtmConsent, gtmEvents } from "@workspace/db";
 import { eq, sql, gte, desc, and } from "drizzle-orm";
-import { brokerageAuth } from "../middlewares/brokerageAuth";
 import { requireBrokerageAuthOrServiceToken } from "../middlewares/brokerageServiceAuth";
 import { brokerageCors } from "../middlewares/brokerageCors";
 import { GTM_CONSENT_VERSION, recordGtmEvent } from "../lib/recordGtmEvent";
@@ -46,152 +42,9 @@ import {
 } from "../lib/peShareAttribution";
 import { computeShareFunnelReadout } from "../lib/gtmShareFunnelReadout";
 
-const CONSENT_BODY = z.object({
-  installId: z.string().min(8).max(128),
-  consentVersion: z.string().min(1).default(GTM_CONSENT_VERSION),
-  graphOptIn: z.boolean().default(false),
-  termsAcceptedAt: z.string().datetime().optional(),
-});
-
-const EVENT_BODY = z.object({
-  installId: z.string().min(8).max(128),
-  eventType: z.string().min(1).max(64),
-  sourceSurface: z.string().max(32).optional(),
-  runId: z.string().uuid().optional(),
-  listingKey: z.string().max(128).optional(),
-  personaInferred: z.string().max(64).optional(),
-  consentVersion: z.string().optional(),
-  graphOptIn: z.boolean().optional(),
-  payload: z.record(z.unknown()).optional(),
-});
-
 export const brokerageGtmRouter: IRouter = Router();
 
 brokerageGtmRouter.use(brokerageCors);
-
-brokerageGtmRouter.post("/consent", brokerageAuth, async (req: Request, res: Response) => {
-  const parse = CONSENT_BODY.safeParse(req.body);
-  if (!parse.success) {
-    res.status(400).json({ error: "invalid_request", message: "Invalid consent body" });
-    return;
-  }
-
-  const { installId, consentVersion, graphOptIn, termsAcceptedAt } = parse.data;
-  const acceptedAt = termsAcceptedAt ? new Date(termsAcceptedAt) : new Date();
-
-  await db
-    .insert(gtmConsent)
-    .values({
-      installId,
-      consentVersion,
-      termsAcceptedAt: acceptedAt,
-      graphOptIn,
-      updatedAt: new Date(),
-    })
-    .onConflictDoUpdate({
-      target: gtmConsent.installId,
-      set: {
-        consentVersion,
-        graphOptIn,
-        termsAcceptedAt: acceptedAt,
-        updatedAt: new Date(),
-      },
-    });
-
-  res.json({
-    ok: true,
-    installId,
-    consentVersion,
-    graphOptIn,
-    termsAcceptedAt: acceptedAt.toISOString(),
-  });
-});
-
-brokerageGtmRouter.get(
-  "/consent/:installId",
-  brokerageAuth,
-  async (req: Request, res: Response) => {
-    const raw = req.params.installId;
-    const installId = (Array.isArray(raw) ? raw[0] : raw)?.trim();
-    if (!installId) {
-      res.status(400).json({ error: "invalid_request" });
-      return;
-    }
-
-    const [row] = await db
-      .select()
-      .from(gtmConsent)
-      .where(eq(gtmConsent.installId, installId))
-      .limit(1);
-
-    if (!row) {
-      res.status(404).json({ error: "not_found", message: "No consent record" });
-      return;
-    }
-
-    res.json({
-      installId: row.installId,
-      consentVersion: row.consentVersion,
-      graphOptIn: row.graphOptIn,
-      termsAcceptedAt: row.termsAcceptedAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    });
-  },
-);
-
-brokerageGtmRouter.post("/events", brokerageAuth, async (req: Request, res: Response) => {
-  const parse = EVENT_BODY.safeParse(req.body);
-  if (!parse.success) {
-    res.status(400).json({ error: "invalid_request", message: "Invalid event body" });
-    return;
-  }
-
-  const data = parse.data;
-
-  const [consent] = await db
-    .select()
-    .from(gtmConsent)
-    .where(eq(gtmConsent.installId, data.installId))
-    .limit(1);
-
-  if (!consent) {
-    res.status(403).json({
-      error: "consent_required",
-      message: "Accept terms in extension settings before sending events",
-    });
-    return;
-  }
-
-  const shareEvents = new Set([
-    "share_created",
-    "share_viewed",
-    "graph_edge_created",
-  ]);
-  if (shareEvents.has(data.eventType) && !consent.graphOptIn) {
-    res.status(403).json({
-      error: "graph_opt_in_required",
-      message: "Enable network graph contribution in settings for sharing",
-    });
-    return;
-  }
-
-  const [inserted] = await db
-    .insert(gtmEvents)
-    .values({
-      installId: data.installId,
-      eventType: data.eventType,
-      sourceSurface: data.sourceSurface ?? "extension",
-      runId: data.runId ?? null,
-      listingKey: data.listingKey ?? null,
-      personaInferred: data.personaInferred ?? null,
-      consentVersion: consent.consentVersion,
-      graphOptIn: consent.graphOptIn ? "true" : "false",
-      payloadJson: data.payload ?? {},
-    })
-    .returning({ id: gtmEvents.id });
-
-  res.status(201).json({ ok: true, eventId: inserted?.id });
-});
 
 const MCP_EVENT_BODY = z.object({
   eventType: z.enum(GTM_MCP_EVENT_TYPES),

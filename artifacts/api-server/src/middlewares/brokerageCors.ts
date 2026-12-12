@@ -1,17 +1,12 @@
 import cors from "cors";
 
 /**
- * CORS for Hauska Property Brief Chrome extension only.
- * Allows `chrome-extension://*` origins; other origins are rejected when
- * an Origin header is present (curl / server-to-server omit Origin).
+ * CORS for the brokerage API. No browser origin is allowed; a request carrying
+ * an Origin header is rejected (server-to-server callers omit Origin).
  */
 export const brokerageCors = cors({
   origin(origin, callback) {
     if (!origin) {
-      callback(null, true);
-      return;
-    }
-    if (origin.startsWith("chrome-extension://")) {
       callback(null, true);
       return;
     }

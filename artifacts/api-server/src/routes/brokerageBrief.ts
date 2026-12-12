@@ -1,5 +1,5 @@
 /**
- * Hauska Property Brief — Chrome extension brokerage API.
+ * Hauska Property Brief — brokerage API (service-token and signed-in callers).
  *
  *   POST /api/brokerage/v1/brief
  *   GET  /api/brokerage/v1/brief/:runId
@@ -8,8 +8,6 @@
  *   GET  /api/brokerage/v1/coverage
  *   GET  /api/brokerage/v1/workspaces/recent
  *   GET  /api/brokerage/v1/workspaces/:id
- *   GET  /api/brokerage/v1/entitlement
- *   GET  /api/brokerage/v1/wallet
  *   GET  /api/brokerage/v1/admin/graph
  */
 
@@ -31,13 +29,13 @@ import { db, brokerageBriefRuns } from "@workspace/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import {
   authenticatedBrokerageUserId,
-  isExtensionPublicClient,
 } from "../middlewares/brokerageAuth";
 import {
   isBrokerageServiceCaller,
   requireBrokerageAuthOrServiceToken,
 } from "../middlewares/brokerageServiceAuth";
 import { brokerageCors } from "../middlewares/brokerageCors";
+import { refuseUserTierBrief } from "../middlewares/briefUserTierRefused";
 import { logger } from "../lib/logger";
 import {
   generateReasoningSummary,
@@ -61,19 +59,6 @@ import {
   stripBriefPayloadForClient,
 } from "../lib/brokerageSiteContext";
 import { installIdFromRequest } from "../lib/brokerageInstallId";
-import {
-  assertExtensionPublicBriefAllowed,
-  assertExtensionPublicResearchChatAllowed,
-  gtmPayloadWithClientTier,
-  sendExtensionPublicRateLimitResponse,
-} from "../lib/brokerageExtensionPublic";
-import {
-  assertComputeAllowed,
-  clientEntitlementFromSnapshot,
-  resolveEntitlementSnapshot,
-  sendBriefUpgradeRequiredResponse,
-  type ClientEntitlementSnapshot,
-} from "../lib/brokerageWallet";
 import {
   findWorkspaceByListingKey,
   listingKeyFromAddress,
@@ -109,7 +94,6 @@ import {
   resolveInvestorPackageTier,
   depthMeterAllowance,
 } from "../lib/brokerageTierGate";
-import { entitlementPackageTier } from "../lib/brokerageEntitlement";
 import {
   buildPrivateRestrictionsBriefing,
   formatPrivateRestrictionsForLlm,
@@ -131,12 +115,9 @@ import {
 } from "../lib/iccUsage";
 import { brokerageCoveragePublicCors } from "../middlewares/brokerageCoverageCors";
 import { brokerageGtmRouter } from "./brokerageGtm";
-import { brokerageProfileRouter } from "./brokerageProfile";
 import { brokeragePlaceRouter } from "./brokeragePlace";
 import { brokerageWorkspaceRouter } from "./brokerageWorkspace";
 import { brokerageEncumbrancesRouter } from "./brokerageEncumbrances";
-import { brokerageWalletRouter } from "./brokerageWalletRoute";
-import { brokerageEntitlementRouter } from "./brokerageEntitlementRoute";
 import { brokerageAdminGraphRouter } from "./brokerageAdminGraph";
 import { brokerageOperatorRouter } from "./operatorRunState";
 import {
@@ -153,9 +134,6 @@ import { brokeragePlaceRadiusSearchRouter } from "./brokeragePlaceRadiusSearch";
 import { brokeragePlaceStreetSearchRouter } from "./brokeragePlaceStreetSearch";
 import { brokeragePlaceConstraintSearchRouter } from "./brokeragePlaceConstraintSearch";
 import { brokerageMapDataRouter } from "./brokerageMapData";
-import { brokerageBillingRouter } from "./brokerageBilling";
-import { propertyExplorerBillingRouter } from "./propertyExplorerBilling";
-import { brokerageBillingPublicRouter } from "./brokerageBillingPublic";
 import { brokerageNodeFacetsRouter } from "./brokerageNodeFacets";
 import {
   BROKERAGE_BRIEF_BILLABLE_HEADER,
@@ -331,12 +309,7 @@ router.get("/brief-coverage", (_req: Request, res: Response) => {
 });
 
 brokerageV1.use(brokerageCors);
-/** GTM consent/events use {@link brokerageAuth} only — extension wedge, no service token. */
 brokerageV1.use("/gtm", brokerageGtmRouter);
-/** Property Explorer checkout seam — service token + install id (WDLL 26). */
-brokerageV1.use("/property-explorer/billing", propertyExplorerBillingRouter);
-/** Stripe checkout return pages — reachable without extension API key. */
-brokerageV1.use("/billing", brokerageBillingPublicRouter);
 /**
  * Baked node-facet inspect-card read — the map's anonymous, NO-AI,
  * NO-live-compute pure-read source for a parcel's Tier-1 facets. Mounted
@@ -347,7 +320,6 @@ brokerageV1.use("/billing", brokerageBillingPublicRouter);
  */
 brokerageV1.use("/place", brokerageNodeFacetsRouter);
 brokerageV1.use(requireBrokerageAuthOrServiceToken);
-brokerageV1.use("/profile", brokerageProfileRouter);
 brokerageV1.use("/coverage", brokerageCoverageRouter);
 brokerageV1.use("/place", brokeragePlaceHydrologyRouter);
 brokerageV1.use("/place", brokeragePlaceBuildableEnvelopeRouter);
@@ -364,9 +336,6 @@ brokerageV1.use("/place", brokeragePlaceRouter);
 brokerageV1.use("/map-data", brokerageMapDataRouter);
 brokerageV1.use("/workspaces", brokerageEncumbrancesRouter);
 brokerageV1.use("/workspaces", brokerageWorkspaceRouter);
-brokerageV1.use("/wallet", brokerageWalletRouter);
-brokerageV1.use("/entitlement", brokerageEntitlementRouter);
-brokerageV1.use("/billing", brokerageBillingRouter);
 brokerageV1.use("/admin", brokerageAdminGraphRouter);
 // Command-center Run Monitor — operator run-state status. Mounts
 // `/operator/warming/status`; inherits the requireBrokerageAuthOrServiceToken
@@ -501,11 +470,11 @@ function logStarterPromptSelected(
     eventType: "starter_prompt_selected",
     runId: input.runId,
     listingKey: addressHash,
-    payload: gtmPayloadWithClientTier(req, {
+    payload: {
       starterPromptId: input.starterPromptId,
       personaBucket: input.personaBucket ?? null,
       addressHash,
-    }),
+    },
   });
 }
 
@@ -539,84 +508,7 @@ function toBriefAtom(atom: RetrievedAtom, label?: string): BriefAtomInput {
   };
 }
 
-type BriefComputeGateResult =
-  | { ok: true; entitlement: ClientEntitlementSnapshot | null }
-  | { ok: false };
-
-async function enforceBriefComputeGate(
-  req: Request,
-  res: Response,
-  input: {
-    installId: string | null;
-    extensionPublic: boolean;
-    serviceCaller: boolean;
-    rateLimit?: (installId: string) => Promise<
-      Awaited<ReturnType<typeof assertExtensionPublicBriefAllowed>>
-    >;
-  },
-): Promise<BriefComputeGateResult> {
-  if (input.serviceCaller) {
-    return { ok: true, entitlement: null };
-  }
-
-  if (input.extensionPublic) {
-    if (!input.installId) {
-      res.status(400).json({
-        error: "install_id_required",
-        message: "X-Hauska-Install-Id header is required",
-      });
-      return { ok: false };
-    }
-    if (input.rateLimit) {
-      const rateLimit = await input.rateLimit(input.installId);
-      if (!rateLimit.ok) {
-        sendExtensionPublicRateLimitResponse(res, rateLimit);
-        return { ok: false };
-      }
-    }
-  }
-
-  if (!input.installId) {
-    const ent = await resolveEntitlementSnapshot(req);
-    return {
-      ok: true,
-      entitlement: ent ? clientEntitlementFromSnapshot(ent) : null,
-    };
-  }
-
-  const resolvedEnt = await resolveEntitlementSnapshot(req);
-  if (resolvedEnt?.paidActive) {
-    return {
-      ok: true,
-      entitlement: clientEntitlementFromSnapshot(resolvedEnt),
-    };
-  }
-
-  const debit = await assertComputeAllowed(input.installId);
-  if (!debit.ok) {
-    recordGtmEvent({
-      installId: input.installId,
-      eventType: "paywall_hit",
-      payload: gtmPayloadWithClientTier(req, {
-        freeBriefsUsed: debit.freeBriefsUsed,
-        freeBriefsCap: debit.freeBriefsCap,
-        balanceCents: debit.balanceCents,
-      }),
-    });
-    sendBriefUpgradeRequiredResponse(res, debit);
-    return { ok: false };
-  }
-
-  // Re-fetch after debit so entitlement reflects consumed free briefs /
-  // wallet balance — the pre-debit snapshot would still show the cap.
-  const ent = await resolveEntitlementSnapshot(req);
-  return {
-    ok: true,
-    entitlement: ent ? clientEntitlementFromSnapshot(ent) : null,
-  };
-}
-
-brokerageV1.post("/brief", async (req: Request, res: Response) => {
+brokerageV1.post("/brief", refuseUserTierBrief, async (req: Request, res: Response) => {
   const parse = BRIEF_BODY.safeParse(req.body);
   if (!parse.success) {
     res
@@ -644,19 +536,10 @@ brokerageV1.post("/brief", async (req: Request, res: Response) => {
   const startedAt = new Date().toISOString();
   const installId = installIdFromRequest(req);
   const lk = listingKeyFromAddress(address, mls_id);
-  const extensionPublic = isExtensionPublicClient(req);
   // The same rule as every other brokerage read: a real user, never the anon owner.
   const authenticatedUser = authenticatedBrokerageUserId(req);
   const serviceCaller = isBrokerageServiceCaller(req);
   const spineViaGate = isBrokerageBriefViaGateEnabled();
-
-  const computeGate = await enforceBriefComputeGate(req, res, {
-    installId,
-    extensionPublic,
-    serviceCaller,
-    rateLimit: extensionPublic ? assertExtensionPublicBriefAllowed : undefined,
-  });
-  if (!computeGate.ok) return;
 
   if (installId && starterPromptId) {
     logStarterPromptSelected(req, {
@@ -675,7 +558,7 @@ brokerageV1.post("/brief", async (req: Request, res: Response) => {
       eventType: "brief_started",
       runId,
       listingKey: lk,
-      payload: gtmPayloadWithClientTier(req, { source: source ?? null }),
+      payload: { source: source ?? null },
     });
   }
 
@@ -721,14 +604,9 @@ brokerageV1.post("/brief", async (req: Request, res: Response) => {
   if (authenticatedUser) {
     profileRow = await getOrCreateBrokerageUserProfile(authenticatedUser);
   }
-  const entitlementSnapshot = await resolveEntitlementSnapshot(req);
-  const entitlementTier = entitlementSnapshot
-    ? entitlementPackageTier(entitlementSnapshot)
-    : null;
   const packageTier = resolveInvestorPackageTier({
     brokerageAuthTier: req.brokerageAuth?.tier ?? null,
     profileTier: packageTierFromProfile(profileRow),
-    entitlementTier,
   });
   const depthMeterRemaining =
     profileRow?.depthMeterRemaining ?? depthMeterAllowance(packageTier);
@@ -785,7 +663,7 @@ brokerageV1.post("/brief", async (req: Request, res: Response) => {
 
   let privateRestrictions = null;
   let privateRestrictionsBlock = "";
-  if (installId && !extensionPublic) {
+  if (installId) {
     const enc = await loadEncumbrancesForBrokerageWorkspace({
       installId,
       listingKey: lk,
@@ -933,28 +811,12 @@ brokerageV1.post("/brief", async (req: Request, res: Response) => {
           : "Not legal advice. Code layer only where jurisdiction is in corpus. Verify with city staff.",
       tool: "property-brief-v1",
       ...(serviceCaller ? brokerageBriefMeteringMeta() : {}),
-      ...(extensionPublic
-        ? {
-            clientTier: "extension_public" as const,
-            encumbranceUploadCta: {
-              label: "Upload CC&Rs",
-              workspaceDid,
-              requestPath:
-                "/api/brokerage/v1/workspaces/encumbrances/request-upload-url",
-              completePath:
-                "/api/brokerage/v1/workspaces/encumbrances/complete-upload",
-              maxBytes: 25 * 1024 * 1024,
-              contentType: "application/pdf",
-            },
-          }
-        : {
-            encumbranceUploadCta: {
-              label: "Upload CC&Rs",
-              workspaceDid,
-              uploadPath: "/api/brokerage/v1/workspaces/encumbrances/upload",
-              listPath: "/api/brokerage/v1/workspaces/encumbrances",
-            },
-          }),
+      encumbranceUploadCta: {
+        label: "Upload CC&Rs",
+        workspaceDid,
+        uploadPath: "/api/brokerage/v1/workspaces/encumbrances/upload",
+        listPath: "/api/brokerage/v1/workspaces/encumbrances",
+      },
     },
   };
 
@@ -994,7 +856,7 @@ brokerageV1.post("/brief", async (req: Request, res: Response) => {
 
   let workspaceId: string | undefined;
 
-  if (installId && (!extensionPublic || authenticatedUser)) {
+  if (installId) {
     await upsertWorkspaceFromBrief({
       installId,
       listingKey: lk,
@@ -1019,10 +881,10 @@ brokerageV1.post("/brief", async (req: Request, res: Response) => {
         eventType: "session_geo",
         runId,
         listingKey: lk,
-        payload: gtmPayloadWithClientTier(req, {
+        payload: {
           lat: geocode.lat,
           lon: geocode.lon,
-        }),
+        },
       });
     }
 
@@ -1031,11 +893,11 @@ brokerageV1.post("/brief", async (req: Request, res: Response) => {
       eventType: "brief_completed",
       runId,
       listingKey: lk,
-      payload: gtmPayloadWithClientTier(req, {
+      payload: {
         corpusStatus,
         jurisdiction: jurisdictionKey,
         citationCount: citations.length,
-      }),
+      },
     });
   }
 
@@ -1046,8 +908,7 @@ brokerageV1.post("/brief", async (req: Request, res: Response) => {
   res.json({
     ...responseBody,
     siteContext: stripSiteContextForClient(siteContext),
-    ...(computeGate.entitlement ? { entitlement: computeGate.entitlement } : {}),
-    ...(workspaceId && !extensionPublic && !serviceCaller
+    ...(workspaceId && !serviceCaller
       ? { workspaceId, workspaceDid }
       : {}),
   });
@@ -1179,41 +1040,16 @@ brokerageV1.post(
     } = parse.data;
 
     const installId = installIdFromRequest(req);
-    const extensionPublic = isExtensionPublicClient(req);
     const serviceCaller = isBrokerageServiceCaller(req);
 
     if (serviceCaller) {
-      // MCP service path — gate owns metering; no install id or wallet debit.
-    } else if (extensionPublic) {
-      if (!installId) {
-        res.status(400).json({
-          error: "install_id_required",
-          message: "X-Hauska-Install-Id header is required",
-        });
-        return;
-      }
-
-      const rateLimit = await assertExtensionPublicResearchChatAllowed(installId);
-      if (!rateLimit.ok) {
-        sendExtensionPublicRateLimitResponse(res, rateLimit);
-        return;
-      }
-    } else if (installId) {
-      const ent = await resolveEntitlementSnapshot(req);
-      if (!ent?.paidActive) {
-        const debit = await assertComputeAllowed(installId);
-        if (!debit.ok) {
-          sendBriefUpgradeRequiredResponse(res, debit);
-          return;
-        }
-      }
+      // MCP service path — gate owns metering.
     } else {
       // PE-session branch: Ask AI was removed from Smart Site in the credits
       // release (Dec 2026). A signed-in Property Explorer web session no longer
       // gets a model answer here, free or paid; AI use goes through the MCP
       // app (service branch above). Unauthenticated API-key callers (operator
-      // tier) fall through unchanged; the extension_public and service
-      // branches above are untouched.
+      // tier) fall through unchanged; the service branch above is untouched.
       if (resolvePeOwnerUserId(req)) {
         res.status(410).json({
           error: "ask_ai_removed",
@@ -1475,7 +1311,7 @@ brokerageV1.post(
     ).siteContext;
 
     let privateRestrictionsBlock = "";
-    if (installId && !extensionPublic && run) {
+    if (installId && run) {
       const enc = await loadEncumbrancesForBrokerageWorkspace({
         installId,
         listingKey: run.listingKey,
@@ -1523,16 +1359,16 @@ brokerageV1.post(
         eventType: "research_chat_turn",
         runId: runId ?? undefined,
         listingKey: run?.listingKey,
-        payload: gtmPayloadWithClientTier(req, {
+        payload: {
           messageLength: message.length,
           areaScope: areaContext?.scope ?? null,
           visibleParcelCount: areaContext?.visibleParcels?.length ?? 0,
-        }),
+        },
       });
     }
 
     let workspaceId: string | undefined;
-    if (installId && !extensionPublic && run) {
+    if (installId && run) {
       const ws = await findWorkspaceByListingKey(installId, run.listingKey);
       workspaceId = ws?.id;
     }
@@ -1545,7 +1381,7 @@ brokerageV1.post(
             degradedReasons,
           }
         : {}),
-      ...(workspaceId && !extensionPublic && run
+      ...(workspaceId && run
         ? {
             workspaceId,
             workspaceDid: buildPropertyWorkspaceDid(run.listingKey),

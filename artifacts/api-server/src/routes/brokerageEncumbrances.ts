@@ -1,8 +1,7 @@
 /**
  * Property Brief — workspace-scoped encumbrance upload (R4).
  *
- * Presign routes (request-upload-url / complete-upload) are available to
- * extension_public installs. Multipart upload + list remain operator/dev tier.
+ * Presign routes (request-upload-url / complete-upload), multipart upload and list.
  */
 
 import { Router, type IRouter, type Request, type Response } from "express";
@@ -20,7 +19,6 @@ import {
   loadEncumbrancesForBrokerageWorkspace,
 } from "../lib/encumbranceService";
 import { listingKeyFromWorkspaceDid, workspaceDidFromListingKey } from "../lib/encumbranceScope";
-import { requireBrokerageDevClient } from "../lib/brokerageExtensionPublic";
 import { ObjectStorageService } from "../lib/objectStorage";
 import { logger } from "../lib/logger";
 
@@ -72,7 +70,7 @@ function resolveBrokerageScope(
   return { installId, listingKey };
 }
 
-/** Presign — extension_public + operator (PB-301). */
+/** Presign (PB-301). */
 brokerageEncumbrancesRouter.post(
   "/encumbrances/request-upload-url",
   async (req: Request, res: Response) => {
@@ -203,14 +201,6 @@ brokerageEncumbrancesRouter.post(
     }
   },
 );
-
-brokerageEncumbrancesRouter.use((req, res, next) => {
-  if (isBrokerageServiceCaller(req)) {
-    next();
-    return;
-  }
-  requireBrokerageDevClient(req, res, next);
-});
 
 brokerageEncumbrancesRouter.post(
   "/encumbrances/upload",

@@ -104,7 +104,6 @@ services:
       - { key: ATOMS_DATABASE_URL, scope: RUN_TIME, type: SECRET }
       - { key: BIM_MODEL_SHARED_SECRET, scope: RUN_TIME, type: SECRET }
       - { key: BRIEF_RETRIEVAL_API_KEY, scope: RUN_TIME, type: SECRET }
-      - { key: BROKERAGE_EXTENSION_PUBLIC_KEY, scope: RUN_TIME, type: SECRET }
       # Browser-proxy credential(s) for hauska-map api/spine.ts (comma-separated
       # for rotation). Transport auth only: a request carrying one runs as its
       # verified end user or as anonymous, never as the service. Must differ
@@ -128,9 +127,7 @@ services:
       # All thirteen Stripe values (register 2.1). STRIPE_WEBHOOK_SECRET moves
       # from a vendor reissue to a HARVEST: the existing endpoint's signing secret
       # is revealed in the dashboard, its URL edited in place (ruling 5).
-      - { key: STRIPE_MAX_PRICE_ID, scope: RUN_TIME, type: SECRET }
       - { key: STRIPE_PE_UNLOCK_PRICE_ID, scope: RUN_TIME, type: SECRET }
-      - { key: STRIPE_PRO_PRICE_ID, scope: RUN_TIME, type: SECRET }
       - { key: STRIPE_PUBLISHABLE_KEY, scope: RUN_TIME, type: SECRET }
       - { key: STRIPE_SECRET_KEY, scope: RUN_TIME, type: SECRET }
       - { key: STRIPE_SOLO_ANNUAL_PRICE_ID, scope: RUN_TIME, type: SECRET }
