@@ -2516,6 +2516,11 @@ export function customerSource(source: string | null | undefined): string | null
   if (/^cad-property-owner-v1$/i.test(source.trim())) return "County appraisal roll";
   if (/^cad-roll-address-join$/i.test(source.trim())) return "County appraisal roll";
   if (/setback-corpus/i.test(source)) return "City setback table";
+  if (/^cad-property-land-use-v\d+$/i.test(source.trim())) return "County appraisal roll";
+  if (/^tx-rrc-pipeline-staged-v\d+$/i.test(source.trim())) return "Texas Railroad Commission";
+  if (/^ml-global-building-footprints-v\d+$/i.test(source.trim())) return "Building footprint data";
+  /* any other versioned adapter id is internal */
+  if (/-v\d+$/i.test(source.trim()) && !/\s/.test(source.trim())) return null;
   if (/adapter|fixture|parcel_record|_/i.test(source)) return null;
   /* An internal package id ("@scope/pkg") is never a customer name. */
   if (/^@/.test(source.trim()) || /@empressaio\//i.test(source)) return null;
