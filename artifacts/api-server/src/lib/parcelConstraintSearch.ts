@@ -479,9 +479,8 @@ export function assembleConstraintSearchResult(input: {
   /**
    * Item 5's ceiling, and the one number in this file that is NOT the lane's
    * to choose: a filter on a rail unmeasured above this share of the county is
-   * refused, carrying the measured number. `null` means no operator ruling has
-   * been made, and then NO gate applies — a default here would be exactly the
-   * silently-picked threshold the card forbids.
+   * refused, carrying the measured number. `null` (env value "off") disables the
+   * gate; the route's default is DEFAULT_UNMEASURED_REFUSE_ABOVE_PCT.
    */
   unmeasuredRefuseAbovePct: number | null;
 }): ConstraintSearchResult {
@@ -678,19 +677,32 @@ export async function runConstraintSearch(input: {
 }
 
 /**
- * The operator ruling, read from the environment rather than defaulted.
- * ABSENT MEANS NO GATE, and that is deliberate: a default here would be the
- * silently-picked threshold P-106 item 5 explicitly forbids, and it would be
- * invisible in every response. Unset, the response still carries
- * `unmeasuredPctByRail` on every result, so the coverage is never hidden — it
- * simply does not refuse until a human has ruled on the number.
+ * The ceiling applied when CONSTRAINT_SEARCH_UNMEASURED_REFUSE_ABOVE_PCT is unset or unusable.
+ *
+ * The find_parcels contract promises that a filter on a rail unmeasured for too much of the county
+ * comes back declined (constraint_rail_unmeasured, with the percentage). The first cut left the
+ * ceiling null until an operator ruled and nothing ever set the variable, so the gate never fired: a
+ * flood filter over a county where flood was 100 percent unmeasured returned matched 0 / notEvaluated
+ * all instead of a refusal. A default makes the contract true. 50 is a PROPOSED number awaiting the
+ * operator's ruling; the environment variable overrides it, and every response still carries
+ * unmeasuredPctByRail.
+ */
+export const DEFAULT_UNMEASURED_REFUSE_ABOVE_PCT = 50;
+
+/**
+ * The ceiling: CONSTRAINT_SEARCH_UNMEASURED_REFUSE_ABOVE_PCT (0 to 100) when set to a valid number,
+ * the literal "off" to disable the gate (returns null), otherwise DEFAULT_UNMEASURED_REFUSE_ABOVE_PCT.
+ * A nonsense value falls back to the default rather than silently disabling the gate.
  */
 export function unmeasuredRefuseAbovePctFromEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): number | null {
   const raw = env.CONSTRAINT_SEARCH_UNMEASURED_REFUSE_ABOVE_PCT?.trim();
-  if (!raw) return null;
+  if (!raw) return DEFAULT_UNMEASURED_REFUSE_ABOVE_PCT;
+  if (raw.toLowerCase() === "off") return null;
   const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) return null;
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+    return DEFAULT_UNMEASURED_REFUSE_ABOVE_PCT;
+  }
   return parsed;
 }

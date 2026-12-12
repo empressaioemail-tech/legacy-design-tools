@@ -109,17 +109,22 @@ describe("constraint search refusals", () => {
     expect(isConstraintSearchCounty("48201")).toBe(false);
   });
 
-  it("has NO default unmeasured ceiling: the threshold is an operator ruling", () => {
-    expect(unmeasuredRefuseAbovePctFromEnv({})).toBeNull();
+  it("has a default unmeasured ceiling, so the declared refusal fires with no env set", () => {
+    expect(unmeasuredRefuseAbovePctFromEnv({})).toBe(50);
     expect(
       unmeasuredRefuseAbovePctFromEnv({
         CONSTRAINT_SEARCH_UNMEASURED_REFUSE_ABOVE_PCT: "40",
       }),
     ).toBe(40);
-    // Nonsense does not silently become a gate.
+    // Nonsense falls back to the default; it never silently disables the gate.
     expect(
       unmeasuredRefuseAbovePctFromEnv({
         CONSTRAINT_SEARCH_UNMEASURED_REFUSE_ABOVE_PCT: "not-a-number",
+      }),
+    ).toBe(50);
+    expect(
+      unmeasuredRefuseAbovePctFromEnv({
+        CONSTRAINT_SEARCH_UNMEASURED_REFUSE_ABOVE_PCT: "off",
       }),
     ).toBeNull();
   });
