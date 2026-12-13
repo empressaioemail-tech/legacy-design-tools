@@ -95,6 +95,49 @@ describe("beginToolCharge: charge before the call runs", () => {
     expect(r.calls[0]!.body).toMatchObject({ kind: "report", reportKind: "feasibility", parcelNodeIds: ["48021:1"] });
   });
 
+  it("a retry after a failed (reversed) run starts a new run; asking again after that success is free (bug 2026-12-13)", async () => {
+    // a tiny ledger: a reversed ref is refused ref_reused, a paid ref is free, a new ref is charged
+    const reversed = new Set<string>(["mcp-5"]);
+    const paid = new Set<string>();
+    const calls: string[] = [];
+    const fetchImpl = (async (_c: unknown, _p: string, init?: { body?: string }) => {
+      const runKey = String(JSON.parse(init!.body!).runKey);
+      calls.push(runKey);
+      if (reversed.has(runKey)) return new Response(JSON.stringify({ error: "ref_reused", message: "That run was already reversed; start a new one.", balanceCredits: 999288, neededCredits: 500 }), { status: 402 });
+      if (paid.has(runKey)) return new Response(JSON.stringify({ charged: false, refs: [], paidParcels: [] }), { status: 200 });
+      paid.add(runKey);
+      return new Response(JSON.stringify({ charged: true, credits: 500, refs: [runKey], paidParcels: [] }), { status: 200 });
+    }) as never;
+    const t = 5 * REPORT_RUN_WINDOW_MS + 1000;
+    const run = () => beginToolCharge(
+      { userId: "u1", devRole: false, tool: "export_instrument", args: { parcelNodeId: "48053:22871", kind: "terrain" } },
+      { loadConfig: () => CONFIG, fetchImpl, now: () => t },
+    );
+    const retry = await run();
+    expect(retry.ok).toBe(true);
+    if (retry.ok) expect(retry.charge.refs).toEqual(["mcp-5-r1"]);
+    expect(calls).toEqual(["mcp-5", "mcp-5-r1"]);
+    const again = await run();
+    expect(again.ok).toBe(true);
+    if (again.ok) expect(again.charge.refs).toEqual([]); // the same file again: not charged again
+  });
+
+  it("a run key walk is bounded: a ledger that refuses every key ends in the credit notice, not a loop", async () => {
+    const r = fetchReturning(402, { error: "ref_reused", message: "That run was already reversed; start a new one." });
+    const out = await beginToolCharge(
+      { userId: "u1", devRole: false, tool: "export_instrument", args: { parcelNodeId: "48021:1", kind: "terrain" } },
+      { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl },
+    );
+    expect(out.ok).toBe(false);
+    expect(r.calls.length).toBeLessThanOrEqual(9);
+  });
+
+  it("a lookup refused ref_reused is not retried (only report runs walk keys)", async () => {
+    const r = fetchReturning(402, { error: "ref_reused" });
+    await beginToolCharge({ userId: "u1", devRole: false, tool: "get_smart_site", args: { parcelNodeId: "48021:1" } }, { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl });
+    expect(r.calls.length).toBe(1);
+  });
+
   it("an out-of-credit or add-a-card refusal is the credit notice (never a plan notice), and nothing runs", async () => {
     const r = fetchReturning(402, { error: "add_card", message: "You've used your free credit. Add a card to keep going.", button: "add_card", balanceCredits: 0, neededCredits: 100 });
     const out = await beginToolCharge(
