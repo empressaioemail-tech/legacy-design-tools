@@ -82,7 +82,8 @@ describe("etj register — integrity", () => {
     );
     // 20 of the footprint's 23 wired cities publish a queryable ETJ layer; the
     // other 3 are enumerated and recorded as publishing none of their own.
-    expect(etjSourceEntries().length).toBe(20);
+    // Plus 13 Montgomery County (48339) cities from two regional layers (2026-12-13).
+    expect(etjSourceEntries().length).toBe(33);
     expect(cityLimitsOnlyEntries().length).toBe(3);
   });
 
@@ -122,6 +123,18 @@ describe("etj register — integrity", () => {
     }
   });
 
+  it("acquires Montgomery County's cities by geo id from the county's regional layer", () => {
+    const mc = ETJ_REGISTRY.filter((e) => e.layerUrl?.includes("ExtraterritorialJurisdictions/FeatureServer/0"));
+    expect(mc).toHaveLength(12);
+    for (const e of mc) {
+      // the predicate is the city's own place geo id, so a name spelling ("Oak Ridge") cannot misroute a ring
+      expect(e.etjMembership, e.cityKey).toEqual({ field: "FULLFIPS", values: [e.cityGeoId] });
+      expect(etjPredicateMustBeSelective(e), e.cityKey).toBe(true);
+    }
+    expect(etjWhereClause(etjRegistryEntry("conroe-tx")!)).toBe("FULLFIPS IN ('4816432')");
+    expect(etjWhereClause(etjRegistryEntry("stagecoach-tx")!)).toBe("CITY IN ('STAGECOACH')");
+  });
+
   it("acquires Killeen's ETJ from the regional layer that actually carries it", () => {
     const killeen = etjRegistryEntry("killeen-tx")!;
     expect(killeen.layerUrl).toContain("Admin_Boundaries/FeatureServer/3");
@@ -156,7 +169,7 @@ describe("etj register — integrity", () => {
 
   it("round-trips a lookup and misses cleanly", () => {
     expect(etjRegistryEntry("seguin-tx")?.cityName).toBe("Seguin");
-    expect(etjRegistryEntry("houston-tx")).toBeNull();
+    expect(etjRegistryEntry("el-paso-tx")).toBeNull();
   });
 });
 

@@ -514,6 +514,265 @@ export const ETJ_REGISTRY: readonly EtjRegistryEntry[] = [
     verifiedFeatureCount: 17,
   },
 
+  // ---- Montgomery County (48339): one regional ETJ layer, one predicate per city ----
+  // The county's layer "Extraterritorial Jurisdictions (ETJs)" carries twelve cities' rings, each with the
+  // city's place geo id in FULLFIPS, so the predicate is the geo id (never a name match). Read live
+  // 2026-12-13: 12 features, last edit 2025-05-29, no license text stated (published free download; the
+  // 2026-12-07 ruling on Montgomery County published data: use with attribution). Each ring's SRCREF names
+  // where the county took it (city GIS, or the H-GAC regional hub).
+  {
+    cityKey: "conroe-tx",
+    cityName: "Conroe",
+    cityGeoId: "4816432",
+    mode: "etj_layer",
+    layerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/ExtraterritorialJurisdictions/FeatureServer/0",
+    layerJurisdictions: 12,
+    etjMembership: { field: "FULLFIPS", values: ["4816432"] },
+    layerCarriesCityLimits: false,
+    labelField: "NAME",
+    layerNameFallback: "Extraterritorial Jurisdictions (ETJs)",
+    owner: "Montgomery County (regional ETJ layer carrying Conroe's ETJ)",
+    cityLimitsLayerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/MunicipalBoundary/FeatureServer/0",
+    layerLastEditAt: "2025-05-29T20:21:37.012Z",
+    verifiedAt: "2026-12-13",
+    verifiedFeatureCount: 12,
+  },
+  {
+    cityKey: "willis-tx",
+    cityName: "Willis",
+    cityGeoId: "4879408",
+    mode: "etj_layer",
+    layerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/ExtraterritorialJurisdictions/FeatureServer/0",
+    layerJurisdictions: 12,
+    etjMembership: { field: "FULLFIPS", values: ["4879408"] },
+    layerCarriesCityLimits: false,
+    labelField: "NAME",
+    layerNameFallback: "Extraterritorial Jurisdictions (ETJs)",
+    owner: "Montgomery County (regional ETJ layer carrying Willis's ETJ)",
+    cityLimitsLayerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/MunicipalBoundary/FeatureServer/0",
+    layerLastEditAt: "2025-05-29T20:21:37.012Z",
+    verifiedAt: "2026-12-13",
+    verifiedFeatureCount: 12,
+  },
+  {
+    cityKey: "magnolia-tx",
+    cityName: "Magnolia",
+    cityGeoId: "4846056",
+    mode: "etj_layer",
+    layerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/ExtraterritorialJurisdictions/FeatureServer/0",
+    layerJurisdictions: 12,
+    etjMembership: { field: "FULLFIPS", values: ["4846056"] },
+    layerCarriesCityLimits: false,
+    labelField: "NAME",
+    layerNameFallback: "Extraterritorial Jurisdictions (ETJs)",
+    owner: "Montgomery County (regional ETJ layer carrying Magnolia's ETJ)",
+    cityLimitsLayerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/MunicipalBoundary/FeatureServer/0",
+    layerLastEditAt: "2025-05-29T20:21:37.012Z",
+    verifiedAt: "2026-12-13",
+    verifiedFeatureCount: 12,
+  },
+  {
+    cityKey: "shenandoah-tx",
+    cityName: "Shenandoah",
+    cityGeoId: "4867400",
+    mode: "etj_layer",
+    layerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/ExtraterritorialJurisdictions/FeatureServer/0",
+    layerJurisdictions: 12,
+    etjMembership: { field: "FULLFIPS", values: ["4867400"] },
+    layerCarriesCityLimits: false,
+    labelField: "NAME",
+    layerNameFallback: "Extraterritorial Jurisdictions (ETJs)",
+    owner: "Montgomery County (regional ETJ layer carrying Shenandoah's ETJ)",
+    cityLimitsLayerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/MunicipalBoundary/FeatureServer/0",
+    layerLastEditAt: "2025-05-29T20:21:37.012Z",
+    verifiedAt: "2026-12-13",
+    verifiedFeatureCount: 12,
+  },
+  {
+    // The publisher names this ring "Oak Ridge" and states its own derivation: "0.5mi buffer of MCAD w/ adj per City of Conroe" (SRCDET). It is the publisher's ring, served as published; it is not a buffer computed here.
+    cityKey: "oak-ridge-north-tx",
+    cityName: "Oak Ridge North",
+    cityGeoId: "4853190",
+    mode: "etj_layer",
+    layerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/ExtraterritorialJurisdictions/FeatureServer/0",
+    layerJurisdictions: 12,
+    etjMembership: { field: "FULLFIPS", values: ["4853190"] },
+    layerCarriesCityLimits: false,
+    labelField: "NAME",
+    layerNameFallback: "Extraterritorial Jurisdictions (ETJs)",
+    owner: "Montgomery County (regional ETJ layer carrying Oak Ridge North's ETJ)",
+    cityLimitsLayerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/MunicipalBoundary/FeatureServer/0",
+    layerLastEditAt: "2025-05-29T20:21:37.012Z",
+    verifiedAt: "2026-12-13",
+    verifiedFeatureCount: 12,
+  },
+  {
+    cityKey: "splendora-tx",
+    cityName: "Splendora",
+    cityGeoId: "4869548",
+    mode: "etj_layer",
+    layerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/ExtraterritorialJurisdictions/FeatureServer/0",
+    layerJurisdictions: 12,
+    etjMembership: { field: "FULLFIPS", values: ["4869548"] },
+    layerCarriesCityLimits: false,
+    labelField: "NAME",
+    layerNameFallback: "Extraterritorial Jurisdictions (ETJs)",
+    owner: "Montgomery County (regional ETJ layer carrying Splendora's ETJ)",
+    cityLimitsLayerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/MunicipalBoundary/FeatureServer/0",
+    layerLastEditAt: "2025-05-29T20:21:37.012Z",
+    verifiedAt: "2026-12-13",
+    verifiedFeatureCount: 12,
+  },
+  {
+    // The city of Montgomery, not the county (the same disambiguation as bastrop-city-tx).
+    cityKey: "montgomery-city-tx",
+    cityName: "Montgomery",
+    cityGeoId: "4849128",
+    mode: "etj_layer",
+    layerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/ExtraterritorialJurisdictions/FeatureServer/0",
+    layerJurisdictions: 12,
+    etjMembership: { field: "FULLFIPS", values: ["4849128"] },
+    layerCarriesCityLimits: false,
+    labelField: "NAME",
+    layerNameFallback: "Extraterritorial Jurisdictions (ETJs)",
+    owner: "Montgomery County (regional ETJ layer carrying Montgomery's ETJ)",
+    cityLimitsLayerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/MunicipalBoundary/FeatureServer/0",
+    layerLastEditAt: "2025-05-29T20:21:37.012Z",
+    verifiedAt: "2026-12-13",
+    verifiedFeatureCount: 12,
+  },
+  {
+    cityKey: "roman-forest-tx",
+    cityName: "Roman Forest",
+    cityGeoId: "4863044",
+    mode: "etj_layer",
+    layerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/ExtraterritorialJurisdictions/FeatureServer/0",
+    layerJurisdictions: 12,
+    etjMembership: { field: "FULLFIPS", values: ["4863044"] },
+    layerCarriesCityLimits: false,
+    labelField: "NAME",
+    layerNameFallback: "Extraterritorial Jurisdictions (ETJs)",
+    owner: "Montgomery County (regional ETJ layer carrying Roman Forest's ETJ)",
+    cityLimitsLayerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/MunicipalBoundary/FeatureServer/0",
+    layerLastEditAt: "2025-05-29T20:21:37.012Z",
+    verifiedAt: "2026-12-13",
+    verifiedFeatureCount: 12,
+  },
+  {
+    cityKey: "cut-and-shoot-tx",
+    cityName: "Cut and Shoot",
+    cityGeoId: "4818260",
+    mode: "etj_layer",
+    layerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/ExtraterritorialJurisdictions/FeatureServer/0",
+    layerJurisdictions: 12,
+    etjMembership: { field: "FULLFIPS", values: ["4818260"] },
+    layerCarriesCityLimits: false,
+    labelField: "NAME",
+    layerNameFallback: "Extraterritorial Jurisdictions (ETJs)",
+    owner: "Montgomery County (regional ETJ layer carrying Cut and Shoot's ETJ)",
+    cityLimitsLayerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/MunicipalBoundary/FeatureServer/0",
+    layerLastEditAt: "2025-05-29T20:21:37.012Z",
+    verifiedAt: "2026-12-13",
+    verifiedFeatureCount: 12,
+  },
+  {
+    cityKey: "woodloch-tx",
+    cityName: "Woodloch",
+    cityGeoId: "4880144",
+    mode: "etj_layer",
+    layerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/ExtraterritorialJurisdictions/FeatureServer/0",
+    layerJurisdictions: 12,
+    etjMembership: { field: "FULLFIPS", values: ["4880144"] },
+    layerCarriesCityLimits: false,
+    labelField: "NAME",
+    layerNameFallback: "Extraterritorial Jurisdictions (ETJs)",
+    owner: "Montgomery County (regional ETJ layer carrying Woodloch's ETJ)",
+    cityLimitsLayerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/MunicipalBoundary/FeatureServer/0",
+    layerLastEditAt: "2025-05-29T20:21:37.012Z",
+    verifiedAt: "2026-12-13",
+    verifiedFeatureCount: 12,
+  },
+  {
+    // Houston's whole regional ETJ ring (about 1,046 sq mi), not clipped to Montgomery County; containment is by point, so the parts outside the county are inert here.
+    cityKey: "houston-tx",
+    cityName: "Houston",
+    cityGeoId: "4835000",
+    mode: "etj_layer",
+    layerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/ExtraterritorialJurisdictions/FeatureServer/0",
+    layerJurisdictions: 12,
+    etjMembership: { field: "FULLFIPS", values: ["4835000"] },
+    layerCarriesCityLimits: false,
+    labelField: "NAME",
+    layerNameFallback: "Extraterritorial Jurisdictions (ETJs)",
+    owner: "Montgomery County (regional ETJ layer carrying Houston's ETJ)",
+    cityLimitsLayerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/MunicipalBoundary/FeatureServer/0",
+    layerLastEditAt: "2025-05-29T20:21:37.012Z",
+    verifiedAt: "2026-12-13",
+    verifiedFeatureCount: 12,
+  },
+  {
+    // A Liberty County city whose ETJ ring the Montgomery County layer carries.
+    cityKey: "cleveland-tx",
+    cityName: "Cleveland",
+    cityGeoId: "4815436",
+    mode: "etj_layer",
+    layerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/ExtraterritorialJurisdictions/FeatureServer/0",
+    layerJurisdictions: 12,
+    etjMembership: { field: "FULLFIPS", values: ["4815436"] },
+    layerCarriesCityLimits: false,
+    labelField: "NAME",
+    layerNameFallback: "Extraterritorial Jurisdictions (ETJs)",
+    owner: "Montgomery County (regional ETJ layer carrying Cleveland's ETJ)",
+    cityLimitsLayerUrl:
+      "https://services1.arcgis.com/PRoAPGnMSUqvTrzq/ArcGIS/rest/services/MunicipalBoundary/FeatureServer/0",
+    layerLastEditAt: "2025-05-29T20:21:37.012Z",
+    verifiedAt: "2026-12-13",
+    verifiedFeatureCount: 12,
+  },
+  {
+    // Stagecoach is not on the Montgomery County layer; the H-GAC regional layer carries it (CITY="STAGECOACH").
+    // 608 features, 34 distinct CITY values read live 2026-12-13. The layer publishes no edit date; its
+    // description and copyright fields carry another dataset's text, so neither is relied on.
+    cityKey: "stagecoach-tx",
+    cityName: "Stagecoach",
+    cityGeoId: "4869932",
+    mode: "etj_layer",
+    layerUrl: "https://gis.h-gac.com/arcgis/rest/services/Open_Data/Boundaries/MapServer/9",
+    layerJurisdictions: 34,
+    etjMembership: { field: "CITY", values: ["STAGECOACH"] },
+    layerCarriesCityLimits: false,
+    labelField: null,
+    layerNameFallback: "HGAC_City_ETJ_Boundaries",
+    owner: "Houston-Galveston Area Council (regional ETJ layer carrying Stagecoach's ETJ)",
+    cityLimitsLayerUrl: "https://gis.h-gac.com/arcgis/rest/services/Open_Data/Boundaries/MapServer/0",
+    layerLastEditAt: null,
+    verifiedAt: "2026-12-13",
+    verifiedFeatureCount: 608,
+  },
+
   // ---- enumerated, city limits only: the publisher exposes no ETJ layer ----
   {
     cityKey: "round-rock-tx",
