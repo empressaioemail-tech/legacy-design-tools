@@ -57,10 +57,10 @@ export const SMARTSITE_MCP_TOOLS = [
   },
   {
     name: "export_instrument",
-    title: "Download a PDF",
+    title: "Download a file",
     description:
-      "Use only when the user asks for a file: the Flood and Drainage, Terrain, Feasibility or Site plan PDF. " +
-      "Export one property's report as a file. kind is one of flood (Flood and Drainage), terrain (Terrain), feasibility (Feasibility) or siteplan (Site plan). Each file is charged to the account's credits when it is made; asking again for the same file shortly after is free, and a file that fails is not charged. If the user is out of credit or has no card on file, the answer is a credit notice (status credit_required). Flood and Drainage and Feasibility take about a minute to prepare: if the file is still being prepared when the call returns, the result has status in_progress and says it is being prepared; call again with the same parcelNodeId a minute later and the finished file is returned (asking again does not start it over). Pass address, the street address the user asked about, when you have it: it is printed on the file when the county record has no address for the property.",
+      "Use only when the user asks for a file: the Flood and Drainage, Feasibility or Site plan PDF, or the Terrain 3D model (a .glb file, not a PDF). " +
+      "Export one property's report as a file. kind is one of flood (Flood and Drainage), terrain (Terrain), feasibility (Feasibility) or siteplan (Site plan). Each file is charged to the account's credits when it is made; asking again for the same file shortly after is free, and a file that fails is not charged. If the user is out of credit or has no card on file, the answer is a credit notice (status credit_required). Flood and Drainage, Feasibility and Site plan can take about a minute to prepare: if the file is still being prepared when the call returns, the result has status in_progress and says it is being prepared; call again with the same parcelNodeId a minute later and the finished file is returned (asking again does not start it over). Pass address, the street address the user asked about, when you have it: it is printed on the file when the county record has no address for the property.",
     readiness: "live" as const,
   },
   {
