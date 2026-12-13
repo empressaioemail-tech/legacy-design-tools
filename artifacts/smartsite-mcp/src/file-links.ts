@@ -24,7 +24,8 @@ export type FileLinkKind =
   | "terrain-glb"
   | "terrain-dxf-contour"
   | "terrain-dxf-surface"
-  | "terrain-ifc";
+  | "terrain-ifc"
+  | "terrain-pdf";
 
 function secret(): string | null {
   return process.env.SMARTSITE_FILE_LINK_SECRET?.trim() || null;
