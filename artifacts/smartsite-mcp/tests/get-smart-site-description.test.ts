@@ -28,3 +28,19 @@ describe("the Open turn guard lives in the tool description and the server instr
     expect(isOpenTurnText("hello")).toBe(false);
   });
 });
+
+describe("no price in any model-facing text (Nick 12-12)", () => {
+  it("voice and every tool description carry no $-digit or cent amount", async () => {
+    const { SMARTSITE_INSTRUCTIONS, SMARTSITE_VOICE_LINE } = await import("../src/voice");
+    const texts = [SMARTSITE_INSTRUCTIONS, SMARTSITE_VOICE_LINE, ...SMARTSITE_MCP_TOOLS.map((t) => t.description)];
+    for (const s of texts) {
+      expect(s).not.toMatch(/\$\s?\d/);
+      expect(s).not.toMatch(/\d\s?¢|¢\s?\d/);
+    }
+  });
+  it("the instructions say the card tap runs the full read without asking", async () => {
+    const { SMARTSITE_INSTRUCTIONS } = await import("../src/voice");
+    expect(SMARTSITE_INSTRUCTIONS).toMatch(/without asking for confirmation/);
+    expect(SMARTSITE_INSTRUCTIONS).toMatch(/my_account/);
+  });
+});

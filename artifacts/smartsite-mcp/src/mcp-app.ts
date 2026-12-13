@@ -512,14 +512,22 @@ export function htmlContractViolations(html: string): string[] {
      * exempted from direct_network, so a fetch smuggled inside it still fires. */
     const begin = html.split("/*P561_TOOLS_BEGIN*/").length - 1;
     const end = html.split("/*P561_TOOLS_END*/").length - 1;
+    const obegin = html.split("/*P561_OPEN_TOOLS_BEGIN*/").length - 1;
+    const oend = html.split("/*P561_OPEN_TOOLS_END*/").length - 1;
     const calls = html.split('method:"tools/call"').length - 1;
-    if (begin !== 1 || end !== 1 || calls !== 1) {
+    if (begin !== 1 || end !== 1 || obegin !== 1 || oend !== 1 || calls !== 2) {
       violations.push("tools_call_unmarked");
     } else {
-      const at = html.indexOf('method:"tools/call"');
-      const from = html.indexOf("/*P561_TOOLS_BEGIN*/");
-      const to = html.indexOf("/*P561_TOOLS_END*/");
-      if (!(from < at && at < to)) violations.push("tools_call_unmarked");
+      /* Exactly two named sites: the preview block and the open block, one call inside each. */
+      const inside = (b: string, en: string): number => {
+        const from = html.indexOf(b);
+        const to = html.indexOf(en);
+        if (from < 0 || to < from) return 0;
+        return html.slice(from, to).split('method:"tools/call"').length - 1;
+      };
+      if (inside("/*P561_TOOLS_BEGIN*/", "/*P561_TOOLS_END*/") !== 1 || inside("/*P561_OPEN_TOOLS_BEGIN*/", "/*P561_OPEN_TOOLS_END*/") !== 1) {
+        violations.push("tools_call_unmarked");
+      }
     }
   }
   /* M-5 invariant 1 and the fail closed lines. Both rules read the BODY of the

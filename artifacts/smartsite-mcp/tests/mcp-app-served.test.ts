@@ -983,7 +983,7 @@ describe("served iframe script", () => {
 
   it("board: a {} reply to ui/message paints Sent, clears the 12s timer, keeps the rows; a later result clears the line", () => {
     const f = fresh();
-    f.init();
+    initNoTools(f);
     f.toolResult(BOARD);
     const msg = f.open("48021:34137");
     expect(msg?.method).toBe("ui/message");
@@ -1003,7 +1003,7 @@ describe("served iframe script", () => {
 
   it("board: dead only when the host never replies within 12s or replies with a JSON-RPC error", () => {
     const f = fresh();
-    f.init();
+    initNoTools(f);
     f.toolResult(BOARD);
     f.open("48021:34137");
     expect(f.text()).not.toContain(COPY.dead);
@@ -1013,7 +1013,7 @@ describe("served iframe script", () => {
     expect(f.openButtons()).toBe(2);
 
     const g = fresh();
-    g.init();
+    initNoTools(g);
     g.toolResult(BOARD);
     const m2 = g.open("48021:34137");
     g.deliver({ jsonrpc: "2.0", id: m2?.id, error: { code: -32600, message: "nope" } });
@@ -1046,7 +1046,7 @@ describe("served iframe script", () => {
 
   it("sticky: a delivered result never ends as dead-Open, even when rows or overlays are not arrays; a later result clears a dead line", () => {
     const f = fresh();
-    f.init();
+    initNoTools(f);
     f.open("48021:34137");
     expect(() => f.toolResult({ rows: "abc" })).not.toThrow();
     f.fire(5000);
@@ -1055,7 +1055,7 @@ describe("served iframe script", () => {
     expect(f.text()).not.toContain(COPY.dead);
 
     const g = fresh();
-    g.init();
+    initNoTools(g);
     g.toolResult(BOARD);
     g.open("48021:34137");
     expect(() =>
@@ -1065,7 +1065,7 @@ describe("served iframe script", () => {
     expect(g.root.innerHTML).toContain("parcel ring");
 
     const h = fresh();
-    h.init();
+    initNoTools(h);
     h.toolResult(BOARD);
     h.open("48021:34137");
     h.fire(OPEN_DEAD_MS);
@@ -1233,7 +1233,7 @@ describe("P-91 v2 drawing (served)", () => {
 
   it("D2 door: a shared line with a neighbor offers Open on the board's own path: the Open turn, the 12s dead timer, the Sent line painted in this panel", () => {
     const f = fresh();
-    f.init();
+    initNoTools(f);
     f.toolResult(GOLD_NODE);
     expect(f.openButtons()).toBe(0);
     f.hover(1);
@@ -1254,7 +1254,7 @@ describe("P-91 v2 drawing (served)", () => {
     expect(f.text()).not.toContain(COPY.dead);
 
     const g = fresh();
-    g.init();
+    initNoTools(g);
     g.toolResult(GOLD_NODE);
     g.hover(1);
     g.open("48021:34169");
@@ -2266,7 +2266,7 @@ describe("P-91 v2 board (served)", () => {
     ];
     for (const [name, body, sentences] of cases) {
       const f = fresh();
-      f.init();
+      initNoTools(f);
       f.toolResult(body);
       for (const s of sentences) expect(f.text(), `${name}: ${s}`).toContain(s);
       expect(f.text(), name).not.toContain(COPY.empty);
@@ -2277,18 +2277,18 @@ describe("P-91 v2 board (served)", () => {
       for (const s of ALL_SENTENCES) if (!allowed.includes(s)) expect(f.text(), `${name}: ${s}`).not.toContain(s);
     }
     const nj = fresh();
-    nj.init();
+    initNoTools(nj);
     nj.toolResult(DECLARED_S8.nonJson);
     expect(nj.root.innerHTML).not.toContain("data-brief");
     expect(nj.root.innerHTML).not.toContain("502 Bad Gateway");
     const um = fresh();
-    um.init();
+    initNoTools(um);
     um.toolResult(DECLARED_S8.errorUnmeasured);
     expect(um.root.innerHTML).not.toContain("data-upstream-status");
     expect(um.text()).not.toContain("upstream");
     /* an isError reply to the Open turn is a result: the declared line replaces the board, the timer clears, nothing is dead or sent */
     const f = fresh();
-    f.init();
+    initNoTools(f);
     f.toolResult(BOARD);
     const msg = f.open("48021:34137");
     expect(f.armed(OPEN_DEAD_MS)).toBe(1);
@@ -2302,7 +2302,7 @@ describe("P-91 v2 board (served)", () => {
     expect(f.text()).not.toContain(COPY.empty);
     /* a status off the enum names no state the panel knows: it is not declared */
     const w = fresh();
-    w.init();
+    initNoTools(w);
     w.toolResult({ status: "weird", reason: "x" });
     w.fire(5000);
     expect(w.root.innerHTML).not.toContain("data-declared");
@@ -2311,7 +2311,7 @@ describe("P-91 v2 board (served)", () => {
     expect(w.text()).not.toContain(COPY.empty);
     /* the v1 refused shape (parcels plus refused rows) still paints per parcel, not a declared line */
     const r = fresh();
-    r.init();
+    initNoTools(r);
     r.toolResult(REFUSED);
     expect(r.text()).toContain(COPY.refused);
     expect(r.text()).toContain("48021:34137");
@@ -2569,7 +2569,7 @@ describe("P-91 v3 M-4 parcel set (served)", () => {
 
   it("clicking a parcel on the canvas drafts the ordinary Open turn", () => {
     const f = fresh();
-    f.init();
+    initNoTools(f);
     f.toolResult(SET_BODY);
     const hit = f.root.querySelector('[data-act="open"]');
     expect(hit?.getAttribute("data-node")).toBe("48021:34137");
@@ -2777,6 +2777,12 @@ function pvBlock(f: Harness): string {
 function hasPv(f: Harness): boolean {
   return f.tip().innerHTML.indexOf('<span class="pv"') >= 0;
 }
+/** The Open button's direct full read failed: answer its tools/call with an error and return the ui/message fallback. */
+function failDirectOpen(f: Harness) {
+  const call = toolCalls(f).filter((m) => (m.params?.arguments as { depth?: string } | undefined)?.depth === "node").pop();
+  f.deliver({ jsonrpc: "2.0", id: call?.id, error: { code: -32000, message: "no" } });
+  return f.messages().pop();
+}
 /** A host that answers the handshake WITHOUT serverTools. */
 function initNoTools(f: Harness): void {
   f.deliver({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2026-01-26", hostInfo: { name: "Claude" }, hostCapabilities: { message: {} } } });
@@ -2862,7 +2868,8 @@ describe("P-91 v3 M-5 item 2 (served): the paint only preview channel", () => {
     f.hover(DOOR_EDGE);
     f.fire(app.PREVIEW_DWELL_MS);
     replyTo(f, toolCalls(f)[0]?.id, PREVIEW_STUB);
-    const posted = f.open(DOOR_NODE);
+    f.open(DOOR_NODE);
+    const posted = failDirectOpen(f);
     const content = posted?.params?.content as Array<{ text: string }>;
     /* byte identical to the turn the same door drafts with no preview at all */
     expect(content[0]?.text).toBe(app.openParcelMessage(DOOR_NODE));
@@ -2883,14 +2890,15 @@ describe("P-91 v3 M-5 item 2 (served): the paint only preview channel", () => {
     withPreview.hover(DOOR_EDGE);
     withPreview.fire(app.PREVIEW_DWELL_MS);
     replyTo(withPreview, toolCalls(withPreview)[0]?.id, PREVIEW_STUB);
-    const a = (withPreview.open(DOOR_NODE)?.params?.content as Array<{ text: string }>)[0]?.text;
+    withPreview.open(DOOR_NODE);
+    const a = (failDirectOpen(withPreview)?.params?.content as Array<{ text: string }>)[0]?.text;
 
     const without = fresh();
     without.init();
     without.toolResult(GOLD_NODE);
     without.hover(DOOR_EDGE);
-    const b = (without.open(DOOR_NODE)?.params?.content as Array<{ text: string }>)[0]?.text;
-    expect(toolCalls(without)).toHaveLength(0);
+    without.open(DOOR_NODE);
+    const b = (failDirectOpen(without)?.params?.content as Array<{ text: string }>)[0]?.text;
     expect(a).toBe(b);
     expect((a ?? "").length).toBe((b ?? "").length);
   });
@@ -3167,6 +3175,19 @@ describe("P-91 v3 M-5: verify by violation", () => {
       .replace("})();", "/*P561_TOOLS_BEGIN*/ /*P561_TOOLS_END*/\n})();");
     expect(outside).not.toBe(clean);
     expect(app.htmlContractViolations(outside)).toContain("tools_call_unmarked");
+    /* the Open site is the second named site: its markers must exist and wrap its call */
+    expect(app.htmlContractViolations(mut("/*P561_OPEN_TOOLS_BEGIN*/", ""))).toContain("tools_call_unmarked");
+    expect(app.htmlContractViolations(mut("/*P561_OPEN_TOOLS_END*/", ""))).toContain("tools_call_unmarked");
+    const openOutside = clean
+      .replace("/*P561_OPEN_TOOLS_BEGIN*/", "")
+      .replace("/*P561_OPEN_TOOLS_END*/", "")
+      .replace("})();", "/*P561_OPEN_TOOLS_BEGIN*/ /*P561_OPEN_TOOLS_END*/\n})();");
+    expect(app.htmlContractViolations(openOutside)).toContain("tools_call_unmarked");
+    /* a third call anywhere, even inside the open block */
+    expect(
+      app.htmlContractViolations(mut("function sendOpenToolsCall(pid,node){", 'function sendOpenToolsCall(pid,node){parent.postMessage({method:"tools/call"},"*");')),
+    ).toContain("tools_call_unmarked");
+    expect(app.htmlContractViolations(clean)).not.toContain("tools_call_unmarked");
   });
 
   it("the P561 block is NOT exempt: a fetch inside it still fires direct_network", () => {
@@ -3894,5 +3915,137 @@ describe("phone tap (Nick 12-12): every page-opening control is a real anchor an
     const next = script.indexOf('document.body.addEventListener("pointermove"', at);
     expect(script.slice(at, next)).not.toContain("setPointerCapture");
     expect(script.slice(next)).toContain("setPointerCapture");
+  });
+});
+
+
+describe("Open button: direct full read from the card (MONEY)", () => {
+  const nodeCalls = (f: Harness) => toolCalls(f).filter((m) => (m.params?.arguments as { depth?: string } | undefined)?.depth === "node");
+  const NODE_REPLY = { content: [{ type: "text", text: JSON.stringify(GOLD_NODE) }] };
+
+  it("serverTools declared: Open posts tools/call get_smart_site at depth node, and no ui/message", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult(GOLD);
+    f.open("48021:34169");
+    const calls = nodeCalls(f);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.params).toEqual({ name: "get_smart_site", arguments: { parcelNodeId: ["48021:34169"], depth: "node" } });
+    expect(f.messages()).toHaveLength(0);
+  });
+
+  it("the status line says Loading only after the call is posted, and not Asking or Press Send", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult(GOLD);
+    f.open("48021:34169");
+    expect(nodeCalls(f)).toHaveLength(1);
+    expect(f.text()).toContain("Loading zoning, flood and setbacks");
+    expect(f.text()).not.toContain("Asking Smart Site");
+    expect(f.text()).not.toContain("Press Send");
+  });
+
+  it("the reply to the open call reaches accept(): the full card paints in place, the line clears", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult(GOLD);
+    f.open("48021:34169");
+    f.deliver({ jsonrpc: "2.0", id: nodeCalls(f)[0]?.id, result: NODE_REPLY });
+    expect(f.text()).not.toContain("Loading zoning, flood and setbacks");
+    expect(f.messages()).toHaveLength(0);
+    expect(f.root.innerHTML).toContain('aria-label="parcel ring"');
+    expect(f.armed(OPEN_DEAD_MS)).toBe(0);
+  });
+
+  it("a reply under another id does not satisfy the open call", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult(GOLD);
+    f.open("48021:34169");
+    f.deliver({ jsonrpc: "2.0", id: 9999, result: NODE_REPLY });
+    expect(f.text()).toContain("Loading zoning, flood and setbacks");
+  });
+
+  it("an error reply falls back once to ui/message, with the host's own sent line", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult(GOLD);
+    f.open("48021:34169");
+    const id = nodeCalls(f)[0]?.id;
+    f.deliver({ jsonrpc: "2.0", id, error: { code: -32000, message: "no" } });
+    expect(f.messages()).toHaveLength(1);
+    expect(f.lastText()).toBe(app.openParcelMessage("48021:34169"));
+    expect(f.text()).not.toContain("Loading zoning, flood and setbacks");
+    /* a late duplicate of the direct reply cannot fire a second fallback */
+    f.deliver({ jsonrpc: "2.0", id, error: { code: -32000, message: "no" } });
+    expect(f.messages()).toHaveLength(1);
+  });
+
+  it("an isError result that is not a credit notice also falls back", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult(GOLD);
+    f.open("48021:34169");
+    f.deliver({ jsonrpc: "2.0", id: nodeCalls(f)[0]?.id, result: { isError: true, content: [{ type: "text", text: "boom" }] } });
+    expect(f.messages()).toHaveLength(1);
+  });
+
+  it("no reply in OPEN_DEAD_MS falls back once to ui/message", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult(GOLD);
+    f.open("48021:34169");
+    expect(f.messages()).toHaveLength(0);
+    f.fire(OPEN_DEAD_MS);
+    expect(f.messages()).toHaveLength(1);
+    expect(f.lastText()).toBe(app.openParcelMessage("48021:34169"));
+    /* the fallback keeps today's wait timer; a late direct reply does not paint or send again */
+    f.deliver({ jsonrpc: "2.0", id: nodeCalls(f)[0]?.id, result: NODE_REPLY });
+    expect(f.messages()).toHaveLength(1);
+  });
+
+  it("a credit_required result paints its notice in the card, with no fallback", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult(GOLD);
+    f.open("48021:34169");
+    const credit = {
+      status: "credit_required",
+      reason: "credit_required",
+      reasonDisplayText: "You are out of credit.",
+      plansUrl: "https://smartsite.cloud/plans",
+      parcelNodeId: "48021:34169",
+    };
+    f.deliver({
+      jsonrpc: "2.0",
+      id: nodeCalls(f)[0]?.id,
+      result: { isError: true, structuredContent: credit, content: [{ type: "text", text: JSON.stringify(credit) }] },
+    });
+    expect(f.messages()).toHaveLength(0);
+    expect(f.text()).not.toContain("Loading zoning, flood and setbacks");
+    expect(f.text()).toMatch(/credit|plans/i);
+  });
+
+  it("no serverTools: Open uses ui/message, with the Asking line on Claude", () => {
+    const f = fresh();
+    initNoTools(f);
+    f.toolResult(GOLD);
+    const posted = f.open("48021:34169");
+    expect(nodeCalls(f)).toHaveLength(0);
+    expect(posted?.method).toBe("ui/message");
+    f.deliver({ jsonrpc: "2.0", id: posted?.id, result: {} });
+    expect(f.text()).toContain("Asking Smart Site for zoning, flood and setbacks");
+  });
+
+  it("the preview's reply still never reaches accept(), and the open call does not disturb it", () => {
+    const f = fresh();
+    f.init();
+    f.toolResult(GOLD_NODE);
+    f.hover(DOOR_EDGE);
+    f.fire(app.PREVIEW_DWELL_MS);
+    const before = f.text();
+    replyTo(f, toolCalls(f)[0]?.id, PREVIEW_STUB);
+    expect(toolCalls(f)).toHaveLength(1);
+    expect(f.text()).toContain(before.slice(0, 20));
   });
 });
