@@ -20,6 +20,7 @@ import {
   type AssembleParcelDrawInput,
   type DrawFrameAnchor,
   type ParcelDrawStub,
+  registerRingToAnchor,
 } from "./parcelDrawStub";
 import {
   cadRollAttrsFromOnRecord,
@@ -331,9 +332,12 @@ export function tryAssembleParcelDrawFromReads(args: {
 }
 
 /**
- * ONE DOOR `on` mode (WP-L). The parcel drawing with GEOMETRY ONLY: the ring
- * from the reader's `parcelGeometry` when it has one (no edges then), else the
- * ring and edges from the boundary-edge geometry; the frame anchor is the
+ * ONE DOOR `on` mode (WP-L). The parcel drawing with GEOMETRY ONLY. When the
+ * boundary edges are present (`facts.boundaryEdges` on the same record) the
+ * ring and the lot-line edges come from them, registered onto the reader's
+ * `parcelGeometry` ring when it has one (48055 lost its lot lines under ON
+ * because a reader ring used to suppress the edges). Without edges, the ring is
+ * the reader's `parcelGeometry` (no edges then); the frame anchor is the
  * point the caller resolved (the reader's placement point, else the bake
  * coordinate); and the label the caller read from the reader's situs rail.
  *
@@ -348,7 +352,7 @@ export function tryAssembleGeometryOnlyParcelDraw(args: {
   parcelNodeId: string;
   label: string | null;
   queryPoint?: { latitude: number; longitude: number } | null;
-  /** Null when the caller did not read the boundary-edge atoms (the reader had geometry). */
+  /** The boundary edges from the same one-door record; null when the caller has none. */
   boundary: BoundaryEdgeFactRead | null;
   /**
    * ONE DOOR (burnet_publish_without_bake item 3): the reader's
@@ -362,6 +366,9 @@ export function tryAssembleGeometryOnlyParcelDraw(args: {
     const anchor = anchorFromQueryPoint(args.queryPoint);
     const readerRing =
       args.readerGeometry && anchor ? oneDoorRingInDrawFrame(args.readerGeometry, anchor) : null;
+    const edgesPresent =
+      args.boundary?.state === "present" && args.boundary.edges.length > 0;
+    const useReaderRing = readerRing !== null && !edgesPresent;
     const draw = assembleParcelDraw({
       parcelNodeId: args.parcelNodeId,
       label: args.label,
@@ -371,7 +378,7 @@ export function tryAssembleGeometryOnlyParcelDraw(args: {
       landUse: null,
       yearBuilt: null,
       anchor,
-      boundary: readerRing
+      boundary: useReaderRing
         ? { state: "refused", code: "reader-geometry" }
         : args.boundary
           ? boundaryInput(args.boundary)
@@ -384,9 +391,24 @@ export function tryAssembleGeometryOnlyParcelDraw(args: {
       specialDistrict: { state: "refused" },
       buildingFootprint: null,
     });
-    if (readerRing) {
+    if (useReaderRing && readerRing) {
       const { edges: _noEdges, ...rest } = draw;
       return { ...rest, ring: readerRing, ringOrder: "ccw", attrs: {}, overlays: [] };
+    }
+    if (edgesPresent && !draw.edges?.length && readerRing) {
+      // Edges present but unusable (no endpoints): keep the reader's outline.
+      const { edges: _noEdges, ...rest } = draw;
+      return { ...rest, ring: readerRing, ringOrder: "ccw", attrs: {}, overlays: [] };
+    }
+    if (readerRing && draw.ring && draw.ring.length >= 3) {
+      // Edges index into the ring (seg), so shifting the ring moves them too.
+      const shift = registerRingToAnchor(draw.ring, readerRing);
+      if (shift) {
+        const ring = draw.ring.map(
+          ([x, y]) => [Math.round((x + shift[0]) * 100) / 100, Math.round((y + shift[1]) * 100) / 100] as [number, number],
+        );
+        return { ...draw, ring, attrs: {}, overlays: [] };
+      }
     }
     return { ...draw, attrs: {}, overlays: [] };
   } catch {

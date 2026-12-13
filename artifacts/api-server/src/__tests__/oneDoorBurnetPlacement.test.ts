@@ -201,6 +201,42 @@ describe("Burnet `on`: placement from the reader's parcelGeometry", () => {
     expect(bakeReads).toBe(0);
   });
 
+  it("node brief: an outline AND boundaryEdges on the same record keeps the lot-line edges (48055 ON regression)", async () => {
+    const corners: [number, number][] = [
+      [-19.2, -22.2],
+      [19.2, -22.2],
+      [19.2, 22.2],
+      [-19.2, 22.2],
+    ];
+    const edges = corners.map((a, i) => ({
+      entityId: `${BURNET_PARCEL}:boundary:${i}`,
+      edgeIndex: i,
+      role: i === 0 ? "front" : "side",
+      interior: { edgeEndpoints: [a, corners[(i + 1) % 4]!] },
+      propertyLineTags: { bearing: "N 0°00' E", distanceFeet: 100 },
+      sourceAdapter: "descriptor-fixture",
+    }));
+    const facts = {
+      ...burnetFacts(),
+      boundaryEdges: {
+        state: "value",
+        value: edges,
+        words: "",
+        source: { adapter: "property-boundary-edge", vintage: "2026-09-01", asOf: null },
+        detail: { edgeCount: edges.length },
+      },
+    };
+    reader({ [BURNET_PARCEL]: { body: burnetReaderBody("on", facts) } });
+    const res = await brief(BURNET_PARCEL, "node");
+    expect(res.status).toBe(200);
+    const draw = res.body.draw;
+    expect(draw.ring).toHaveLength(4);
+    expect(draw.edges).toHaveLength(4);
+    expect(draw.edges[0].role).toBe("front");
+    expect(draw.frame.anchor).toEqual({ lat: BURNET_POINT.lat, lng: BURNET_POINT.lng });
+    expect(bakeReads).toBe(0);
+  });
+
   it("falls back to the bake point when the reader has no geometry value, and draws no ring", async () => {
     reader({
       [BURNET_PARCEL]: {
