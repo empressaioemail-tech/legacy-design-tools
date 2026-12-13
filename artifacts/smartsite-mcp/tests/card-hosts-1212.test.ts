@@ -157,3 +157,19 @@ describe("5. ChatGPT gets no resource_link (file attachment) and binds by openai
     });
   });
 });
+
+describe("4b. ChatGPT primary button opens the signed-in full details page (MONEY: charges credits)", () => {
+  it("opens the card page with ?full=1 before the token hash, and only on the ChatGPT path", () => {
+    const html = buildAppHtml();
+    expect(html).toMatch(/var cardPage=model\.inlineCard\?fullDetailsPageUrl\(httpsHref\(model\.inlineCard\.shareUrl\)\):null/);
+    const m = /function fullDetailsPageUrl\(u\)\{[\s\S]*?\+hash\}/.exec(html);
+    expect(m).not.toBeNull();
+    const fn = new Function(`${m![0]}; return fullDetailsPageUrl;`)() as (u: string | null) => string | null;
+    expect(fn("https://smartsite.cloud/card#abc.def")).toBe("https://smartsite.cloud/card?full=1#abc.def");
+    expect(fn("https://smartsite.cloud/card?x=1#abc.def")).toBe("https://smartsite.cloud/card?x=1&full=1#abc.def");
+    expect(fn("https://smartsite.cloud/card?full=1#abc.def")).toBe("https://smartsite.cloud/card?full=1#abc.def");
+    expect(fn(null)).toBeNull();
+    // Claude and Grok never reach this line: it sits after the `data-url` branch and is used only when openExternalAi succeeds.
+    expect(html).toMatch(/if\(cardPage&&openExternalAi\(cardPage\)\)return;armOpenWait\(node\);var label=/);
+  });
+});
