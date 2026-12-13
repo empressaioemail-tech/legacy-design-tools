@@ -522,7 +522,7 @@ export function railState(value: unknown): CellState {
 }
 
 /** Plan 4.4 sentences. One state, one sentence; unknown, refused, and unread never share one. */
-export const OPEN_SENT = "Sent to chat. Press Send to open.";
+export const OPEN_SENT = "Asking Smart Site for zoning, flood and setbacks\u2026";
 export const NOT_RETURNED = "Not returned";
 /** What the card says when an action needs credit (a refused screen build, for example). */
 export const ADD_CREDIT = "Add credit";
@@ -1706,7 +1706,7 @@ export function multiGroundReasonWords(reason: string): string {
       case "map_located_unbound":
         return "An address was found but no parcel is bound to it yet, so there is no parcel map.";
       case "map_credit_required":
-        return "The full read for this parcel opens with its property lookup ($1, good for 30 days).";
+        return "The full read for this parcel opens with its property lookup.";
       case "map_wiring_failed":
         return "The parcel list could not be loaded for the map panel.";
       default:
@@ -3167,7 +3167,7 @@ export const REFUSAL_PLAIN: Record<string, string> = {
   billing_unavailable: "Billing could not be checked just now.",
   baked_snapshot_not_found: "There is no saved snapshot for that parcel yet.",
   anchor_read_stub_depth: "A short read does not include a map position.",
-  lookup_not_paid: "Open the $1 lookup first to see that.",
+  lookup_not_paid: "Open the property lookup first to see that.",
   unauthorized: "Sign in to continue.",
   file_unavailable: "That file is not available.",
   invalid_outcome: "That outcome is not one Smart Site accepts.",
@@ -3198,9 +3198,9 @@ export const REFUSAL_PLAIN: Record<string, string> = {
   anchor_read_batch_cap: "Map positions were read for the first parcels only.",
   authentication_required: "Sign in to continue.",
   serve_refused: "Smart Site declined that request.",
-  "studio-gated": "That part is in the $1 lookup.",
-  "lookup-gated": "That part is in the $1 lookup.",
-  gated: "That part is in the $1 lookup.",
+  "studio-gated": "That part is in the property lookup.",
+  "lookup-gated": "That part is in the property lookup.",
+  gated: "That part is in the property lookup.",
 };
 export const REFUSAL_GENERIC = "Smart Site could not run this request as asked.";
 
@@ -4457,10 +4457,24 @@ export const LISTING_TURN_GUARD =
 
 export const LISTING_TURN_INSTRUCTION = `${LISTING_TURN_DESTINATION} ${LISTING_TURN_GUARD}`;
 
-/** Unique opener. A turn with this prefix is the board Open click. */
-export const OPEN_TURN_OPENER = "Open this parcel";
-export const OPEN_TURN_INSTRUCTION =
+/**
+ * Unique opener. The visible user message is "<opener> <address>"; the guard (one get_smart_site call at depth node,
+ * no save_property, no web search) lives in get_smart_site's tool description and the server instructions, not here.
+ */
+export const OPEN_TURN_OPENER = "Show zoning, flood and setbacks for";
+/** The opener older cards sent ("Open this parcel <id>. <instruction>"). Chats already holding such a card still send it. */
+export const LEGACY_OPEN_TURN_OPENER = "Open this parcel";
+export const LEGACY_OPEN_TURN_INSTRUCTION =
   "Call get_smart_site once with depth node for this id. Do not call save_property. Do not search the web.";
+/** True for the current Open turn and for the one in-flight chats still send. */
+export function isOpenTurnText(text: string | null | undefined): boolean {
+  return typeof text === "string" && (text.startsWith(OPEN_TURN_OPENER) || text.startsWith(LEGACY_OPEN_TURN_OPENER));
+}
+/** The Open turn: the card's address label, the parcel id only when the card has no address. */
+export function openTurnText(node: string, label?: string | null): string {
+  const who = typeof label === "string" && label.trim() ? label.trim() : node;
+  return OPEN_TURN_OPENER + " " + who;
+}
 
 export const EMPTY_BOARD_TITLE = "No parcels on this screen yet";
 export const EMPTY_BOARD_BODY = "Paste addresses in the chat to add rows.";

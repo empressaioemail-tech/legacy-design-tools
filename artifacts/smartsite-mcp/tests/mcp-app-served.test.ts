@@ -25,7 +25,7 @@ import * as app from "../src/mcp-app.js";
  */
 const COPY = {
   dead: "Open did not reach me",
-  sent: "Sent to chat. Press Send to open.",
+  sent: "Asking Smart Site for zoning, flood and setbacks\u2026",
   absent: (county: string) => `Not on file in ${county}`,
   absentPrefix: "Not on file in",
   unbaked: (id: string) => `No baked snapshot yet for ${id}`,

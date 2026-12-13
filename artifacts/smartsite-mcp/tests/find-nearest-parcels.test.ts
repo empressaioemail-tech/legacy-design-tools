@@ -161,8 +161,8 @@ describe("find_nearest_parcels catalog", () => {
     expect(tool?.description).not.toMatch(/\u2014|\u2013/);
   });
 
-  it("does not claim the $1 property lookup is required on the subject", () => {
-    expect(tool?.description).toMatch(/does not need the \$1 property lookup/);
+  it("does not claim a full read is required on the subject", () => {
+    expect(tool?.description).toMatch(/does not need a full read of the subject/);
     expect(tool?.description).not.toMatch(/Requires the same entitlement/);
     expect(tool?.description).toMatch(/no owner data and no dollar values/);
   });

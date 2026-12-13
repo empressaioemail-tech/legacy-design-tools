@@ -123,8 +123,8 @@ function factsHtml(card: InlineCard): string {
   return `<div class="ss-tiles" data-tiles="${facts.length}">${tiles}</div><div class="ss-source" data-source-open="0" hidden></div>`;
 }
 
-/** The full read is ruled at $1 per property, good for 30 days; the price is on the button so it is seen before the tap. */
-export const FULL_READ_LABEL = "Full read \u00b7 $1";
+/** The stub card's primary button: what the user gets, with no dollar amount on the card. */
+export const OPEN_PROPERTY_LABEL = "See zoning, flood & setbacks";
 
 /** The buttons row, and what follows it (a missing-link note and the Save / listing history row). */
 function actionButtonParts(card: InlineCard, single: boolean, model?: PanelModel): { row: string; rest: string } {
@@ -132,7 +132,7 @@ function actionButtonParts(card: InlineCard, single: boolean, model?: PanelModel
   /* A stub read has nothing more to expand: its primary action is Open (the full read). */
   const expand =
     model?.stubRead && model.parcelNodeId
-      ? `<button type="button" class="btn primary" data-act="open" data-node="${escapeHtml(model.parcelNodeId)}" onclick="window.__ss&&window.__ss.open(this)">${FULL_READ_LABEL}</button>`
+      ? `<button type="button" class="btn primary" data-act="open" data-node="${escapeHtml(model.parcelNodeId)}" onclick="window.__ss&&window.__ss.open(this)">${escapeHtml(OPEN_PROPERTY_LABEL)}</button>`
       : `<button type="button" class="btn primary" data-act="expand" onclick="window.__ss&&window.__ss.expand(this)">Expand map</button>`;
   const shareHref = httpsHref(card.shareUrl);
   const share = shareHref
@@ -146,7 +146,7 @@ function actionButtonParts(card: InlineCard, single: boolean, model?: PanelModel
 
 /** The existing Save chooser and Find listing history button, unchanged markup (saveChooserHtml, data-act="listing"). */
 export function parcelActionsHtml(): string {
-  return `<div class="acts" data-parcel-actions="1">${saveChooserHtml()}<button type="button" class="btn primary" data-act="listing" onclick="window.__ss&&window.__ss.listing(this)">Find listing history</button></div>`;
+  return `<div class="acts" data-parcel-actions="1">${saveChooserHtml()}<button type="button" class="btn" data-act="listing" onclick="window.__ss&&window.__ss.listing(this)">Find listing history</button></div>`;
 }
 
 export function answerFirstSingleHtml(model: PanelModel): string {

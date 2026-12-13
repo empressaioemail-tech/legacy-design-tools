@@ -88,8 +88,8 @@ import {
   OPEN_REFUSED,
   OPEN_SENT,
   LISTING_ACK_LABEL,
-  OPEN_TURN_INSTRUCTION,
   OPEN_TURN_OPENER,
+  openTurnText,
   PREVIEW_BUSY,
   PREVIEW_DECLINED,
   PREVIEW_DEPTH,
@@ -226,8 +226,8 @@ export function panelFingerprint(model: PanelModel): string {
   });
 }
 
-export function openParcelMessage(node: string): string {
-  return `${OPEN_TURN_OPENER} ${node}. ${OPEN_TURN_INSTRUCTION}`;
+export function openParcelMessage(node: string, label?: string | null): string {
+  return openTurnText(node, label);
 }
 
 export type ListingClickOutcome =
@@ -1186,7 +1186,6 @@ ${boardPhoneCss()}
   var LISTING_TURN_OPENER=${JSON.stringify(LISTING_TURN_OPENER)};
   var LISTING_TURN_INSTRUCTION=${JSON.stringify(LISTING_TURN_INSTRUCTION)};
   var OPEN_TURN_OPENER=${JSON.stringify(OPEN_TURN_OPENER)};
-  var OPEN_TURN_INSTRUCTION=${JSON.stringify(OPEN_TURN_INSTRUCTION)};
   var NOTHING_TO_OPEN=${JSON.stringify(NOTHING_TO_OPEN)};
   var EMPTY_BOARD_TITLE=${JSON.stringify(EMPTY_BOARD_TITLE)};
   var EMPTY_BOARD_BODY=${JSON.stringify(EMPTY_BOARD_BODY)};
