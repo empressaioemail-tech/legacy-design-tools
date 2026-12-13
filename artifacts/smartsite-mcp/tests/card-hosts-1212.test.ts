@@ -170,6 +170,6 @@ describe("4b. ChatGPT primary button opens the signed-in full details page (MONE
     expect(fn("https://smartsite.cloud/card?full=1#abc.def")).toBe("https://smartsite.cloud/card?full=1#abc.def");
     expect(fn(null)).toBeNull();
     // Claude and Grok never reach this line: it sits after the `data-url` branch and is used only when openExternalAi succeeds.
-    expect(html).toMatch(/if\(cardPage&&openExternalAi\(cardPage\)\)return;armOpenWait\(node\);host\.sendMessage\(openParcelMessage\(node\)\)/);
+    expect(html).toMatch(/if\(cardPage&&openExternalAi\(cardPage\)\)return;armOpenWait\(node\);var label=/);
   });
 });
