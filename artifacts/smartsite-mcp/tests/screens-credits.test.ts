@@ -85,7 +85,7 @@ async function withTestClient(
 /** The body the credits ledger returns when a screen cannot be charged (10c per parcel). */
 const ROUTE_REFUSAL_BODY = JSON.stringify({
   error: "add_card",
-  message: "You've used your free $10. Add a card and $10 of credit to keep going.",
+  message: "You've used your free credit. Add a card to keep going.",
   button: "Add a card",
   balanceCredits: 0,
   neededCredits: 10,
@@ -126,7 +126,7 @@ describe("screens are charged by the route, not gated here", () => {
       expect(parsed).toMatchObject({
         status: "credit_required",
         reason: plainSentenceForCode("add_card"),
-        message: "You've used your free $10. Add a card and $10 of credit to keep going.",
+        message: "You've used your free credit. Add a card to keep going.",
         creditsUrl: "https://smartsite.cloud/?account=credits",
       });
       expect(String(parsed.reasonDisplayText)).toContain("https://smartsite.cloud/?account=credits");

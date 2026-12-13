@@ -70,7 +70,7 @@ describe("my_account", () => {
   it("out of credit before the first $10 is paid says to add a card and $10", async () => {
     const r = reads({ "/credits": { ...CREDITS, balanceCredits: 0 }, "/ai-connections": { connections: [] } });
     const body = parse(await executeMyAccount({ userId: "u2", email: "a@example.com", entitlement: ENT }, { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW }));
-    expect(body.summary).toContain("Credit left: none. Add a card and $10 of credit to keep going.");
+    expect(body.summary).toContain("Credit left: none. Add a card to keep going.");
   });
 
   it("after the first $10, usage past zero is billed once a month and the owed amount shows", async () => {

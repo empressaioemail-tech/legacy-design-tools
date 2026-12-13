@@ -129,7 +129,7 @@ export async function executeMyAccount(
           ? `Credit left: ${formatCredits(balance)}.`
           : hasPaid
             ? "Credit left: none; usage is billed once a month."
-            : "Credit left: none. Add a card and $10 of credit to keep going.",
+            : "Credit left: none. Add a card to keep going.",
       );
     }
     if (monthUse !== null) lines.push(`Used this month: ${formatCredits(monthUse)}.`);

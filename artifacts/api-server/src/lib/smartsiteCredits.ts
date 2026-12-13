@@ -55,7 +55,7 @@ export function lookupPaid(userId: string, parcelNodeId: string): Promise<boolea
 /** The words each refusal carries to a screen or to the MCP app: one message, one button. */
 export const CREDIT_REFUSAL_COPY: Record<ChargeRefusal, { message: string; button: "add_card" | "update_card" | "raise_cap" | null }> = {
   add_card: {
-    message: "You've used your free $10. Add a card and $10 of credit to keep going.",
+    message: "You've used your free credit. Add a card to keep going.",
     button: "add_card",
   },
   out_of_credit: {

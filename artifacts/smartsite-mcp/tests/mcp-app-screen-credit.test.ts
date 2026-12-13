@@ -21,7 +21,7 @@ import {
 const SCREENS_REFUSAL = JSON.stringify({
   status: "credit_required",
   reason: "add_card",
-  message: "You've used your free $10. Add a card and $10 of credit to keep going.",
+  message: "You've used your free credit. Add a card to keep going.",
 });
 
 function declaredFor(text: string): DeclaredBody {
@@ -37,7 +37,7 @@ describe("a refused screen build paints credit wording", () => {
     expect(html).not.toContain(OPEN_THE_LOOKUP);
     expect(html).not.toContain(NOT_RETURNED);
     expect(html).not.toMatch(/upgrade|studio|team|plan/i);
-    expect(html).toContain("Add a card and $10 of credit");
+    expect(html).toContain("Add a card to keep going");
   });
 
   it("every ledger refusal token paints Add credit", () => {

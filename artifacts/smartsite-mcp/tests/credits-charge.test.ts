@@ -96,7 +96,7 @@ describe("beginToolCharge: charge before the call runs", () => {
   });
 
   it("an out-of-credit or add-a-card refusal is the credit notice (never a plan notice), and nothing runs", async () => {
-    const r = fetchReturning(402, { error: "add_card", message: "You've used your free $10. Add a card and $10 of credit to keep going.", button: "add_card", balanceCredits: 0, neededCredits: 100 });
+    const r = fetchReturning(402, { error: "add_card", message: "You've used your free credit. Add a card to keep going.", button: "add_card", balanceCredits: 0, neededCredits: 100 });
     const out = await beginToolCharge(
       { userId: "u1", devRole: false, tool: "get_smart_site", args: { parcelNodeId: "48021:1" } },
       { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl },
@@ -106,7 +106,7 @@ describe("beginToolCharge: charge before the call runs", () => {
     expect(out.result.isError).toBe(true);
     const body = JSON.parse((out.result.content[0] as { text: string }).text);
     expect(body).toMatchObject({ status: "credit_required", reason: "add_card", button: "add_card", neededCredits: 100 });
-    expect(body.reasonDisplayText).toContain("Add a card and $10 of credit");
+    expect(body.reasonDisplayText).toContain("Add a card to keep going");
     expect(body.reasonDisplayText).toContain("https://smartsite.cloud/?account=credits");
     expect(JSON.stringify(body)).not.toMatch(/upgrade|plan/i);
   });
