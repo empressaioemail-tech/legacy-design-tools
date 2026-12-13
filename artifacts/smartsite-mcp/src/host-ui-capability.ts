@@ -83,6 +83,22 @@ export function isOpenAiHost(session: Pick<HostSessionSnapshot, "clientName">): 
   return /openai|chatgpt/i.test(session.clientName ?? "");
 }
 
+/**
+ * Phone QA 12-12: ChatGPT still asked "Allow file materialization?" on find_parcel. A tools/call
+ * carries no clientInfo, so the remembered session can be another host's for the same account
+ * (the QA account also uses Claude) and the link stayed in. This reads THIS request instead: ChatGPT's
+ * User-Agent, or the openai/* keys it puts in a tools/call's params._meta.
+ */
+export function isOpenAiRequest(userAgent: unknown, body: unknown): boolean {
+  if (typeof userAgent === "string" && /openai|chatgpt/i.test(userAgent)) return true;
+  const messages = Array.isArray(body) ? body : [body];
+  for (const message of messages) {
+    const meta = asRecord(asRecord(asRecord(message)?.params)?._meta);
+    if (meta && Object.keys(meta).some((k) => k.startsWith("openai/"))) return true;
+  }
+  return false;
+}
+
 /** Test hook */
 export function resetHostSessionsForTests(): void {
   memory.clear();

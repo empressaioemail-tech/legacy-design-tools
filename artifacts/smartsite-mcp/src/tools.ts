@@ -881,7 +881,7 @@ function attachStandingVocabBlock(
     // ChatGPT would ask the user to approve "materializing" a resource_link as a file attachment.
     // It binds the card from the tool's openai/outputTemplate, so it gets no link in the result.
     const tiered = applyHostTierToResult(toolName, shaped, hostSession, auth.userId);
-    const forHost = isOpenAiHost(hostSession)
+    const forHost = isOpenAiHost(hostSession) || auth.openAiRequest === true
       ? { ...tiered, content: tiered.content.filter((part) => part.type !== "resource_link") }
       : tiered;
     // Codes stay in structuredContent; the text the assistant reads carries one plain sentence.
