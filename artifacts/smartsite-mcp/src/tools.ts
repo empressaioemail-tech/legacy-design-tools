@@ -29,6 +29,7 @@ import {
   normalizeExportKind,
   type ExportKind,
 } from "./export-instrument.js";
+import { resolveExportFormat } from "./export-formats.js";
 import { executeFloodDrainageExport } from "./flood-drainage-export.js";
 import { executeMyAccount } from "./my-account.js";
 import { resolveExportDescriptor } from "./export-descriptor.js";
@@ -189,6 +190,13 @@ const ASK_THE_MAP_STRICT = z
 const EXPORT_INSTRUMENT_SCHEMA = z.object({
   parcelNodeId: z.string().min(1),
   kind: z.enum(LISTED_EXPORT_KINDS),
+  format: z
+    .string()
+    .max(40)
+    .optional()
+    .describe(
+      "The file format, in plain words. Site plan: pdf (default), dxf, ifc. Terrain: glb (default), dxf-contour, dxf-surface, ifc. Flood: pdf (default), csv, geojson. Feasibility: pdf. One run covers every format of that study for 30 days.",
+    ),
   address: z
     .string()
     .max(200)
@@ -1118,6 +1126,14 @@ export function registerTools(server: McpServer): void {
         // Credits: charge the priced action BEFORE it runs (one ledger, one
         // catalog with the web). A refusal is the out-of-credit / add-a-card
         // message and nothing runs; a call that fails is given back below.
+        // A format the kind does not have is refused before anything is charged.
+        if (tool.name === "export_instrument") {
+          const askedKind = normalizeExportKind((args as { kind?: unknown }).kind);
+          if (askedKind) {
+            const asked = resolveExportFormat(askedKind, (args as { format?: unknown }).format);
+            if (!asked.ok) return asked.result;
+          }
+        }
         const charged = await beginToolCharge({
           userId: auth.userId,
           devRole: auth.devRole === true,
@@ -1667,13 +1683,14 @@ export function registerTools(server: McpServer): void {
                   parcelNodeId,
                   callerTier: "public-paid",
                   lookupPaidParcel: charged.charge.paidParcels.includes(parcelNodeId) || auth.devRole ? parcelNodeId : undefined,
+                  format: (args as { format?: string }).format,
                   resolveDescriptor,
                 }),
               );
             }
             if (kind === "siteplan" || kind === "terrain") {
               return ensureDeclaredError(
-                await executeExportInstrument({ parcelNodeId, kind }),
+                await executeExportInstrument({ parcelNodeId, kind, format: (args as { format?: string }).format }),
               );
             }
             return ensureDeclaredError(upstreamExportKindUnknown());
