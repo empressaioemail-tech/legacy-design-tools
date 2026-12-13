@@ -185,6 +185,9 @@ describe("4c. Prefill hosts (Grok) are told to press Send; only an auto-send hos
     expect(AUTO_SEND_HOST.test("Grok")).toBe(false);
     expect(AUTO_SEND_HOST.test("")).toBe(false);
     expect(OPEN_PREFILLED).not.toMatch(/\$/);
+  });
+});
+
 describe("4d. Plan fit button (Nick 12-12, card board Ev1d1eo6): own row, gated, opens the fit tool", () => {
   it("is off by default and on only with SS_CARD_PLAN_FIT=1", async () => {
     const prev = process.env.SS_CARD_PLAN_FIT;
