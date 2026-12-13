@@ -1953,7 +1953,8 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
           JSON.stringify({
             jsonrpc: "2.0",
             id: body.id,
-            result: { content: [{ type: "text", text: JSON.stringify({ ok: true }) }] },
+            // the real read envelope (hauska-mcp-server buildEnvelope), no inline file: the download hop runs
+            result: { content: [{ type: "text", text: JSON.stringify({ data: { parcelNodeId: "48021:34137", atom: {}, artifacts: {} }, atoms: [], readContract: {}, meta: {} }) }] },
           }),
           { status: 200 },
         );
@@ -1985,7 +1986,8 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
               content: [
                 {
                   type: "text",
-                  text: JSON.stringify({ exportId: "exp-live", base64: "AA==" }),
+                  // bug 2026-12-13: the file is under the envelope's data; it used to be read from the top and lost
+                  text: JSON.stringify({ data: { parcelNodeId: "48021:34137", download: { format: "glb", contentType: "model/gltf-binary", base64: "AA==", byteCount: 1 } }, atoms: [], readContract: {}, meta: {} }),
                 },
               ],
             },
@@ -2003,7 +2005,14 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
       tool: "export_instrument",
       kind: "terrain",
       parcelNodeId: "48021:34137",
-      download: { exportId: "exp-live", base64: "AA==" },
+      download: {
+        format: "glb",
+        contentType: "model/gltf-binary",
+        base64: "AA==",
+        byteCount: 1,
+        sha256: "6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
+        fileName: "terrain-48021_34137.glb",
+      },
     });
     expect(call).toBeGreaterThanOrEqual(4);
   });
