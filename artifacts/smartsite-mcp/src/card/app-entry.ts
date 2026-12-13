@@ -155,7 +155,6 @@ import {
   OPEN_DEAD_MS,
   OPEN_DID_NOT_REACH_ME,
   OPEN_SENT,
-  OPEN_TURN_INSTRUCTION,
   OPEN_TURN_OPENER,
   OPEN_THE_LOOKUP,
   iccNoticeForCardHtml,
@@ -462,8 +461,9 @@ declare const __SS_CARD_DATA__: {
     var who=m.label||m.parcelNodeId||"this parcel";
     return LISTING_TURN_OPENER+" "+who+". "+LISTING_TURN_INSTRUCTION;
   }
-  function openParcelMessage(node){
-    return OPEN_TURN_OPENER+" "+node+". "+OPEN_TURN_INSTRUCTION;
+  function openParcelMessage(node,label){
+    var who=(typeof label==="string"&&label.trim())?label.trim():node;
+    return OPEN_TURN_OPENER+" "+who;
   }
   /* ChatGPT: the host opens a link only through window.openai.openExternal; a chat message or ui/open-link does nothing there. */
   function openExternalAi(url){
@@ -1004,7 +1004,8 @@ declare const __SS_CARD_DATA__: {
     var cardPage=model.inlineCard?fullDetailsPageUrl(httpsHref(model.inlineCard.shareUrl)):null;
     if(cardPage&&openExternalAi(cardPage)) return;
     armOpenWait(node);
-    host.sendMessage(openParcelMessage(node));
+    var label=(model.parcelNodeId===node&&model.label)||null;
+    host.sendMessage(openParcelMessage(node,label));
   }
   /* B3: a reopen is an Open on a screen the panel painted; same timer, same Sent line, never a new screen. */
   function sendReopen(btn){

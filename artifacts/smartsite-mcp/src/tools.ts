@@ -82,7 +82,6 @@ import { mintMapRenderReportToken } from "./seat-metrics-auth.js";
 import { registerPlanReviewPreview } from "./plan-review-preview.js";
 import { registerSmartsitePrompts } from "./prompts.js";
 import { slimBatchResponseText } from "./batch-slim.js";
-import type { McpHostKind } from "./mcp-host-kind.js";
 
 const SMARTSITE_BATCH_CAP = 50;
 /**
@@ -773,13 +772,7 @@ function inputSchemaFor(name: SmartsiteToolName) {
 }
 
 /** P-91 item 1 plus Wave B writes. Reads keep readOnlyHint true. */
-export function annotationsFor(name: SmartsiteToolName, hostKind: McpHostKind = "other") {
-  // Nick 12-12: the $1 full read must get the user's OK through the HOST's own
-  // Allow prompt. Hosts skip that prompt for readOnlyHint true, so every host
-  // except Claude (and any host we cannot identify) gets the not-read-only hint.
-  if (name === "get_smart_site" && hostKind !== "claude") {
-    return { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
-  }
+function annotationsFor(name: SmartsiteToolName) {
   if (name === "list_screens") {
     return { readOnlyHint: true };
   }
@@ -1100,7 +1093,7 @@ export function shapeSmartSiteNodeResult(rawText: string): HandlerResult {
   };
 }
 
-export function registerTools(server: McpServer, hostKind: McpHostKind = "other"): void {
+export function registerTools(server: McpServer): void {
   registerMcpApp(server);
   registerVocabularyResource(server);
   registerSmartsitePrompts(server as unknown as Parameters<typeof registerSmartsitePrompts>[0]);
@@ -1117,7 +1110,7 @@ export function registerTools(server: McpServer, hostKind: McpHostKind = "other"
         title: tool.title,
         description: tool.description,
         inputSchema: inputSchemaFor(tool.name),
-        annotations: annotationsFor(tool.name, hostKind),
+        annotations: annotationsFor(tool.name),
         ...(uiMeta ? { _meta: uiMeta } : {}),
       },
       attachStandingVocabBlock(tool.name, async (args: Record<string, unknown>) => {

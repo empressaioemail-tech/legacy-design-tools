@@ -1,7 +1,7 @@
 /* Round 3 (12-12 phone QA after #920): items 2, 4, 6 and 7. Fixtures are fakes. */
 import { describe, expect, it } from "vitest";
 
-import { answerFirstSingleHtml, FULL_READ_LABEL } from "../src/card/answer-first-html.js";
+import { answerFirstSingleHtml, OPEN_PROPERTY_LABEL } from "../src/card/answer-first-html.js";
 import { parseToolResult } from "../src/card/panel-lib.js";
 import { LISTED_TOOLS } from "../src/constants.js";
 import { attachInlineCard } from "../src/inline-card.js";
@@ -70,11 +70,13 @@ describe("item 2: actions are above the fold, right after the headline", () => {
   });
 });
 
-describe("item 4: the price is on the Open action before it is tapped", () => {
-  it("the stub's primary action that fires the full read says Full read and $1", () => {
-    expect(FULL_READ_LABEL).toBe("Full read \u00b7 $1");
+describe("item 4: the Open action says what it shows, with no dollar amount", () => {
+  it("the stub's primary action says See zoning, flood & setbacks and carries no price or 'Full read'", () => {
+    expect(OPEN_PROPERTY_LABEL).toBe("See zoning, flood & setbacks");
     const html = answerFirstSingleHtml(modelFor(flat));
-    expect(html).toMatch(/data-act="open"[^>]*>Full read \u00b7 \$1<\/button>/);
+    expect(html).toMatch(/data-act="open"[^>]*>See zoning, flood &amp; setbacks<\/button>/);
+    expect(html).not.toMatch(/\$\d|Full read/);
+    expect(html).not.toMatch(/data-act="listing"[^>]*class="btn primary"|class="btn primary" data-act="listing"/);
     expect(html).not.toMatch(/data-act="open"[^>]*>Open<\/button>/);
   });
 });

@@ -1,7 +1,7 @@
 /**
  * Free lookup boundary (Nick 12-12). find_parcel is the 2c lookup: its result may carry identity (id, label,
  * address), the outline / anchor, the rail states and the three display values (zoning, land use, flood).
- * Owner, market / land / improvement values and year built are the $1 full read (get_smart_site) ONLY.
+ * Owner, market / land / improvement values and year built are the full read (get_smart_site) ONLY.
  *
  * This is an ALLOW-LIST, applied to everything the map wire merges into a find_parcel result, so a field the
  * upstream later adds (or an operator account's wider read) cannot reach the model or the widget. The tool
