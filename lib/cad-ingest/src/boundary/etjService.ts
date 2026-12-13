@@ -26,6 +26,7 @@
 
 import type { GeoBbox } from "../txgio/geo";
 import { type EtjRegistryEntry, etjWhereClause } from "./etjRegistry";
+import { esriRingsToPolygonal } from "./esriPolygon";
 
 export type FetchJson = (url: string) => Promise<unknown>;
 
@@ -187,14 +188,16 @@ export async function* fetchEtjBoundaryFeatures(
     const url =
       `${layer}/query?where=${encodeURIComponent(where)}` +
       `&outFields=*&resultOffset=${offset}&resultRecordCount=${want}` +
-      `&returnGeometry=true&outSR=4326&f=geojson`;
+      // Esri JSON, not f=geojson: ArcGIS Online emits a multi-part polygon's holes as separate shells in
+      // geojson (esriPolygon.ts). Holes are assigned here from Esri's own ring winding.
+      `&returnGeometry=true&outSR=4326&f=json`;
     const page = (await fetchJson(url)) as {
-      features?: unknown[];
+      features?: Array<{ attributes?: Record<string, unknown> | null; geometry?: { rings?: unknown } | null }>;
       exceededTransferLimit?: boolean;
     };
     const feats = Array.isArray(page.features) ? page.features : [];
     for (const f of feats) {
-      yield f as EtjRawFeature;
+      yield { properties: f?.attributes ?? null, geometry: esriRingsToPolygonal(f?.geometry?.rings) } as EtjRawFeature;
       total += 1;
       if (opts.limit !== undefined && total >= opts.limit) {
         opts.onPage?.({ offset, got: feats.length, total });
