@@ -980,6 +980,17 @@ declare const __SS_CARD_DATA__: {
     if(!clip){ openLink(url); return; }
     clip.call(navigator.clipboard,url).then(function(){ btn.textContent="Link copied"; }).catch(function(){ openLink(url); });
   }
+  /* ChatGPT only: the primary button opens the card page as the signed-in full details (?full=1). The page charges the viewer's
+   * own credits the way get_smart_site does. This adds the flag and nothing else; the free link in the result is unchanged. */
+  function fullDetailsPageUrl(u){
+    if(!u) return null;
+    var s=String(u);
+    var i=s.indexOf("#");
+    var base=i<0?s:s.slice(0,i);
+    var hash=i<0?"":s.slice(i);
+    if(/[?&]full=1(&|$)/.test(base)) return s;
+    return base+(base.indexOf("?")<0?"?":"&")+"full=1"+hash;
+  }
   function sendOpen(btn){
     var node=btn&&btn.getAttribute("data-node");
     if(!node) return;
@@ -990,7 +1001,7 @@ declare const __SS_CARD_DATA__: {
     var url=attr(btn,"data-url");
     if(url){ openLink(url); return; }
     /* ChatGPT: Open goes to the parcel's card page, never to a chat message the user must press Send on. */
-    var cardPage=model.inlineCard?httpsHref(model.inlineCard.shareUrl):null;
+    var cardPage=model.inlineCard?fullDetailsPageUrl(httpsHref(model.inlineCard.shareUrl)):null;
     if(cardPage&&openExternalAi(cardPage)) return;
     armOpenWait(node);
     host.sendMessage(openParcelMessage(node));
