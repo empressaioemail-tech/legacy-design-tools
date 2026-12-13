@@ -75,3 +75,31 @@ describe("find_parcel map panel: plan refusal is not a load failure", () => {
     expect(out.mapPanelHttpStatus).toBe(402);
   });
 });
+
+describe("find_parcel map panel: an id the store does not hold is not found, not a load error", () => {
+  const unknownBody = JSON.stringify({
+    hits: [{ parcelNodeId: "48053:22884", source: "parcel-node-id" }],
+  });
+
+  it("FALSIFIER: a 404 parcel_not_found brief drops the echoed hit and says not on record", async () => {
+    mockCortexFetch.mockResolvedValue(
+      respond({ error: "parcel_not_found", parcelNodeId: "48053:22884", parcelExists: false }, 404),
+    );
+    const out = JSON.parse(await wireFindParcelForMap(config, "u_test", unknownBody, false)) as Record<string, unknown>;
+    expect(out.mapPanelReason).toBe("map_parcel_not_found");
+    expect(out.mapPanelNote).toBe("No parcel with this id is on record.");
+    expect(out.hits).toEqual([]);
+    expect(out.missClass).toBe("parcel_not_found");
+    expect(out.missClassDisplayText).toBe("No parcel with this id is on record.");
+    expect(out).not.toHaveProperty("mapWiring");
+    expect(JSON.stringify(out)).not.toMatch(/could not be loaded/);
+  });
+
+  it("control: a 503 on a bare id still says the load-error line", async () => {
+    mockCortexFetch.mockResolvedValue(respond({ error: "lookup_unavailable" }, 503));
+    const out = JSON.parse(await wireFindParcelForMap(config, "u_test", unknownBody, false)) as Record<string, unknown>;
+    expect(out.mapPanelReason).toBe("map_wiring_failed");
+    expect(out.mapPanelNote).toBe("The parcel list could not be loaded for the map panel.");
+    expect(out.hits).toHaveLength(1);
+  });
+});

@@ -87,6 +87,17 @@ function isUpgradeRequired(status: number, bodyText: string): boolean {
   }
 }
 
+/** The brief route's 404 for an id the parcel store does not hold: a plain not-found, not a load failure. */
+function isParcelNotFound(status: number, bodyText: string): boolean {
+  if (status !== 404) return false;
+  try {
+    const parsed = JSON.parse(bodyText) as { error?: unknown } | null;
+    return parsed !== null && typeof parsed === "object" && (parsed.error === "parcel_not_found" || parsed.error === "parcel-not-found");
+  } catch {
+    return false;
+  }
+}
+
 /** mapWiring for a failed wire: "refused" for a declared plan refusal, "failed" otherwise. */
 function wiringState(reason: string): "refused" | "failed" {
   return reason === "map_credit_required" ? "refused" : "failed";
@@ -120,6 +131,7 @@ async function fetchNodeBriefWire(
   const body = await res.text();
   if (!res.ok) {
     if (isUpgradeRequired(res.status, body)) return { ok: false, reason: "map_credit_required" };
+    if (isParcelNotFound(res.status, body)) return { ok: false, reason: "map_parcel_not_found", httpStatus: res.status };
     return { ok: false, reason: "map_wiring_failed", httpStatus: res.status };
   }
   const normalized = normalizeGetSmartSiteResponseText(
@@ -166,6 +178,18 @@ export async function wireFindParcelForMap(
   }
 
   const wired = await fetchNodeBriefWire(config, userId, ids, false, true);
+  if (!wired.ok && wired.reason === "map_parcel_not_found" && ids.length === 1) {
+    // The id looked well formed so situs-search echoed it, but the store has no such parcel.
+    // Say so: no hit, a not-found miss, never a load error and never "on record".
+    const { hits: _hits, ...rest } = rec;
+    const merged = withMapNote(
+      { ...rest, hits: [], missClass: "parcel_not_found", missClassDisplayText: mapGroundReasonWords("map_parcel_not_found") },
+      "map_parcel_not_found",
+      wired.httpStatus,
+    );
+    const view = cardViewFromToolPayload("find_parcel", merged);
+    return injectCardContract(JSON.stringify(merged), view).text;
+  }
   if (!wired.ok) {
     const merged = withMapNote({ ...rec, mapWiring: wiringState(wired.reason) }, wired.reason, wired.httpStatus);
     const view = cardViewFromToolPayload("find_parcel", merged);
