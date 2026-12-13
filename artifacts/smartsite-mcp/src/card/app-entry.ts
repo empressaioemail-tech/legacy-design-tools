@@ -155,6 +155,8 @@ import {
   OPEN_DEAD_MS,
   OPEN_DID_NOT_REACH_ME,
   OPEN_SENT,
+  OPEN_PREFILLED,
+  AUTO_SEND_HOST,
   OPEN_TURN_OPENER,
   OPEN_THE_LOOKUP,
   iccNoticeForCardHtml,
@@ -374,6 +376,7 @@ declare const __SS_CARD_DATA__: {
   var openWait=null;
   var openFail=null;
   var openSent=null;
+  var hostName="";
   var openTimer=null;
   function clearOpenTimer(){ if(openTimer){ clearTimeout(openTimer); openTimer=null; } }
   var sortKey="completeness";
@@ -408,6 +411,8 @@ declare const __SS_CARD_DATA__: {
     paintBoot();
   }
   function summarizeCaps(result){
+    var hi=result&&result.hostInfo;
+    hostName=hi&&typeof hi.name==="string"?hi.name:"";
     var hc=result&&result.hostCapabilities;
     if(!hc||typeof hc!=="object"){
       capText="caps=none";
@@ -651,7 +656,7 @@ declare const __SS_CARD_DATA__: {
     return '<p class="miss"><b>'+OPEN_REFUSED+"</b>"+idLine(r.parcelNodeId)+reasonLine(r.reason)+"</p>";
   }
   function stateLines(){
-    return (openFail?'<p class="fail">'+esc(openFail)+"</p>":"")+(openSent?'<p class="note">'+OPEN_SENT+"</p>":"");
+    return (openFail?'<p class="fail">'+esc(openFail)+"</p>":"")+(openSent?'<p class="note">'+(AUTO_SEND_HOST.test(hostName)?OPEN_SENT:OPEN_PREFILLED)+"</p>":"");
   }
   function card(title,inner,fit,extra){
     var diag=showDebug?' <span data-script="ran" class="diag">script-ran</span>':"";
