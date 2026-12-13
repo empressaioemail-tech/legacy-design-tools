@@ -161,7 +161,7 @@ import {
   OPEN_THE_LOOKUP,
   iccNoticeForCardHtml,
 } from "./panel-lib.js";
-import { MARK_SVG, answerFirstCarouselHtml, answerFirstSingleHtml, loadingSkeletonHtml } from "./answer-first-html.js";
+import { MARK_SVG, answerFirstCarouselHtml, answerFirstSingleHtml, loadingSkeletonHtml, setPlanFitButtonEnabled } from "./answer-first-html.js";
 import { detailHtml } from "./detail-html.js";
 import { httpsHref, pageAnchorHtml } from "./link-html.js";
 import { precheckInlineHtml, precheckDeepHtml, PRECHECK_CARD_TITLE } from "./precheck-html.js";
@@ -170,6 +170,7 @@ declare const __SS_CARD_DATA__: {
   probeNet: Array<{ key: string; url: string }>;
   probeUri: string;
   mapRenderReportUrl: string;
+  planFit?: boolean;
 };
 
 (function(){
@@ -354,6 +355,7 @@ declare const __SS_CARD_DATA__: {
 
 
   var MAP_RENDER_REPORT_URL=__SS_CARD_DATA__.mapRenderReportUrl;
+  setPlanFitButtonEnabled(__SS_CARD_DATA__.planFit===true);
 
 
 

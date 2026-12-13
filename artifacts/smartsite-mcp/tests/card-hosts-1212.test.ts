@@ -185,5 +185,28 @@ describe("4c. Prefill hosts (Grok) are told to press Send; only an auto-send hos
     expect(AUTO_SEND_HOST.test("Grok")).toBe(false);
     expect(AUTO_SEND_HOST.test("")).toBe(false);
     expect(OPEN_PREFILLED).not.toMatch(/\$/);
+describe("4d. Plan fit button (Nick 12-12, card board Ev1d1eo6): own row, gated, opens the fit tool", () => {
+  it("is off by default and on only with SS_CARD_PLAN_FIT=1", async () => {
+    const prev = process.env.SS_CARD_PLAN_FIT;
+    try {
+      delete process.env.SS_CARD_PLAN_FIT;
+      expect(buildAppHtml()).toMatch(/"planFit":false/);
+      process.env.SS_CARD_PLAN_FIT = "1";
+      expect(buildAppHtml()).toMatch(/"planFit":true/);
+      process.env.SS_CARD_PLAN_FIT = "true";
+      expect(buildAppHtml()).toMatch(/"planFit":false/);
+    } finally {
+      if (prev === undefined) delete process.env.SS_CARD_PLAN_FIT;
+      else process.env.SS_CARD_PLAN_FIT = prev;
+    }
+  });
+  it("renders its own row under the main button only when enabled, linking sign-in then the fits tool; no price", async () => {
+    const mod = await import("../src/card/answer-first-html");
+    expect(mod.planFitHref("48053:22885")).toBe(
+      "https://smartsite.cloud/?signin=1&returnTo=" +
+        encodeURIComponent("/map?parcelNodeId=48053%3A22885&tool=fits&intent=plan-fit"),
+    );
+    expect(mod.PLAN_FIT_LABEL).toBe("Find a plan that fits this lot");
+    expect(mod.PLAN_FIT_LABEL).not.toMatch(/\$/);
   });
 });
