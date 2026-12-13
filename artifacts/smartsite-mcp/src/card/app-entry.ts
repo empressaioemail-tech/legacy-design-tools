@@ -155,6 +155,7 @@ import {
   OPEN_DEAD_MS,
   OPEN_DID_NOT_REACH_ME,
   OPEN_SENT,
+  OPEN_LOADING,
   OPEN_PREFILLED,
   AUTO_SEND_HOST,
   OPEN_TURN_OPENER,
@@ -378,9 +379,12 @@ declare const __SS_CARD_DATA__: {
   var openWait=null;
   var openFail=null;
   var openSent=null;
+  var openLoading=false;
+  var openDirectIds=Object.create(null);
+  var openDirectTimer=null;
   var hostName="";
   var openTimer=null;
-  function clearOpenTimer(){ if(openTimer){ clearTimeout(openTimer); openTimer=null; } }
+  function clearOpenTimer(){ if(openTimer){ clearTimeout(openTimer); openTimer=null; } if(openDirectTimer){ clearTimeout(openDirectTimer); openDirectTimer=null; } openLoading=false; openDirectIds=Object.create(null); }
   var sortKey="completeness";
   var sortDir=1;
   var listingAck=null;
@@ -572,6 +576,14 @@ declare const __SS_CARD_DATA__: {
     parent.postMessage({jsonrpc:"2.0",id:pid,method:"tools/call",params:{name:PREVIEW_TOOL,arguments:{parcelNodeId:[node],depth:PREVIEW_DEPTH}}},"*");
   }
   window.__SS_M=(window.__SS_M||"")+"/*P561_TOOLS_END*/";
+  window.__SS_M=(window.__SS_M||"")+"/*P561_OPEN_TOOLS_BEGIN*/";
+  /* The SECOND (and last) app initiated tool call: the Open button's full read, sent by the card itself so no
+   * chat message, no host consent prompt and no model in the way. Its reply is routed by its own id (openDirectIds)
+   * to accept(); the preview's reply (previewIds) never reaches accept(). */
+  function sendOpenToolsCall(pid,node){
+    parent.postMessage({jsonrpc:"2.0",id:pid,method:"tools/call",params:{name:PREVIEW_TOOL,arguments:{parcelNodeId:[node],depth:"node"}}},"*");
+  }
+  window.__SS_M=(window.__SS_M||"")+"/*P561_OPEN_TOOLS_END*/";
   function tipEl(){
     var root=document.getElementById("root");
     return root&&typeof root.querySelector==="function"?root.querySelector("[data-tip]"):null;
@@ -658,7 +670,7 @@ declare const __SS_CARD_DATA__: {
     return '<p class="miss"><b>'+OPEN_REFUSED+"</b>"+idLine(r.parcelNodeId)+reasonLine(r.reason)+"</p>";
   }
   function stateLines(){
-    return (openFail?'<p class="fail">'+esc(openFail)+"</p>":"")+(openSent?'<p class="note">'+(AUTO_SEND_HOST.test(hostName)?OPEN_SENT:OPEN_PREFILLED)+"</p>":"");
+    return (openFail?'<p class="fail">'+esc(openFail)+"</p>":"")+(openLoading?'<p class="note">'+OPEN_LOADING+"</p>":"")+(openSent?'<p class="note">'+(AUTO_SEND_HOST.test(hostName)?OPEN_SENT:OPEN_PREFILLED)+"</p>":"");
   }
   function card(title,inner,fit,extra){
     var diag=showDebug?' <span data-script="ran" class="diag">script-ran</span>':"";
@@ -1010,9 +1022,44 @@ declare const __SS_CARD_DATA__: {
     /* ChatGPT: Open goes to the parcel's card page, never to a chat message the user must press Send on. */
     var cardPage=model.inlineCard?fullDetailsPageUrl(httpsHref(model.inlineCard.shareUrl)):null;
     if(cardPage&&openExternalAi(cardPage)) return;
-    armOpenWait(node);
     var label=(model.parcelNodeId===node&&model.label)||null;
+    if(ready&&serverToolsCap){ openDirect(node,label); return; }
+    openViaMessage(node,label);
+  }
+  function openViaMessage(node,label){
+    armOpenWait(node);
     host.sendMessage(openParcelMessage(node,label));
+  }
+  /* Direct full read: tools/call from the view. Any failure (error reply, not-ok result, no reply in OPEN_DEAD_MS)
+   * falls back ONCE to the ui/message path; the direct id is forgotten first so a late reply can never double up. */
+  function openDirect(node,label){
+    clearOpenTimer();
+    openWait=null;
+    openFail=null;
+    openSent=null;
+    var pid=rpcId++;
+    openDirectIds[pid]={node:node,label:label};
+    openDirectIds[String(pid)]=openDirectIds[pid];
+    sendOpenToolsCall(pid,node);
+    openLoading=true;
+    openDirectTimer=setTimeout(function(){
+      openDirectTimer=null;
+      openFallback(pid);
+    },OPEN_DEAD_MS);
+    render();
+  }
+  function openFallback(pid){
+    var ent=openDirectIds[pid];
+    if(!ent) return;
+    clearOpenTimer();
+    openViaMessage(ent.node,ent.label);
+    render();
+  }
+  function openDirectOk(res){
+    if(!res||typeof res!=="object") return false;
+    var sc=res.structuredContent;
+    if(sc&&typeof sc==="object"&&sc.status==="credit_required") return true;
+    return !res.isError&&Array.isArray(res.content);
   }
   /* B3: a reopen is an Open on a screen the panel painted; same timer, same Sent line, never a new screen. */
   function sendReopen(btn){
@@ -1344,6 +1391,19 @@ declare const __SS_CARD_DATA__: {
       }
       releasePreviewBusy();
       repaintTip();
+      return;
+    }
+    if(d.id!=null&&openDirectIds[d.id]!==undefined){
+      var oent=openDirectIds[d.id];
+      if(d.result!==undefined&&!d.error&&openDirectOk(d.result)){
+        clearOpenTimer();
+        replyText="reply=direct";
+        accept(d.result);
+        render();
+      } else {
+        openFallback(d.id);
+      }
+      paintBoot();
       return;
     }
     if(d.id!=null&&pendingMsg[d.id]){
