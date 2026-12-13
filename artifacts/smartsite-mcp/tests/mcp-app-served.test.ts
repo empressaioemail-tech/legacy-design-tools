@@ -4049,3 +4049,61 @@ describe("Open button: direct full read from the card (MONEY)", () => {
     expect(f.text()).toContain(before.slice(0, 20));
   });
 });
+
+describe("Open button: the direct read paints the clean full card (real node shape, Burnet 48053:22875)", () => {
+  const RAW = [/subtype/i, /SFHA/, /No citation link on this read/, /Point at a property line/, /\bpresent\b/i, /MINIMAL FLOOD HAZARD/, /\bReport\b/];
+  type Wire = Record<string, unknown>;
+  async function batchOfOne(withCard = true): Promise<Wire> {
+    const { readFileSync } = await import("node:fs");
+    const { attachInlineCard } = await import("../src/inline-card.js");
+    const rec = JSON.parse(readFileSync(new URL("./fixtures/burnet-48053-22875-node.json", import.meta.url), "utf8")) as Wire;
+    rec.inlineCard = undefined;
+    rec.cardPageLink = undefined;
+    /* synthetic owner, mailing and value facts (no real person's words in the repo): the card must leave them off */
+    const facts = (rec as { facts: Record<string, unknown> }).facts;
+    facts.ownerName = { state: "value", words: "", value: "OWNER_MARKER_X" };
+    facts.mailingAddress = { state: "value", words: "", value: "MAILING_MARKER_Y" };
+    facts.marketValue = { state: "value", words: "", value: 987654321 };
+    /* the wire the card's own call gets: parcelNodeId as a one-element list comes back as a batch of one */
+    const body: Wire = { parcels: [rec], notFound: [], notFoundReasons: {} };
+    return withCard ? (attachInlineCard(body, "https://smartsite.cloud/card#batch", (id) => "https://smartsite.cloud/card#" + id) as Wire) : body;
+  }
+  function openAndReply(body: Wire) {
+    const f = fresh();
+    f.init();
+    f.toolResult(GOLD);
+    f.open("48053:22875");
+    const call = toolCalls(f).find((m) => (m.params?.arguments as { depth?: string } | undefined)?.depth === "node");
+    expect(call?.params).toEqual({ name: "get_smart_site", arguments: { parcelNodeId: ["48053:22875"], depth: "node" } });
+    f.deliver({ jsonrpc: "2.0", id: call?.id, result: { content: [{ type: "text", text: JSON.stringify(body) }], structuredContent: body } });
+    return f;
+  }
+
+  it("server: a one-parcel list read composes the same single card as a string-id read, with its own card link", async () => {
+    const out = (await batchOfOne()) as { inlineCard?: { layout: string; shareUrl: string; facts: Array<{ label: string; value: string }> } };
+    expect(out.inlineCard?.layout).toBe("single");
+    expect(out.inlineCard?.shareUrl).toBe("https://smartsite.cloud/card#48053:22875");
+    const labels = out.inlineCard!.facts.map((f) => f.label);
+    expect(labels).toEqual(expect.arrayContaining(["Zoning", "Flood", "Setbacks", "Lot size"]));
+  });
+
+  it("card: the reply paints zoning, flood, setbacks and lot size in plain words, with none of the raw keys", async () => {
+    const f = openAndReply(await batchOfOne());
+    const t = f.text();
+    expect(t).toContain("Zoning R-1");
+    expect(t).toContain("Flood Zone X");
+    expect(t).toContain("Setbacks The city's text for this district isn't in yet");
+    expect(t).toContain("Lot size about 127 x 282 ft bounding box (irregular lot)");
+    for (const re of RAW) expect(t, String(re)).not.toMatch(re);
+    expect(f.root.innerHTML).not.toContain("data-flood-state");
+    expect(t).not.toContain("Loading zoning, flood and setbacks");
+    expect(f.messages()).toHaveLength(0);
+    /* the owner, mailing address and values stay off the card */
+    expect(t).not.toMatch(/OWNER_MARKER_X|MAILING_MARKER_Y|987654321|987,654,321|market|appraised|\$/i);
+  });
+
+  it("control: the same reply WITHOUT the inline card is the raw renderer (what the server fix removes)", async () => {
+    const f = openAndReply(await batchOfOne(false));
+    expect(f.text()).toMatch(/Point at a property line|No citation link/);
+  });
+});

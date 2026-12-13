@@ -785,6 +785,15 @@ export function composeInlineCard(
     const title = total === shown ? `${shown} parcels` : `${shown} of ${total} parcels`;
     return carousel(title, built.items, more, shareUrl);
   }
+  /* The card's Open button reads with parcelNodeId as a one-element list (depth node), so the full read comes back as a
+   * batch of one: `parcels: [<the whole record>]`, no top-level draw or brief. That is a single parcel read and gets the
+   * same single card (zoning, flood, setbacks, lot size) the string-id read gets, linked to that parcel's own card page. */
+  const onlyFull = parcels && parcels.length === 1 && !topDraw && !topBrief ? asRecord(parcels[0]) : null;
+  const noMiss = !Array.isArray(data.notFound) || data.notFound.length === 0;
+  if (onlyFull && noMiss && !Array.isArray(data.rows) && !isFlatStubHost(onlyFull) && (sectionsOf(onlyFull).length > 0 || asRecord(onlyFull.draw))) {
+    const id = parcelId(onlyFull);
+    return singleCard(onlyFull, (id ? mintParcelLink(id) : null) ?? shareUrl);
+  }
   const rows = Array.isArray(data.rows) ? data.rows : null;
   if (rows && rows.length >= CAROUSEL_MIN && !topDraw) {
     const built = itemsFromRows(rows, mintParcelLink);
