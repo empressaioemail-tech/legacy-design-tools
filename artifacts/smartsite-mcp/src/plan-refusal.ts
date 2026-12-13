@@ -7,7 +7,7 @@
  * do (add a card, add credit, update the card, raise the cap) and the one link
  * where it is done. The model relays it as is.
  *
- *   You've used your free $10. Add a card and $10 of credit to keep going.
+ *   You've used your free credit. Add a card to keep going.
  *   https://smartsite.cloud/?account=credits
  */
 

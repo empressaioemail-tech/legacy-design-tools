@@ -329,14 +329,14 @@ describe("5. one credit-refusal wording", () => {
     const gate = withCreditRefusalWording({
       status: "credit_required",
       reason: "out_of_credit",
-      message: "You've used your free $10. Add a card and $10 of credit to keep going.",
+      message: "You've used your free credit. Add a card to keep going.",
     })!;
     const map = withCreditRefusalWording({ hits: [], mapPanelReason: "map_credit_required", mapPanelNote: "x" })!;
     expect(parcel.reasonDisplayText).toBe(`${NEED} ${url}`);
     expect(map.reasonDisplayText).toBe(`${NEED} ${url}`);
     expect(map.mapPanelNote).toBe(`${NEED} ${url}`);
     expect((parcel.refused as Array<Record<string, unknown>>)[0]!.reasonDisplayText).toBe(`${NEED} ${url}`);
-    expect(gate.reasonDisplayText).toBe(`You've used your free $10. Add a card and $10 of credit to keep going. ${url}`);
+    expect(gate.reasonDisplayText).toBe(`You've used your free credit. Add a card to keep going. ${url}`);
     for (const b of [parcel, gate, map]) expect(b.creditsUrl).toBe(url);
   });
 

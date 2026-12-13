@@ -161,7 +161,7 @@ describe("out of credit before the first $10, and the $10 to continue", () => {
     const r = await charge({ callId: "call-0008", tool: "get_smart_site", kind: "lookup", parcelNodeIds: [OTHER] });
     expect(r.status).toBe(402);
     expect(r.body).toMatchObject({ error: "add_card", button: "add_card" });
-    expect(r.body.message).toContain("Add a card and $10");
+    expect(r.body.message).toContain("Add a card to keep going");
     expect((await readState(ctx.schema!.pool, USER)).balance).toBe(0);
   });
 
