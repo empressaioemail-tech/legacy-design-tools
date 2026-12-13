@@ -1,0 +1,67 @@
+{
+  "runId": "pe-r1-fixture",
+  "reportFamily": "R1",
+  "mode": "one-door-reader-v1",
+  "oneDoorMode": "on",
+  "source": "parcel-record-reader",
+  "parcelNodeId": "48053:22875",
+  "countyFips": "48053",
+  "readAt": "2026-12-13T03:34:32.615Z",
+  "facts": {
+    "situsAddress": { "state": "value", "words": "", "source": { "vintage": "2026-10-15T21:19:43.529Z", "asOf": "2026-10-15T21:25:10.403Z" }, "value": "CHUCK WAGON" },
+    "acreageAcres": { "state": "value", "words": "", "source": { "vintage": "2026-10-15T21:19:43.529Z", "asOf": "2026-10-15T21:25:10.403Z" }, "value": "0.4510" },
+    "acreageSqft": { "state": "value", "words": "", "source": { "vintage": "2026-10-15T21:19:43.529Z", "asOf": "2026-10-15T21:25:10.403Z" }, "value": 19646 },
+    "cityLimits": { "state": "value", "words": "", "source": { "vintage": "2026-10-15T21:19:43.529Z", "asOf": "2026-10-15T21:25:10.403Z" }, "value": "Horseshoe Bay" },
+    "zoningDistrict": { "state": "value", "words": "", "source": { "vintage": "2026-10-14T18:19:32.739Z", "asOf": "2026-10-14T18:19:46.738Z" }, "value": "R-1" },
+    "setbackFrontFt": { "state": "held", "words": "The city's text for this district isn't in yet", "source": { "vintage": "2026-10-15T22:16:08.728Z", "asOf": "2026-10-15T22:16:35.815Z" }, "detail": { "code": "SETBACK_SOURCE_PENDING", "reason": "the setback text has not been read yet" } },
+    "flood": { "state": "value", "words": "", "source": { "vintage": "NFHL_48_20260101", "asOf": "2026-10-13T23:51:43.517Z" }, "value": [{ "zone": "X", "isSfha": false, "subtype": "AREA OF MINIMAL FLOOD HAZARD", "areaShare": 1, "sfhaShare": 0 }] },
+    "lotArea": { "state": "value", "words": "", "source": { "vintage": "stratmap25-landparcels_48053_burnet_202503", "asOf": "2026-10-15T22:12:24.108Z" }, "value": { "sqft": 19648, "acres": 0.4511, "method": "parcel-shape", "display": "0.45 acres · 19,648 sq ft" } },
+    "lotDimensions": { "state": "value", "words": "", "source": { "vintage": "stratmap25-landparcels_48053_burnet_202503", "asOf": "2026-10-15T22:12:24.108Z" }, "value": { "shortSideFt": 126.8, "longSideFt": 281.6, "irregular": true, "method": "parcel-shape-bounding-rectangle", "display": "about 127 x 282 ft bounding box (irregular lot)" } },
+    "publicOwnerSuppress": { "state": "value", "words": "", "source": { "adapter": null, "vintage": null, "asOf": null }, "value": false },
+    "vacant": { "state": "value", "words": "", "source": { "vintage": "2026-10-15T21:19:43.529Z", "asOf": "2026-10-15T21:25:10.403Z" }, "value": { "vacant": true, "basis": "improvement-value-zero", "display": "Vacant: the county roll records no improvements.", "definition": "no recorded improvements on the county roll" } }
+  },
+  "brief": {
+    "sections": [
+      { "id": "zoning", "title": "Zoning", "data": { "district": "R-1", "jurisdictionKey": "horseshoe-bay-tx" }, "citations": [], "asOf": "2026-10-14T18:19:46.738Z", "disposition": "present", "oneDoor": { "rail": "zoningDistrict", "state": "value", "words": "", "source": { "vintage": "2026-10-14T18:19:32.739Z", "asOf": "2026-10-14T18:19:46.738Z" } }, "dispositionDisplayText": "Present" },
+      { "id": "setbacks-envelope", "title": "Setbacks and buildable envelope", "data": null, "citations": [], "asOf": "2026-10-15T22:16:35.815Z", "disposition": "refused", "oneDoor": { "rail": "setbackFrontFt", "state": "held", "words": "The city's text for this district isn't in yet", "source": { "vintage": "2026-10-15T22:16:08.728Z", "asOf": "2026-10-15T22:16:35.815Z" } }, "reason": "The city's text for this district isn't in yet", "dispositionDisplayText": "The city's text for this district isn't in yet" },
+      { "id": "flood", "title": "Flood", "data": { "rows": [{ "zone": "X", "isSfha": false, "subtype": "AREA OF MINIMAL FLOOD HAZARD", "areaShare": 1, "sfhaShare": 0 }], "floodZone": "X", "zoneSubtype": "AREA OF MINIMAL FLOOD HAZARD", "inSpecialFloodHazardArea": false, "zones": [{ "zone": "X", "subtype": "AREA OF MINIMAL FLOOD HAZARD", "isSfha": false, "floodway": false, "bfe": null, "areaShare": 1 }] }, "citations": [], "asOf": "2026-10-13T23:51:43.517Z", "disposition": "present", "oneDoor": { "rail": "flood", "state": "value", "words": "", "source": { "vintage": "NFHL_48_20260101", "asOf": "2026-10-13T23:51:43.517Z" } }, "dispositionDisplayText": "Present" },
+      { "id": "land-use", "title": "Land use", "data": null, "citations": [], "asOf": "2026-10-15T21:25:10.403Z", "disposition": "absent-verified", "oneDoor": { "rail": "landUseCode", "state": "not-on-record", "words": "Not on the county record", "source": { "vintage": null, "asOf": "2026-10-15T21:25:10.403Z" } }, "reason": "Not on the county record", "dispositionDisplayText": "Not on the county record" },
+      { "id": "drainage", "title": "Drainage", "data": null, "citations": [], "asOf": null, "disposition": "unread", "oneDoor": { "rail": "drainage", "state": "not-loaded", "words": "Not available for this county yet", "source": { "adapter": null, "vintage": null, "asOf": null } }, "reason": "Not available for this county yet", "dispositionDisplayText": "Not available for this county yet" }
+    ],
+    "disclosure": []
+  },
+  "citations": [],
+  "draw": {
+    "node": "48053:22875",
+    "kind": "parcel",
+    "label": "CHUCK WAGON",
+    "url": "https://smartsite.cloud/p/48053:22875",
+    "asOf": null,
+    "frame": { "units": "ft", "origin": "centroid", "yAxis": "true-north", "convertedFrom": "local-enu-m", "factor": "us-survey-foot", "quality": "gis-approximate", "anchor": { "lat": 30.541578, "lng": -98.337725 } },
+    "attrs": {},
+    "overlays": [],
+    "confidence": "seed",
+    "ring": [[48.76, 90.94], [36.17, 98.97], [-145.64, -104.82], [40.58, -86.56], [62.91, 86.56]],
+    "ringOrder": "ccw"
+  },
+  "anchor": { "lat": 30.541578, "lon": -98.337725, "precision": "reader-point", "source": "reader-parcel-geometry" },
+  "anchorRead": { "status": "ok" },
+  "cardPageLink": "https://smartsite.cloud/card#fixture",
+  "inlineCard": {
+    "layout": "single",
+    "title": "CHUCK WAGON",
+    "answer": "CHUCK WAGON. Zoning: R-1. Land use: Not on the county record. Flood: Zone X.",
+    "facts": [
+      { "label": "Zoning", "value": "R-1", "state": "present", "detail": "Oct 14, 2026" },
+      { "label": "Land use", "value": "Not on the county record", "state": "absent-verified", "detail": "Oct 15, 2026" },
+      { "label": "Flood", "value": "Zone X", "state": "present", "detail": "Oct 13, 2026" },
+      { "label": "Setbacks", "value": "The city's text for this district isn't in yet", "state": "refused", "detail": "Oct 15, 2026" },
+      { "label": "Lot size", "value": "about 127 x 282 ft bounding box (irregular lot)", "state": "present" },
+      { "label": "Vacant", "value": "No recorded improvements", "state": "present", "detail": "The county roll records no improvements on this parcel." }
+    ],
+    "expandUrl": "https://smartsite.cloud/card#fixture",
+    "shareUrl": "https://smartsite.cloud/card#fixture",
+    "items": [],
+    "moreCount": 0
+  }
+}
