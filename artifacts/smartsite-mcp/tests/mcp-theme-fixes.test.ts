@@ -318,7 +318,7 @@ describe("4. card contract names the card the app paints", () => {
 
 describe("5. one credit-refusal wording", () => {
   const url = "https://smartsite.cloud/?account=credits";
-  const NEED = "Open this property's lookup first ($1, good for 30 days) to see it.";
+  const NEED = "Open this property's lookup first to see it.";
 
   it("a refused parcel row, a gate refusal and the map panel all carry one sentence and the one link", () => {
     const parcel = withCreditRefusalWording({

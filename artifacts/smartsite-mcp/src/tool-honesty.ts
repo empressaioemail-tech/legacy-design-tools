@@ -588,7 +588,7 @@ export function sanitizeExternalDraw(
 
 /**
  * P-220. `ownerFact` (ownerName, ownerMailingAddress, exemptionFlags) is part
- * of the $1 property lookup, and this server's own tool descriptions promise it
+ * of the property details, and this server's own tool descriptions promise it
  * never ships without one -- but `/research/brief` is a single shared upstream
  * response and this package composes get_smart_site and run_report from it
  * verbatim, so a caller whose property lookup is not paid (and who is not the
@@ -606,7 +606,7 @@ export const OWNER_FACT_NOT_CARRIED_FOR_CALLER = {
   code: "lookup-gated",
   source: "owner-fact",
   reason:
-    "Owner of record is included in the $1 property lookup. This tool does not carry owner data at any depth without it.",
+    "Owner of record is part of the property details. This tool does not carry owner data at any depth without it.",
 } as const;
 
 export function stripOwnerFactForCaller<T extends Record<string, unknown>>(
@@ -642,7 +642,7 @@ export const VALUE_HISTORY_DOLLAR_NOT_CARRIED_FOR_CALLER = {
   state: "refused",
   code: "lookup-gated",
   reason:
-    "County tax-assessed valuation (market/land/improvement/assessed value) is included in the $1 property lookup. Callers without a paid lookup on this property receive no dollar value.",
+    "County tax-assessed valuation (market/land/improvement/assessed value) is part of the property details. Callers without a paid lookup on this property receive no dollar value.",
 } as const;
 
 export function stripValueHistoryDollarsForCaller<

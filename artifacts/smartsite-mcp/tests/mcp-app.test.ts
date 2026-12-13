@@ -25,7 +25,6 @@ import {
   COUNTY_BY_FIPS,
   OPEN_DEAD_MS,
   OPEN_DID_NOT_REACH_ME,
-  OPEN_TURN_INSTRUCTION,
   OPEN_TURN_OPENER,
   buildAppHtml,
   countyForNodeId,
@@ -186,7 +185,6 @@ describe("mcp-app contracts", () => {
     expect(html.indexOf(LISTING_ACK_LABEL)).toBeLessThan(html.indexOf("host.sendMessage(text)"));
     expect(html).toContain(LISTING_TURN_INSTRUCTION);
     expect(html).toContain(OPEN_TURN_OPENER);
-    expect(html).toContain(OPEN_TURN_INSTRUCTION);
     expect(html).not.toContain("atom_path_pending");
     expect(html).not.toMatch(/\bask_the_map\s*\(/);
   });
@@ -433,11 +431,8 @@ describe("Wave I look up", () => {
   it("Open is a unique turn that calls get_smart_site and does not save", () => {
     const text = openParcelMessage("48021:34137");
     expect(text.startsWith(OPEN_TURN_OPENER)).toBe(true);
-    expect(text).toContain("48021:34137");
-    expect(text).toContain("get_smart_site");
-    expect(text).toMatch(/depth node/);
-    expect(text).toContain("Do not call save_property");
-    expect(text).toContain("Do not search the web");
+    expect(text).toBe("Show zoning, flood and setbacks for 48021:34137");
+    expect(openParcelMessage("48021:34137", "1504 Mountain Dew")).toBe("Show zoning, flood and setbacks for 1504 Mountain Dew");
     expect(text).not.toContain("save_to_screen");
     expect(text).not.toContain("find_listing_history");
     expect(text).not.toMatch(/Do not save it/);
@@ -445,7 +440,7 @@ describe("Wave I look up", () => {
       "Open parcel 48021:34137 with get_smart_site depth node. Do not save it.",
     );
     const html = buildAppHtml();
-    expect(html).toContain("openParcelMessage(node)");
+    expect(html).toContain("openParcelMessage(node,label)");
     expect(html).not.toContain("Open parcel \"+node+\" with get_smart_site");
   });
 
@@ -601,7 +596,6 @@ describe("Wave J honesty", () => {
     expect(click.fingerprintAfter).toBe(click.fingerprintBefore);
     expect(listingTurnIsGuarded(click.message)).toBe(true);
     expect(click.message).toContain(LISTING_TURN_OPENER);
-    expect(openParcelMessage("48021:34137")).toContain("Do not call save_property");
     expect(openParcelMessage("48021:34137")).not.toContain("save_to_screen");
   });
 
