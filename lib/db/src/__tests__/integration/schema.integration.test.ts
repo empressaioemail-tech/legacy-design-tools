@@ -261,6 +261,7 @@ describe("lib/db schema integration", () => {
         "pe_parcel_constraint_index_builds",
         "pe_property_unlocks",
         "pe_push_subscriptions",
+        "pe_room_invites",
         "pe_saved_properties",
         // P-91 / P-92 Wave B — screens are a different table from saves.
         "pe_screen_rows",
