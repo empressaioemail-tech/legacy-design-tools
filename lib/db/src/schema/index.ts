@@ -82,6 +82,7 @@ export * from "./txCityBoundary";
 export * from "./txEtjBoundary";
 export * from "./txEtjSource";
 export * from "./peMagicLinkTokens";
+export * from "./peRoomInvites";
 export * from "./peLifecycleOutbox";
 export * from "./ssContact";
 export * from "./txCountyBoundary";

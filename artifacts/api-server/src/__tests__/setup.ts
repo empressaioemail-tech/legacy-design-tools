@@ -331,6 +331,7 @@ export const TRUNCATE_TABLES: readonly string[] = [
   // requested before any account exists — the verify path is also how a
   // brand-new signup is created), so nothing else's CASCADE clears it.
   "pe_magic_link_tokens",
+  "pe_room_invites",
   // T1-A — server-side sessions, per-user token cutoffs and the duplicate-
   // account merge log. No FK to `users` on three of them (they must outlive
   // an account delete), so nothing else's CASCADE clears them.
