@@ -1707,6 +1707,8 @@ export function multiGroundReasonWords(reason: string): string {
         return "An address was found but no parcel is bound to it yet, so there is no parcel map.";
       case "map_credit_required":
         return "The full read for this parcel opens with its property lookup.";
+      case "map_parcel_not_found":
+        return "No parcel with this id is on record.";
       case "map_wiring_failed":
         return "The parcel list could not be loaded for the map panel.";
       default:
@@ -3158,6 +3160,7 @@ export const REFUSAL_PLAIN: Record<string, string> = {
   record_retired: "That parcel record has been retired.",
   parcel_not_found: "Smart Site has no record for that parcel.",
   map_wiring_failed: "The map could not be prepared for this result.",
+  map_parcel_not_found: "No parcel with this id is on record.",
   map_no_parcel_hits: "No parcels came back to draw on a map.",
   map_credit_required: "Drawing the map needs credit on the account.",
   feasibility_export_failed: "The file could not be made. Try again in a minute.",

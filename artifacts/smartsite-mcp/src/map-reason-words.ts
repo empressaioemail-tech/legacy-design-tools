@@ -27,6 +27,8 @@ export function mapGroundReasonWords(reason: string): string {
       return "An address was found but no parcel is bound to it yet, so there is no parcel map.";
     case "map_credit_required":
       return "The full read for this parcel opens with its property lookup.";
+    case "map_parcel_not_found":
+      return "No parcel with this id is on record.";
     case "map_wiring_failed":
       return "The parcel list could not be loaded for the map panel.";
     default:
