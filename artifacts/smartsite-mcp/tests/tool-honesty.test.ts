@@ -241,7 +241,7 @@ describe("P-220: ownerFact never survives for a caller this server does not gran
       code: "lookup-gated",
       source: "owner-fact",
       reason:
-        "Owner of record is included in the $1 property lookup. This tool does not carry owner data at any depth without it.",
+        "Owner of record is part of the property details. This tool does not carry owner data at any depth without it.",
     });
     // Falsifier: no owner-shaped string survives ANYWHERE in the serialized
     // body, not just at the top-level key this function knows to replace.
@@ -270,7 +270,7 @@ describe("P-220: ownerFact never survives for a caller this server does not gran
           marketValue: {
             state: "refused",
             code: "lookup-gated",
-            reason: expect.stringContaining("included in the $1 property lookup"),
+            reason: expect.stringContaining("part of the property details"),
           },
         },
       ],

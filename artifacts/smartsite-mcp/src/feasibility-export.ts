@@ -301,7 +301,7 @@ function isStaleReadyJob(status: StatusRead, now: number = Date.now()): boolean 
 function engineUpgradeRequiredResult(_entitlement: SmartsiteEntitlementSnapshot): ToolResult {
   return creditRequiredResult({
     error: "lookup_not_paid",
-    message: "This property's lookup is not paid yet. Open the lookup first ($1, good for 30 days), then run the Feasibility study.",
+    message: "This property's lookup is not paid yet. Open the lookup first, then run the Feasibility study.",
   });
 }
 

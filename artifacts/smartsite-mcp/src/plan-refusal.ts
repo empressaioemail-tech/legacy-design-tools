@@ -15,7 +15,7 @@ import { SMARTSITE_CREDITS_URL } from "./entitlement.js";
 import type { ToolResult } from "./tools-types.js";
 
 /** Used when a refusal body carries no sentence of its own. */
-const GENERIC_NEED = "Open this property's lookup first ($1, good for 30 days) to see it.";
+const GENERIC_NEED = "Open this property's lookup first to see it.";
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v)

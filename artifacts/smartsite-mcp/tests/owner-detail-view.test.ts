@@ -33,7 +33,7 @@ const GATED_OWNER = {
   code: "lookup-gated",
   source: "owner-fact",
   reason:
-    "Owner of record is included in the $1 property lookup. This tool does not carry owner data at any depth without it.",
+    "Owner of record is part of the property details. This tool does not carry owner data at any depth without it.",
 } as const;
 
 const DETAIL_OPTS = {

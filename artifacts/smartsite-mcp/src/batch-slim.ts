@@ -77,7 +77,7 @@ export function slimBatchResponseText(text: string): string {
     );
     if (data.gatedValueNote === undefined && text.includes(GATED_REASON_PREFIX)) {
       data.gatedValueNote =
-        "Values marked lookup-gated are county tax-assessed valuations, included in the $1 property lookup.";
+        "Values marked lookup-gated are county tax-assessed valuations, part of the property details.";
     }
     return JSON.stringify(data);
   } catch {
