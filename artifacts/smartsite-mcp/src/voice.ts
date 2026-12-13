@@ -29,6 +29,6 @@ Picking tools
 - Several addresses the user wants to keep: create_screen.
 - Watched properties: list_my_properties. Saved lists: list_screens.
 - Credit, this month's use and the next bill: my_account.
-- Files (Flood and Drainage, Feasibility and Site plan PDFs; Terrain is a 3D model, a .glb file): export_instrument, only when the user asks for a file. Flood and Drainage, Feasibility and Site plan can take about a minute; if the result says the file is being prepared, ask again a minute later.
+- Files (Flood and Drainage, Terrain, Feasibility, Site plan): export_instrument, only when the user asks for a file. Pick the format the user names: site plan pdf, dxf or ifc; terrain glb, dxf-contour, dxf-surface or ifc; flood pdf, csv or geojson; feasibility pdf. One run covers every format of that study for 30 days, so another format of the same study is free. Flood and Drainage, Feasibility and Site plan can take about a minute; if the result says the file is being prepared, ask again a minute later.
 
 Coverage: Texas counties on record; outside that, say Smart Site does not cover the place yet.`;

@@ -254,6 +254,31 @@ describe("smartsite-mcp tool honesty", () => {
     });
   });
 
+  it("export_instrument: format is listed, a format the kind lacks is declined with that kind's list before any charge or fetch", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      throw new Error("unexpected fetch");
+    });
+    await withTestClient(async (client) => {
+      const listed = (await client.listTools()).tools.find((t) => t.name === "export_instrument")!;
+      expect(Object.keys(listed.inputSchema.properties as object)).toContain("format");
+      expect(listed.description).toMatch(/30 days/);
+      for (const [kind, format, formats] of [
+        ["siteplan", "glb", ["pdf", "dxf", "ifc"]],
+        ["terrain", "pdf", ["glb", "dxf-contour", "dxf-surface", "ifc"]],
+        ["flood", "dxf", ["pdf", "csv", "geojson"]],
+        ["feasibility", "csv", ["pdf"]],
+      ] as const) {
+        const result = await client.callTool({ name: "export_instrument", arguments: { parcelNodeId: "48021:34137", kind, format } });
+        expect(result.isError, kind).toBe(true);
+        const body = JSON.parse((result.content?.[0] as { text: string }).text);
+        expect(body.formats, kind).toEqual(formats);
+        expect(body.message, kind).toContain("Nothing was charged");
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(mockCortexFetch).not.toHaveBeenCalled();
+    });
+  });
+
   // P-110: with no HAUSKA_MCP_BASE_URL configured (the default in this
   // suite's beforeEach), a Studio session's real kind clears the tier gate
   // and reaches the honest "not configured" degraded answer, not a
@@ -2005,6 +2030,7 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
       tool: "export_instrument",
       kind: "terrain",
       parcelNodeId: "48021:34137",
+      requestedFormat: "glb",
       download: {
         format: "glb",
         contentType: "model/gltf-binary",

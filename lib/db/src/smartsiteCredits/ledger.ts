@@ -226,6 +226,9 @@ export type ChargeResult =
     }
   | { ok: false; error: ChargeRefusal; balance: number; needed: number };
 
+/** How long one paid MCP report run unlocks every format of that report for the parcel. */
+export const REPORT_REUSE_WINDOW_DAYS = 30;
+
 export interface ChargeInput {
   owner: string;
   action: CreditActionKey;
@@ -234,6 +237,11 @@ export interface ChargeInput {
   /** How many units at the catalog price (screens: parcels). Default 1. */
   quantity?: number;
   parcelNodeId?: string | null;
+  /**
+   * A paid, not-reversed spend of THIS action on THIS parcel within this many days makes the charge free
+   * (reason "already_paid"). Reports through the MCP: one run unlocks every format of that report for 30 days.
+   */
+  reuseWithinDays?: number;
   /** The run / call / day reference. Replaying the same reference charges once. */
   ref: string;
   note?: string;
@@ -277,6 +285,22 @@ export async function charge(pool: PoolLike, input: ChargeInput): Promise<Charge
       await client.query("COMMIT");
       if (prior.rows[0].reversed) return { ok: false, error: "ref_reused", balance: st.balance, needed: cost };
       return { ok: true, charged: false, reason: "already_paid", balanceAfter: st.balance };
+    }
+
+    // A report already paid for on this parcel inside its reuse window is free (never counts a reversed spend).
+    if (input.reuseWithinDays && input.parcelNodeId) {
+      const since = new Date(now.getTime() - input.reuseWithinDays * 86_400_000).toISOString();
+      const hit = await client.query(
+        `SELECT 1 FROM smartsite_credit_ledger s
+          WHERE s.owner_user_id = $1 AND s.kind = 'spend' AND s.action = $2 AND s.parcel_node_id = $3 AND s.created_at > $4
+            AND NOT EXISTS (SELECT 1 FROM smartsite_credit_ledger r WHERE r.owner_user_id = s.owner_user_id AND r.kind = 'reversal' AND r.ref = s.ref)
+          LIMIT 1`,
+        [input.owner, input.action, input.parcelNodeId, since],
+      );
+      if (hit.rows.length > 0) {
+        await client.query("COMMIT");
+        return { ok: true, charged: false, reason: "already_paid", balanceAfter: st.balance };
+      }
     }
 
     // Lookup: once per property per 30 days.

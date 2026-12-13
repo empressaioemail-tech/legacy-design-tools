@@ -1,5 +1,5 @@
 /**
- * Short-lived download links for export PDFs (QA 2026-09-29, fix register
+ * Short-lived download links for export files (PDF, CSV, GeoJSON, DXF, IFC, GLB) (QA 2026-09-29, fix register
  * B3/C3: the feasibility PDF came back as ~17 MB of inline base64, which
  * overflows most agent contexts).
  *
@@ -13,7 +13,18 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export const FILE_LINK_TTL_MS = 15 * 60 * 1000;
-export type FileLinkKind = "feasibility" | "flood" | "flood-data";
+export type FileLinkKind =
+  | "feasibility"
+  | "flood"
+  | "flood-data"
+  | "flood-zones"
+  | "siteplan-pdf"
+  | "siteplan-dxf"
+  | "siteplan-ifc"
+  | "terrain-glb"
+  | "terrain-dxf-contour"
+  | "terrain-dxf-surface"
+  | "terrain-ifc";
 
 function secret(): string | null {
   return process.env.SMARTSITE_FILE_LINK_SECRET?.trim() || null;

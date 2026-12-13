@@ -13,6 +13,8 @@ export const PLAIN_CODE_SENTENCES: Readonly<Record<string, string>> = {
   tile_unavailable: "The aerial photo is not available right now.",
   ...REFUSAL_PLAIN,
   /* Not in the card table: the served card must not carry this token (htmlContractViolations). */
+  export_format_unknown: "That file format is not available for this report. Nothing was charged.",
+  study_unavailable: "The Flood and Drainage zones are not available for this property right now. Nothing was charged.",
   atom_path_pending: "That part of the property read is not available yet.",
 };
 

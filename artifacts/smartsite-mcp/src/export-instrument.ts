@@ -9,6 +9,8 @@ import {
   type HauskaMcpConfig,
   type HauskaMcpToolResult,
 } from "./hauska-client.js";
+import { exportFileName, resolveExportFormat, type FormatSpec } from "./export-formats.js";
+import { mintFileLink } from "./file-links.js";
 
 /**
  * The kinds export_instrument lists to a customer, in the word list's names
@@ -39,36 +41,17 @@ const UPSTREAM_EXPORT_KIND_SEGMENT: Record<UpstreamExportKind, string> = {
 };
 
 /**
- * Live-measured 2026-09-04 against the real server: `download_parcel_site_
- * plan_export` rejects a call with no `format` (MCP error -32602, "Required"
- * at path ["format"]) — refresh succeeded without it, only download failed.
- * The connector's export_instrument tool takes no format argument at all
- * (a calling agent has no way to discover the upstream format enum), so we
- * default per kind exactly the way hauska-map's own proven BFF does
- * (apps/property-explorer/api/pe-site-plan-export.ts:
- * `parseSitePlanFormat(body?.format) ?? 'pdf-site-plan'`; pe-terrain-
- * export.ts: `?? 'glb'`; dossier's refresh hardcodes 'pdf-dossier').
- *
- * `includeOnDownload` mirrors an upstream asymmetry, not a guess: site plan
- * and terrain each have several possible artifact formats, so their
- * download tools require `format` to disambiguate which one to fetch (the
- * same value used at refresh). Dossier has exactly one shape, and
- * hauska-map's own dossier download call
- * (`callMcpTool('download_parcel_dossier_export', { parcel_node_id })`)
- * omits `format` entirely — so we do too, rather than sending a field nothing
- * downstream has verified is accepted there.
+ * Upstream format values come from export-formats.ts (customer word to upstream name). Live-measured 2026-09-04: `download_
+ * parcel_site_plan_export` rejects a call with no `format` (MCP error -32602, "Required"), so every download names one; the
+ * default per kind matches hauska-map's own BFF (pdf-site-plan, glb). Site plan refresh takes no format: one job builds the
+ * pdf, dxf and ifc together. Terrain refresh builds the one format it is given, synchronously.
  */
-const UPSTREAM_EXPORT_FORMAT: Record<
-  UpstreamExportKind,
-  { value: string; includeOnDownload: boolean }
-> = {
-  siteplan: { value: "pdf-site-plan", includeOnDownload: true },
-  terrain: { value: "glb", includeOnDownload: true },
-};
 
 export type ExportInstrumentArgs = {
   parcelNodeId: string;
   kind: UpstreamExportKind;
+  /** The customer's word for the format (pdf, dxf, ifc, glb, dxf-contour, dxf-surface). Absent means the kind's default. */
+  format?: string;
 };
 
 /** Canonical export-degraded fixture when the export service is down. */
@@ -179,7 +162,10 @@ export async function executeExportInstrument(
   }
 
   const upstreamKind = UPSTREAM_EXPORT_KIND_SEGMENT[args.kind];
-  const format = UPSTREAM_EXPORT_FORMAT[args.kind];
+  const resolved = resolveExportFormat(args.kind, args.format);
+  // the caller refuses an unknown format before the charge; this keeps direct callers safe too
+  if (!resolved.ok) return resolved.result;
+  const spec = resolved.spec;
   const baseArgs: Record<string, unknown> = { parcel_node_id: args.parcelNodeId };
   const call = async (name: string, a: Record<string, unknown>): Promise<HauskaMcpToolResult | "threw"> => {
     try {
@@ -189,20 +175,21 @@ export async function executeExportInstrument(
     }
   };
   const download = async (): Promise<ToolResult> => {
-    const got = await call(`download_parcel_${upstreamKind}_export`, format.includeOnDownload ? { ...baseArgs, format: format.value } : baseArgs);
+    const got = await call(`download_parcel_${upstreamKind}_export`, { ...baseArgs, format: spec.upstream });
     if (got === "threw" || got.isError) return exportFailedResult(args.kind, "download_failed");
     const d = upstreamData(got.data);
     if (d.state === "queued" || d.state === "running") return exportInProgress(args.kind, d.state, d.pollAfterMs);
-    return fileOrFailure(args.kind, args.parcelNodeId, d);
+    return fileOrFailure(args.kind, spec, args.parcelNodeId, d);
   };
 
   if (args.kind === "terrain") {
-    const refreshed = await call(`refresh_parcel_${upstreamKind}_export`, { ...baseArgs, format: format.value });
+    const refreshed = await call(`refresh_parcel_${upstreamKind}_export`, { ...baseArgs, format: spec.upstream });
     if (refreshed === "threw") return exportFailedResult(args.kind, "service_unreachable");
     if (refreshed.isError) return exportFailedResult(args.kind, terrainFailureReason(refreshed.data));
     const d = upstreamData(refreshed.data);
-    // the file came inline with the refresh: no second hop
-    if (rec(d.download).base64 || rec(d.download).url) return fileOrFailure(args.kind, args.parcelNodeId, d);
+    // the file (or, past the inline cap, its ref and download path) came with the refresh: no second hop
+    const dl = rec(d.download);
+    if (dl.base64 || dl.url || dl.ref || dl.downloadPath) return fileOrFailure(args.kind, spec, args.parcelNodeId, d);
     return download();
   }
 
@@ -261,6 +248,7 @@ export type ExportFailure =
   | "no_elevation_data"
   | "drawing_failed"
   | "download_failed"
+  | "too_large"
   | "no_file";
 
 const FAILURE_WORDS: Record<ExportFailure, string> = {
@@ -270,6 +258,7 @@ const FAILURE_WORDS: Record<ExportFailure, string> = {
   no_elevation_data: "there is no elevation data for this property",
   drawing_failed: "the drawing failed",
   download_failed: "the finished file could not be fetched",
+  too_large: "the file is too large to send in this chat and download links are not available just now",
   no_file: "no file came back",
 };
 
@@ -315,21 +304,40 @@ export function exportInProgress(kind: ExportKind, state: unknown, pollAfterMs: 
   };
 }
 
-const FILE_EXT: Record<UpstreamExportKind, string> = { siteplan: "pdf", terrain: "glb" };
-
-/** The file, or a declared failure when there is none: "ok" never goes out with an empty download. */
-function fileOrFailure(kind: UpstreamExportKind, parcelNodeId: string, data: Record<string, unknown>): ToolResult {
+/**
+ * The file, or a declared failure when there is none: "ok" never goes out with an empty download.
+ * Bytes inline (up to 256 KiB upstream) give size and sha256. A file past that cap comes as a ref only and can be handed over
+ * as a link alone. With links configured the link goes out for every file (agent contexts handle a link far better than
+ * base64, and CAD files are never small); the bytes are inline only when links are not configured.
+ */
+function fileOrFailure(kind: UpstreamExportKind, spec: FormatSpec, parcelNodeId: string, data: Record<string, unknown>): ToolResult {
   const shaped = shapeExportSuccess(kind, parcelNodeId, data);
   const dl = rec(shaped.download);
-  if (typeof dl.base64 !== "string" && typeof dl.url !== "string") return exportFailedResult(kind, "no_file");
+  const nested = rec(upstreamData(data).download);
+  const refOnly = typeof nested.ref === "string" || typeof nested.downloadPath === "string";
+  const link = spec.linkKind ? mintFileLink(spec.linkKind, parcelNodeId) : null;
   if (typeof dl.base64 === "string") {
     const bytes = Buffer.from(dl.base64, "base64");
     if (bytes.length === 0) return exportFailedResult(kind, "no_file");
     dl.byteCount = bytes.length;
     dl.sha256 = createHash("sha256").update(bytes).digest("hex");
+    if (link) {
+      delete dl.base64;
+      dl.url = link.url;
+      dl.expiresAt = link.expiresAt;
+    }
+  } else if (typeof dl.url !== "string") {
+    if (!refOnly) return exportFailedResult(kind, "no_file");
+    if (!link) return exportFailedResult(kind, "too_large");
+    dl.url = link.url;
+    dl.expiresAt = link.expiresAt;
+    const size = typeof nested.byteCount === "number" ? nested.byteCount : undefined;
+    if (size !== undefined && Number.isFinite(size) && size > 0) dl.byteCount = size;
   }
-  dl.fileName = `${kind === "siteplan" ? "site-plan" : "terrain"}-${parcelNodeId.replace(/[^0-9A-Za-z_-]/g, "_")}.${FILE_EXT[kind]}`;
-  return { content: [{ type: "text", text: JSON.stringify({ ...shaped, download: dl }) }], isError: false };
+  dl.format = typeof dl.format === "string" ? dl.format : spec.upstream;
+  dl.contentType = typeof dl.contentType === "string" ? dl.contentType : spec.contentType;
+  dl.fileName = exportFileName(spec, parcelNodeId);
+  return { content: [{ type: "text", text: JSON.stringify({ ...shaped, requestedFormat: spec.word, download: dl }) }], isError: false };
 }
 
 /** Customer words for a stored format name. */
