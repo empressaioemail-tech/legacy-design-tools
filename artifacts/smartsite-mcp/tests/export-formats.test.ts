@@ -45,7 +45,10 @@ describe("format words per kind", () => {
   it("each kind has exactly its own formats, default first", () => {
     const words = (k: Parameters<typeof formatsFor>[0]) => formatsFor(k).map((f) => f.word);
     expect(words("siteplan")).toEqual(["pdf", "dxf", "ifc"]);
-    expect(words("terrain")).toEqual(["glb", "dxf-contour", "dxf-surface", "ifc"]);
+    expect(words("terrain")).toEqual(["glb", "dxf-contour", "dxf-surface", "ifc", "pdf"]);
+    const tp = resolveExportFormat("terrain", "PDF");
+    expect(tp.ok && tp.spec).toMatchObject({ upstream: "pdf-terrain", contentType: "application/pdf", linkKind: "terrain-pdf" });
+    expect(engineStreamRoutes().find((r) => r.kind === "terrain-pdf")!.enginePath("48021:1")).toContain("/terrain-export/download?format=pdf-terrain");
     expect(words("flood")).toEqual(["pdf", "csv", "geojson"]);
     expect(words("feasibility")).toEqual(["pdf"]);
   });
@@ -209,7 +212,7 @@ describe("link routes stream from the engine under the upstream's own package id
     const routes = engineStreamRoutes();
     const by = new Map(routes.map((r) => [r.kind, r]));
     expect([...by.keys()].sort()).toEqual(
-      ["siteplan-pdf", "siteplan-dxf", "siteplan-ifc", "terrain-glb", "terrain-dxf-contour", "terrain-dxf-surface", "terrain-ifc"].sort(),
+      ["siteplan-pdf", "siteplan-dxf", "siteplan-ifc", "terrain-glb", "terrain-dxf-contour", "terrain-dxf-surface", "terrain-ifc", "terrain-pdf"].sort(),
     );
     const enc = encodeURIComponent(PID);
     expect(by.get("siteplan-dxf")).toMatchObject({ packageId: "site-plan-export", contentType: "application/dxf" });
@@ -351,6 +354,32 @@ describe("billing: format never changes the charge (decision F1)", () => {
     expect(third.ok && third.charge.refs).toEqual([]);
     expect(new Set(bodies.map((b) => b.runKey)).size).toBe(1);
     expect(bodies.every((b) => !("format" in b))).toBe(true);
+  });
+
+  it("terrain pdf rides the terrain run: inside the window it charges nothing extra, and the charge body never names the format", async () => {
+    expect(planToolCharge("export_instrument", { parcelNodeId: PID, kind: "terrain", format: "pdf" })).toEqual(
+      planToolCharge("export_instrument", { parcelNodeId: PID, kind: "terrain", format: "glb" }),
+    );
+    const paid = new Set<string>();
+    const bodies: Array<Record<string, unknown>> = [];
+    const fetchImpl = (async (_c: unknown, _p: string, init?: { body?: string }) => {
+      const body = JSON.parse(init!.body!);
+      bodies.push(body);
+      const ref = `terrain_export:${body.parcelNodeIds[0]}:${body.runKey}`;
+      if (paid.has(ref)) return new Response(JSON.stringify({ charged: false, refs: [], paidParcels: [] }), { status: 200 });
+      paid.add(ref);
+      return new Response(JSON.stringify({ charged: true, credits: 500, refs: [ref], paidParcels: [PID] }), { status: 200 });
+    }) as never;
+    const ask = (format: string) =>
+      beginToolCharge({ userId: "u1", devRole: false, tool: "export_instrument", args: { parcelNodeId: PID, kind: "terrain", format } }, { loadConfig: () => CONFIG, fetchImpl, now: () => t });
+    const glb = await ask("glb");
+    const pdf = await ask("pdf");
+    expect(glb.ok && glb.charge.refs.length).toBe(1);
+    expect(pdf.ok && pdf.charge.refs).toEqual([]);
+    // the same request body as glb's: the ledger's 30-day reuse is keyed on the report and parcel, never the format
+    const { callId: _a, ...b0 } = bodies[0]!;
+    const { callId: _b, ...b1 } = bodies[1]!;
+    expect(b1).toEqual(b0);
   });
 
   it("a failed run is given back; a successful one is not", async () => {

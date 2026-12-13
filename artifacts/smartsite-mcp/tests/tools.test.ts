@@ -264,7 +264,7 @@ describe("smartsite-mcp tool honesty", () => {
       expect(listed.description).toMatch(/30 days/);
       for (const [kind, format, formats] of [
         ["siteplan", "glb", ["pdf", "dxf", "ifc"]],
-        ["terrain", "pdf", ["glb", "dxf-contour", "dxf-surface", "ifc"]],
+        ["terrain", "zip", ["glb", "dxf-contour", "dxf-surface", "ifc", "pdf"]],
         ["flood", "dxf", ["pdf", "csv", "geojson"]],
         ["feasibility", "csv", ["pdf"]],
       ] as const) {

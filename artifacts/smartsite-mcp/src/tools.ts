@@ -195,7 +195,7 @@ const EXPORT_INSTRUMENT_SCHEMA = z.object({
     .max(40)
     .optional()
     .describe(
-      "The file format, in plain words. Site plan: pdf (default), dxf, ifc. Terrain: glb (default), dxf-contour, dxf-surface, ifc. Flood: pdf (default), csv, geojson. Feasibility: pdf. One run covers every format of that study for 30 days.",
+      "The file format, in plain words. Site plan: pdf (default), dxf, ifc. Terrain: glb (default), dxf-contour, dxf-surface, ifc, pdf (the contour sheet). Flood: pdf (default), csv, geojson. Feasibility: pdf. One run covers every format of that study for 30 days.",
     ),
   address: z
     .string()

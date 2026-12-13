@@ -50,7 +50,7 @@ const UPSTREAM_EXPORT_KIND_SEGMENT: Record<UpstreamExportKind, string> = {
 export type ExportInstrumentArgs = {
   parcelNodeId: string;
   kind: UpstreamExportKind;
-  /** The customer's word for the format (pdf, dxf, ifc, glb, dxf-contour, dxf-surface). Absent means the kind's default. */
+  /** The customer's word for the format (pdf, dxf, ifc, glb, dxf-contour, dxf-surface; terrain pdf is the contour sheet). Absent means the kind's default. */
   format?: string;
 };
 

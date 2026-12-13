@@ -34,6 +34,8 @@ const SPECS: Record<ExportKindName, readonly FormatSpec[]> = {
     { word: "dxf-contour", upstream: "dxf-contour", contentType: "application/dxf", ext: "dxf", stem: "terrain-contours", linkKind: "terrain-dxf-contour" },
     { word: "dxf-surface", upstream: "dxf-3dface", contentType: "application/dxf", ext: "dxf", stem: "terrain-surface", linkKind: "terrain-dxf-surface" },
     { word: "ifc", upstream: "ifc", contentType: "application/x-step", ext: "ifc", stem: "terrain", linkKind: "terrain-ifc" },
+    // The contour sheet with slope bands (engine #645, mcp-server #96). Made by the same terrain run, so the same charge and 30-day window.
+    { word: "pdf", upstream: "pdf-terrain", contentType: "application/pdf", ext: "pdf", stem: "terrain-sheet", linkKind: "terrain-pdf" },
   ],
   flood: [
     { word: "pdf", upstream: "pdf-flood-drainage", contentType: "application/pdf", ext: "pdf", stem: "flood-and-drainage", linkKind: "flood" },
