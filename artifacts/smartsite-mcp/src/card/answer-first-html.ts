@@ -126,6 +126,24 @@ function factsHtml(card: InlineCard): string {
 /** The stub card's primary button: what the user gets, with no dollar amount on the card. */
 export const OPEN_PROPERTY_LABEL = "See zoning, flood & setbacks";
 
+/** Plan fit (Nick 12-12, card board Ev1d1eo6): its own row under the main button. Off unless the MCP service's plan-list
+ * switch is on (SS_CARD_PLAN_FIT=1, flipped together with the map app's VITE_SS_PLAN_FIT); the page sets it once at start. */
+export const PLAN_FIT_LABEL = "Find a plan that fits this lot";
+export const PLAN_FIT_ORIGIN = "https://smartsite.cloud";
+let planFitOn = false;
+export function setPlanFitButtonEnabled(on: boolean): void {
+  planFitOn = on === true;
+}
+/** Sign in, then the What fits tool on this lot: the same path as the public page's plan button. */
+export function planFitHref(parcelNodeId: string): string {
+  const back = new URLSearchParams({ parcelNodeId, tool: "fits", intent: "plan-fit" });
+  return `${PLAN_FIT_ORIGIN}/?signin=1&returnTo=${encodeURIComponent(`/map?${back.toString()}`)}`;
+}
+function planFitRowHtml(model?: PanelModel): string {
+  if (!planFitOn || !model?.parcelNodeId || model.nearestSubjectParcelNodeId) return "";
+  return `<div class="af-acts af-acts-plan">${pageAnchorHtml({ href: planFitHref(model.parcelNodeId), label: PLAN_FIT_LABEL, act: "plan-fit" })}</div>`;
+}
+
 /** The buttons row, and what follows it (a missing-link note and the Save / listing history row). */
 function actionButtonParts(card: InlineCard, single: boolean, model?: PanelModel): { row: string; rest: string } {
   if (!single) return { row: "", rest: "" };
@@ -141,7 +159,7 @@ function actionButtonParts(card: InlineCard, single: boolean, model?: PanelModel
   const note = !card.shareUrl ? `<p class="af-note" data-state="absent">Card page link is not on this result.</p>` : "";
   /* Save and Find listing history: the old single-parcel panel is the only place these lived. Same markup, same handlers, same chat turn. */
   const own = model && model.parcelNodeId && !model.nearestSubjectParcelNodeId ? parcelActionsHtml() : "";
-  return { row: `<div class="af-acts">${expand}${share}</div>`, rest: `${note}${own}` };
+  return { row: `<div class="af-acts">${expand}${share}</div>${planFitRowHtml(model)}`, rest: `${note}${own}` };
 }
 
 /** The existing Save chooser and Find listing history button, unchanged markup (saveChooserHtml, data-act="listing"). */
