@@ -756,7 +756,7 @@ function fresh(globals: Record<string, unknown> = {}) {
     deliver({
       jsonrpc: "2.0",
       id: 1,
-      result: { protocolVersion: "2026-01-26", hostCapabilities: { message: {}, serverTools: {} } },
+      result: { protocolVersion: "2026-01-26", hostInfo: { name: "Claude" }, hostCapabilities: { message: {}, serverTools: {} } },
     });
   const toolResult = (payload: unknown, content?: unknown[]) =>
     deliver({
@@ -2779,7 +2779,7 @@ function hasPv(f: Harness): boolean {
 }
 /** A host that answers the handshake WITHOUT serverTools. */
 function initNoTools(f: Harness): void {
-  f.deliver({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2026-01-26", hostCapabilities: { message: {} } } });
+  f.deliver({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2026-01-26", hostInfo: { name: "Claude" }, hostCapabilities: { message: {} } } });
 }
 
 describe("P-91 v3 M-5 item 2 (served): the paint only preview channel", () => {
@@ -3858,7 +3858,7 @@ describe("phone tap (Nick 12-12): every page-opening control is a real anchor an
     expect(f.openLinks()).toHaveLength(0);
 
     const g = fresh();
-    g.deliver({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2026-01-26", hostCapabilities: { message: {}, openLinks: {} } } });
+    g.deliver({ jsonrpc: "2.0", id: 1, result: { protocolVersion: "2026-01-26", hostInfo: { name: "Claude" }, hostCapabilities: { message: {}, openLinks: {} } } });
     const gs = g.ss() as unknown as Record<string, (el: unknown, ev?: unknown) => void>;
     gs.link!(g.btn({ href: "https://smartsite.cloud/p/1" }), { preventDefault: () => (prevented += 1) });
     expect(prevented).toBe(1);

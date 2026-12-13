@@ -523,6 +523,10 @@ export function railState(value: unknown): CellState {
 
 /** Plan 4.4 sentences. One state, one sentence; unknown, refused, and unread never share one. */
 export const OPEN_SENT = "Asking Smart Site for zoning, flood and setbacks\u2026";
+/** Hosts that only PREFILL the follow-up (Grok, and any host not known to send it): nothing is asked until the user presses Send. */
+export const OPEN_PREFILLED = "Press Send to see zoning, flood and setbacks.";
+/** Hosts known to post the follow-up themselves (ui/message sends the turn). Matched on the handshake's hostInfo.name. */
+export const AUTO_SEND_HOST = /claude/i;
 export const NOT_RETURNED = "Not returned";
 /** What the card says when an action needs credit (a refused screen build, for example). */
 export const ADD_CREDIT = "Add credit";

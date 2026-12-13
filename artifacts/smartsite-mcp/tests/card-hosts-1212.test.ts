@@ -173,3 +173,17 @@ describe("4b. ChatGPT primary button opens the signed-in full details page (MONE
     expect(html).toMatch(/if\(cardPage&&openExternalAi\(cardPage\)\)return;armOpenWait\(node\);var label=/);
   });
 });
+
+describe("4c. Prefill hosts (Grok) are told to press Send; only an auto-send host says Asking", () => {
+  it("picks the line from the handshake's hostInfo.name", async () => {
+    const { OPEN_SENT, OPEN_PREFILLED, AUTO_SEND_HOST } = await import("../src/card/panel-lib");
+    const html = buildAppHtml();
+    expect(html).toContain(OPEN_PREFILLED);
+    expect(html).toContain(OPEN_SENT);
+    expect(AUTO_SEND_HOST.test("Claude")).toBe(true);
+    expect(AUTO_SEND_HOST.test("claude-ai")).toBe(true);
+    expect(AUTO_SEND_HOST.test("Grok")).toBe(false);
+    expect(AUTO_SEND_HOST.test("")).toBe(false);
+    expect(OPEN_PREFILLED).not.toMatch(/\$/);
+  });
+});
