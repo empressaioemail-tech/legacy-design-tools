@@ -7,7 +7,7 @@ import type { NextFunction, Request, Response } from "express";
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 
 import { recordMcpClientDetached } from "./connection-record.js";
-import { ingestHostSessionFromBody } from "./host-ui-capability.js";
+import { ingestHostSessionFromBody, isOpenAiRequest } from "./host-ui-capability.js";
 import { noteMcpClientFromInitializeBody } from "./mcp-client-context.js";
 import { resolveSmartsiteUserFromClaims, type IdentityClaims } from "./identity.js";
 import { wwwAuthenticateHeader } from "./oauth-metadata.js";
@@ -148,6 +148,7 @@ export function buildMcpAuthMiddleware(config: AuthConfig = loadAuthConfig()) {
       email: claims.email ?? null,
       devRole: resolved.entitlement.devRole,
       hostSession,
+      openAiRequest: isOpenAiRequest(req.headers["user-agent"], req.body),
     };
 
     // P-87 Claude Sync — the connected signal. Only an `initialize` that

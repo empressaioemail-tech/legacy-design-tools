@@ -10,6 +10,7 @@ import { registerTools } from "../src/tools.js";
 import { attachInlineCard, composeInlineCard } from "../src/inline-card.js";
 import { GROUND_TILE_ORIGIN, groundPlan, parseToolResult } from "../src/card/panel-lib.js";
 import type { SmartsiteAuthContext } from "../src/request-context.js";
+import { isOpenAiRequest } from "../src/host-ui-capability.js";
 
 const mockCortexFetch = vi.fn();
 vi.mock("../src/cortex-client.js", () => ({
@@ -32,6 +33,7 @@ vi.mock("../src/request-context.js", async (importOriginal) => {
 afterEach(() => {
   mockCortexFetch.mockReset();
   mockAuth.hostSession = { clientName: "vitest", uiCapable: true };
+  mockAuth.openAiRequest = undefined;
 });
 
 async function withClient(fn: (c: Client) => Promise<void>): Promise<void> {
@@ -155,6 +157,29 @@ describe("5. ChatGPT gets no resource_link (file attachment) and binds by openai
       const meta = tools.find((t) => t.name === "find_parcel")?._meta as Record<string, unknown> | undefined;
       expect(meta?.["openai/outputTemplate"]).toBe(APP_RESOURCE_URI);
     });
+  });
+});
+
+describe("5b. ChatGPT is read from THIS request, not a guessed session (QA 12-12: Allow file materialization)", () => {
+  const body = { hits: [{ parcelNodeId: "48053:49296", label: "1202 S WATER STREET" }] };
+  it("drops the link when the remembered session is Claude's but the request is ChatGPT's", async () => {
+    mockCortexFetch.mockImplementation(() => Promise.resolve(new Response(JSON.stringify(body), { status: 200 })));
+    await withClient(async (client) => {
+      mockAuth.hostSession = { clientName: "claude-ai", uiCapable: true };
+      mockAuth.openAiRequest = true;
+      const gpt = (await client.callTool({ name: "find_parcel", arguments: { query: "1202 S WATER ST" } })) as { content: Array<{ type: string }> };
+      expect(gpt.content.some((c) => c.type === "resource_link")).toBe(false);
+      mockAuth.openAiRequest = false;
+      const claude = (await client.callTool({ name: "find_parcel", arguments: { query: "1202 S WATER ST" } })) as { content: Array<{ type: string }> };
+      expect(claude.content.some((c) => c.type === "resource_link")).toBe(true);
+    });
+  });
+  it("isOpenAiRequest reads the User-Agent or openai/* keys in params._meta", () => {
+    expect(isOpenAiRequest("openai-mcp/1.0.0", {})).toBe(true);
+    expect(isOpenAiRequest(undefined, { method: "tools/call", params: { name: "find_parcel", _meta: { "openai/userAgent": "x" } } })).toBe(true);
+    expect(isOpenAiRequest(undefined, [{ method: "tools/call", params: { _meta: { "openai/locale": "en-US" } } }])).toBe(true);
+    expect(isOpenAiRequest("Claude-User/1.0", { method: "tools/call", params: { _meta: { progressToken: 1 } } })).toBe(false);
+    expect(isOpenAiRequest(undefined, null)).toBe(false);
   });
 });
 

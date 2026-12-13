@@ -8,6 +8,8 @@ export type SmartsiteAuthContext = {
   devRole: boolean;
   /** P-447; absent in older test seams defaults to non-UI in tool wrappers. */
   hostSession?: HostSessionSnapshot;
+  /** This request itself came from ChatGPT (User-Agent or openai/* _meta); see isOpenAiRequest. */
+  openAiRequest?: boolean;
 };
 
 export const DEFAULT_HOST_SESSION: HostSessionSnapshot = {
