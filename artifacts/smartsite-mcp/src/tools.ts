@@ -31,6 +31,11 @@ import {
 } from "./export-instrument.js";
 import { resolveExportFormat } from "./export-formats.js";
 import { executeFloodDrainageExport } from "./flood-drainage-export.js";
+import {
+  checkProposedBuilding,
+  PROPOSED_BUILDING_REFUSAL_MESSAGE,
+  type ProposedBuildingInput,
+} from "./proposed-building-input.js";
 import { executeMyAccount } from "./my-account.js";
 import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
@@ -187,6 +192,37 @@ const ASK_THE_MAP_STRICT = z
  * feasibility, siteplan). Any other kind, including the removed "xray" and its
  * old name "dossier", is refused by the enum.
  */
+/** The checked building on an export call's args, or undefined. The charge step has already refused a bad one. */
+function buildingArg(args: Record<string, unknown>): ProposedBuildingInput | undefined {
+  if (args.proposedBuilding === undefined) return undefined;
+  const c = checkProposedBuilding(args.proposedBuilding);
+  return c.ok ? c.value : undefined;
+}
+
+/** Refuses, before any charge, a building on a kind that cannot draw it or an outline that cannot be used. */
+export function refuseUnusableBuilding(kind: ExportKind | null, building: unknown): ToolResult | null {
+  if (building === undefined) return null;
+  const ok = (kind === "siteplan" || kind === "flood") && checkProposedBuilding(building).ok;
+  if (ok) return null;
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: JSON.stringify({
+          status: "error",
+          tool: "export_instrument",
+          reason: "building_not_supported",
+          message:
+            kind === "siteplan" || kind === "flood"
+              ? PROPOSED_BUILDING_REFUSAL_MESSAGE
+              : "Only the site plan and the Flood and Drainage study can show your building. Nothing was charged.",
+        }),
+      },
+    ],
+    isError: true,
+  };
+}
+
 const EXPORT_INSTRUMENT_SCHEMA = z.object({
   parcelNodeId: z.string().min(1),
   kind: z.enum(LISTED_EXPORT_KINDS),
@@ -1133,6 +1169,10 @@ export function registerTools(server: McpServer): void {
             const asked = resolveExportFormat(askedKind, (args as { format?: unknown }).format);
             if (!asked.ok) return asked.result;
           }
+          // A building (set by the with-building path, never by the public schema) is checked before anything is charged:
+          // only a site plan and a flood study can draw one, and it must be a usable outline.
+          const refused = refuseUnusableBuilding(askedKind, (args as { proposedBuilding?: unknown }).proposedBuilding);
+          if (refused) return refused;
         }
         const charged = await beginToolCharge({
           userId: auth.userId,
@@ -1685,12 +1725,18 @@ export function registerTools(server: McpServer): void {
                   lookupPaidParcel: charged.charge.paidParcels.includes(parcelNodeId) || auth.devRole ? parcelNodeId : undefined,
                   format: (args as { format?: string }).format,
                   resolveDescriptor,
+                  proposedBuilding: buildingArg(args),
                 }),
               );
             }
             if (kind === "siteplan" || kind === "terrain") {
               return ensureDeclaredError(
-                await executeExportInstrument({ parcelNodeId, kind, format: (args as { format?: string }).format }),
+                await executeExportInstrument({
+                  parcelNodeId,
+                  kind,
+                  format: (args as { format?: string }).format,
+                  proposedBuilding: buildingArg(args),
+                }),
               );
             }
             return ensureDeclaredError(upstreamExportKindUnknown());

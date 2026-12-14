@@ -40,6 +40,7 @@ import { createHash } from "node:crypto";
 import { mintFileLink } from "./file-links.js";
 import { exportFileName, formatsFor, type FormatSpec } from "./export-formats.js";
 import { engineRefreshBody, type DescriptorResolver } from "./export-descriptor.js";
+import { checkProposedBuilding, proposedBuildingHash, type ProposedBuildingInput } from "./proposed-building-input.js";
 
 /** Same package id the web app's flood BFF sends, so engine logs line up. */
 export const FLOOD_DRAINAGE_PACKAGE_ID = "flood-drainage-report";
@@ -85,6 +86,12 @@ export type FloodDrainageExportArgs = {
   lookupPaidParcel?: string;
   /** Address, county and live-view link, as the web sends. Called only when a new study is started. */
   resolveDescriptor?: DescriptorResolver;
+  /**
+   * The building the person placed on their lot. When present the study is started with it (POST refresh body
+   * proposedBuildings), the scenarioKey the engine returns is kept, and it rides as ?scenario= on every status, download and
+   * study read. Absent = exactly the plain study.
+   */
+  proposedBuilding?: ProposedBuildingInput;
 };
 
 export type FloodDrainageExportDeps = {
@@ -239,12 +246,13 @@ async function downloadReady(
   fetchImpl: typeof fetch,
   timeoutMs: number,
   knownCompletedAt?: string,
+  scenario?: string,
 ): Promise<ToolResult> {
   const t = timeoutSignal(timeoutMs);
   let res: Response;
   try {
     res = await fetchImpl(
-      `${config.baseUrl}${path}/download?format=${spec.upstream}`,
+      `${config.baseUrl}${path}/download?format=${spec.upstream}${scenario ? `&scenario=${scenario}` : ""}`,
       { headers, signal: t.signal },
     );
   } catch (err) {
@@ -294,10 +302,10 @@ async function downloadReady(
   const fileName = exportFileName(spec, parcelNodeId);
 
   // The data table CSV rides along with the PDF when the engine has it (a 404 data_table_unavailable, or any failure, leaves it off).
-  const csv = spec.word === "pdf" ? await probeDataCsv(path, headers, config, fetchImpl, timeoutMs) : null;
+  const csv = spec.word === "pdf" ? await probeDataCsv(path, headers, config, fetchImpl, timeoutMs, scenario) : null;
 
   // A short-lived link instead of ~MBs of base64, when links are configured.
-  const link = spec.linkKind ? mintFileLink(spec.linkKind, parcelNodeId) : null;
+  const link = spec.linkKind ? mintFileLink(spec.linkKind, parcelNodeId, undefined, scenario) : null;
   if (link) {
     const length = Number(res.headers.get("content-length"));
     await res.body?.cancel().catch(() => undefined);
@@ -315,7 +323,7 @@ async function downloadReady(
               expiresAt: link.expiresAt,
               ...(Number.isFinite(length) && length > 0 ? { byteCount: length } : {}),
             },
-            ...(csv ? { dataCsv: csvDownload(parcelNodeId, csv) } : {}),
+            ...(csv ? { dataCsv: csvDownload(parcelNodeId, csv, scenario) } : {}),
             ...(generatedAt ? { generatedAt } : {}),
           }),
         },
@@ -339,7 +347,7 @@ async function downloadReady(
             byteCount: buf.byteLength,
             sha256: createHash("sha256").update(Buffer.from(buf)).digest("hex"),
           },
-          ...(csv ? { dataCsv: csvDownload(parcelNodeId, csv) } : {}),
+          ...(csv ? { dataCsv: csvDownload(parcelNodeId, csv, scenario) } : {}),
           ...(generatedAt ? { generatedAt } : {}),
         }),
       },
@@ -355,10 +363,11 @@ async function probeDataCsv(
   config: EngineApiConfig,
   fetchImpl: typeof fetch,
   timeoutMs: number,
+  scenario?: string,
 ): Promise<string | null> {
   const t = timeoutSignal(timeoutMs);
   try {
-    const res = await fetchImpl(`${config.baseUrl}${path}/download?format=${FLOOD_DRAINAGE_CSV_FORMAT}`, { headers, signal: t.signal });
+    const res = await fetchImpl(`${config.baseUrl}${path}/download?format=${FLOOD_DRAINAGE_CSV_FORMAT}${scenario ? `&scenario=${scenario}` : ""}`, { headers, signal: t.signal });
     if (!res.ok || !/csv/i.test(res.headers.get("content-type") ?? "")) {
       await res.body?.cancel().catch(() => undefined);
       return null;
@@ -372,8 +381,8 @@ async function probeDataCsv(
 }
 
 /** A short-lived link when links are configured, else the CSV text inline (one row per figure, so small). */
-function csvDownload(parcelNodeId: string, text: string): Record<string, unknown> {
-  const link = mintFileLink("flood-data", parcelNodeId);
+function csvDownload(parcelNodeId: string, text: string, scenario?: string): Record<string, unknown> {
+  const link = mintFileLink("flood-data", parcelNodeId, undefined, scenario);
   const base = { format: FLOOD_DRAINAGE_CSV_FORMAT, contentType: "text/csv", byteCount: Buffer.byteLength(text, "utf8") };
   return link ? { ...base, url: link.url, expiresAt: link.expiresAt } : { ...base, csv: text };
 }
@@ -388,13 +397,16 @@ export async function readFloodStudy(
   headers: Record<string, string>,
   fetchImpl: typeof fetch,
   timeoutMs: number,
+  scenario?: string,
 ): Promise<StudyRead> {
   const t = timeoutSignal(timeoutMs);
   try {
-    const res = await fetchImpl(`${config.baseUrl}/v1/property-nodes/${encodeURIComponent(parcelNodeId)}/flood-drainage/study`, { headers, signal: t.signal });
+    const res = await fetchImpl(`${config.baseUrl}/v1/property-nodes/${encodeURIComponent(parcelNodeId)}/flood-drainage/study${scenario ? `?scenario=${scenario}` : ""}`, { headers, signal: t.signal });
     const body = asRecord(await res.json().catch(() => ({})));
     if (!res.ok) return { ok: false, status: res.status, body };
-    const study = asRecord(asRecord(body.data).study ?? body.study);
+    const raw = asRecord(asRecord(body.data).study ?? body.study);
+    // a with-building study is { existing, proposed, proposedBuildings }: the zones are the proposed study's
+    const study = scenario && Object.keys(asRecord(raw.proposed)).length > 0 ? asRecord(raw.proposed) : raw;
     return { ok: true, study };
   } catch {
     return { ok: false, status: 0, body: {} };
@@ -445,8 +457,9 @@ async function deliverZones(
   config: EngineApiConfig,
   fetchImpl: typeof fetch,
   timeoutMs: number,
+  scenario?: string,
 ): Promise<ToolResult> {
-  const read = await readFloodStudy(config, parcelNodeId, headers, fetchImpl, timeoutMs);
+  const read = await readFloodStudy(config, parcelNodeId, headers, fetchImpl, timeoutMs, scenario);
   if (!read.ok) {
     if (read.status === 404 && (read.body.state === "queued" || read.body.state === "running")) {
       return inProgress(read.body.state, typeof read.body.jobRef === "string" ? read.body.jobRef : undefined, read.body.pollAfterMs);
@@ -460,7 +473,7 @@ async function deliverZones(
   }
   const collection = buildFloodZonesGeoJson(read.study);
   const bytes = Buffer.from(JSON.stringify(collection), "utf8");
-  const link = spec.linkKind ? mintFileLink(spec.linkKind, parcelNodeId) : null;
+  const link = spec.linkKind ? mintFileLink(spec.linkKind, parcelNodeId, undefined, scenario) : null;
   return {
     content: [
       {
@@ -509,7 +522,7 @@ export function executeFloodDrainageExport(
   deps: FloodDrainageExportDeps = {},
 ): Promise<ToolResult> {
   // one run per property AND format: parallel asks for two formats must each get their own file
-  const key = `${args.parcelNodeId}|${floodSpec(args.format).word}`;
+  const key = `${args.parcelNodeId}|${floodSpec(args.format).word}${args.proposedBuilding ? `|b${proposedBuildingHash(args.proposedBuilding)}` : ""}`;
   const existing = inFlight.get(key);
   if (existing) return existing;
   const run = runFloodDrainageExport(args, deps).finally(() => {
@@ -548,12 +561,34 @@ async function runFloodDrainageExport(
     }),
   };
 
+  // With a building there is no plain status to read or reuse: it is always started, and the engine's scenarioKey scopes the rest.
+  let building: ProposedBuildingInput | null = null;
+  if (args.proposedBuilding !== undefined) {
+    const checked = checkProposedBuilding(args.proposedBuilding);
+    if (!checked.ok) {
+      return declared({
+        status: "error",
+        isError: true,
+        reason: "building_unusable",
+        message: "Your building could not be used for this study. Nothing was charged. Place it again on the lot and ask once more.",
+      });
+    }
+    building = checked.value;
+  }
+  let scenario: string | undefined;
+  let statusPath = path;
+
   let current: StatusRead = { state: "queued" };
-  const first = await readStatus(path, headers, config, fetchImpl, slice(ACK_TIMEOUT_MS));
-  if (!first.ok) return first.result;
-  current = first.status;
+  if (!building) {
+    const first = await readStatus(path, headers, config, fetchImpl, slice(ACK_TIMEOUT_MS));
+    if (!first.ok) return first.result;
+    current = first.status;
+  } else {
+    current = { state: "never-requested" };
+  }
 
   if (
+    building ||
     current.state === "never-requested" ||
     current.state === "failed" ||
     isStaleReady(current, now())
@@ -568,7 +603,10 @@ async function runFloodDrainageExport(
       refresh = await fetchImpl(`${config.baseUrl}${path}/refresh`, {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify(engineRefreshBody(descriptor)),
+        body: JSON.stringify({
+          ...engineRefreshBody(descriptor),
+          ...(building ? { proposedBuildings: [{ ring: building.ring, label: building.label }] } : {}),
+        }),
         signal: t.signal,
       });
     } catch (err) {
@@ -586,6 +624,18 @@ async function runFloodDrainageExport(
       });
     }
     const body = asRecord(await refresh.json().catch(() => ({})));
+    if (building) {
+      if (typeof body.scenarioKey !== "string" || !/^[0-9a-f]{16}$/.test(body.scenarioKey)) {
+        return declared({
+          status: "error",
+          isError: true,
+          reason: "upstream_error",
+          message: "The Flood and Drainage study could not be started just now. Try again in a minute.",
+        });
+      }
+      scenario = body.scenarioKey;
+      statusPath = `${path}?scenario=${scenario}`;
+    }
     current = {
       state: body.state === "queued" || body.state === "running" ? body.state : "queued",
       jobRef: typeof body.jobRef === "string" ? body.jobRef : undefined,
@@ -596,7 +646,7 @@ async function runFloodDrainageExport(
   while (current.state !== "ready" && current.state !== "failed" && now() < pollDeadline && left() > 0) {
     await sleep(Math.max(0, Math.min(clampPollInterval(current.pollAfterMs), pollDeadline - now(), left())));
     if (left() <= 0) break;
-    const next = await readStatus(path, headers, config, fetchImpl, slice(ACK_TIMEOUT_MS));
+    const next = await readStatus(statusPath, headers, config, fetchImpl, slice(ACK_TIMEOUT_MS));
     if (!next.ok) return next.result;
     current = next.status;
   }
@@ -604,8 +654,8 @@ async function runFloodDrainageExport(
   if (current.state === "ready") {
     if (left() < MIN_DOWNLOAD_MS) return inProgress("running", current.jobRef, current.pollAfterMs);
     const spec = floodSpec(args.format);
-    if (spec.word === "geojson") return deliverZones(spec, args.parcelNodeId, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS));
-    return downloadReady(spec, args.parcelNodeId, path, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), current.completedAt);
+    if (spec.word === "geojson") return deliverZones(spec, args.parcelNodeId, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), scenario);
+    return downloadReady(spec, args.parcelNodeId, path, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), current.completedAt, scenario);
   }
   if (current.state === "failed") {
     return declared({
