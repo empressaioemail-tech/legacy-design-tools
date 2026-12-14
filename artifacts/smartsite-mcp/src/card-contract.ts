@@ -55,6 +55,7 @@ export function cardViewFromToolPayload(
   }
   if (
     toolName === "find_parcel" ||
+    toolName === "place_my_plan" ||
     toolName === "find_parcels" ||
     toolName === "find_nearest_parcels"
   ) {

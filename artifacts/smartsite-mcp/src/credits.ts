@@ -15,6 +15,7 @@
  *   create_screen, add_to_screen: charged 10c per parcel by the screens routes
  *       themselves, so never here (no double charge)
  *   save_property: starts the 10c-a-month watch, billed by the daily watch job
+ *   place_my_plan: free (reading, placing and moving the person's own plan)
  *
  * A call that fails is given back (reversal). A refusal is the out-of-credit or
  * add-a-card message, never a plan notice.
@@ -55,6 +56,8 @@ export function planToolCharge(tool: string, args: Record<string, unknown>): Too
   switch (cost.kind) {
     case "flat":
       return { kind: "flat" };
+    case "free":
+      return { kind: "none" };
     case "per_parcel":
     case "starts_watch":
       // Charged by the screens routes (per parcel) and the daily watch job.

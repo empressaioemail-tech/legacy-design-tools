@@ -106,7 +106,9 @@ export type McpToolCost =
   | { readonly kind: "report" }
   | { readonly kind: "per_parcel"; readonly action: CreditActionKey }
   /** Charges nothing now; starts the daily watch rows. */
-  | { readonly kind: "starts_watch" };
+  | { readonly kind: "starts_watch" }
+  /** Charges nothing, ever (own plan file: read, confirm, place and move are free, Nick 12-13). */
+  | { readonly kind: "free" };
 
 const AI = CREDIT_ACTIONS.ai_action.credits as number;
 
@@ -124,6 +126,7 @@ export const MCP_TOOL_COSTS: Readonly<Record<string, McpToolCost>> = {
   list_my_properties: { kind: "flat", credits: AI },
   set_property_status: { kind: "flat", credits: AI },
   my_account: { kind: "flat", credits: AI },
+  place_my_plan: { kind: "free" },
 };
 
 export function mcpToolCost(tool: string): McpToolCost {

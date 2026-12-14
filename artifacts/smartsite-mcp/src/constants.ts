@@ -112,6 +112,14 @@ export const SMARTSITE_MCP_TOOLS = [
       "Update the status of a watched property. status must be exactly one of New, Watching, Chasing, Passed. The property must already be watched; use save_property with a status otherwise. Does not touch lists.",
     readiness: "live" as const,
   },
+  {
+    name: "place_my_plan",
+    title: "Put my plan on the lot",
+    description:
+      "Use when the user wants to see or place their own house or building plan on a property. " +
+      "Reads the building outline from the user's own plan file in the property's Smart Site room (DXF today) and draws it on the lot. parcelNodeId is required; file is the plan's name or file id when the room has more than one. action: show (default) draws it dashed and places nothing, so ask the user whether it is their building; place stores it on the lot, only after the user says yes; move takes eastFt, northFt (feet, negative for west or south) and turnDeg (degrees, counter-clockwise; negative turns clockwise) to move or turn the placed building. label names it (default Your building). Free: reading, placing and moving cost nothing; a site plan or flood study with the building is made with export_instrument and keeps its price. Fitting on the lot is not the same as being allowed: always tell the user to check with the city or county. IFC, PDF and Revit files are declined with what to do instead.",
+    readiness: "live" as const,
+  },
 ] as const;
 
 export type SmartsiteToolName = (typeof SMARTSITE_MCP_TOOLS)[number]["name"];

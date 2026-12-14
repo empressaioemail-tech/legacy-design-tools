@@ -104,6 +104,7 @@ import {
   whyMessage,
   saveMessage,
   addToScreenMessage,
+  planActionMessage,
   sectionsFromBrief,
   looksLikeParcelNodeId,
   unresolvedCaption,
@@ -1117,6 +1118,12 @@ declare const __SS_CARD_DATA__: {
     if(!node) return;
     host.sendMessage(addToScreenMessage(node));
   }
+  /* Own-plan board: a building button asks Claude for the next call. */
+  function sendPlan(btn){
+    var msg=planActionMessage(attr(btn,"data-act")||"",attr(btn,"data-node")||"",attr(btn,"data-file")||"");
+    if(!msg) return;
+    host.sendMessage(msg);
+  }
   /* R1: local toggle (I8); render posts size-changed and nothing else. */
   function toggleReport(){
     if(model.kind!=="parcel") return;
@@ -1129,7 +1136,7 @@ declare const __SS_CARD_DATA__: {
     groundOn=!groundOn;
     render();
   }
-  window.__ss={link:sendLink,listing:sendListing,open:sendOpen,expand:sendExpand,collapse:sendCollapse,share:sendShare,save:sendSave,cite:sendCite,why:sendWhy,addToScreen:sendAddToScreen,report:toggleReport,ground:toggleGround,useCandidate:sendUseCandidate,lookup:sendLookup,reopen:sendReopen,tile:sendTile,row:sendRow,layer:sendLayer,sheet:sendSheet,fp:function(){return fingerprint(model)},parse:parseToolResult};
+  window.__ss={link:sendLink,listing:sendListing,open:sendOpen,expand:sendExpand,collapse:sendCollapse,share:sendShare,save:sendSave,cite:sendCite,why:sendWhy,addToScreen:sendAddToScreen,plan:sendPlan,report:toggleReport,ground:toggleGround,useCandidate:sendUseCandidate,lookup:sendLookup,reopen:sendReopen,tile:sendTile,row:sendRow,layer:sendLayer,sheet:sendSheet,fp:function(){return fingerprint(model)},parse:parseToolResult};
   document.body.addEventListener("click",function(ev){
     var el=ev.target;
     if(!el||!el.closest) return;

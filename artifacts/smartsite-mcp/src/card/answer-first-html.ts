@@ -24,6 +24,7 @@ import {
   ringFit,
   ringSvg,
   LOADING_PANEL_TITLE,
+  type ProposedBuildingView,
 } from "./panel-lib.js";
 
 const ENVELOPE_AREA_UNSTATED = "Modelled from the setback table on record. The area is not stated.";
@@ -70,6 +71,7 @@ function aerialHtml(
   anchorRead: PanelAnchorRead | null | undefined,
   overlays: OverlayRow[],
   thumb: boolean,
+  building: ProposedBuildingView | null = null,
 ): { html: string; credited: boolean } {
   const drawn = envelopeOf(overlays);
   const geom = drawn?.geom && drawn.geom.length >= 3 ? drawn.geom : null;
@@ -79,6 +81,8 @@ function aerialHtml(
     envelope: geom,
     flood,
     paintFlood: !!flood,
+    building: building?.ringFt ?? null,
+    buildingPlaced: building?.status === "placed",
   });
   /* No outline on the result: nothing is drawn, no empty box, no apology. */
   if (!svg) return { html: "", credited: false };
@@ -167,13 +171,39 @@ export function parcelActionsHtml(): string {
   return `<div class="acts" data-parcel-actions="1">${saveChooserHtml()}<button type="button" class="btn" data-act="listing" onclick="window.__ss&&window.__ss.listing(this)">Find listing history</button></div>`;
 }
 
+/** Own-plan board (Nick 12-13): the outline read from the person's plan file. Confirm first, then the outputs. No price on the card. */
+export const PLAN_FIT_NOT_ALLOWED = "Fits is not the same as allowed. Check with the city or county before you build.";
+const FORMAT_WORD = { dxf: "DXF", pdf: "PDF", ifc: "IFC" } as const;
+export function planBlockHtml(b: ProposedBuildingView): string {
+  const size = `${Math.round(b.widthFt)} × ${Math.round(b.depthFt)} ft · ${Math.round(b.areaSqFt).toLocaleString("en-US")} sq ft footprint`;
+  const src = `From <b>${escapeHtml(b.fileName)}</b> (${FORMAT_WORD[b.format]})${b.from ? `, ${escapeHtml(b.from)}` : ""}`;
+  const notes = b.notes.length ? `<ul class="pb-notes">${b.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : "";
+  const planAttrs = ` data-node="${escapeHtml(b.parcelNodeId)}" data-file="${escapeHtml(b.fileName)}" onclick="window.__ss&&window.__ss.plan(this)"`;
+
+  const acts =
+    b.status === "to_confirm"
+      ? `<div class="af-acts af-acts-top"><button type="button" class="btn primary" data-act="place-plan"${planAttrs}>Place it on the lot</button><button type="button" class="btn" data-act="redo-plan"${planAttrs}>Not this outline</button></div>`
+      : `<div class="af-acts af-acts-top"><button type="button" class="btn primary" data-act="siteplan-pdf"${planAttrs}>Site plan PDF</button><button type="button" class="btn" data-act="siteplan-dxf"${planAttrs}>Site plan DXF</button><button type="button" class="btn" data-act="flood-with-house"${planAttrs}>Flood with ${escapeHtml(b.label.toLowerCase().startsWith("your") ? b.label.toLowerCase() : "your " + b.label.toLowerCase())}</button><button type="button" class="btn" data-act="move-plan"${planAttrs}>Move or turn it</button></div>`;
+  const head = b.status === "to_confirm" ? "Is this your building?" : `${escapeHtml(b.label)} is on the lot`;
+  return (
+    `<section class="pb" data-plan-block="${b.status}">` +
+    `<p class="pb-head">${head}</p>` +
+    `<p class="pb-line">${src}</p>` +
+    `<p class="pb-line pb-size">${size}</p>` +
+    notes +
+    acts +
+    `<p class="pb-check">${escapeHtml(PLAN_FIT_NOT_ALLOWED)}</p>` +
+    `</section>`
+  );
+}
+
 export function answerFirstSingleHtml(model: PanelModel): string {
   const card = model.inlineCard;
   if (!card) return "";
   /* A public owner is never shown as a buildable lot: no envelope is drawn for it. */
   const publicOwner = !!card.suppressBuildable || card.facts.some((f) => f.label === "Publicly owned");
   const overlays = publicOwner ? model.overlays.filter((o) => o.id !== "envelope" && o.draw !== "inset-fill") : model.overlays;
-  const aerial = aerialHtml(model.ring ?? [], model.anchor, model.anchorRead, overlays, false);
+  const aerial = aerialHtml(model.ring ?? [], model.anchor, model.anchorRead, overlays, false, model.proposedBuilding ?? null);
   /* When the one parcel drawn is a neighbour of a named subject, the subject stays the headline. */
   const subject = model.nearestSubjectParcelNodeId;
   const neighbourOnly = !!subject && !!model.parcelNodeId && subject !== model.parcelNodeId;
@@ -197,7 +227,7 @@ export function answerFirstSingleHtml(model: PanelModel): string {
     brand +
     `<div class="ss-body">` +
     headline +
-    topActs +
+    (model.proposedBuilding ? planBlockHtml(model.proposedBuilding) : topActs) +
     searchSummaryHtml(model.search) +
     factsHtml(publicOwner ? { ...card, facts: card.facts.filter((f) => f.label !== "Setbacks" && f.label !== "Buildable area" && f.label !== "Vacant") } : card) +
     nearest +

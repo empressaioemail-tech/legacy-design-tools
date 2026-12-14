@@ -32,6 +32,8 @@ import {
 import { resolveExportFormat } from "./export-formats.js";
 import { executeFloodDrainageExport } from "./flood-drainage-export.js";
 import { executeMyAccount } from "./my-account.js";
+import { executePlaceMyPlan, PLACE_ACTIONS, type PlaceMyPlanArgs } from "./place-my-plan.js";
+import { B1, b1ConfigFromEnv } from "./naevus-b1.js";
 import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
 import { beginToolCharge, settleToolCharge } from "./credits.js";
@@ -545,6 +547,17 @@ function ensureDeclaredError(result: ToolResult): ToolResult {
   };
 }
 
+/** A cortex read that answers text or nothing: no config, a timeout or an unreachable backend is null. */
+async function withCortexText(fn: (config: CortexClientConfig) => Promise<string | null>): Promise<string | null> {
+  const config = loadCortexClientConfig();
+  if (!config) return null;
+  try {
+    return await fn(config);
+  } catch {
+    return null;
+  }
+}
+
 async function withCortex(
   fn: (config: CortexClientConfig) => Promise<ToolResult>,
 ): Promise<ToolResult> {
@@ -766,6 +779,18 @@ function inputSchemaFor(name: SmartsiteToolName) {
       return EXPORT_INSTRUMENT_SCHEMA;
     case "my_account":
       return z.object({}).strict();
+    case "place_my_plan":
+      return z
+        .object({
+          parcelNodeId: z.string().min(1).max(60),
+          file: z.string().min(1).max(200).optional(),
+          action: z.enum(PLACE_ACTIONS).optional(),
+          label: z.string().max(80).optional(),
+          eastFt: z.number().finite().optional(),
+          northFt: z.number().finite().optional(),
+          turnDeg: z.number().finite().optional(),
+        })
+        .strict();
     case "get_smart_site":
       return z.object({
         parcelNodeId: z.union([
@@ -789,7 +814,8 @@ function annotationsFor(name: SmartsiteToolName) {
     name === "create_screen" ||
     name === "add_to_screen" ||
     name === "save_property" ||
-    name === "set_property_status"
+    name === "set_property_status" ||
+    name === "place_my_plan"
   ) {
     return { readOnlyHint: false, destructiveHint: false };
   }
@@ -1646,6 +1672,24 @@ export function registerTools(server: McpServer): void {
           // Reports (dossier, site plan, terrain) clear on this report's own credit
           // charge, which also opens that parcel's lookup. No plan tier or
           // account-level predicate is involved.
+          case "place_my_plan": {
+            const cfg = b1ConfigFromEnv();
+            const result = await executePlaceMyPlan(args as PlaceMyPlanArgs, {
+              b1: cfg ? new B1(cfg) : null,
+              userId: auth.userId,
+              // The parcel and its outline come from the free lookup (find_parcel's own path), never the paid read.
+              parcelCard: (id) =>
+                withCortexText(async (config) => {
+                  const res = await cortexFetch(config, `/api/brokerage/v1/place/situs-search?q=${encodeURIComponent(id)}`, { userId: auth.userId });
+                  if (!res.ok) return null;
+                  const split = splitFindParcelHits(await res.text());
+                  return wireFindParcelForMap(config, auth.userId, split, false);
+                }),
+            });
+            const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+            if (result.isError || !text.includes('"proposedBuilding"')) return result;
+            return enrichAppToolJsonText("place_my_plan", text, hostKeyFromAuth());
+          }
           case "my_account": {
             return executeMyAccount({
               userId: auth.userId,
