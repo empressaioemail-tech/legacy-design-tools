@@ -352,5 +352,10 @@ for (const [sn, seq] of Object.entries(sequences)) {
   }
 }
 await browser.close();
+/* TEMP #947 diagnostic: the exact page CI built, gzip+base64, so a CI-only red can be diffed locally. */
+if (failures && process.env.CI) {
+  const zlib = await import("node:zlib");
+  console.error("APP_HTML_GZ_B64 " + zlib.gzipSync(Buffer.from(app, "utf8")).toString("base64"));
+}
 if (failures) process.exit(1);
 console.log(JSON.stringify({ variants: 18, failures: 0 }));
