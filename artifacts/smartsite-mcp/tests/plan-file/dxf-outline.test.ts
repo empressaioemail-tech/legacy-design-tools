@@ -83,8 +83,24 @@ describe("readDxfOutline", () => {
     expect(r.notes.join(" ")).toMatch(/guessed/);
   });
 
-  it("refuses units_unknown when the size fits more than one unit", () => {
-    const r = readDxfOutline(enc(dxf(lw("A-WALL", rect(150, 120)))));
+  it("prefers feet when feet and another unit both fit, and says which other", () => {
+    const r = readDxfOutline(enc(dxf(lw("A-WALL", rect(60, 40)))));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.units).toBe("feet");
+    expect(r.unitsFrom).toBe("guessed");
+    expect(r.widthFt).toBe(60);
+    expect(r.notes.join(" ")).toMatch(/If it is drawn in .*meters.*, tell me\./);
+  });
+
+  it("prefers inches over centimeters when feet does not fit", () => {
+    const r = readDxfOutline(enc(dxf(lw("A-WALL", rect(720, 480)))));
+    expect(r.ok && r.units).toBe("inches");
+    expect(r.ok && r.widthFt).toBe(60);
+  });
+
+  it("refuses units_unknown when no unit gives a house-sized outline", () => {
+    const r = readDxfOutline(enc(dxf(lw("A-WALL", rect(2, 1.5)))));
     expect(r).toMatchObject({ ok: false, reason: "units_unknown" });
   });
 

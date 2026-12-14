@@ -66,3 +66,23 @@ export function jarrellPublicOwner({ ring }) {
   };
   return r;
 }
+
+/** Own-plan board (Nick 12-13): the building read from a plan file, in the card's local foot frame. Synthetic plan, no real owner words. */
+const PLAN_RING = [[-28, -10], [28, -10], [28, 30], [-4, 30], [-4, 52], [-28, 52], [-28, -10]];
+export function withPlan(status) {
+  const r = jarrell({ ring: true });
+  r.proposedBuilding = {
+    status,
+    parcelNodeId: "48491:R543845",
+    label: "Your house",
+    fileName: "Morgan-house-A101.dxf",
+    format: "dxf",
+    from: "layer A-WALL-EXT, the largest closed outline",
+    widthFt: 56,
+    depthFt: 62,
+    areaSqFt: 2768,
+    ringFt: PLAN_RING,
+    notes: status === "to_confirm" ? ["Units read from the file: feet.", "The garage and the house were joined into one outline."] : [],
+  };
+  return r;
+}

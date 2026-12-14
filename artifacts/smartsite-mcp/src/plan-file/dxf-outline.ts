@@ -420,10 +420,17 @@ function read(bytes: Uint8Array, lim: typeof LIMITS, spend: (n: number) => void)
       const ft = longSide * FT_PER[u];
       return ft >= 10 && ft <= 400;
     });
-    if (fits.length !== 1) return refuse("units_unknown");
-    units = fits[0]!;
+    // US house plans are drawn in feet or inches: when one of those fits, it wins the tie (the person confirms the size on the card).
+    const pick = fits.includes("feet") ? "feet" : fits.includes("inches") ? "inches" : fits.length === 1 ? fits[0] : undefined;
+    if (!pick) return refuse("units_unknown");
+    units = pick;
     unitsFrom = "guessed";
-    notes.push(`The drawing didn't say its units, so I guessed ${units} from its size.`);
+    const others = fits.filter((u) => u !== pick);
+    notes.push(
+      others.length
+        ? `The drawing didn't say its units, so I guessed ${units} from its size. If it is drawn in ${others.join(" or ")}, tell me.`
+        : `The drawing didn't say its units, so I guessed ${units} from its size.`,
+    );
   } else {
     notes.push(`Read in ${units} from the drawing's header.`);
   }

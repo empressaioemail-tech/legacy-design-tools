@@ -28,6 +28,9 @@ export const PLAIN_CODE_SENTENCES: Readonly<Record<string, string>> = {
 };
 
 const FILE_LINK_SENTENCE = "That file link cannot be used.";
+/** place_my_plan and with_building codes: plan_*, room_*, with_building_*, rooms_off. */
+const OWN_PLAN_CODE_RE = /^(plan_[a-z0-9_]+|room_[a-z0-9_]+|with_building_[a-z0-9_]+|rooms_off)$/;
+const OWN_PLAN_SENTENCE = "Smart Site could not use your plan file for this. Nothing was placed or charged.";
 export const GENERIC_PLAIN_SENTENCE = "Smart Site could not run this request as asked.";
 const TOKEN_RE = /^[a-z0-9]+([_-][a-z0-9]+)+_?$/;
 
@@ -51,6 +54,11 @@ function countyOf(body: Record<string, unknown>): string | null {
 
 /** The sentence for a code, naming the county and the field when the refusal body carries them. */
 export function plainSentenceForBody(code: string, body: Record<string, unknown>): string {
+  // Own plan file (place_my_plan, export_instrument with_building): the body's own message is already the plain sentence, and it
+  // carries the specifics (which files, which unit, what to do next) a table sentence would lose.
+  if (OWN_PLAN_CODE_RE.test(code.trim()) && typeof body.message === "string" && body.message.trim() && !isRawCode(body.message)) {
+    return body.message.trim();
+  }
   const county = countyOf(body);
   if (code === "constraint_projection_missing" && county) {
     return `Smart Site has not built its county-wide search for ${county} yet. I can still look up a specific address or parcel.`;
@@ -67,6 +75,7 @@ export function plainSentenceForBody(code: string, body: Record<string, unknown>
 export function plainSentenceForCode(code: string): string {
   const c = code.trim();
   if (Object.prototype.hasOwnProperty.call(PLAIN_CODE_SENTENCES, c)) return PLAIN_CODE_SENTENCES[c]!;
+  if (OWN_PLAN_CODE_RE.test(c)) return OWN_PLAN_SENTENCE;
   if (c.startsWith("file_link_")) return FILE_LINK_SENTENCE;
   return GENERIC_PLAIN_SENTENCE;
 }

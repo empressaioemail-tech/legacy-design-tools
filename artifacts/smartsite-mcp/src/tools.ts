@@ -37,7 +37,7 @@ import {
   type ProposedBuildingInput,
 } from "./proposed-building-input.js";
 import { executeMyAccount } from "./my-account.js";
-import { executePlaceMyPlan, PLACE_ACTIONS, type PlaceMyPlanArgs } from "./place-my-plan.js";
+import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs } from "./place-my-plan.js";
 import { B1, b1ConfigFromEnv } from "./naevus-b1.js";
 import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
@@ -201,6 +201,29 @@ function buildingArg(args: Record<string, unknown>): ProposedBuildingInput | und
   return c.ok ? c.value : undefined;
 }
 
+/**
+ * with_building: the building the person placed on this lot with place_my_plan, read from the property's room (placed-building.json)
+ * before anything is charged. Nothing placed, rooms off, or a kind that cannot draw a building: a plain refusal, no charge.
+ */
+async function placedBuildingForExport(
+  kind: ExportKind | null,
+  parcelNodeId: string,
+  userId: string,
+): Promise<{ ok: true; building: ProposedBuildingInput } | { ok: false; result: ToolResult }> {
+  const refuse = (reason: string, message: string) => ({ ok: false as const, result: declaredRefusalResult(reason, message) });
+  if (kind !== "siteplan" && kind !== "flood") return refuse("with_building_kind", "Only the site plan and the flood study can be made with your building.");
+  const cfg = b1ConfigFromEnv();
+  if (!cfg) return refuse("rooms_off", "Your building is kept in the property's room in Smart Site, and rooms are not switched on for this account yet. Nothing was charged.");
+  let rec: Awaited<ReturnType<typeof readPlacedBuilding>>;
+  try {
+    rec = await readPlacedBuilding(new B1(cfg), userId, parcelNodeId);
+  } catch {
+    return refuse("with_building_unreachable", "Smart Site could not read your building from the property's room just now. Nothing was charged. Try again in a minute.");
+  }
+  if (!rec) return refuse("with_building_none", "No building is placed on this lot yet. Put your plan on the lot first (place_my_plan), then ask again. Nothing was charged.");
+  return { ok: true, building: { ring: rec.ringLngLat, label: rec.label } };
+}
+
 /** Refuses, before any charge, a building on a kind that cannot draw it or an outline that cannot be used. */
 export function refuseUnusableBuilding(kind: ExportKind | null, building: unknown): ToolResult | null {
   if (building === undefined) return null;
@@ -240,6 +263,10 @@ const EXPORT_INSTRUMENT_SCHEMA = z.object({
     .max(200)
     .optional()
     .describe("The street address the user asked about, as they gave it, so it prints on the file when the county record has none."),
+  with_building: z
+    .boolean()
+    .optional()
+    .describe("Site plan and flood only: true draws the user's own building, as placed on the lot with place_my_plan, into the file. Same price as the study without it."),
 });
 
 /**
@@ -1197,6 +1224,12 @@ export function registerTools(server: McpServer): void {
           }
           // A building (set by the with-building path, never by the public schema) is checked before anything is charged:
           // only a site plan and a flood study can draw one, and it must be a usable outline.
+          if ((args as { with_building?: unknown }).with_building === true) {
+            const placed = await placedBuildingForExport(askedKind, String((args as { parcelNodeId?: unknown }).parcelNodeId ?? "").trim(), auth.userId);
+            if (!placed.ok) return placed.result;
+            (args as { proposedBuilding?: unknown }).proposedBuilding = placed.building;
+          }
+          delete (args as { with_building?: unknown }).with_building;
           const refused = refuseUnusableBuilding(askedKind, (args as { proposedBuilding?: unknown }).proposedBuilding);
           if (refused) return refused;
         }
