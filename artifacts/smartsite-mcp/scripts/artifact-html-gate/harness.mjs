@@ -261,7 +261,10 @@ for (const [sn, seq] of Object.entries(sequences)) {
     const page = await browser.newPage({ viewport: { width: 760, height: 600 } });
     const errors = [];
     page.on("pageerror", (e) => errors.push(String(e.message).slice(0, 200)));
+    /* Every console line, printed only when a variant fails, so a CI-only red names its cause. */
+    const consoleLog = [];
     page.on("console", (m) => {
+      if (consoleLog.length < 40) consoleLog.push(m.type() + ": " + m.text().slice(0, 300));
       if (m.type() !== "error") return;
       const text = m.text();
       // Headless file:// harness cannot reach prod health; ignore CORS/network noise.
@@ -331,8 +334,15 @@ for (const [sn, seq] of Object.entries(sequences)) {
     const label = `${sn}/${rn}/${proxyDown ? "proxyDown" : "proxy"}`;
     if (errors.length || stuck || !ring || prose.length) {
       failures += 1;
+      const boot = frame
+        ? await frame.evaluate(() => ({
+            ss: typeof window.__ss,
+            scripts: document.scripts.length,
+            html: document.body.innerHTML.length,
+          }))
+        : null;
       console.error(
-        JSON.stringify({ variant: label, stuck, ring, errors, prose, bodyPreview: body }),
+        JSON.stringify({ variant: label, stuck, ring, errors, prose, bodyPreview: body, boot, consoleLog }),
       );
     } else {
       console.log(JSON.stringify({ variant: label, ok: true }));
