@@ -119,6 +119,7 @@ const READ_ONLY_BY_NAME: Record<string, boolean> = {
   list_screens: true,
   save_property: false,
   set_property_status: false,
+  place_my_plan: false,
 };
 
 /** The exact tool list a client sees, in registration order. Changing it is a deliberate edit here. */
@@ -135,10 +136,11 @@ const EXPECTED_LISTED_TOOL_NAMES = [
   "list_screens",
   "save_property",
   "set_property_status",
+  "place_my_plan",
 ];
 
 describe("smartsite-mcp tools/list", () => {
-  it("lists exactly these twelve tools, with my_account read-only and export_instrument never naming the retired kinds", async () => {
+  it("lists exactly these thirteen tools, with my_account read-only and export_instrument never naming the retired kinds", async () => {
     await withTestClient(async (client) => {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).toEqual(EXPECTED_LISTED_TOOL_NAMES);
@@ -223,6 +225,30 @@ describe("smartsite-mcp tool honesty", () => {
       expect(kind.enum).toEqual(["flood", "terrain", "feasibility", "siteplan"]);
       expect(JSON.stringify(listed)).not.toMatch(/dossier|brief|xray|x-ray/i);
     });
+  });
+
+  it("export_instrument with_building: a kind that cannot draw a building, or rooms off, is refused before any charge or fetch", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      throw new Error("unexpected fetch");
+    });
+    const saved = process.env.SS_ROOMS_ENABLED;
+    delete process.env.SS_ROOMS_ENABLED;
+    mockBeginCharge.mockClear();
+    try {
+      await withTestClient(async (client) => {
+        const terrain = await client.callTool({ name: "export_instrument", arguments: { parcelNodeId: "48021:34137", kind: "terrain", with_building: true } });
+        expect(JSON.parse((terrain.content?.[0] as { text: string }).text)).toMatchObject({ status: "refused", reason: "Only the site plan and the flood study can be made with your building." });
+        expect(terrain.structuredContent).toMatchObject({ code: "with_building_kind" });
+        const off = await client.callTool({ name: "export_instrument", arguments: { parcelNodeId: "48021:34137", kind: "siteplan", with_building: true } });
+        expect(JSON.parse((off.content?.[0] as { text: string }).text).reason).toMatch(/rooms are not switched on .*Nothing was charged/);
+        expect(off.structuredContent).toMatchObject({ code: "rooms_off" });
+        expect(mockBeginCharge).not.toHaveBeenCalled();
+        expect(fetchSpy).not.toHaveBeenCalled();
+      });
+    } finally {
+      if (saved !== undefined) process.env.SS_ROOMS_ENABLED = saved;
+      fetchSpy.mockRestore();
+    }
   });
 
   it("export_instrument: brief is not an alias; it fails validation and reaches no service", async () => {

@@ -296,6 +296,31 @@ describe.skipIf(!HAS_DB)("smartsite credits ledger", () => {
       expect(r).toMatchObject({ ok: false, error: "add_card" });
     });
 
+    it("a with-building run is its own unlock: a plain run does not cover it, nor the reverse, nor another building", async () => {
+      await grantFree(pool, { owner, email: "ruse-b@example.com", emailVerified: true, now: T0 });
+      const B1 = "0123456789abcdef";
+      const B2 = "fedcba9876543210";
+      const runB = (window: string, hash: string, now: Date) =>
+        charge(pool, { owner, action: "flood_drainage", parcelNodeId: P, ref: "flood_drainage:" + P + ":" + window + "~b" + hash, reuseWithinDays: REPORT_REUSE_WINDOW_DAYS, reuseVariant: hash, now });
+      expect(await run(owner, "mcp-1", T0)).toMatchObject({ ok: true, charged: true, credits: 700 });
+      // balance is 300: a with-building run must be charged (refused for want of credit), not handed the plain run's unlock
+      expect(await runB("mcp-2", B1, days(1))).toMatchObject({ ok: false, error: "add_card" });
+      expect(await run(owner, "mcp-3", days(2))).toMatchObject({ ok: true, charged: false, reason: "already_paid" });
+    });
+
+    it("a paid with-building run covers the same building only", async () => {
+      await grantFree(pool, { owner, email: "ruse-c@example.com", emailVerified: true, now: T0 });
+      const B1 = "0123456789abcdef";
+      const B2 = "fedcba9876543210";
+      const runB = (window: string, hash: string, now: Date) =>
+        charge(pool, { owner, action: "flood_drainage", parcelNodeId: P, ref: "flood_drainage:" + P + ":" + window + "~b" + hash, reuseWithinDays: REPORT_REUSE_WINDOW_DAYS, reuseVariant: hash, now });
+      expect(await runB("mcp-1", B1, T0)).toMatchObject({ ok: true, charged: true, credits: 700 });
+      expect(await runB("mcp-2", B1, days(3))).toMatchObject({ ok: true, charged: false, reason: "already_paid" });
+      expect(await runB("mcp-3", B2, days(3))).toMatchObject({ ok: false, error: "add_card" });
+      // the plain report is not covered by the with-building run
+      expect(await run(owner, "mcp-4", days(3))).toMatchObject({ ok: false, error: "add_card" });
+    });
+
     it("a reversed (failed) run never counts as paid, and the retry is a new run that charges", async () => {
       await grantFree(pool, { owner, email: "ruse3@example.com", emailVerified: true, now: T0 });
       await run(owner, "mcp-1", T0);
@@ -534,4 +559,4 @@ describe.skipIf(!HAS_DB)("smartsite credits ledger", () => {
 });
 
 // Pinned. Change the catalog, then update this literal AND hauska-map's copy + its pinned literal.
-const CATALOG_DIGEST = "fae583fd6350f3489d5caf565320b294d22c6f215eb16182109e91affdd576fc";
+const CATALOG_DIGEST = "71b22958a1788e759308fed3c294a682829449a156f75282161077fca4273ca3";

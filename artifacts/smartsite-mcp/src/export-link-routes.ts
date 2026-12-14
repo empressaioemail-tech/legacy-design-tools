@@ -15,7 +15,8 @@ export const TERRAIN_CREDENTIAL_ID = "smartsite-mcp-terrain";
 
 export type EngineStreamRoute = {
   kind: FileLinkKind;
-  enginePath: (id: string) => string;
+  /** variant: the footprintKey of a with-building site plan (terrain never has one). */
+  enginePath: (id: string, variant?: string) => string;
   packageId: string;
   credentialId: string | undefined;
   contentType: string;
@@ -32,7 +33,8 @@ export function engineStreamRoutes(): EngineStreamRoute[] {
       if (!spec.linkKind) continue;
       out.push({
         kind: spec.linkKind,
-        enginePath: (id) => `/v1/property-nodes/${encodeURIComponent(id)}/${segment}/download?format=${encodeURIComponent(spec.upstream)}`,
+        enginePath: (id, variant) =>
+          `/v1/property-nodes/${encodeURIComponent(id)}/${segment}/download?format=${encodeURIComponent(spec.upstream)}${kind === "siteplan" && variant ? `&footprint=${encodeURIComponent(variant)}` : ""}`,
         packageId,
         credentialId,
         contentType: spec.contentType,

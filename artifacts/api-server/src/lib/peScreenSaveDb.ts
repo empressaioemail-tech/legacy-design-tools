@@ -242,6 +242,7 @@ export function createDrizzleScreenSaveStore(handle: DbHandle = db): ScreenSaveS
           parcelNodeId: input.parcelNodeId,
           crmStatus: input.crmStatus,
           note: input.note,
+          ...(input.label !== undefined ? { label: input.label } : {}),
           snapshot: {},
         })
         .returning();
@@ -250,11 +251,12 @@ export function createDrizzleScreenSaveStore(handle: DbHandle = db): ScreenSaveS
     },
 
     async updateSaveColumns(input) {
-      const set: { crmStatus?: string; note?: string | null; updatedAt: Date } = {
+      const set: { crmStatus?: string; note?: string | null; label?: string | null; updatedAt: Date } = {
         updatedAt: new Date(),
       };
       if (input.crmStatus !== undefined) set.crmStatus = input.crmStatus;
       if (input.note !== undefined) set.note = input.note;
+      if (input.label !== undefined) set.label = input.label;
       const [row] = await handle
         .update(peSavedProperties)
         .set(set)

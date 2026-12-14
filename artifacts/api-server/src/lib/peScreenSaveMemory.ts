@@ -263,6 +263,7 @@ export class MemoryScreenSaveStore implements ScreenSaveStore {
     parcelNodeId: string;
     crmStatus: CrmStatus;
     note: string | null;
+    label?: string | null;
   }) {
     assertCrmStatus(input.crmStatus);
     const now = new Date();
@@ -271,7 +272,7 @@ export class MemoryScreenSaveStore implements ScreenSaveStore {
       tenantId: input.scope.tenantId,
       ownerUserId: input.scope.ownerUserId,
       parcelNodeId: input.parcelNodeId,
-      label: null,
+      label: input.label ?? null,
       snapshot: {},
       crmStatus: input.crmStatus,
       note: input.note,
@@ -286,6 +287,7 @@ export class MemoryScreenSaveStore implements ScreenSaveStore {
     id: string;
     crmStatus?: CrmStatus;
     note?: string | null;
+    label?: string | null;
   }) {
     const rec = this.saves.find((s) => s.id === input.id);
     if (!rec) throw new Error("saved_property_not_found");
@@ -294,6 +296,7 @@ export class MemoryScreenSaveStore implements ScreenSaveStore {
       rec.crmStatus = input.crmStatus;
     }
     if (input.note !== undefined) rec.note = input.note;
+    if (input.label !== undefined) rec.label = input.label;
     rec.updatedAt = new Date();
     return toSaved(rec);
   }

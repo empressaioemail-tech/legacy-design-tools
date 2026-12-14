@@ -1,0 +1,124 @@
+{
+ "_source": "smart-files PR #976 docs/openapi.json @ 540580ced57a8baa4ccfbb87d720a69adee5cb0e (job rooms, board SZCSeNZ5). Trimmed to what place_my_plan reads; re-pin when the B1 contract moves.",
+ "Room": {
+  "type": "object",
+  "properties": {
+   "id": {
+    "type": "string"
+   },
+   "name": {
+    "type": "string"
+   },
+   "role": {
+    "type": "string",
+    "enum": [
+     "owner",
+     "editor",
+     "viewer"
+    ],
+    "description": "Your role in the room. On a shared room it is the grant's role (editor or viewer), never owner."
+   },
+   "access": {
+    "type": "string",
+    "enum": [
+     "own",
+     "shared"
+    ],
+    "description": "own: a room this end user owns through this project. shared: a room its owner let this end user's sign-in into. Only the owner adds or removes an app, in Naevus; there is no API for it."
+   },
+   "job": {
+    "type": [
+     "object",
+     "null"
+    ],
+    "description": "The job this room belongs to; null when none is set. Parcels are not unique; the key is unique per account among live rooms.",
+    "properties": {
+     "key": {
+      "type": "string",
+      "maxLength": 120,
+      "description": "The job name, or a stock plan serial like SP-0417. Unique per account among live rooms."
+     },
+     "parcel_id": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "pattern": "^\\d{5}:.+$",
+      "description": "5-digit county code, a colon, the parcel number. One parcel per room."
+     },
+     "address": {
+      "type": [
+       "string",
+       "null"
+      ],
+      "maxLength": 300
+     },
+     "set_at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    }
+   },
+   "archived": {
+    "type": "boolean"
+   },
+   "client_ref": {
+    "type": "string",
+    "maxLength": 128,
+    "description": "Your own opaque reference; echoed by webhooks."
+   },
+   "created_at": {
+    "type": "string",
+    "format": "date-time"
+   }
+  }
+ },
+ "Error": {
+  "type": "object",
+  "required": [
+   "error"
+  ],
+  "properties": {
+   "error": {
+    "type": "string"
+   },
+   "message": {
+    "type": "string"
+   }
+  }
+ },
+ "roomsGetParameters": [
+  {
+   "name": "parcel_id",
+   "in": "query",
+   "required": false,
+   "schema": {
+    "type": "string",
+    "pattern": "^\\d{5}:.+$"
+   },
+   "description": "Only rooms whose job.parcel_id is this (own and shared). A malformed value is 422 parcel_id_invalid."
+  },
+  {
+   "name": "job_key",
+   "in": "query",
+   "required": false,
+   "schema": {
+    "type": "string",
+    "maxLength": 120
+   },
+   "description": "Only rooms whose job.key is this (case does not matter). A room with no job never matches parcel_id or job_key."
+  },
+  {
+   "name": "archived",
+   "in": "query",
+   "required": false,
+   "schema": {
+    "type": "string",
+    "enum": [
+     "1"
+    ]
+   },
+   "description": "1 lists archived rooms instead."
+  }
+ ]
+}
