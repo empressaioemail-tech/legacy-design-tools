@@ -22,7 +22,7 @@ vi.mock("../../lib/logger", () => ({ logger: { warn: vi.fn(), info: vi.fn(), err
 import planSearchRouter from "../planSearch";
 
 const TOKEN = "tok_ROUTE_SECRET";
-const ENV = "SMART_FILES_PLAN_SEARCH_TOKEN";
+const ENV = "NAEVUS_B1_APP_KEY";
 const FIT = { fit: { maxWidthFt: 94, maxDepthFt: 45 } };
 const realFetch = globalThis.fetch;
 const app = express().use(express.json()).use("/api", planSearchRouter);
@@ -77,7 +77,9 @@ describe("plan search route", () => {
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ ok: true, plans: [] });
     expect(JSON.stringify({ body: r.body, headers: r.headers })).not.toContain(TOKEN);
-    const init = (f.mock.calls[0] as unknown as [string, RequestInit])[1];
-    expect(String(init.body)).toBe(JSON.stringify({ fit: { maxWidthFt: 94, maxDepthFt: 45 } }));
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.method).toBe("GET");
+    expect(init.body).toBeUndefined();
+    expect(Object.fromEntries(new URL(url).searchParams)).toEqual({ max_width_ft: "94", max_depth_ft: "45" });
   });
 });

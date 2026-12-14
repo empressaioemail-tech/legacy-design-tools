@@ -12,7 +12,7 @@ import {
 } from "../planStoreProxy";
 
 const TOKEN = "tok_SECRET_123";
-const env = { SMART_FILES_PLAN_SEARCH_TOKEN: TOKEN };
+const env = { NAEVUS_B1_APP_KEY: TOKEN };
 const FIT = { fit: { maxWidthFt: 94, maxDepthFt: 45, allowMirror: true } };
 const storeOk = { totalFit: 1, totalPlansInStore: 3, plans: [{ offerId: "o1", title: "The Cedar" }], nextCursor: null };
 
@@ -151,15 +151,17 @@ describe("response whitelist, redirects, codes, logging", () => {
 });
 
 describe("resolvePlanStoreToken", () => {
-  it("reads SMART_FILES_PLAN_SEARCH_TOKEN, trimmed", () => {
-    expect(resolvePlanStoreToken({ SMART_FILES_PLAN_SEARCH_TOKEN: " t1 " })).toBe("t1");
+  it("reads NAEVUS_B1_APP_KEY, trimmed", () => {
+    expect(resolvePlanStoreToken({ NAEVUS_B1_APP_KEY: " t1 " })).toBe("t1");
   });
   it("FALSIFIER: nothing set, or blank, is null", () => {
     expect(resolvePlanStoreToken({})).toBeNull();
-    expect(resolvePlanStoreToken({ SMART_FILES_PLAN_SEARCH_TOKEN: "  " })).toBeNull();
+    expect(resolvePlanStoreToken({ NAEVUS_B1_APP_KEY: "  " })).toBeNull();
   });
   it("FALSIFIER: the old env names are ignored", () => {
     expect(resolvePlanStoreToken({ SMART_FILES_SERVICE_TOKEN: "old" })).toBeNull();
+    // Retired with the private route (smart-files #968): set alone, it never reaches the store.
+    expect(resolvePlanStoreToken({ SMART_FILES_PLAN_SEARCH_TOKEN: "old" })).toBeNull();
     const named = JSON.stringify([{ name: "smartsite", token: "s" }]);
     expect(resolvePlanStoreToken({ SMART_FILES_SERVICE_TOKENS: named, SMART_FILES_PLAN_TOKEN_NAME: "smartsite" })).toBeNull();
   });
@@ -173,10 +175,14 @@ describe("searchPlansViaStore", () => {
     expect(a.body).toMatchObject({ ok: true, totalFit: 1 });
     expect(JSON.stringify(a)).not.toContain(TOKEN);
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe(PLAN_STORE_URL);
+    const u = new URL(url);
+    expect(`${u.origin}${u.pathname}`).toBe(PLAN_STORE_URL);
+    expect(PLAN_STORE_URL).toBe("https://naevus.io/v1/plans/search");
+    expect(init.method).toBe("GET");
+    expect(init.body).toBeUndefined();
     expect((init.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
-    expect(String(init.body)).not.toContain("parcelId");
-    expect(JSON.parse(String(init.body))).toEqual({ fit: { maxWidthFt: 94, maxDepthFt: 45, allowMirror: true } });
+    expect(url).not.toContain("parcel");
+    expect(Object.fromEntries(u.searchParams)).toEqual({ max_width_ft: "94", max_depth_ft: "45", allow_mirror: "true" });
   });
 
   it("FALSIFIER: an upstream body that echoes the token is not passed through as an error message", async () => {
@@ -196,7 +202,7 @@ describe("searchPlansViaStore", () => {
     expect(f).not.toHaveBeenCalled();
   });
 
-  it.each([401, 403, 404, 405, 500, 502, 503])("store HTTP %i is not-available", async (s) => {
+  it.each([401, 403, 404, 405, 429, 500, 502, 503])("store HTTP %i is not-available", async (s) => {
     expect(await searchPlansViaStore(FIT, { env, fetchImpl: reply(s, { ok: false, error: "x" }) })).toEqual(NOT_AVAILABLE);
   });
 
@@ -241,5 +247,25 @@ describe("searchPlansViaStore", () => {
     const a = await searchPlansViaStore({ fit: { maxWidthFt: -5, maxDepthFt: 40 } }, { env, fetchImpl: f as never });
     expect(a.body.error).toBe("fit_invalid");
     expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe("the public route's query (smart-files #968)", () => {
+  it("every filter maps 1:1 to a flat param", async () => {
+    const f = vi.fn(reply(200, storeOk));
+    await searchPlansViaStore(
+      { fit: { maxWidthFt: 60, maxDepthFt: 40, allowMirror: false }, beds: { min: 3, max: 4 }, baths: { min: 2 }, heatedSqFt: { max: 2400 }, stories: [1, 1.5], sort: "best_fit", limit: 12, cursor: "c1" },
+      { env, fetchImpl: f as never },
+    );
+    const u = new URL((f.mock.calls[0] as unknown as [string])[0]);
+    expect(Object.fromEntries(u.searchParams)).toEqual({
+      max_width_ft: "60", max_depth_ft: "40", allow_mirror: "false", beds_min: "3", beds_max: "4", baths_min: "2",
+      heated_sqft_max: "2400", stories: "1,1.5", sort: "best_fit", limit: "12", cursor: "c1",
+    });
+  });
+  it("the developer-key refusals are not-available, never shown", async () => {
+    for (const error of ["invalid_key", "scope_missing", "revoked"]) {
+      expect(await searchPlansViaStore(FIT, { env, fetchImpl: reply(400, { ok: false, error }) })).toEqual(NOT_AVAILABLE);
+    }
   });
 });

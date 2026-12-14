@@ -2,9 +2,12 @@
  * Site to house: the Smart Site side of the Naevus plan store's `search_plans`
  * (SITE_TO_HOUSE_CONTRACT_1211.md section 2).
  *
- * The browser asks this API; this API asks the store, server to server, with a
- * bearer token (SMART_FILES_PLAN_SEARCH_TOKEN) that is read from env and never
- * leaves the process. Nothing
+ * The browser asks this API; this API asks the store's PUBLIC developer route
+ * (GET /v1/plans/search, smart-files #968) with Smart Site's Naevus app key
+ * (NAEVUS_B1_APP_KEY, the same key Rooms uses; read scope; no on-behalf-of user,
+ * since the query is numbers only). The key is read from env and never leaves
+ * the process. The private /commerce/plans/search route and its
+ * SMART_FILES_PLAN_SEARCH_TOKEN are retired here. Nothing
  * here returns the token, an upstream header or an upstream message.
  *
  * Request: only the contract's numbers and filters pass (a whitelist, at every
@@ -12,12 +15,12 @@
  * owner-like, is dropped before the call. The query is numbers only.
  *
  * Answers: success passes through. Every "the store is not there" case (no
- * token configured, 401, 404, 5xx, timeout, network) is NOT_AVAILABLE, never an
+ * key configured, 401, 403, 404, 429, 5xx, timeout, network) is NOT_AVAILABLE, never an
  * error. The store's own validation codes pass through as a code with fixed
  * copy.
  */
 
-export const PLAN_STORE_URL = "https://naevus.io/api/smart-files/commerce/plans/search";
+export const PLAN_STORE_URL = "https://naevus.io/v1/plans/search";
 export const PLAN_STORE_TIMEOUT_MS = 4000;
 
 export const SORTS = ["best_fit", "heated_desc", "heated_asc", "beds_desc", "newest"] as const;
@@ -82,12 +85,33 @@ export function sanitizePlanSearchRequest(body: unknown): SanitizeResult {
 }
 
 /**
- * The one plain secret: SMART_FILES_PLAN_SEARCH_TOKEN, sent as a bearer token.
- * Null when it is not set. No other env name is read.
+ * The one plain secret: NAEVUS_B1_APP_KEY (Smart Site's Naevus developer app key),
+ * sent as a bearer token. Null when it is not set. No other env name is read: the
+ * retired SMART_FILES_PLAN_SEARCH_TOKEN is ignored on purpose.
  */
 export function resolvePlanStoreToken(env: Record<string, string | undefined> = process.env): string | null {
-  const t = env.SMART_FILES_PLAN_SEARCH_TOKEN?.trim();
+  const t = env.NAEVUS_B1_APP_KEY?.trim();
   return t ? t : null;
+}
+
+/** The public route takes the same search as flat query params (smart-files #968). */
+export function planSearchQuery(r: PlanSearchRequest): URLSearchParams {
+  const q = new URLSearchParams();
+  q.set("max_width_ft", String(r.fit.maxWidthFt));
+  q.set("max_depth_ft", String(r.fit.maxDepthFt));
+  if (r.fit.allowMirror !== undefined) q.set("allow_mirror", String(r.fit.allowMirror));
+  const pair = (name: string, v?: { min?: number; max?: number }) => {
+    if (v?.min !== undefined) q.set(`${name}_min`, String(v.min));
+    if (v?.max !== undefined) q.set(`${name}_max`, String(v.max));
+  };
+  pair("beds", r.beds);
+  pair("baths", r.baths);
+  pair("heated_sqft", r.heatedSqFt);
+  if (r.stories?.length) q.set("stories", r.stories.join(","));
+  if (r.sort) q.set("sort", r.sort);
+  if (r.limit !== undefined) q.set("limit", String(r.limit));
+  if (r.cursor) q.set("cursor", r.cursor);
+  return q;
 }
 
 /** Store validation codes that pass through to the caller, with fixed copy. */
@@ -182,16 +206,16 @@ export async function searchPlansViaStore(body: unknown, deps: ProxyDeps = {}): 
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), deps.timeoutMs ?? PLAN_STORE_TIMEOUT_MS);
   try {
-    const res = await f(PLAN_STORE_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify(clean.request),
+    const res = await f(`${PLAN_STORE_URL}?${planSearchQuery(clean.request).toString()}`, {
+      method: "GET",
+      headers: { accept: "application/json", authorization: `Bearer ${token}` },
       signal: ctl.signal,
       // The store is never expected to redirect; following one would carry the bearer elsewhere.
       redirect: "error",
     });
-    // Our token is not accepted, the route is missing, or the store is down: not available, not an error.
-    if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 405 || res.status >= 500) {
+    // Our key is not accepted (invalid_key, scope_missing, revoked), the route is missing,
+    // we are rate limited, or the store is down: not available, not an error.
+    if (res.status === 401 || res.status === 403 || res.status === 404 || res.status === 405 || res.status === 429 || res.status >= 500) {
       deps.logFailure?.(`store status ${res.status}`);
       return NOT_AVAILABLE;
     }
@@ -202,7 +226,7 @@ export async function searchPlansViaStore(body: unknown, deps: ProxyDeps = {}): 
     }
     if (upstream.ok === false || !res.ok) {
       const code = typeof upstream.error === "string" ? upstream.error : "";
-      if (code === "unauthorized" || code === "search_unconfigured") {
+      if (code === "unauthorized" || code === "search_unconfigured" || code === "invalid_key" || code === "scope_missing" || code === "revoked") {
         deps.logFailure?.(`store ${code}`);
         return NOT_AVAILABLE;
       }
