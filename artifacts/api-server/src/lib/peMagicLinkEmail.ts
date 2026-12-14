@@ -159,7 +159,7 @@ export async function sendMagicLinkEmail(args: {
   return sendViaResend(args.to, mail);
 }
 
-async function sendViaResend(
+export async function sendViaResend(
   to: string,
   mail: { subject: string; html: string; text: string },
 ): Promise<SendMagicLinkEmailResult> {
