@@ -3,9 +3,11 @@
  * (SITE_TO_HOUSE_CONTRACT_1211.md section 2).
  *
  * The browser asks this API; this API asks the store's PUBLIC developer route
- * (GET /v1/plans/search, smart-files #968) with Smart Site's Naevus app key
- * (NAEVUS_B1_APP_KEY, the same key Rooms uses; read scope; no on-behalf-of user,
- * since the query is numbers only). The key is read from env and never leaves
+ * (GET /v1/plans/search, smart-files #968) with the CORTEX plan-search app key
+ * (NAEVUS_B1_APP_KEY on api-server, set from the CORTEX key item; read scope; no
+ * on-behalf-of user, since the query is numbers only). NOT the Smart Site key:
+ * smartsite-mcp has its own NAEVUS_B1_APP_KEY (from NAEVUS_B1_APP_KEY_SMARTSITE),
+ * and that key never goes on api-server. The key is read from env and never leaves
  * the process. The private /commerce/plans/search route and its
  * SMART_FILES_PLAN_SEARCH_TOKEN are retired here. Nothing
  * here returns the token, an upstream header or an upstream message.
@@ -85,7 +87,7 @@ export function sanitizePlanSearchRequest(body: unknown): SanitizeResult {
 }
 
 /**
- * The one plain secret: NAEVUS_B1_APP_KEY (Smart Site's Naevus developer app key),
+ * The one plain secret: NAEVUS_B1_APP_KEY (the CORTEX plan-search app key, never Smart Site's),
  * sent as a bearer token. Null when it is not set. No other env name is read: the
  * retired SMART_FILES_PLAN_SEARCH_TOKEN is ignored on purpose.
  */
