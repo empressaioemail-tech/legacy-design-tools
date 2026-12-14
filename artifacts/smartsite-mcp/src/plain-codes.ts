@@ -14,6 +14,15 @@ export const PLAIN_CODE_SENTENCES: Readonly<Record<string, string>> = {
   ...REFUSAL_PLAIN,
   /* Not in the card table: the served card must not carry this token (htmlContractViolations). */
   export_format_unknown: "That file format is not available for this report. Nothing was charged.",
+  building_unusable: "Your building could not be used for this file. Nothing was charged. Place it again on the lot and ask once more.",
+  building_not_supported: "Your building could not be used for this file. Nothing was charged. Place it again on the lot and ask once more.",
+  no_building: "Your building could not be used for this file. Nothing was charged. Place it again on the lot and ask once more.",
+  bad_ring: "Your building could not be used for this file. Nothing was charged. Place it again on the lot and ask once more.",
+  ring_too_short: "Your building could not be used for this file. Nothing was charged. Place it again on the lot and ask once more.",
+  ring_too_long: "Your building could not be used for this file. Nothing was charged. Place it again on the lot and ask once more.",
+  ring_out_of_range: "Your building could not be used for this file. Nothing was charged. Place it again on the lot and ask once more.",
+  bad_label: "Your building could not be used for this file. Nothing was charged. Place it again on the lot and ask once more.",
+  label_too_long: "Your building could not be used for this file. Nothing was charged. Place it again on the lot and ask once more.",
   study_unavailable: "The Flood and Drainage zones are not available for this property right now. Nothing was charged.",
   atom_path_pending: "That part of the property read is not available yet.",
 };

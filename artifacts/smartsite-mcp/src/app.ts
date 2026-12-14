@@ -232,7 +232,7 @@ export function createSmartsiteMcpApp(
   const FILE_ROUTES = [
     {
       kind: "feasibility",
-      enginePath: (id: string) => `/v1/property-nodes/${encodeURIComponent(id)}/feasibility-export/download`,
+      enginePath: (id: string, _variant?: string) => `/v1/property-nodes/${encodeURIComponent(id)}/feasibility-export/download`,
       packageId: FEASIBILITY_PACKAGE_ID,
       credentialId: undefined as string | undefined,
       contentType: "application/pdf",
@@ -240,8 +240,8 @@ export function createSmartsiteMcpApp(
     },
     {
       kind: "flood",
-      enginePath: (id: string) =>
-        `/v1/property-nodes/${encodeURIComponent(id)}/flood-drainage/download?format=${FLOOD_DRAINAGE_FORMAT}`,
+      enginePath: (id: string, variant?: string) =>
+        `/v1/property-nodes/${encodeURIComponent(id)}/flood-drainage/download?format=${FLOOD_DRAINAGE_FORMAT}${variant ? `&scenario=${variant}` : ""}`,
       packageId: FLOOD_DRAINAGE_PACKAGE_ID,
       credentialId: FLOOD_DRAINAGE_CREDENTIAL_ID as string | undefined,
       contentType: "application/pdf",
@@ -250,8 +250,8 @@ export function createSmartsiteMcpApp(
     {
       // The data table behind the Flood and Drainage report (every figure, its source and state).
       kind: "flood-data",
-      enginePath: (id: string) =>
-        `/v1/property-nodes/${encodeURIComponent(id)}/flood-drainage/download?format=${FLOOD_DRAINAGE_CSV_FORMAT}`,
+      enginePath: (id: string, variant?: string) =>
+        `/v1/property-nodes/${encodeURIComponent(id)}/flood-drainage/download?format=${FLOOD_DRAINAGE_CSV_FORMAT}${variant ? `&scenario=${variant}` : ""}`,
       packageId: FLOOD_DRAINAGE_PACKAGE_ID,
       credentialId: FLOOD_DRAINAGE_CREDENTIAL_ID as string | undefined,
       contentType: "text/csv; charset=utf-8",
@@ -273,7 +273,7 @@ export function createSmartsiteMcpApp(
         return;
       }
       try {
-        const upstream = await fetch(`${config.baseUrl}${route.enginePath(verified.parcelNodeId)}`, {
+        const upstream = await fetch(`${config.baseUrl}${route.enginePath(verified.parcelNodeId, verified.variant)}`, {
           headers: {
             Authorization: `Bearer ${config.gateToken}`,
             // The link was minted only after the paid gate passed.
@@ -320,6 +320,7 @@ export function createSmartsiteMcpApp(
       },
       fetch,
       30_000,
+      verified.variant,
     );
     if (!read.ok) {
       res.status(read.status === 404 || read.status === 410 ? read.status : 502).json({ error: "file_unavailable" });
