@@ -26,6 +26,7 @@
 
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { and, desc, eq, gt, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { normalizeMagicLinkEmail } from "./peEmailAddress";
 import { sanitizeReturnTo } from "./peReturnTo";
 import { db, peMagicLinkTokens, type PeMagicLinkToken } from "@workspace/db";
 
@@ -36,16 +37,7 @@ export const MAGIC_LINK_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 /** Token wire length before hashing — 256-bit random value, base64url. */
 const TOKEN_BYTES = 32;
 
-export function normalizeMagicLinkEmail(raw: string): string | null {
-  const trimmed = raw.trim().toLowerCase();
-  // Deliberately loose — a real deliverability check happens by virtue of
-  // the email either arriving or not; this just rejects obvious garbage
-  // before we mint a token and call Resend.
-  if (!trimmed || trimmed.length > 254 || !trimmed.includes("@")) return null;
-  const at = trimmed.indexOf("@");
-  if (at <= 0 || at === trimmed.length - 1) return null;
-  return trimmed;
-}
+export { normalizeMagicLinkEmail };
 
 export function hashMagicLinkToken(rawToken: string): string {
   return createHash("sha256").update(rawToken, "utf8").digest("hex");

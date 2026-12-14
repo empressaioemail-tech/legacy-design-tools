@@ -1588,6 +1588,28 @@ CREATE TABLE @@SCHEMA@@.pe_push_subscriptions (
 );
 
 
+-- Name: pe_room_invites; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE @@SCHEMA@@.pe_room_invites (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    token_hash text NOT NULL,
+    room_id text NOT NULL,
+    room_name text NOT NULL,
+    property text,
+    inviter_user_id text NOT NULL,
+    email text NOT NULL,
+    role text NOT NULL,
+    state text DEFAULT 'pending'::text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    sent_at timestamp with time zone,
+    expires_at timestamp with time zone NOT NULL,
+    used_at timestamp with time zone,
+    joined_user_id text,
+    CONSTRAINT pe_room_invites_role_chk CHECK ((role = ANY (ARRAY['viewer'::text, 'editor'::text]))),
+    CONSTRAINT pe_room_invites_state_chk CHECK ((state = ANY (ARRAY['pending'::text, 'accepted'::text, 'cancelled'::text])))
+);
+
+
 -- Name: pe_saved_properties; Type: TABLE; Schema: public; Owner: -
 
 CREATE TABLE @@SCHEMA@@.pe_saved_properties (
@@ -3560,6 +3582,12 @@ ALTER TABLE ONLY @@SCHEMA@@.pe_push_subscriptions
     ADD CONSTRAINT pe_push_subscriptions_pkey PRIMARY KEY (id);
 
 
+-- Name: pe_room_invites pe_room_invites_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.pe_room_invites
+    ADD CONSTRAINT pe_room_invites_pkey PRIMARY KEY (id);
+
+
 -- Name: pe_saved_properties pe_saved_properties_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY @@SCHEMA@@.pe_saved_properties
@@ -4743,6 +4771,21 @@ CREATE UNIQUE INDEX pe_push_subscriptions_endpoint_uidx ON @@SCHEMA@@.pe_push_su
 -- Name: pe_push_subscriptions_owner_idx; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX pe_push_subscriptions_owner_idx ON @@SCHEMA@@.pe_push_subscriptions USING btree (owner_user_id);
+
+
+-- Name: pe_room_invites_inviter_created_idx; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX pe_room_invites_inviter_created_idx ON @@SCHEMA@@.pe_room_invites USING btree (inviter_user_id, created_at);
+
+
+-- Name: pe_room_invites_room_inviter_idx; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX pe_room_invites_room_inviter_idx ON @@SCHEMA@@.pe_room_invites USING btree (room_id, inviter_user_id);
+
+
+-- Name: pe_room_invites_token_hash_uidx; Type: INDEX; Schema: public; Owner: -
+
+CREATE UNIQUE INDEX pe_room_invites_token_hash_uidx ON @@SCHEMA@@.pe_room_invites USING btree (token_hash);
 
 
 -- Name: pe_saved_properties_owner_idx; Type: INDEX; Schema: public; Owner: -
