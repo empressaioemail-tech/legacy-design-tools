@@ -950,7 +950,7 @@ export type ProposedBuildingView = {
   parcelNodeId: string;
   label: string;
   fileName: string;
-  format: "dxf" | "pdf" | "ifc";
+  format: "dxf" | "pdf" | "ifc" | "listing";
   /** Where the outline came from inside the file, in plain words ("layer A-WALL-EXT", "page 2, scale 1/4 in = 1 ft"). */
   from: string;
   widthFt: number;
@@ -967,7 +967,7 @@ export function proposedBuildingFrom(raw: unknown): ProposedBuildingView | null 
   const r = asRecord(raw);
   if (!r) return null;
   const status = r.status === "placed" ? "placed" : r.status === "to_confirm" ? "to_confirm" : null;
-  const format = r.format === "dxf" || r.format === "pdf" || r.format === "ifc" ? r.format : null;
+  const format = r.format === "dxf" || r.format === "pdf" || r.format === "ifc" || r.format === "listing" ? r.format : null;
   const ring = Array.isArray(r.ringFt) ? ringFromDraw({ ring: r.ringFt }) : [];
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
   const w = n(r.widthFt), d = n(r.depthFt), a = n(r.areaSqFt);

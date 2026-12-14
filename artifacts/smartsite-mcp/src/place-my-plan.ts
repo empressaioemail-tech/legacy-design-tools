@@ -25,6 +25,7 @@ import {
   moveRecord,
   parseRecord,
   placeRing,
+  sourceName,
   type PlacedBuildingRecord,
   type Pt,
 } from "./placed-building.js";
@@ -269,7 +270,7 @@ type Building = {
   status: "to_confirm" | "placed";
   label: string;
   fileName: string;
-  format: "dxf";
+  format: "dxf" | "ifc" | "pdf" | "listing";
   from: string;
   widthFt: number;
   depthFt: number;
@@ -417,8 +418,8 @@ function recordView(r: PlacedBuildingRecord, status: Building["status"]): Buildi
   return {
     status,
     label: r.label,
-    fileName: r.source.fileName,
-    format: "dxf",
+    fileName: sourceName(r.source),
+    format: r.source.kind === "listing" ? "listing" : r.source.format,
     from: "",
     widthFt: r.widthFt,
     depthFt: r.depthFt,

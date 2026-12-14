@@ -232,6 +232,25 @@ describe("place_my_plan", () => {
   });
 });
 
+describe("a catalog plan as the source (plan fit, hauska-map #605)", () => {
+  const base = buildRecord({ parcelNodeId: PARCEL, label: "Your house", source: { kind: "listing", offerId: "offer_test_1", title: "Test Plan A" }, planRingFt: [[-12, -16], [12, -16], [12, 16], [-12, 16]], widthFt: 24, depthFt: 32, areaSqFt: 768, anchor: { lat: 33.9, lon: -98.5 }, centerFt: { x: 0, y: 0 }, rotationDeg: 0, now: new Date(0) });
+  it("parses and keeps a listing source, and a move keeps it", () => {
+    const r = parseRecord(JSON.stringify(base), PARCEL)!;
+    expect(r.source).toEqual({ kind: "listing", offerId: "offer_test_1", title: "Test Plan A" });
+    expect(moveRecord(r, { eastFt: 5 }, new Date(1)).source).toEqual(r.source);
+  });
+  it("refuses a listing with no offer id, and an unknown kind", () => {
+    expect(parseRecord(JSON.stringify({ ...base, source: { kind: "listing", title: "x" } }), PARCEL)).toBeNull();
+    expect(parseRecord(JSON.stringify({ ...base, source: { kind: "other", fileId: "f", fileName: "a.dxf", format: "dxf" } }), PARCEL)).toBeNull();
+  });
+  it("moving a placed catalog plan answers with its title and says plan listing on the card", async () => {
+    const f = fakeB1({ rooms: [ROOM], files: { room_1: [{ ...planRow(PLACED_BUILDING_FILE), id: "pb1" }] }, bytes: { pb1: JSON.stringify({ ...base, parcelNodeId: PARCEL }) } });
+    const b = body(await executePlaceMyPlan({ parcelNodeId: PARCEL, action: "move", eastFt: 3 }, deps(f.b1)));
+    expect(b.proposedBuilding.fileName).toBe("Test Plan A");
+    expect(planBlockHtml(proposedBuildingFrom(b.proposedBuilding)!)).toContain("(plan listing)");
+  });
+});
+
 describe("job rooms (board SZCSeNZ5)", () => {
   const JOB_A: RoomRow = { id: "room_job_a", name: "Morgan ADU", role: "editor", access: "shared", created_at: "2026-12-10T00:00:00Z", job: { key: "MORGAN-ADU", parcel_id: PARCEL } };
   const JOB_B: RoomRow = { id: "room_job_b", name: "Stock plan", role: "editor", access: "shared", created_at: "2026-12-12T00:00:00Z", job: { key: "SP-0417", parcel_id: PARCEL } };

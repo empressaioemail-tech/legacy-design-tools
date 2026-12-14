@@ -173,7 +173,7 @@ export function parcelActionsHtml(): string {
 
 /** Own-plan board (Nick 12-13): the outline read from the person's plan file. Confirm first, then the outputs. No price on the card. */
 export const PLAN_FIT_NOT_ALLOWED = "Fits is not the same as allowed. Check with the city or county before you build.";
-const FORMAT_WORD = { dxf: "DXF", pdf: "PDF", ifc: "IFC" } as const;
+const FORMAT_WORD = { dxf: "DXF", pdf: "PDF", ifc: "IFC", listing: "plan listing" } as const;
 export function planBlockHtml(b: ProposedBuildingView): string {
   const size = `${Math.round(b.widthFt)} × ${Math.round(b.depthFt)} ft · ${Math.round(b.areaSqFt).toLocaleString("en-US")} sq ft footprint`;
   const src = `From <b>${escapeHtml(b.fileName)}</b> (${FORMAT_WORD[b.format]})${b.from ? `, ${escapeHtml(b.from)}` : ""}`;

@@ -19,11 +19,22 @@ const EARTH_M_PER_DEG_LAT = 111_132.954;
 
 export type Pt = [number, number];
 
+/** A plan file in the room (place_my_plan). A record with no kind is a file (every record before 12-14). */
+export type PlacedFileSource = { kind?: "file"; fileId: string; fileName: string; format: "dxf" | "ifc" | "pdf"; version: number | null; sha256: string | null };
+/** A catalog plan picked in plan fit (Naevus listing; hauska-map #605). Additive to v1 (12-14). */
+export type PlacedListingSource = { kind: "listing"; offerId: string; title: string };
+export type PlacedBuildingSource = PlacedFileSource | PlacedListingSource;
+
+/** The name to show for where the building came from. */
+export function sourceName(s: PlacedBuildingSource): string {
+  return s.kind === "listing" ? s.title : s.fileName;
+}
+
 export type PlacedBuildingRecord = {
   v: 1;
   parcelNodeId: string;
   label: string;
-  source: { fileId: string; fileName: string; format: "dxf" | "ifc" | "pdf"; version: number | null; sha256: string | null };
+  source: PlacedBuildingSource;
   /** The outline from the plan, feet, centred on its own centroid. */
   planRingFt: Pt[];
   /** Where its centre sits in the parcel draw frame (feet from the parcel centroid; x east, y north). */
@@ -136,21 +147,29 @@ export function parseRecord(text: string, parcelNodeId: string): PlacedBuildingR
   const a = r.anchor as Record<string, unknown> | undefined;
   const ring = ptList(r.planRingFt, 4, 200);
   const ll = ptList(r.ringLngLat, 4, 200);
-  if (!src || typeof src.fileId !== "string" || typeof src.fileName !== "string") return null;
-  if (src.format !== "dxf" && src.format !== "ifc" && src.format !== "pdf") return null;
+  let source: PlacedBuildingSource;
+  if (src && src.kind === "listing") {
+    if (typeof src.offerId !== "string" || !src.offerId || typeof src.title !== "string") return null;
+    source = { kind: "listing", offerId: src.offerId.slice(0, 120), title: src.title.slice(0, 200) };
+  } else {
+    if (!src || (src.kind !== undefined && src.kind !== "file") || typeof src.fileId !== "string" || typeof src.fileName !== "string") return null;
+    if (src.format !== "dxf" && src.format !== "ifc" && src.format !== "pdf") return null;
+    source = {
+      ...(src.kind === "file" ? { kind: "file" as const } : {}),
+      fileId: src.fileId,
+      fileName: src.fileName,
+      format: src.format,
+      version: fin(src.version) ? src.version : null,
+      sha256: typeof src.sha256 === "string" ? src.sha256 : null,
+    };
+  }
   if (!c || !fin(c.x) || !fin(c.y) || !a || !fin(a.lat) || !fin(a.lon) || !ring || !ll) return null;
   if (!fin(r.rotationDeg) || !fin(r.widthFt) || !fin(r.depthFt) || !fin(r.areaSqFt) || typeof r.label !== "string") return null;
   return {
     v: 1,
     parcelNodeId,
     label: r.label.slice(0, 80),
-    source: {
-      fileId: src.fileId,
-      fileName: src.fileName,
-      format: src.format,
-      version: fin(src.version) ? src.version : null,
-      sha256: typeof src.sha256 === "string" ? src.sha256 : null,
-    },
+    source,
     planRingFt: ring,
     centerFt: { x: c.x, y: c.y },
     rotationDeg: r.rotationDeg,
