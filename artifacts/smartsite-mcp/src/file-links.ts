@@ -43,11 +43,15 @@ export function mintFileLink(
   kind: FileLinkKind,
   parcelNodeId: string,
   nowMs: number = Date.now(),
+  /** A with-building run: its 16-hex footprintKey (site plan) or scenarioKey (flood). Absent = the plain file, link bytes unchanged. */
+  variant?: string,
 ): { url: string; expiresAt: string } | null {
   const key = secret();
   if (!key) return null;
   const exp = nowMs + FILE_LINK_TTL_MS;
-  const payload = Buffer.from(JSON.stringify({ k: kind, p: parcelNodeId, e: exp })).toString("base64url");
+  const payload = Buffer.from(
+    JSON.stringify(variant ? { k: kind, p: parcelNodeId, e: exp, v: variant } : { k: kind, p: parcelNodeId, e: exp }),
+  ).toString("base64url");
   return {
     url: `${publicBase()}/files/${kind}/${payload}.${sign(key, payload)}`,
     expiresAt: new Date(exp).toISOString(),
@@ -58,7 +62,7 @@ export function verifyFileLink(
   kind: FileLinkKind,
   token: string,
   nowMs: number = Date.now(),
-): { parcelNodeId: string } | { refused: "unsigned" | "expired" | "invalid" } {
+): { parcelNodeId: string; variant?: string } | { refused: "unsigned" | "expired" | "invalid" } {
   const key = secret();
   if (!key) return { refused: "unsigned" };
   const [payload, sig] = token.split(".");
@@ -66,7 +70,7 @@ export function verifyFileLink(
   const expected = Buffer.from(sign(key, payload));
   const got = Buffer.from(sig);
   if (expected.length !== got.length || !timingSafeEqual(expected, got)) return { refused: "invalid" };
-  let body: { k?: unknown; p?: unknown; e?: unknown };
+  let body: { k?: unknown; p?: unknown; e?: unknown; v?: unknown };
   try {
     body = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
   } catch {
@@ -74,5 +78,6 @@ export function verifyFileLink(
   }
   if (body.k !== kind || typeof body.p !== "string" || typeof body.e !== "number") return { refused: "invalid" };
   if (body.e < nowMs) return { refused: "expired" };
-  return { parcelNodeId: body.p };
+  if (body.v !== undefined && (typeof body.v !== "string" || !/^[0-9a-f]{16}$/.test(body.v))) return { refused: "invalid" };
+  return typeof body.v === "string" ? { parcelNodeId: body.p, variant: body.v } : { parcelNodeId: body.p };
 }

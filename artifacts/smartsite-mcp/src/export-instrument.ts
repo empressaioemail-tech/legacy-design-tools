@@ -11,6 +11,7 @@ import {
 } from "./hauska-client.js";
 import { exportFileName, resolveExportFormat, type FormatSpec } from "./export-formats.js";
 import { mintFileLink } from "./file-links.js";
+import { checkProposedBuilding, type ProposedBuildingInput } from "./proposed-building-input.js";
 
 /**
  * The kinds export_instrument lists to a customer, in the word list's names
@@ -52,6 +53,12 @@ export type ExportInstrumentArgs = {
   kind: UpstreamExportKind;
   /** The customer's word for the format (pdf, dxf, ifc, glb, dxf-contour, dxf-surface; terrain pdf is the contour sheet). Absent means the kind's default. */
   format?: string;
+  /**
+   * Site plan only: the building the person placed on their lot. When present the job is always refreshed with it (a plain
+   * ready job is never reused) and the footprintKey the refresh returns rides on every status and download call.
+   * Terrain ignores it (it has no building layer); the tool layer refuses it for terrain before any charge.
+   */
+  proposedBuilding?: ProposedBuildingInput;
 };
 
 /** Canonical export-degraded fixture when the export service is down. */
@@ -167,6 +174,16 @@ export async function executeExportInstrument(
   if (!resolved.ok) return resolved.result;
   const spec = resolved.spec;
   const baseArgs: Record<string, unknown> = { parcel_node_id: args.parcelNodeId };
+  // Only a site plan draws a building; terrain ignores one. A building that fails the check is refused, never half-sent.
+  let building: ProposedBuildingInput | null = null;
+  if (args.kind === "siteplan" && args.proposedBuilding !== undefined) {
+    const checked = checkProposedBuilding(args.proposedBuilding);
+    if (!checked.ok) return exportFailedResult(args.kind, "refresh_refused");
+    building = checked.value;
+  }
+  // set from the refresh reply; every later status and download names it so they read the with-building job
+  let footprintKey: string | undefined;
+  const scoped = (a: Record<string, unknown>): Record<string, unknown> => (footprintKey ? { ...a, footprint_key: footprintKey } : a);
   const call = async (name: string, a: Record<string, unknown>): Promise<HauskaMcpToolResult | "threw"> => {
     try {
       return await callTool(config, name, a);
@@ -175,11 +192,11 @@ export async function executeExportInstrument(
     }
   };
   const download = async (): Promise<ToolResult> => {
-    const got = await call(`download_parcel_${upstreamKind}_export`, { ...baseArgs, format: spec.upstream });
+    const got = await call(`download_parcel_${upstreamKind}_export`, scoped({ ...baseArgs, format: spec.upstream }));
     if (got === "threw" || got.isError) return exportFailedResult(args.kind, "download_failed");
     const d = upstreamData(got.data);
     if (d.state === "queued" || d.state === "running") return exportInProgress(args.kind, d.state, d.pollAfterMs);
-    return fileOrFailure(args.kind, spec, args.parcelNodeId, d);
+    return fileOrFailure(args.kind, spec, args.parcelNodeId, d, footprintKey);
   };
 
   if (args.kind === "terrain") {
@@ -195,7 +212,7 @@ export async function executeExportInstrument(
 
   // ---- site plan: status first, refresh only when there is nothing recent to serve
   const statusOf = async (): Promise<Record<string, unknown> | null> => {
-    const st = await call(`check_parcel_${upstreamKind}_export_status`, baseArgs);
+    const st = await call(`check_parcel_${upstreamKind}_export_status`, scoped(baseArgs));
     return st === "threw" || st.isError ? null : upstreamData(st.data);
   };
   const freshReady = (st: Record<string, unknown>) => {
@@ -203,13 +220,22 @@ export async function executeExportInstrument(
     const at = typeof st.completedAt === "string" ? Date.parse(st.completedAt) : typeof st.generatedAt === "string" ? Date.parse(st.generatedAt) : NaN;
     return Number.isFinite(at) && now() - at <= READY_REUSE_WINDOW_MS;
   };
-  let st = await statusOf();
+  // With a building there is nothing plain to read or reuse: refresh with it first, then follow its footprintKey.
+  let st = building ? null : await statusOf();
   if (st && freshReady(st)) return download();
-  if (!st || !(st.state === "queued" || st.state === "running")) {
-    const refreshed = await call(`refresh_parcel_${upstreamKind}_export`, baseArgs);
+  if (building || !st || !(st.state === "queued" || st.state === "running")) {
+    const refreshed = await call(
+      `refresh_parcel_${upstreamKind}_export`,
+      building ? { ...baseArgs, proposed_footprint: { ring: building.ring, label: building.label } } : baseArgs,
+    );
     if (refreshed === "threw") return exportFailedResult(args.kind, "service_unreachable");
     if (refreshed.isError) return exportFailedResult(args.kind, "refresh_refused");
     st = upstreamData(refreshed.data);
+    if (building) {
+      const key = st.footprintKey;
+      if (typeof key !== "string" || !/^[0-9a-f]{16}$/.test(key)) return exportFailedResult(args.kind, "refresh_refused");
+      footprintKey = key;
+    }
   }
   const pollUntil = started + Math.min(POLL_BUDGET_MS, TOTAL_BUDGET_MS);
   for (;;) {
@@ -310,12 +336,12 @@ export function exportInProgress(kind: ExportKind, state: unknown, pollAfterMs: 
  * as a link alone. With links configured the link goes out for every file (agent contexts handle a link far better than
  * base64, and CAD files are never small); the bytes are inline only when links are not configured.
  */
-function fileOrFailure(kind: UpstreamExportKind, spec: FormatSpec, parcelNodeId: string, data: Record<string, unknown>): ToolResult {
+function fileOrFailure(kind: UpstreamExportKind, spec: FormatSpec, parcelNodeId: string, data: Record<string, unknown>, footprintKey?: string): ToolResult {
   const shaped = shapeExportSuccess(kind, parcelNodeId, data);
   const dl = rec(shaped.download);
   const nested = rec(upstreamData(data).download);
   const refOnly = typeof nested.ref === "string" || typeof nested.downloadPath === "string";
-  const link = spec.linkKind ? mintFileLink(spec.linkKind, parcelNodeId) : null;
+  const link = spec.linkKind ? mintFileLink(spec.linkKind, parcelNodeId, undefined, footprintKey) : null;
   if (typeof dl.base64 === "string") {
     const bytes = Buffer.from(dl.base64, "base64");
     if (bytes.length === 0) return exportFailedResult(kind, "no_file");

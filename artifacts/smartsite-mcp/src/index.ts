@@ -46,7 +46,11 @@ async function main(): Promise<void> {
   }
   if (process.argv.includes("--print-app-html")) {
     const { buildAppHtml } = await import("./mcp-app.js");
-    process.stdout.write(buildAppHtml());
+    // Exit only once stdout has drained. On a POSIX pipe the write is asynchronous, and exiting
+    // straight after it cut the page off mid-script in CI (P-456, #947): the card never booted.
+    await new Promise<void>((resolve, reject) =>
+      process.stdout.write(buildAppHtml(), (err) => (err ? reject(err) : resolve())),
+    );
     process.exit(0);
   }
   const { createSmartsiteMcpApp } = await import("./app.js");

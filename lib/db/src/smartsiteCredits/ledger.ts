@@ -242,6 +242,12 @@ export interface ChargeInput {
    * (reason "already_paid"). Reports through the MCP: one run unlocks every format of that report for 30 days.
    */
   reuseWithinDays?: number;
+  /**
+   * With reuseWithinDays: which variant of the report this is. Absent = the plain report, which reuses only plain runs
+   * (a ref with no "~b" marker). A 16-hex building hash = a with-building report, which reuses only a run of that same building
+   * (ref carries "~b<hash>"). So a plain run never unlocks a with-building one, nor the reverse, nor another building.
+   */
+  reuseVariant?: string;
   /** The run / call / day reference. Replaying the same reference charges once. */
   ref: string;
   note?: string;
@@ -293,9 +299,10 @@ export async function charge(pool: PoolLike, input: ChargeInput): Promise<Charge
       const hit = await client.query(
         `SELECT 1 FROM smartsite_credit_ledger s
           WHERE s.owner_user_id = $1 AND s.kind = 'spend' AND s.action = $2 AND s.parcel_node_id = $3 AND s.created_at > $4
+            AND ${input.reuseVariant ? "s.ref LIKE $5" : "s.ref NOT LIKE '%~b%'"}
             AND NOT EXISTS (SELECT 1 FROM smartsite_credit_ledger r WHERE r.owner_user_id = s.owner_user_id AND r.kind = 'reversal' AND r.ref = s.ref)
           LIMIT 1`,
-        [input.owner, input.action, input.parcelNodeId, since],
+        input.reuseVariant ? [input.owner, input.action, input.parcelNodeId, since, `%~b${input.reuseVariant}%`] : [input.owner, input.action, input.parcelNodeId, since],
       );
       if (hit.rows.length > 0) {
         await client.query("COMMIT");

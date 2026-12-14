@@ -31,7 +31,14 @@ import {
 } from "./export-instrument.js";
 import { resolveExportFormat } from "./export-formats.js";
 import { executeFloodDrainageExport } from "./flood-drainage-export.js";
+import {
+  checkProposedBuilding,
+  PROPOSED_BUILDING_REFUSAL_MESSAGE,
+  type ProposedBuildingInput,
+} from "./proposed-building-input.js";
 import { executeMyAccount } from "./my-account.js";
+import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs } from "./place-my-plan.js";
+import { B1, b1ConfigFromEnv } from "./naevus-b1.js";
 import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
 import { beginToolCharge, settleToolCharge } from "./credits.js";
@@ -187,6 +194,66 @@ const ASK_THE_MAP_STRICT = z
  * feasibility, siteplan). Any other kind, including the removed "xray" and its
  * old name "dossier", is refused by the enum.
  */
+/** The checked building on an export call's args, or undefined. The charge step has already refused a bad one. */
+function buildingArg(args: Record<string, unknown>): ProposedBuildingInput | undefined {
+  if (args.proposedBuilding === undefined) return undefined;
+  const c = checkProposedBuilding(args.proposedBuilding);
+  return c.ok ? c.value : undefined;
+}
+
+/**
+ * with_building: the building the person placed on this lot with place_my_plan, read from the property's room (placed-building.json)
+ * before anything is charged. Nothing placed, rooms off, or a kind that cannot draw a building: a plain refusal, no charge.
+ */
+async function placedBuildingForExport(
+  kind: ExportKind | null,
+  parcelNodeId: string,
+  userId: string,
+  job?: string,
+): Promise<{ ok: true; building: ProposedBuildingInput } | { ok: false; result: ToolResult }> {
+  const refuse = (reason: string, message: string) => ({ ok: false as const, result: declaredRefusalResult(reason, message) });
+  if (kind !== "siteplan" && kind !== "flood") return refuse("with_building_kind", "Only the site plan and the flood study can be made with your building.");
+  const cfg = b1ConfigFromEnv();
+  if (!cfg) return refuse("rooms_off", "Your building is kept in the property's room in Smart Site, and rooms are not switched on for this account yet. Nothing was charged.");
+  let rec: Awaited<ReturnType<typeof readPlacedBuilding>>;
+  try {
+    rec = await readPlacedBuilding(new B1(cfg), userId, parcelNodeId, job);
+  } catch {
+    return refuse("with_building_unreachable", "Smart Site could not read your building from the property's room just now. Nothing was charged. Try again in a minute.");
+  }
+  // Two jobs on the lot (or a view-only room): the same plain question place_my_plan asks, before any charge.
+  if (!rec.ok) {
+    const body = JSON.parse(rec.result.content[0]?.type === "text" ? rec.result.content[0].text : "{}") as { reason?: string; message?: string };
+    return refuse(`with_building_${String(body.reason ?? "room").replace(/^plan_/, "")}`.slice(0, 64), `${body.message ?? ""} Nothing was charged.`.trim());
+  }
+  if (!rec.record) return refuse("with_building_none", "No building is placed on this lot yet. Put your plan on the lot first (place_my_plan), then ask again. Nothing was charged.");
+  return { ok: true, building: { ring: rec.record.ringLngLat, label: rec.record.label } };
+}
+
+/** Refuses, before any charge, a building on a kind that cannot draw it or an outline that cannot be used. */
+export function refuseUnusableBuilding(kind: ExportKind | null, building: unknown): ToolResult | null {
+  if (building === undefined) return null;
+  const ok = (kind === "siteplan" || kind === "flood") && checkProposedBuilding(building).ok;
+  if (ok) return null;
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: JSON.stringify({
+          status: "error",
+          tool: "export_instrument",
+          reason: "building_not_supported",
+          message:
+            kind === "siteplan" || kind === "flood"
+              ? PROPOSED_BUILDING_REFUSAL_MESSAGE
+              : "Only the site plan and the Flood and Drainage study can show your building. Nothing was charged.",
+        }),
+      },
+    ],
+    isError: true,
+  };
+}
+
 const EXPORT_INSTRUMENT_SCHEMA = z.object({
   parcelNodeId: z.string().min(1),
   kind: z.enum(LISTED_EXPORT_KINDS),
@@ -202,6 +269,16 @@ const EXPORT_INSTRUMENT_SCHEMA = z.object({
     .max(200)
     .optional()
     .describe("The street address the user asked about, as they gave it, so it prints on the file when the county record has none."),
+  with_building: z
+    .boolean()
+    .optional()
+    .describe("Site plan and flood only: true draws the user's own building, as placed on the lot with place_my_plan, into the file. Same price as the study without it."),
+  job: z
+    .string()
+    .min(1)
+    .max(120)
+    .optional()
+    .describe("with_building only: the job name when the lot has more than one job (same as place_my_plan's job)."),
 });
 
 /**
@@ -545,6 +622,17 @@ function ensureDeclaredError(result: ToolResult): ToolResult {
   };
 }
 
+/** A cortex read that answers text or nothing: no config, a timeout or an unreachable backend is null. */
+async function withCortexText(fn: (config: CortexClientConfig) => Promise<string | null>): Promise<string | null> {
+  const config = loadCortexClientConfig();
+  if (!config) return null;
+  try {
+    return await fn(config);
+  } catch {
+    return null;
+  }
+}
+
 async function withCortex(
   fn: (config: CortexClientConfig) => Promise<ToolResult>,
 ): Promise<ToolResult> {
@@ -766,6 +854,19 @@ function inputSchemaFor(name: SmartsiteToolName) {
       return EXPORT_INSTRUMENT_SCHEMA;
     case "my_account":
       return z.object({}).strict();
+    case "place_my_plan":
+      return z
+        .object({
+          parcelNodeId: z.string().min(1).max(60),
+          job: z.string().min(1).max(120).optional(),
+          file: z.string().min(1).max(200).optional(),
+          action: z.enum(PLACE_ACTIONS).optional(),
+          label: z.string().max(80).optional(),
+          eastFt: z.number().finite().optional(),
+          northFt: z.number().finite().optional(),
+          turnDeg: z.number().finite().optional(),
+        })
+        .strict();
     case "get_smart_site":
       return z.object({
         parcelNodeId: z.union([
@@ -789,7 +890,8 @@ function annotationsFor(name: SmartsiteToolName) {
     name === "create_screen" ||
     name === "add_to_screen" ||
     name === "save_property" ||
-    name === "set_property_status"
+    name === "set_property_status" ||
+    name === "place_my_plan"
   ) {
     return { readOnlyHint: false, destructiveHint: false };
   }
@@ -1133,6 +1235,23 @@ export function registerTools(server: McpServer): void {
             const asked = resolveExportFormat(askedKind, (args as { format?: unknown }).format);
             if (!asked.ok) return asked.result;
           }
+          // A building (set by the with-building path, never by the public schema) is checked before anything is charged:
+          // only a site plan and a flood study can draw one, and it must be a usable outline.
+          if ((args as { with_building?: unknown }).with_building === true) {
+            const job = (args as { job?: unknown }).job;
+            const placed = await placedBuildingForExport(
+              askedKind,
+              String((args as { parcelNodeId?: unknown }).parcelNodeId ?? "").trim(),
+              auth.userId,
+              typeof job === "string" ? job : undefined,
+            );
+            if (!placed.ok) return placed.result;
+            (args as { proposedBuilding?: unknown }).proposedBuilding = placed.building;
+          }
+          delete (args as { with_building?: unknown }).with_building;
+          delete (args as { job?: unknown }).job;
+          const refused = refuseUnusableBuilding(askedKind, (args as { proposedBuilding?: unknown }).proposedBuilding);
+          if (refused) return refused;
         }
         const charged = await beginToolCharge({
           userId: auth.userId,
@@ -1646,6 +1765,36 @@ export function registerTools(server: McpServer): void {
           // Reports (dossier, site plan, terrain) clear on this report's own credit
           // charge, which also opens that parcel's lookup. No plan tier or
           // account-level predicate is involved.
+          case "place_my_plan": {
+            const cfg = b1ConfigFromEnv();
+            const result = await executePlaceMyPlan(args as PlaceMyPlanArgs, {
+              b1: cfg ? new B1(cfg) : null,
+              userId: auth.userId,
+              // The parcel and its outline come from the free lookup (find_parcel's own path), never the paid read.
+              parcelCard: (id) =>
+                withCortexText(async (config) => {
+                  const res = await cortexFetch(config, `/api/brokerage/v1/place/situs-search?q=${encodeURIComponent(id)}`, { userId: auth.userId });
+                  if (!res.ok) return null;
+                  const split = splitFindParcelHits(await res.text());
+                  return wireFindParcelForMap(config, auth.userId, split, false);
+                }),
+              // Board D6: placing in a job room saves the lot under the job name. Free (no save_property charge).
+              saveJobLot: (id, label) =>
+                withCortexText(async (config) => {
+                  const res = await cortexFetch(config, `/api/property-explorer/v1/saved-properties/${encodeURIComponent(id)}/save`, {
+                    method: "POST",
+                    userId: auth.userId,
+                    body: JSON.stringify({ labelIfUnset: label }),
+                  });
+                  if (!res.ok) return null;
+                  const j = (await res.json().catch(() => ({}))) as { label?: unknown };
+                  return typeof j.label === "string" ? j.label : null;
+                }),
+            });
+            const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+            if (result.isError || !text.includes('"proposedBuilding"')) return result;
+            return enrichAppToolJsonText("place_my_plan", text, hostKeyFromAuth());
+          }
           case "my_account": {
             return executeMyAccount({
               userId: auth.userId,
@@ -1685,12 +1834,18 @@ export function registerTools(server: McpServer): void {
                   lookupPaidParcel: charged.charge.paidParcels.includes(parcelNodeId) || auth.devRole ? parcelNodeId : undefined,
                   format: (args as { format?: string }).format,
                   resolveDescriptor,
+                  proposedBuilding: buildingArg(args),
                 }),
               );
             }
             if (kind === "siteplan" || kind === "terrain") {
               return ensureDeclaredError(
-                await executeExportInstrument({ parcelNodeId, kind, format: (args as { format?: string }).format }),
+                await executeExportInstrument({
+                  parcelNodeId,
+                  kind,
+                  format: (args as { format?: string }).format,
+                  proposedBuilding: buildingArg(args),
+                }),
               );
             }
             return ensureDeclaredError(upstreamExportKindUnknown());

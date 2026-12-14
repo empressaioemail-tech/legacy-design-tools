@@ -39,10 +39,14 @@ const { attachInlineCard } = await import(pathToFileURL(bundle("src/inline-card.
 const plainPath = fs.existsSync(path.join(pkgRoot, "src/plain-codes.ts")) ? bundle("src/plain-codes.ts", "plain") : null;
 const plain = plainPath ? await import(pathToFileURL(plainPath).href) : null;
 
-const { jarrell, jarrellPublicOwner, board, refused } = await import(pathToFileURL(path.join(here, "fixtures.mjs")).href);
+const { jarrell, jarrellPublicOwner, board, refused, withPlan } = await import(pathToFileURL(path.join(here, "fixtures.mjs")).href);
 
 const share = "https://smartsite.cloud/card#board";
-const cases = [
+const cases = process.env.PLAN_BOARD ? [
+  { id: "plan-confirm", record: attachInlineCard(withPlan("to_confirm"), share) },
+  { id: "plan-placed", record: attachInlineCard(withPlan("placed"), share) },
+  { id: "plan-job", record: attachInlineCard(withPlan("to_confirm", { job: "MORGAN-ADU", room: "Morgan ADU", access: "shared", role: "editor" }), share) },
+] : [
   { id: "single-outline", record: attachInlineCard(jarrell({ ring: true }), share) },
   { id: "single-nooutline", record: attachInlineCard(jarrell({ ring: false }), share) },
   { id: "single-publicowner", record: attachInlineCard(jarrellPublicOwner({ ring: true }), share) },

@@ -57,6 +57,7 @@ export const APP_HOST_TOOLS = [
   "find_parcel",
   "find_parcels",
   "find_nearest_parcels",
+  "place_my_plan",
 ] as const;
 
 export const RAILS = [
@@ -379,6 +380,8 @@ export type PanelModel = {
   anchorBatch?: PanelAnchorBatch;
   /** P-448: present only when the tool result carried `inlineCard`. The panel does not compose it. */
   inlineCard?: InlineCard;
+  /** Own-plan board: the building from the person's plan file, to confirm or placed. */
+  proposedBuilding?: ProposedBuildingView;
   /** A single-parcel stub read: flat rail states and the free outline, no brief sections (find_parcel before the full read). */
   stubRead?: boolean;
   /** A-331 / P-474: owner of record for the fullscreen deeper view only. */
@@ -934,7 +937,53 @@ export type DrawCues = {
   quiet?: boolean;
   /** P-466: paint the flood tint on a quiet ring when the result carries a flood overlay. */
   paintFlood?: boolean;
+  /** Own-plan board: the building outline from the person's plan file, in the same local foot frame as the ring. */
+  building?: RingPt[] | null;
+  /** to_confirm draws it dashed (not placed yet); placed draws it solid. */
+  buildingPlaced?: boolean;
 };
+
+/** The building from the person's own plan file, as the tool result carries it (own-plan board, Nick 12-13). */
+export type ProposedBuildingView = {
+  status: "to_confirm" | "placed";
+  /** The parcel the building sits on, for the card buttons. */
+  parcelNodeId: string;
+  label: string;
+  fileName: string;
+  format: "dxf" | "pdf" | "ifc" | "listing";
+  /** Where the outline came from inside the file, in plain words ("layer A-WALL-EXT", "page 2, scale 1/4 in = 1 ft"). */
+  from: string;
+  widthFt: number;
+  depthFt: number;
+  areaSqFt: number;
+  ringFt: RingPt[];
+  /** Plain notes on what the reader assumed (units, scale, a gap it closed). */
+  notes: string[];
+  /** The job room the plan is in, when it is a job room or shared in (job rooms board SZCSeNZ5). */
+  room: { job: string | null; room: string; access: "own" | "shared"; role: string; savedAs?: string } | null;
+};
+
+export function proposedBuildingFrom(raw: unknown): ProposedBuildingView | null {
+  const r = asRecord(raw);
+  if (!r) return null;
+  const status = r.status === "placed" ? "placed" : r.status === "to_confirm" ? "to_confirm" : null;
+  const format = r.format === "dxf" || r.format === "pdf" || r.format === "ifc" || r.format === "listing" ? r.format : null;
+  const ring = Array.isArray(r.ringFt) ? ringFromDraw({ ring: r.ringFt }) : [];
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const w = n(r.widthFt), d = n(r.depthFt), a = n(r.areaSqFt);
+  if (!status || !format || ring.length < 3 || w === null || d === null || a === null) return null;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const rm = asRecord(r.room);
+  const room =
+    rm && typeof rm.room === "string" && typeof rm.role === "string"
+      ? { job: typeof rm.job === "string" && rm.job ? rm.job : null, room: rm.room, access: rm.access === "shared" ? ("shared" as const) : ("own" as const), role: rm.role, ...(typeof rm.savedAs === "string" && rm.savedAs ? { savedAs: rm.savedAs } : {}) }
+      : null;
+  return {
+    room, status, format, widthFt: w, depthFt: d, areaSqFt: a, ringFt: ring, parcelNodeId: str(r.parcelNodeId),
+    label: str(r.label) || "Your building", fileName: str(r.fileName), from: str(r.from),
+    notes: Array.isArray(r.notes) ? r.notes.filter((x): x is string => typeof x === "string").slice(0, 3) : [],
+  };
+}
 
 /**
  * The one placement of the local foot frame into the 320x220 viewBox. Extracted
@@ -1048,6 +1097,10 @@ export function ringSvg(ring: RingPt[], edges: DrawEdge[], cues?: DrawCues): str
           : ""
       }`
     : "";
+  const building = cues?.building && cues.building.length >= 3 ? cues.building : null;
+  const buildingPoly = building
+    ? `<polygon class="proposed-building" data-building="${cues?.buildingPlaced ? "placed" : "to-confirm"}" points="${building.map(pt).join(" ")}" fill="var(--ss-warn)" fill-opacity="${cues?.buildingPlaced ? ".55" : ".22"}" stroke="var(--ss-warn)" stroke-width="2"${cues?.buildingPlaced ? "" : ` stroke-dasharray="5 3"`}/>`
+    : "";
   const envelopePoly = envelope
     ? `<polygon class="envelope" data-envelope="modelled" points="${envelope.map(pt).join(" ")}" fill="var(--ss-ok)" fill-opacity=".16" stroke="var(--ss-ok)" stroke-width="1.5" stroke-dasharray="6 4"/>`
     : "";
@@ -1077,7 +1130,7 @@ export function ringSvg(ring: RingPt[], edges: DrawEdge[], cues?: DrawCues): str
     const y = h - 12;
     scale = `<g class="scale" data-scale-ft="${barFt}"><line x1="${pad}" y1="${y}" x2="${x2}" y2="${y}" stroke="var(--ss-t5)" stroke-width="2"/><line x1="${pad}" y1="${y - 4}" x2="${pad}" y2="${y + 4}" stroke="var(--ss-t5)" stroke-width="1.5"/><line x1="${x2}" y1="${y - 4}" x2="${x2}" y2="${y + 4}" stroke="var(--ss-t5)" stroke-width="1.5"/><text class="sl" x="${pad}" y="${y - 7}">${barFt} ft</text></g>`;
   }
-  return `<svg class="ring" viewBox="0 0 ${w} ${h}" aria-label="parcel ring">${road}${neigh}${ringPoly}${tintPoly}${envelopePoly}${hits}${floodText}${district}${north}${scale}</svg>`;
+  return `<svg class="ring" viewBox="0 0 ${w} ${h}" aria-label="parcel ring">${road}${neigh}${ringPoly}${tintPoly}${envelopePoly}${buildingPoly}${hits}${floodText}${district}${north}${scale}</svg>`;
 }
 
 export const FRAME_APPROXIMATE = "Approximate map position";
@@ -2840,6 +2893,21 @@ export function saveMessage(node: string, status: string): string {
   return `${SAVE_LABEL} ${node} with save_property, status ${status}. Do not change any screen.`;
 }
 
+/* Own-plan board (Nick 12-13): each card button asks Claude for the next place_my_plan or export_instrument call. No price words. */
+export function planActionMessage(act: string, node: string, file: string, job?: string): string | null {
+  if (!/^[0-9]{5}:[A-Za-z0-9._-]{1,40}$/.test(node)) return null;
+  var f = file ? " (" + file + ")" : "";
+  var jb = job && /^[A-Za-z0-9 ._#-]{1,80}$/.test(job) ? ", job " + job : "";
+  if (act === "place-plan") return "Place my building" + f + " on " + node + " with place_my_plan, action place" + jb + ".";
+  if (act === "redo-plan") return "That is not my building outline" + f + ". Ask me which file or outline to use for " + node + ", then call place_my_plan again" + jb + ".";
+  if (act === "move-plan") return "I want to move or turn my building on " + node + ". Ask me how many feet and which way, or how many degrees, then call place_my_plan with action move" + jb + ".";
+  if (act === "siteplan-pdf") return "Make the site plan PDF for " + node + " with my building, export_instrument kind siteplan, format pdf, with_building true" + jb + ".";
+  if (act === "siteplan-dxf") return "Make the site plan DXF for " + node + " with my building, export_instrument kind siteplan, format dxf, with_building true" + jb + ".";
+  if (act === "flood-with-house") return "Run the flood study for " + node + " with my building, export_instrument kind flood, with_building true" + jb + ".";
+  if (act === "other-room") return "That is not the right job for " + node + ". List the other rooms on this lot that place_my_plan can use and ask me which one.";
+  return null;
+}
+
 export function addToScreenMessage(neighbor: string): string {
   return `Add ${neighbor} to the screen this parcel was opened from with add_to_screen, source walk. Do not save it.`;
 }
@@ -4271,6 +4339,8 @@ export function parseToolResult(text: string): PanelModel {
   const rec = asRecord(parsed);
   const inline = rec ? inlineCardFrom(rec.inlineCard) : null;
   if (inline) model.inlineCard = inline;
+  const building = rec ? proposedBuildingFrom(rec.proposedBuilding) : null;
+  if (building) model.proposedBuilding = building;
   if (rec) {
     /* Neighbour distances travel with every shape the neighbours arrive in, not only the single-parcel card. */
     if (!model.nearestNeighbors && model.kind !== "lookup" && model.kind !== "declared") attachNearestNeighbors(model, rec);

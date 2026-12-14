@@ -15,6 +15,7 @@
  *   create_screen, add_to_screen: charged 10c per parcel by the screens routes
  *       themselves, so never here (no double charge)
  *   save_property: starts the 10c-a-month watch, billed by the daily watch job
+ *   place_my_plan: free (reading, placing and moving the person's own plan)
  *
  * A call that fails is given back (reversal). A refusal is the out-of-credit or
  * add-a-card message, never a plan notice.
@@ -32,13 +33,20 @@ import {
 import { cortexFetch, loadCortexClientConfig, type CortexClientConfig } from "./cortex-client.js";
 import { SMARTSITE_CREDITS_URL } from "./entitlement.js";
 import { normalizeExportKind } from "./export-instrument.js";
+import { checkProposedBuilding, proposedBuildingHash } from "./proposed-building-input.js";
 import type { ToolResult } from "./tools-types.js";
 
 export type ToolChargePlan =
   | { kind: "none" }
   | { kind: "flat" }
   | { kind: "lookup"; parcelNodeIds: string[] }
-  | { kind: "report"; reportKind: "feasibility" | "flood" | "siteplan" | "terrain"; parcelNodeId: string };
+  | {
+      kind: "report";
+      reportKind: "feasibility" | "flood" | "siteplan" | "terrain";
+      parcelNodeId: string;
+      /** A with-building run: short hash of the building. It is a different run and a different 30-day unlock than the plain one. Same price. */
+      buildingHash?: string;
+    };
 
 /** How long one report run stays "the same run": asking again inside it is free. */
 export const REPORT_RUN_WINDOW_MS = 30 * 60 * 1000;
@@ -55,6 +63,8 @@ export function planToolCharge(tool: string, args: Record<string, unknown>): Too
   switch (cost.kind) {
     case "flat":
       return { kind: "flat" };
+    case "free":
+      return { kind: "none" };
     case "per_parcel":
     case "starts_watch":
       // Charged by the screens routes (per parcel) and the daily watch job.
@@ -80,7 +90,12 @@ export function planToolCharge(tool: string, args: Record<string, unknown>): Too
       const kind = normalizeExportKind(args.kind);
       const id = typeof args.parcelNodeId === "string" ? args.parcelNodeId.trim() : "";
       if (!kind || !id || !(kind in REPORT_KIND_ACTION)) return { kind: "none" };
-      return { kind: "report", reportKind: kind as "feasibility" | "flood" | "siteplan" | "terrain", parcelNodeId: id };
+      const reportKind = kind as "feasibility" | "flood" | "siteplan" | "terrain";
+      // Only a site plan and a flood study draw a building; for the others the tool layer refuses one before this runs.
+      const building = reportKind === "siteplan" || reportKind === "flood" ? checkProposedBuilding(args.proposedBuilding) : null;
+      return building && building.ok
+        ? { kind: "report", reportKind, parcelNodeId: id, buildingHash: proposedBuildingHash(building.value) }
+        : { kind: "report", reportKind, parcelNodeId: id };
     }
   }
 }
@@ -165,7 +180,9 @@ export async function beginToolCharge(
   if (plan.kind === "report") {
     body.parcelNodeIds = [plan.parcelNodeId];
     body.reportKind = plan.reportKind;
-    body.runKey = window;
+    // A with-building run gets its own run key (marker "~b" + the building's hash), so the ledger tells it from the plain run.
+    // Plain runs keep exactly the key they always had.
+    body.runKey = plan.buildingHash ? `${window}~b${plan.buildingHash}` : window;
   }
   let res: Response;
   let parsed: Record<string, unknown> | null = null;
@@ -189,7 +206,7 @@ export async function beginToolCharge(
       parsed = null;
     }
     if (plan.kind !== "report" || res.status !== 402 || parsed?.error !== "ref_reused" || attempt >= MAX_REPORT_RUN_RETRIES) break;
-    body.runKey = `${window}-r${attempt + 1}`;
+    body.runKey = `${plan.buildingHash ? `${window}~b${plan.buildingHash}` : window}-r${attempt + 1}`;
   }
   if (res.status === 402 && parsed) return { ok: false, result: creditRequiredResult(parsed) };
   if (!res.ok || !parsed) return { ok: false, result: billingUnavailable() };

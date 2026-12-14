@@ -323,11 +323,13 @@ export type ScreenSaveStore = {
     parcelNodeId: string;
     crmStatus: CrmStatus;
     note: string | null;
+    label?: string | null;
   }): Promise<SavedCrmRow>;
   updateSaveColumns(input: {
     id: string;
     crmStatus?: CrmStatus;
     note?: string | null;
+    label?: string | null;
   }): Promise<SavedCrmRow>;
   deleteSave(scope: OwnerScope, parcelNodeId: string): Promise<boolean>;
   transaction<T>(fn: (store: ScreenSaveStore) => Promise<T>): Promise<T>;
@@ -974,12 +976,14 @@ export async function attachScreenStubs(
   };
 }
 
+const LABEL_IF_UNSET_MAX = 120;
+
 export async function saveProperty(
   store: ScreenSaveStore,
   scope: OwnerScope,
-  input: { parcelNodeId: string; status?: unknown; note?: unknown },
+  input: { parcelNodeId: string; status?: unknown; note?: unknown; labelIfUnset?: unknown },
 ): Promise<
-  | { ok: true; parcelNodeId: string; status: CrmStatus; note: string | null }
+  | { ok: true; parcelNodeId: string; status: CrmStatus; note: string | null; label: string | null }
   | { ok: false; error: ScreenSaveError }
 > {
   const parcelNodeId = input.parcelNodeId?.trim() ?? "";
@@ -998,6 +1002,19 @@ export async function saveProperty(
     }
   }
 
+  /* place_my_plan job name (job rooms board D6): names the lot only when the person has not named it. */
+  let labelIfUnset: string | undefined;
+  if (input.labelIfUnset !== undefined) {
+    if (typeof input.labelIfUnset !== "string") {
+      return { ok: false, error: { error: "invalid_input" } };
+    }
+    const t = input.labelIfUnset.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+    if (t.length > LABEL_IF_UNSET_MAX) {
+      return { ok: false, error: { error: "invalid_input" } };
+    }
+    labelIfUnset = t || undefined;
+  }
+
   const existing = await store.findSave(scope, parcelNodeId);
   if (!existing) {
     const crmStatus = input.status === undefined ? "New" : input.status;
@@ -1007,22 +1024,25 @@ export async function saveProperty(
       parcelNodeId,
       crmStatus,
       note,
+      ...(labelIfUnset ? { label: labelIfUnset } : {}),
     });
     return {
       ok: true,
       parcelNodeId: row.parcelNodeId,
       status: row.crmStatus ?? crmStatus,
       note: row.note,
+      label: row.label,
     };
   }
 
-  const patch: { id: string; crmStatus?: CrmStatus; note?: string | null } = {
+  const patch: { id: string; crmStatus?: CrmStatus; note?: string | null; label?: string | null } = {
     id: existing.id,
   };
   if (input.status !== undefined) patch.crmStatus = input.status;
   if (input.note !== undefined) patch.note = input.note;
+  if (labelIfUnset && !(existing.label ?? "").trim()) patch.label = labelIfUnset;
   const row =
-    patch.crmStatus !== undefined || patch.note !== undefined
+    patch.crmStatus !== undefined || patch.note !== undefined || patch.label !== undefined
       ? await store.updateSaveColumns(patch)
       : existing;
   return {
@@ -1030,6 +1050,7 @@ export async function saveProperty(
     parcelNodeId: row.parcelNodeId,
     status: row.crmStatus ?? existing.crmStatus ?? "New",
     note: row.note,
+    label: row.label,
   };
 }
 
