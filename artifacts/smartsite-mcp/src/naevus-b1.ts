@@ -23,7 +23,7 @@ const CALL_TIMEOUT_MS = 15_000;
 const BYTES_TIMEOUT_MS = 30_000;
 
 /** A room's job (job rooms board SZCSeNZ5, Nick 12-13): the Hauska job name or SP-XXXX stock plan, and the one parcel it is on. */
-export type B1RoomJob = { key: string; parcel_id: string; address?: string | null; set_at?: string | null };
+export type B1RoomJob = { key: string; parcel_id: string | null; address?: string | null; set_at?: string | null };
 export type B1Room = {
   id: string;
   name: string;

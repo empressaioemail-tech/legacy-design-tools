@@ -276,7 +276,7 @@ const EXPORT_INSTRUMENT_SCHEMA = z.object({
   job: z
     .string()
     .min(1)
-    .max(80)
+    .max(120)
     .optional()
     .describe("with_building only: the job name when the lot has more than one job (same as place_my_plan's job)."),
 });
@@ -858,7 +858,7 @@ function inputSchemaFor(name: SmartsiteToolName) {
       return z
         .object({
           parcelNodeId: z.string().min(1).max(60),
-          job: z.string().min(1).max(80).optional(),
+          job: z.string().min(1).max(120).optional(),
           file: z.string().min(1).max(200).optional(),
           action: z.enum(PLACE_ACTIONS).optional(),
           label: z.string().max(80).optional(),
