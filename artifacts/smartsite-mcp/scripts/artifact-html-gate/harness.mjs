@@ -355,7 +355,8 @@ await browser.close();
 /* TEMP #947 diagnostic: the exact page CI built, gzip+base64, so a CI-only red can be diffed locally. */
 if (failures && process.env.CI) {
   const zlib = await import("node:zlib");
-  console.error("APP_HTML_GZ_B64 " + zlib.gzipSync(Buffer.from(app, "utf8")).toString("base64"));
+  const b64 = zlib.gzipSync(Buffer.from(app, "utf8")).toString("base64");
+  for (let i = 0; i < b64.length; i += 50000) console.error("APP_HTML_GZ_B64_" + String(i / 50000).padStart(2, "0") + " " + b64.slice(i, i + 50000));
 }
 if (failures) process.exit(1);
 console.log(JSON.stringify({ variants: 18, failures: 0 }));
