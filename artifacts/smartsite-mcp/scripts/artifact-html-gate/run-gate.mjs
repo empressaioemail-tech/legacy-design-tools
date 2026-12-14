@@ -105,6 +105,12 @@ if (!html.includes("<!DOCTYPE html>") && !html.includes("<html")) {
   console.error("print-app-html did not emit a page");
   process.exit(1);
 }
+// A page cut short (stdout not drained before exit) leaves the card script unterminated: it never
+// boots and throws nothing, so every variant reads "stuck". Name that cause here instead.
+if (!html.trimEnd().endsWith("</html>")) {
+  console.error(`print-app-html emitted a truncated page (${html.length} chars, no closing </html>)`);
+  process.exit(1);
+}
 fs.writeFileSync(htmlPath, html, "utf8");
 console.log(`printed ${html.length} bytes from dist/server.mjs --print-app-html`);
 

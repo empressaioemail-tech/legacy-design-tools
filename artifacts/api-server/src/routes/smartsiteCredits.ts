@@ -269,6 +269,11 @@ const McpChargeBody = z
   })
   .strict();
 
+/** A with-building run key carries "~b" + the 16-hex hash of the building (smartsite-mcp credits.ts). */
+function buildingHashOf(runKey: string | undefined): string | undefined {
+  return runKey?.match(/~b([0-9a-f]{16})/)?.[1];
+}
+
 router.post(
   "/property-explorer/v1/credits/mcp-charge",
   requirePeAuthenticated,
@@ -316,7 +321,7 @@ router.post(
         return;
       }
       const ref = `${action}:${parcelNodeId}:${b.runKey}`;
-      const r = await chargeAndSettle({ owner: userId, action, parcelNodeId, ref, note: b.tool, reuseWithinDays: REPORT_REUSE_WINDOW_DAYS });
+      const r = await chargeAndSettle({ owner: userId, action, parcelNodeId, ref, note: b.tool, reuseWithinDays: REPORT_REUSE_WINDOW_DAYS, ...(buildingHashOf(b.runKey) ? { reuseVariant: buildingHashOf(b.runKey) } : {}) });
       if (!r.ok) return respondRefused(res, r);
       if (r.charged) { refs.push(ref); total += r.credits; }
     }

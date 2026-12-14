@@ -37,6 +37,12 @@ describe("what each MCP call charges (read from the one catalog)", () => {
     expect(planToolCharge("save_property", { parcelNodeId: "48021:1" })).toEqual({ kind: "none" });
   });
 
+  it("place_my_plan is free: reading, placing and moving the person's own plan charge nothing (Nick 12-13)", () => {
+    for (const action of ["show", "place", "move"]) {
+      expect(planToolCharge("place_my_plan", { parcelNodeId: "48485:102346", action })).toEqual({ kind: "none" });
+    }
+  });
+
   it("get_smart_site: the node read is the lookup per id (no extra 2c); the stub read is a 2c action", () => {
     expect(planToolCharge("get_smart_site", { parcelNodeId: "48021:34137" })).toEqual({ kind: "lookup", parcelNodeIds: ["48021:34137"] });
     expect(planToolCharge("get_smart_site", { parcelNodeId: ["48021:1", "48021:2"], depth: "node" })).toEqual({

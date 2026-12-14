@@ -1005,3 +1005,18 @@ describe("4.3 rails at first paint: attachScreenStubs", () => {
     }
   });
 });
+
+describe("saveProperty labelIfUnset (place_my_plan job name, board D6)", () => {
+  it("names a new save, names an unnamed save, and never renames a named one", async () => {
+    const store = new MemoryScreenSaveStore();
+    const a = await saveProperty(store, SCOPE, { parcelNodeId: "48485:1", labelIfUnset: "MORGAN-ADU · 1 Test St" });
+    expect(a.ok && a.label).toBe("MORGAN-ADU · 1 Test St");
+    await saveProperty(store, SCOPE, { parcelNodeId: "48485:2" });
+    const b = await saveProperty(store, SCOPE, { parcelNodeId: "48485:2", labelIfUnset: "SP-0417" });
+    expect(b.ok && b.label).toBe("SP-0417");
+    const c = await saveProperty(store, SCOPE, { parcelNodeId: "48485:2", labelIfUnset: "OTHER-JOB" });
+    expect(c.ok && c.label).toBe("SP-0417");
+    const bad = await saveProperty(store, SCOPE, { parcelNodeId: "48485:3", labelIfUnset: "x".repeat(121) });
+    expect(bad.ok).toBe(false);
+  });
+});
