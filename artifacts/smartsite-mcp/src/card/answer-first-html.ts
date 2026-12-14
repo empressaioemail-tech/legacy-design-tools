@@ -178,11 +178,20 @@ export function planBlockHtml(b: ProposedBuildingView): string {
   const size = `${Math.round(b.widthFt)} × ${Math.round(b.depthFt)} ft · ${Math.round(b.areaSqFt).toLocaleString("en-US")} sq ft footprint`;
   const src = `From <b>${escapeHtml(b.fileName)}</b> (${FORMAT_WORD[b.format]})${b.from ? `, ${escapeHtml(b.from)}` : ""}`;
   const notes = b.notes.length ? `<ul class="pb-notes">${b.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : "";
-  const planAttrs = ` data-node="${escapeHtml(b.parcelNodeId)}" data-file="${escapeHtml(b.fileName)}" onclick="window.__ss&&window.__ss.plan(this)"`;
+  const job = b.room?.job ?? "";
+  const planAttrs = ` data-node="${escapeHtml(b.parcelNodeId)}" data-file="${escapeHtml(b.fileName)}"${job ? ` data-job="${escapeHtml(job)}"` : ""} onclick="window.__ss&&window.__ss.plan(this)"`;
+  /* Job rooms board: which job and how the room reaches you, as rows on this card (never a card of its own). */
+  const roomRows = b.room
+    ? `<dl class="pb-rows">` +
+      (b.room.job ? `<div><dt>Job</dt><dd>${escapeHtml(b.room.job)}${b.room.room && b.room.room !== b.room.job ? ` · ${escapeHtml(b.room.room)}` : ""}</dd></div>` : "") +
+      `<div><dt>Room</dt><dd>${b.room.access === "shared" ? "Shared with you" : "Your room"}. You are ${b.room.role === "owner" ? "the owner" : `an ${escapeHtml(b.room.role)}`}.</dd></div>` +
+      `</dl>`
+    : "";
+  const notJob = b.room?.job && b.status === "to_confirm" ? `<button type="button" class="btn" data-act="other-room"${planAttrs}>Not this job</button>` : "";
 
   const acts =
     b.status === "to_confirm"
-      ? `<div class="af-acts af-acts-top"><button type="button" class="btn primary" data-act="place-plan"${planAttrs}>Place it on the lot</button><button type="button" class="btn" data-act="redo-plan"${planAttrs}>Not this outline</button></div>`
+      ? `<div class="af-acts af-acts-top"><button type="button" class="btn primary" data-act="place-plan"${planAttrs}>Place it on the lot</button><button type="button" class="btn" data-act="redo-plan"${planAttrs}>Not this outline</button>${notJob}</div>`
       : `<div class="af-acts af-acts-top"><button type="button" class="btn primary" data-act="siteplan-pdf"${planAttrs}>Site plan PDF</button><button type="button" class="btn" data-act="siteplan-dxf"${planAttrs}>Site plan DXF</button><button type="button" class="btn" data-act="flood-with-house"${planAttrs}>Flood with ${escapeHtml(b.label.toLowerCase().startsWith("your") ? b.label.toLowerCase() : "your " + b.label.toLowerCase())}</button><button type="button" class="btn" data-act="move-plan"${planAttrs}>Move or turn it</button></div>`;
   const head = b.status === "to_confirm" ? "Is this your building?" : `${escapeHtml(b.label)} is on the lot`;
   return (
@@ -190,6 +199,7 @@ export function planBlockHtml(b: ProposedBuildingView): string {
     `<p class="pb-head">${head}</p>` +
     `<p class="pb-line">${src}</p>` +
     `<p class="pb-line pb-size">${size}</p>` +
+    roomRows +
     notes +
     acts +
     `<p class="pb-check">${escapeHtml(PLAN_FIT_NOT_ALLOWED)}</p>` +

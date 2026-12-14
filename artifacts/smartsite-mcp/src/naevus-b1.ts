@@ -22,7 +22,20 @@ export const B1_PLAN_FILE_MAX_BYTES = 30 * 1024 * 1024;
 const CALL_TIMEOUT_MS = 15_000;
 const BYTES_TIMEOUT_MS = 30_000;
 
-export type B1Room = { id: string; name: string; role: string; archived: boolean; client_ref?: string; created_at?: string | null };
+/** A room's job (job rooms board SZCSeNZ5, Nick 12-13): the Hauska job name or SP-XXXX stock plan, and the one parcel it is on. */
+export type B1RoomJob = { key: string; parcel_id: string; address?: string | null; set_at?: string | null };
+export type B1Room = {
+  id: string;
+  name: string;
+  /** Your role on your own room; the clamped grant role on a room shared into you. */
+  role: string;
+  archived: boolean;
+  client_ref?: string;
+  created_at?: string | null;
+  /** "own" or "shared" (a room an owner added this app to). Absent on a server before job rooms. */
+  access?: "own" | "shared";
+  job?: B1RoomJob | null;
+};
 export type B1RoomFile = {
   id: string;
   room_id: string;
@@ -113,8 +126,13 @@ export class B1 {
     return r.id;
   }
 
-  async rooms(as: string): Promise<B1Room[]> {
-    const r = await this.call<{ rooms?: unknown }>("GET", "/v1/rooms", { as });
+  /** Own rooms and rooms shared into the end user. parcel_id / job_key filter on the room's job (rooms with no job never match). */
+  async rooms(as: string, q: { parcel_id?: string; job_key?: string } = {}): Promise<B1Room[]> {
+    const qs = new URLSearchParams();
+    if (q.parcel_id) qs.set("parcel_id", q.parcel_id);
+    if (q.job_key) qs.set("job_key", q.job_key);
+    const qstr = qs.toString();
+    const r = await this.call<{ rooms?: unknown }>("GET", `/v1/rooms${qstr ? `?${qstr}` : ""}`, { as });
     return Array.isArray(r.rooms) ? (r.rooms as B1Room[]) : [];
   }
 

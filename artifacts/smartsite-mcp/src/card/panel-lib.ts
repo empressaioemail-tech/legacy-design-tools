@@ -959,6 +959,8 @@ export type ProposedBuildingView = {
   ringFt: RingPt[];
   /** Plain notes on what the reader assumed (units, scale, a gap it closed). */
   notes: string[];
+  /** The job room the plan is in, when it is a job room or shared in (job rooms board SZCSeNZ5). */
+  room: { job: string | null; room: string; access: "own" | "shared"; role: string } | null;
 };
 
 export function proposedBuildingFrom(raw: unknown): ProposedBuildingView | null {
@@ -971,8 +973,13 @@ export function proposedBuildingFrom(raw: unknown): ProposedBuildingView | null 
   const w = n(r.widthFt), d = n(r.depthFt), a = n(r.areaSqFt);
   if (!status || !format || ring.length < 3 || w === null || d === null || a === null) return null;
   const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const rm = asRecord(r.room);
+  const room =
+    rm && typeof rm.room === "string" && typeof rm.role === "string"
+      ? { job: typeof rm.job === "string" && rm.job ? rm.job : null, room: rm.room, access: rm.access === "shared" ? ("shared" as const) : ("own" as const), role: rm.role }
+      : null;
   return {
-    status, format, widthFt: w, depthFt: d, areaSqFt: a, ringFt: ring, parcelNodeId: str(r.parcelNodeId),
+    room, status, format, widthFt: w, depthFt: d, areaSqFt: a, ringFt: ring, parcelNodeId: str(r.parcelNodeId),
     label: str(r.label) || "Your building", fileName: str(r.fileName), from: str(r.from),
     notes: Array.isArray(r.notes) ? r.notes.filter((x): x is string => typeof x === "string").slice(0, 3) : [],
   };
@@ -2887,15 +2894,17 @@ export function saveMessage(node: string, status: string): string {
 }
 
 /* Own-plan board (Nick 12-13): each card button asks Claude for the next place_my_plan or export_instrument call. No price words. */
-export function planActionMessage(act: string, node: string, file: string): string | null {
+export function planActionMessage(act: string, node: string, file: string, job?: string): string | null {
   if (!/^[0-9]{5}:[A-Za-z0-9._-]{1,40}$/.test(node)) return null;
   var f = file ? " (" + file + ")" : "";
-  if (act === "place-plan") return "Place my building" + f + " on " + node + " with place_my_plan, action place.";
-  if (act === "redo-plan") return "That is not my building outline" + f + ". Ask me which file or outline to use for " + node + ", then call place_my_plan again.";
-  if (act === "move-plan") return "I want to move or turn my building on " + node + ". Ask me how many feet and which way, or how many degrees, then call place_my_plan with action move.";
-  if (act === "siteplan-pdf") return "Make the site plan PDF for " + node + " with my building, export_instrument kind siteplan, format pdf, with_building true.";
-  if (act === "siteplan-dxf") return "Make the site plan DXF for " + node + " with my building, export_instrument kind siteplan, format dxf, with_building true.";
-  if (act === "flood-with-house") return "Run the flood study for " + node + " with my building, export_instrument kind flood, with_building true.";
+  var jb = job && /^[A-Za-z0-9 ._#-]{1,80}$/.test(job) ? ", job " + job : "";
+  if (act === "place-plan") return "Place my building" + f + " on " + node + " with place_my_plan, action place" + jb + ".";
+  if (act === "redo-plan") return "That is not my building outline" + f + ". Ask me which file or outline to use for " + node + ", then call place_my_plan again" + jb + ".";
+  if (act === "move-plan") return "I want to move or turn my building on " + node + ". Ask me how many feet and which way, or how many degrees, then call place_my_plan with action move" + jb + ".";
+  if (act === "siteplan-pdf") return "Make the site plan PDF for " + node + " with my building, export_instrument kind siteplan, format pdf, with_building true" + jb + ".";
+  if (act === "siteplan-dxf") return "Make the site plan DXF for " + node + " with my building, export_instrument kind siteplan, format dxf, with_building true" + jb + ".";
+  if (act === "flood-with-house") return "Run the flood study for " + node + " with my building, export_instrument kind flood, with_building true" + jb + ".";
+  if (act === "other-room") return "That is not the right job for " + node + ". List the other rooms on this lot that place_my_plan can use and ask me which one.";
   return null;
 }
 

@@ -1120,7 +1120,7 @@ declare const __SS_CARD_DATA__: {
   }
   /* Own-plan board: a building button asks Claude for the next call. */
   function sendPlan(btn){
-    var msg=planActionMessage(attr(btn,"data-act")||"",attr(btn,"data-node")||"",attr(btn,"data-file")||"");
+    var msg=planActionMessage(attr(btn,"data-act")||"",attr(btn,"data-node")||"",attr(btn,"data-file")||"",attr(btn,"data-job")||"");
     if(!msg) return;
     host.sendMessage(msg);
   }

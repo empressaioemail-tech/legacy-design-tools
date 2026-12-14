@@ -8,6 +8,11 @@
  *
  * Fits is not the same as allowed: every answer carries the check-with-the-city line. No price on the card.
  * DXF only today; IFC and vector PDF come next and are refused plainly, as are Revit .rvt and scans.
+ *
+ * Which room (job rooms board SZCSeNZ5, Nick 12-13): the job room for the lot, own or shared into this account by its owner
+ * (GET /v1/rooms?parcel_id=, matching job.parcel_id), else Smart Site's own property room (client_ref "ss1;p=..."). A job room
+ * wins over a room with no job. Two or more jobs on one lot, or two or more rooms with no job: ask, never guess the newest.
+ * The optional job argument (job name, room name or room id) skips the question.
  */
 
 import type { ToolResult } from "./tools-types.js";
@@ -30,6 +35,8 @@ export type PlaceAction = (typeof PLACE_ACTIONS)[number];
 
 export type PlaceMyPlanArgs = {
   parcelNodeId: string;
+  /** The job name (Hauska job or SP-XXXX), room name or room id, when the lot has more than one. */
+  job?: string;
   file?: string;
   action?: PlaceAction;
   label?: string;
@@ -63,6 +70,8 @@ const B1_WORDS: Record<string, string> = {
   owner_only: "That file is marked owner only in its room, so Smart Site does not read it.",
   file_too_large: "That plan file is too large to read here (the limit is 30 MB).",
   link_expired: "The file link ran out before it was read. Ask again.",
+  role_too_low: "Smart Site has view-only access to that room, so it cannot read the plan file. The room owner can change Smart Site to Editor under Apps with access.",
+  access_revoked: "Access to that room was taken back by its owner.",
   delegation_revoked: "This account's access to its Naevus rooms was turned off.",
   end_user_revoked: "This account's access to its Naevus rooms was turned off.",
 };
@@ -126,6 +135,112 @@ function hasRing(card: Record<string, unknown>): boolean {
   return Array.isArray(draw?.ring) && (draw!.ring as unknown[]).length >= 3;
 }
 
+/** The parcel a room is about: its job's parcel when it has a job, else Smart Site's own client_ref. */
+export function roomLot(r: B1Room): string | null {
+  const jp = r.job && typeof r.job.parcel_id === "string" ? r.job.parcel_id : "";
+  return jp || roomParcelNodeId(r.client_ref);
+}
+
+const isEditor = (r: B1Room) => r.role === "owner" || r.role === "editor";
+const jobKey = (r: B1Room) => (r.job && typeof r.job.key === "string" && r.job.key.trim() ? r.job.key.trim() : null);
+
+/**
+ * Every live room on this lot the end user can reach: job rooms (own or shared in) by ?parcel_id, plus Smart Site's own property
+ * rooms by client_ref from the plain list. Job rooms first, then editor rooms, then newest.
+ */
+export async function lotRooms(b1: B1, as: string, parcelNodeId: string): Promise<B1Room[]> {
+  const [byJob, all] = await Promise.all([
+    // A server from before job rooms may refuse the filter; the plain list below still finds the property rooms.
+    b1.rooms(as, { parcel_id: parcelNodeId }).catch((e: unknown) => {
+      if (e instanceof B1CallError && (e.status === 400 || e.status === 422)) return [] as B1Room[];
+      throw e;
+    }),
+    b1.rooms(as),
+  ]);
+  const seen = new Map<string, B1Room>();
+  for (const r of [...byJob, ...all]) if (r && typeof r.id === "string" && !seen.has(r.id)) seen.set(r.id, r);
+  const rank = (r: B1Room) => (jobKey(r) ? 0 : 2) + (isEditor(r) ? 0 : 1);
+  return [...seen.values()]
+    .filter((r) => !r.archived && roomLot(r) === parcelNodeId)
+    .sort((a, b) => rank(a) - rank(b) || String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+}
+
+function roomWords(r: B1Room): string {
+  const how = r.access === "shared" ? "shared with you" : "your room";
+  return `${how} · ${r.role}`;
+}
+
+/** Picks the room. Never guesses between two jobs or between two rooms with no job. */
+export function pickRoom(rooms: B1Room[], parcelNodeId: string, ask: string | undefined): { ok: true; room: B1Room } | { ok: false; result: ToolResult } {
+  const q = (ask ?? "").trim().toLowerCase();
+  let room: B1Room | undefined;
+  if (q) {
+    room =
+      rooms.find((r) => (jobKey(r) ?? "").toLowerCase() === q) ??
+      rooms.find((r) => (r.name ?? "").trim().toLowerCase() === q) ??
+      rooms.find((r) => r.id.toLowerCase() === q);
+    if (!room) {
+      if (rooms.length === 0) return { ok: false, result: noRoom() };
+      const names = rooms.slice(0, 8).map((r) => jobKey(r) ?? r.name);
+      return {
+        ok: false,
+        result: refusal("plan_job_not_found", `There is no job "${(ask ?? "").trim().slice(0, 80)}" on this lot. On this lot: ${names.join(", ")}.`, { jobs: rooms.slice(0, 20).map(jobRow) }),
+      };
+    }
+  } else {
+    const jobs = rooms.filter((r) => jobKey(r));
+    const plain = rooms.filter((r) => !jobKey(r));
+    if (jobs.length === 1) room = jobs[0];
+    else if (jobs.length > 1) {
+      return {
+        ok: false,
+        result: refusal(
+          "plan_job_choose",
+          `Which job is this plan for? ${jobs.length} jobs are on this lot (${parcelNodeId}): ${jobs.slice(0, 8).map((r) => `${jobKey(r)} (${roomWords(r)})`).join(", ")}. Say the job name.`,
+          { jobs: jobs.slice(0, 20).map(jobRow) },
+        ),
+      };
+    } else if (plain.length === 1) room = plain[0];
+    else if (plain.length > 1) {
+      return {
+        ok: false,
+        result: refusal("plan_room_choose", `Which room is this plan in? ${plain.length} rooms are about this lot: ${plain.slice(0, 8).map((r) => r.name).join(", ")}. Say the room name.`, {
+          jobs: plain.slice(0, 20).map(jobRow),
+        }),
+      };
+    }
+  }
+  if (!room) return { ok: false, result: noRoom() };
+  if (!isEditor(room)) {
+    const name = jobKey(room) ?? room.name;
+    const msg =
+      room.access === "shared"
+        ? `Smart Site can see ${name} but needs editor access to read the plan file. The room owner can change Smart Site to Editor under Apps with access.`
+        : `You are a viewer in ${name}, so Smart Site cannot read its plan file. Ask the room owner for editor access.`;
+    return { ok: false, result: refusal("plan_room_viewer", msg) };
+  }
+  return { ok: true, room };
+}
+
+function jobRow(r: B1Room) {
+  return { job: jobKey(r), room: r.name, access: r.access === "shared" ? "shared" : "own", role: r.role };
+}
+
+function noRoom(): ToolResult {
+  return refusal(
+    "plan_no_room",
+    "There is no room for this property yet. Open the property in Smart Site, make a room and add your plan file to it. If the job room is in another Naevus account, its owner sets the job to this parcel and adds Smart Site under Apps with access. Then ask again.",
+  );
+}
+
+/** What the card says about the room: only when it is a job room or shared in (a plain property room says nothing new). */
+export type PlanRoomView = { job: string | null; room: string; access: "own" | "shared"; role: string };
+function roomView(r: B1Room): PlanRoomView | null {
+  const job = jobKey(r);
+  if (!job && r.access !== "shared") return null;
+  return { job, room: (r.name ?? "").slice(0, 120), access: r.access === "shared" ? "shared" : "own", role: r.role };
+}
+
 type Building = {
   status: "to_confirm" | "placed";
   label: string;
@@ -137,6 +252,7 @@ type Building = {
   areaSqFt: number;
   ringFt: Pt[];
   notes: string[];
+  room?: PlanRoomView | null;
 };
 
 function answer(card: Record<string, unknown>, b: Building, parcelNodeId: string, extra: Record<string, unknown>): ToolResult {
@@ -186,17 +302,13 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
   }
 
   let as: string;
-  let room: B1Room | undefined;
+  let room: B1Room;
   let files: B1RoomFile[];
   try {
     as = await b1.endUser(deps.userId);
-    const rooms = await b1.rooms(as);
-    const mine = rooms.filter((r) => !r.archived && roomParcelNodeId(r.client_ref) === parcelNodeId);
-    // Editor or owner rooms first: those are the ones a download link can be made in.
-    room = mine.find((r) => r.role === "owner" || r.role === "editor") ?? mine[0];
-    if (!room) {
-      return refusal("plan_no_room", "There is no room for this property yet. Open the property in Smart Site, make a room, add your plan file to it, then ask again.");
-    }
+    const picked = pickRoom(await lotRooms(b1, as, parcelNodeId), parcelNodeId, args.job);
+    if (!picked.ok) return picked.result;
+    room = picked.room;
     files = await b1.files(as, room.id);
   } catch (e) {
     return b1Failure(e);
@@ -223,7 +335,7 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
     } catch (e) {
       return b1Failure(e);
     }
-    return answer(card, recordView(moved, "placed"), parcelNodeId, { placed: true });
+    return answer(card, { ...recordView(moved, "placed"), room: roomView(room) }, parcelNodeId, { placed: true });
   }
 
   const picked = pickPlanFile(files, args.file);
@@ -258,7 +370,7 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
   });
 
   if (action === "show") {
-    return answer(card, { ...recordView(record, "to_confirm"), from, notes: outline.notes.slice(0, 3) }, parcelNodeId, { placed: false });
+    return answer(card, { ...recordView(record, "to_confirm"), from, notes: outline.notes.slice(0, 3), room: roomView(room) }, parcelNodeId, { placed: false });
   }
 
   // action "place": store it in the room. A retry with the same file version and position is one write (Idempotency-Key).
@@ -268,7 +380,7 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
   } catch (e) {
     return b1Failure(e);
   }
-  return answer(card, { ...recordView(record, "placed"), from }, parcelNodeId, { placed: true });
+  return answer(card, { ...recordView(record, "placed"), from, room: roomView(room) }, parcelNodeId, { placed: true });
 }
 
 function recordView(r: PlacedBuildingRecord, status: Building["status"]): Building {
@@ -286,15 +398,22 @@ function recordView(r: PlacedBuildingRecord, status: Building["status"]): Buildi
   };
 }
 
-/** The current placed building for a parcel, read from its room, for export_instrument with_building. Null when none. */
-export async function readPlacedBuilding(b1: B1, userId: string, parcelNodeId: string): Promise<PlacedBuildingRecord | null> {
+/**
+ * The current placed building for a parcel, for export_instrument with_building: read from the same room place_my_plan picks
+ * (same job rule: two jobs on the lot asks, never guesses). Null when nothing is placed.
+ */
+export async function readPlacedBuilding(
+  b1: B1,
+  userId: string,
+  parcelNodeId: string,
+  job?: string,
+): Promise<{ ok: true; record: PlacedBuildingRecord | null } | { ok: false; result: ToolResult }> {
   const as = await b1.endUser(userId);
-  const rooms = (await b1.rooms(as)).filter((r) => !r.archived && roomParcelNodeId(r.client_ref) === parcelNodeId);
-  for (const room of rooms) {
-    const f = (await b1.files(as, room.id)).find((x) => x.name === PLACED_BUILDING_FILE);
-    if (!f) continue;
-    const rec = parseRecord(new TextDecoder().decode(await b1.fileBytes(as, f.id, 1024 * 1024)), parcelNodeId);
-    if (rec) return rec;
-  }
-  return null;
+  const rooms = await lotRooms(b1, as, parcelNodeId);
+  if (rooms.length === 0) return { ok: true, record: null };
+  const picked = pickRoom(rooms, parcelNodeId, job);
+  if (!picked.ok) return picked;
+  const f = (await b1.files(as, picked.room.id)).find((x) => x.name === PLACED_BUILDING_FILE);
+  if (!f) return { ok: true, record: null };
+  return { ok: true, record: parseRecord(new TextDecoder().decode(await b1.fileBytes(as, f.id, 1024 * 1024)), parcelNodeId) };
 }

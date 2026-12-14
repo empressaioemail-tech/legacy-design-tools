@@ -927,6 +927,10 @@ html:has(.af-fit)::-webkit-scrollbar,html:has(.af-fit) body::-webkit-scrollbar{d
 .pb-head{margin:0;font-size:var(--ss-fs-16,16px);font-weight:600;color:var(--color-text-primary)}
 .pb-line{margin:0;font-size:var(--ss-fs-14,14px);color:var(--color-text-secondary)}
 .pb-size{color:var(--color-text-primary)}
+.pb-rows{margin:2px 0 0;display:grid;gap:2px;font-size:var(--ss-fs-14,14px)}
+.pb-rows div{display:grid;grid-template-columns:56px 1fr;gap:8px}
+.pb-rows dt{color:var(--color-text-secondary)}
+.pb-rows dd{margin:0;color:var(--color-text-primary);overflow-wrap:anywhere}
 .pb-notes{margin:0;padding-left:18px;font-size:var(--ss-fs-12,12px);color:var(--color-text-secondary)}
 .pb-check{margin:6px 0 0;font-size:var(--ss-fs-12,12px);color:var(--color-text-secondary)}
 .af-acts.af-acts-plan{margin:8px 0 0;padding:0;border-top:0}

@@ -32,7 +32,8 @@ const CARD = {
 type FileRow = { id: string; room_id: string; name: string; kind: string; size: number; version: number; sha256: string | null; share_policy: "owner_only" | null; created_at: string | null };
 
 /** A fake Naevus B1 over fetch: one end user, rooms, files, download links, adds. Records every request (never a real network). */
-function fakeB1(o: { rooms?: Array<{ id: string; client_ref?: string; role?: string; archived?: boolean }>; files?: Record<string, FileRow[]>; bytes?: Record<string, string>; failOn?: { path: RegExp; status: number; error: string } } = {}) {
+type RoomRow = { id: string; name?: string; client_ref?: string; role?: string; archived?: boolean; access?: "own" | "shared"; created_at?: string; job?: { key: string; parcel_id: string; address?: string } | null };
+function fakeB1(o: { rooms?: RoomRow[]; files?: Record<string, FileRow[]>; bytes?: Record<string, string>; failOn?: { path: RegExp; status: number; error: string } } = {}) {
   const calls: Array<{ method: string; url: string; headers: Record<string, string>; body?: unknown }> = [];
   const files = o.files ?? {};
   const bytes = { ...(o.bytes ?? {}) };
@@ -48,9 +49,16 @@ function fakeB1(o: { rooms?: Array<{ id: string; client_ref?: string; role?: str
       const id = url.slice("https://bytes.example/".length).split("?")[0]!;
       return new Response(bytes[id] ?? "", { status: bytes[id] === undefined ? 404 : 200 });
     }
-    const path = url.replace("https://naevus.example", "");
+    const [path, query = ""] = url.replace("https://naevus.example", "").split("?") as [string, string?];
+    const qp = new URLSearchParams(query);
     if (path === "/v1/end-users") return json(200, { id: "eu_" + "a".repeat(32) });
-    if (path === "/v1/rooms") return json(200, { rooms: (o.rooms ?? []).map((r) => ({ name: "Room", role: r.role ?? "owner", archived: !!r.archived, ...r })) });
+    if (path === "/v1/rooms")
+      return json(200, {
+        rooms: (o.rooms ?? [])
+          .filter((r) => !qp.get("parcel_id") || r.job?.parcel_id === qp.get("parcel_id"))
+          .filter((r) => !qp.get("job_key") || r.job?.key === qp.get("job_key"))
+          .map((r) => ({ name: "Room", role: r.role ?? "owner", archived: !!r.archived, ...r })),
+      });
     let m = /^\/v1\/rooms\/([^/]+)\/files$/.exec(path);
     if (m && method === "GET") return json(200, { files: files[m[1]!] ?? [] });
     if (m && method === "POST") {
@@ -189,7 +197,8 @@ describe("place_my_plan", () => {
     await executePlaceMyPlan({ parcelNodeId: PARCEL, action: "place" }, deps(f.b1));
     const r = await executePlaceMyPlan({ parcelNodeId: PARCEL, action: "move", eastFt: 15, turnDeg: -90 }, deps(f.b1));
     expect(body(r).proposedBuilding.status).toBe("placed");
-    const latest = await readPlacedBuilding(f.b1, "u_test", PARCEL);
+    const read = await readPlacedBuilding(f.b1, "u_test", PARCEL);
+    const latest = read.ok ? read.record : null;
     expect(latest?.centerFt).toEqual({ x: 15, y: 0 });
     expect(latest?.rotationDeg).toBe(-90);
   });
@@ -220,6 +229,80 @@ describe("place_my_plan", () => {
 
   it("refuses a bad parcel id", async () => {
     expect(body(await executePlaceMyPlan({ parcelNodeId: "nope" }, deps(null))).reason).toBe("plan_parcel_invalid");
+  });
+});
+
+describe("job rooms (board SZCSeNZ5)", () => {
+  const JOB_A: RoomRow = { id: "room_job_a", name: "Morgan ADU", role: "editor", access: "shared", created_at: "2026-12-10T00:00:00Z", job: { key: "MORGAN-ADU", parcel_id: PARCEL } };
+  const JOB_B: RoomRow = { id: "room_job_b", name: "Stock plan", role: "editor", access: "shared", created_at: "2026-12-12T00:00:00Z", job: { key: "SP-0417", parcel_id: PARCEL } };
+  const OWN = { id: "room_1", client_ref: `ss1;p=${PARCEL}`, created_at: "2026-12-13T00:00:00Z" };
+  const dxf = (room: string) => ({ files: { [room]: [planRow("Morgan-house-A101.dxf", { room_id: room })] }, bytes: { file_plan: dxfRect(40, 30) } });
+
+  it("a shared job room wins over Smart Site's own room, and the card names the job and the access", async () => {
+    const f = fakeB1({ rooms: [OWN, JOB_A], ...dxf("room_job_a") });
+    const b = body(await executePlaceMyPlan({ parcelNodeId: PARCEL }, deps(f.b1)));
+    expect(b.proposedBuilding.status).toBe("to_confirm");
+    expect(b.proposedBuilding.room).toEqual({ job: "MORGAN-ADU", room: "Morgan ADU", access: "shared", role: "editor" });
+    expect(f.calls.some((c) => c.url.endsWith(`/v1/rooms?parcel_id=${encodeURIComponent(PARCEL)}`))).toBe(true);
+    expect(f.calls.some((c) => c.url.includes("/v1/rooms/room_job_a/files"))).toBe(true);
+    const html = planBlockHtml(proposedBuildingFrom(b.proposedBuilding)!);
+    expect(html).toContain("MORGAN-ADU");
+    expect(html).toContain("Shared with you. You are an editor.");
+    expect(html).toContain('data-job="MORGAN-ADU"');
+    expect(html).toContain("Not this job");
+    expect(html).toContain(PLAN_FIT_NOT_ALLOWED);
+    expect(html).not.toMatch(/\$|credit/i);
+  });
+
+  it("two jobs on one lot asks which, never the newest; the job arg skips the question", async () => {
+    const f = fakeB1({ rooms: [JOB_A, JOB_B], ...dxf("room_job_a") });
+    const ask = body(await executePlaceMyPlan({ parcelNodeId: PARCEL }, deps(f.b1)));
+    expect(ask.reason).toBe("plan_job_choose");
+    expect(ask.message).toContain("MORGAN-ADU");
+    expect(ask.message).toContain("SP-0417");
+    expect(f.calls.some((c) => /\/files$/.test(c.url))).toBe(false);
+    const got = body(await executePlaceMyPlan({ parcelNodeId: PARCEL, job: "morgan-adu" }, deps(f.b1)));
+    expect(got.proposedBuilding.room.job).toBe("MORGAN-ADU");
+    const none = body(await executePlaceMyPlan({ parcelNodeId: PARCEL, job: "NOPE" }, deps(f.b1)));
+    expect(none.reason).toBe("plan_job_not_found");
+  });
+
+  it("two rooms with no job ask which room; a job on another parcel never matches", async () => {
+    const f = fakeB1({ rooms: [OWN, { id: "room_2", name: "Second", client_ref: `ss1;p=${PARCEL}` }, { ...JOB_A, job: { key: "ELSEWHERE", parcel_id: "48485:9" } }] });
+    expect(body(await executePlaceMyPlan({ parcelNodeId: PARCEL }, deps(f.b1))).reason).toBe("plan_room_choose");
+  });
+
+  it("a viewer grant says what to change, and reads nothing", async () => {
+    const f = fakeB1({ rooms: [{ ...JOB_A, role: "viewer" }], ...dxf("room_job_a") });
+    const b = body(await executePlaceMyPlan({ parcelNodeId: PARCEL }, deps(f.b1)));
+    expect(b.reason).toBe("plan_room_viewer");
+    expect(b.message).toContain("Apps with access");
+    expect(f.calls.some((c) => c.url.includes("download-links"))).toBe(false);
+  });
+
+  it("a taken-back grant is said plainly", async () => {
+    const f = fakeB1({ rooms: [JOB_A], ...dxf("room_job_a"), failOn: { path: /room_job_a\/files/, status: 403, error: "access_revoked" } });
+    const b = body(await executePlaceMyPlan({ parcelNodeId: PARCEL }, deps(f.b1)));
+    expect(b.reason).toBe("room_access_revoked");
+    expect(b.message).toBe("Access to that room was taken back by its owner.");
+  });
+
+  it("a server from before job rooms (400 on the filter) still finds the property room", async () => {
+    const f = fakeB1({ rooms: [OWN], ...dxf("room_1"), failOn: { path: /\?parcel_id=/, status: 400, error: "bad_query" } });
+    expect(body(await executePlaceMyPlan({ parcelNodeId: PARCEL }, deps(f.b1))).proposedBuilding.status).toBe("to_confirm");
+  });
+
+  it("with_building reads the same room and asks the same question on two jobs", async () => {
+    const f = fakeB1({ rooms: [JOB_A, JOB_B] });
+    const r = await readPlacedBuilding(f.b1, "u_test", PARCEL);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(body(r.result).reason).toBe("plan_job_choose");
+  });
+
+  it("the card buttons carry the job into the next call", () => {
+    expect(planActionMessage("place-plan", PARCEL, "Morgan-house-A101.dxf", "MORGAN-ADU")).toContain(", job MORGAN-ADU.");
+    expect(planActionMessage("siteplan-pdf", PARCEL, "", "SP-0417")).toContain("with_building true, job SP-0417.");
+    expect(planActionMessage("place-plan", PARCEL, "", "bad\"job<")).not.toContain("job bad");
   });
 });
 

@@ -209,6 +209,7 @@ async function placedBuildingForExport(
   kind: ExportKind | null,
   parcelNodeId: string,
   userId: string,
+  job?: string,
 ): Promise<{ ok: true; building: ProposedBuildingInput } | { ok: false; result: ToolResult }> {
   const refuse = (reason: string, message: string) => ({ ok: false as const, result: declaredRefusalResult(reason, message) });
   if (kind !== "siteplan" && kind !== "flood") return refuse("with_building_kind", "Only the site plan and the flood study can be made with your building.");
@@ -216,12 +217,17 @@ async function placedBuildingForExport(
   if (!cfg) return refuse("rooms_off", "Your building is kept in the property's room in Smart Site, and rooms are not switched on for this account yet. Nothing was charged.");
   let rec: Awaited<ReturnType<typeof readPlacedBuilding>>;
   try {
-    rec = await readPlacedBuilding(new B1(cfg), userId, parcelNodeId);
+    rec = await readPlacedBuilding(new B1(cfg), userId, parcelNodeId, job);
   } catch {
     return refuse("with_building_unreachable", "Smart Site could not read your building from the property's room just now. Nothing was charged. Try again in a minute.");
   }
-  if (!rec) return refuse("with_building_none", "No building is placed on this lot yet. Put your plan on the lot first (place_my_plan), then ask again. Nothing was charged.");
-  return { ok: true, building: { ring: rec.ringLngLat, label: rec.label } };
+  // Two jobs on the lot (or a view-only room): the same plain question place_my_plan asks, before any charge.
+  if (!rec.ok) {
+    const body = JSON.parse(rec.result.content[0]?.type === "text" ? rec.result.content[0].text : "{}") as { reason?: string; message?: string };
+    return refuse(`with_building_${String(body.reason ?? "room").replace(/^plan_/, "")}`.slice(0, 64), `${body.message ?? ""} Nothing was charged.`.trim());
+  }
+  if (!rec.record) return refuse("with_building_none", "No building is placed on this lot yet. Put your plan on the lot first (place_my_plan), then ask again. Nothing was charged.");
+  return { ok: true, building: { ring: rec.record.ringLngLat, label: rec.record.label } };
 }
 
 /** Refuses, before any charge, a building on a kind that cannot draw it or an outline that cannot be used. */
@@ -267,6 +273,12 @@ const EXPORT_INSTRUMENT_SCHEMA = z.object({
     .boolean()
     .optional()
     .describe("Site plan and flood only: true draws the user's own building, as placed on the lot with place_my_plan, into the file. Same price as the study without it."),
+  job: z
+    .string()
+    .min(1)
+    .max(80)
+    .optional()
+    .describe("with_building only: the job name when the lot has more than one job (same as place_my_plan's job)."),
 });
 
 /**
@@ -846,6 +858,7 @@ function inputSchemaFor(name: SmartsiteToolName) {
       return z
         .object({
           parcelNodeId: z.string().min(1).max(60),
+          job: z.string().min(1).max(80).optional(),
           file: z.string().min(1).max(200).optional(),
           action: z.enum(PLACE_ACTIONS).optional(),
           label: z.string().max(80).optional(),
@@ -1225,11 +1238,18 @@ export function registerTools(server: McpServer): void {
           // A building (set by the with-building path, never by the public schema) is checked before anything is charged:
           // only a site plan and a flood study can draw one, and it must be a usable outline.
           if ((args as { with_building?: unknown }).with_building === true) {
-            const placed = await placedBuildingForExport(askedKind, String((args as { parcelNodeId?: unknown }).parcelNodeId ?? "").trim(), auth.userId);
+            const job = (args as { job?: unknown }).job;
+            const placed = await placedBuildingForExport(
+              askedKind,
+              String((args as { parcelNodeId?: unknown }).parcelNodeId ?? "").trim(),
+              auth.userId,
+              typeof job === "string" ? job : undefined,
+            );
             if (!placed.ok) return placed.result;
             (args as { proposedBuilding?: unknown }).proposedBuilding = placed.building;
           }
           delete (args as { with_building?: unknown }).with_building;
+          delete (args as { job?: unknown }).job;
           const refused = refuseUnusableBuilding(askedKind, (args as { proposedBuilding?: unknown }).proposedBuilding);
           if (refused) return refused;
         }
