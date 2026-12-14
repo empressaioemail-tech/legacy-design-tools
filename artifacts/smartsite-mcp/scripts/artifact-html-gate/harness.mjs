@@ -356,7 +356,8 @@ await browser.close();
 if (failures && process.env.CI) {
   const zlib = await import("node:zlib");
   const b64 = zlib.gzipSync(Buffer.from(app, "utf8")).toString("base64");
-  for (let i = 0; i < b64.length; i += 50000) console.error("APP_HTML_GZ_B64_" + String(i / 50000).padStart(2, "0") + " " + b64.slice(i, i + 50000));
+  for (let i = 0; i < b64.length; i += 50000) fs.writeSync(2, "APP_HTML_GZ_B64_" + String(i / 50000).padStart(2, "0") + " " + b64.slice(i, i + 50000) + "\n");
+  fs.writeSync(2, "APP_HTML_LEN " + app.length + " B64_LEN " + b64.length + "\n");
 }
 if (failures) process.exit(1);
 console.log(JSON.stringify({ variants: 18, failures: 0 }));
