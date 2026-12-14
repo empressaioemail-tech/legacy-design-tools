@@ -42,6 +42,8 @@ export type ToolChargePlan =
 
 /** How long one report run stays "the same run": asking again inside it is free. */
 export const REPORT_RUN_WINDOW_MS = 30 * 60 * 1000;
+/** Failed runs of one report in one window that can each be retried as a new run. */
+const MAX_REPORT_RUN_RETRIES = 8;
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -159,27 +161,35 @@ export async function beginToolCharge(
   const callId = (deps.newCallId ?? randomUUID)();
   const body: Record<string, unknown> = { callId, tool: input.tool, kind: plan.kind };
   if (plan.kind === "lookup") body.parcelNodeIds = plan.parcelNodeIds;
+  const window = `mcp-${Math.floor((deps.now ?? Date.now)() / REPORT_RUN_WINDOW_MS)}`;
   if (plan.kind === "report") {
     body.parcelNodeIds = [plan.parcelNodeId];
     body.reportKind = plan.reportKind;
-    body.runKey = `mcp-${Math.floor((deps.now ?? Date.now)() / REPORT_RUN_WINDOW_MS)}`;
+    body.runKey = window;
   }
   let res: Response;
-  try {
-    res = await fetcher(config, "/api/property-explorer/v1/credits/mcp-charge", {
-      method: "POST",
-      userId: input.userId,
-      body: JSON.stringify(body),
-      timeoutMs: CHARGE_TIMEOUT_MS,
-    });
-  } catch {
-    return { ok: false, result: billingUnavailable() };
-  }
   let parsed: Record<string, unknown> | null = null;
-  try {
-    parsed = asRecord(await res.json());
-  } catch {
-    parsed = null;
+  // A report run that failed was given back (reversed), and the ledger never reuses a reversed ref. Asking again in the same
+  // window walks to the next run key, so a retry after a failure starts a new run (bug 2026-12-13: the Terrain retry was
+  // refused "That run was already reversed"), while asking again after a success still lands on the paid run, free.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await fetcher(config, "/api/property-explorer/v1/credits/mcp-charge", {
+        method: "POST",
+        userId: input.userId,
+        body: JSON.stringify(body),
+        timeoutMs: CHARGE_TIMEOUT_MS,
+      });
+    } catch {
+      return { ok: false, result: billingUnavailable() };
+    }
+    try {
+      parsed = asRecord(await res.json());
+    } catch {
+      parsed = null;
+    }
+    if (plan.kind !== "report" || res.status !== 402 || parsed?.error !== "ref_reused" || attempt >= MAX_REPORT_RUN_RETRIES) break;
+    body.runKey = `${window}-r${attempt + 1}`;
   }
   if (res.status === 402 && parsed) return { ok: false, result: creditRequiredResult(parsed) };
   if (!res.ok || !parsed) return { ok: false, result: billingUnavailable() };

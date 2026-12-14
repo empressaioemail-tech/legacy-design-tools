@@ -6,7 +6,8 @@ import { Readable } from "node:stream";
 
 import { buildEngineGateHeaders, loadEngineApiConfig } from "./engine-client.js";
 import { FEASIBILITY_PACKAGE_ID } from "./feasibility-export.js";
-import { FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_CSV_FORMAT, FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID } from "./flood-drainage-export.js";
+import { buildFloodZonesGeoJson, FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_CSV_FORMAT, FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID, readFloodStudy } from "./flood-drainage-export.js";
+import { engineStreamRoutes } from "./export-link-routes.js";
 import { verifyFileLink } from "./file-links.js";
 import { registerTileProxy } from "./tile-proxy.js";
 import { SMARTSITE_INSTRUCTIONS } from "./voice.js";
@@ -256,6 +257,8 @@ export function createSmartsiteMcpApp(
       contentType: "text/csv; charset=utf-8",
       filename: (id: string) => `flood-and-drainage-data-${id}.csv`,
     },
+    // Site plan and terrain files, one route per format: streamed from the engine's own download route.
+    ...engineStreamRoutes(),
   ] as const;
   for (const route of FILE_ROUTES) {
     app.get(`/files/${route.kind}/:token`, async (req, res) => {
@@ -294,6 +297,38 @@ export function createSmartsiteMcpApp(
       }
     });
   }
+
+  // Flood and Drainage zones (GeoJSON): built from the engine's study payload, not a stored file.
+  app.get("/files/flood-zones/:token", async (req, res) => {
+    const verified = verifyFileLink("flood-zones", req.params.token ?? "");
+    if ("refused" in verified) {
+      res.status(verified.refused === "expired" ? 410 : 403).json({ error: "file_link_" + verified.refused });
+      return;
+    }
+    const config = loadEngineApiConfig();
+    if (!config) {
+      res.status(503).json({ error: "engine_not_configured" });
+      return;
+    }
+    const read = await readFloodStudy(
+      config,
+      verified.parcelNodeId,
+      {
+        Authorization: `Bearer ${config.gateToken}`,
+        // The link was minted only after the paid gate passed.
+        ...buildEngineGateHeaders({ packageId: FLOOD_DRAINAGE_PACKAGE_ID, callerTier: "public-paid", credentialId: FLOOD_DRAINAGE_CREDENTIAL_ID }),
+      },
+      fetch,
+      30_000,
+    );
+    if (!read.ok) {
+      res.status(read.status === 404 || read.status === 410 ? read.status : 502).json({ error: "file_unavailable" });
+      return;
+    }
+    res.setHeader("Content-Type", "application/geo+json");
+    res.setHeader("Content-Disposition", `attachment; filename="flood-and-drainage-zones-${verified.parcelNodeId.replace(/[^0-9A-Za-z_-]/g, "_")}.geojson"`);
+    res.send(JSON.stringify(buildFloodZonesGeoJson(read.study)));
+  });
 
   // Round 3: aerial tiles from our own origin (the token stays on the server).
   registerTileProxy(app);

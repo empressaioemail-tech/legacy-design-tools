@@ -34,6 +34,7 @@ import {
   periodBounds,
   periodOf,
   readState,
+  REPORT_REUSE_WINDOW_DAYS,
   retryUnpaidBills,
   reverse,
   runMonthEndBilling,
@@ -266,6 +267,53 @@ describe.skipIf(!HAS_DB)("smartsite credits ledger", () => {
       await reverse(pool, { owner, ref });
       expect(await isLookupPaid(pool, owner, P)).toBe(true);
       expect((await readState(pool, owner)).balance).toBe(900);
+    });
+  });
+
+  describe("proof: one paid MCP report run covers every format of it for 30 days (reuseWithinDays)", () => {
+    const P = "48021:RUSE1";
+    const T0 = new Date("2026-12-01T15:00:00Z");
+    const days = (n: number) => new Date(T0.getTime() + n * 86_400_000);
+    const spends = async (o: string, action: string) =>
+      (await pool.query(`SELECT count(*)::int AS n FROM smartsite_credit_ledger WHERE owner_user_id=$1 AND kind='spend' AND action=$2 AND parcel_node_id=$3`, [o, action, P])).rows[0].n as number;
+    const run = (o: string, window: string, now: Date) =>
+      charge(pool, { owner: o, action: "flood_drainage", parcelNodeId: P, ref: "flood_drainage:" + P + ":" + window, reuseWithinDays: REPORT_REUSE_WINDOW_DAYS, now });
+
+    it("a new run window inside 30 days is free; the 31st day charges again", async () => {
+      await grantFree(pool, { owner, email: "ruse1@example.com", emailVerified: true, now: T0 });
+      expect(await run(owner, "mcp-1", T0)).toMatchObject({ ok: true, charged: true, credits: 700 });
+      // day 20: a later window, another format of the same study: free, no row written
+      expect(await run(owner, "mcp-2", days(20))).toMatchObject({ ok: true, charged: false, reason: "already_paid", balanceAfter: 300 });
+      expect(await spends(owner, "flood_drainage")).toBe(1);
+      // 31 days after the first run the window is closed: balance 300 cannot buy 700 before a first paid top-up
+      expect(await run(owner, "mcp-3", days(31))).toMatchObject({ ok: false, error: "add_card" });
+    });
+
+    it("without the reuse window the same call charges (the web keeps its own rules)", async () => {
+      await grantFree(pool, { owner, email: "ruse2@example.com", emailVerified: true, now: T0 });
+      await charge(pool, { owner, action: "flood_drainage", parcelNodeId: P, ref: "flood_drainage:" + P + ":a", now: T0 });
+      const r = await charge(pool, { owner, action: "flood_drainage", parcelNodeId: P, ref: "flood_drainage:" + P + ":b", now: days(2) });
+      expect(r).toMatchObject({ ok: false, error: "add_card" });
+    });
+
+    it("a reversed (failed) run never counts as paid, and the retry is a new run that charges", async () => {
+      await grantFree(pool, { owner, email: "ruse3@example.com", emailVerified: true, now: T0 });
+      await run(owner, "mcp-1", T0);
+      await reverse(pool, { owner, ref: "flood_drainage:" + P + ":mcp-1" });
+      // the reversed ref itself is refused (the connector then walks to the next run key)
+      expect(await run(owner, "mcp-1", days(0))).toMatchObject({ ok: false, error: "ref_reused" });
+      expect(await run(owner, "mcp-1-r1", days(0))).toMatchObject({ ok: true, charged: true, credits: 700 });
+      // and that retry, once paid, covers a later window
+      expect(await run(owner, "mcp-9", days(5))).toMatchObject({ ok: true, charged: false, reason: "already_paid" });
+    });
+
+    it("another report kind, or another parcel, is its own charge", async () => {
+      await paidAccount(owner, T0);
+      await run(owner, "mcp-1", T0);
+      const terrain = await charge(pool, { owner, action: "terrain_export", parcelNodeId: P, ref: "terrain_export:" + P + ":mcp-1", reuseWithinDays: REPORT_REUSE_WINDOW_DAYS, now: T0 });
+      expect(terrain).toMatchObject({ ok: true, charged: true });
+      const other = await charge(pool, { owner, action: "flood_drainage", parcelNodeId: "48021:RUSE2", ref: "flood_drainage:48021:RUSE2:mcp-1", reuseWithinDays: REPORT_REUSE_WINDOW_DAYS, now: T0 });
+      expect(other).toMatchObject({ ok: true, charged: true });
     });
   });
 

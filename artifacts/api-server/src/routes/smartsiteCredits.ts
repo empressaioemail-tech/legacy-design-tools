@@ -24,6 +24,7 @@ import {
   MCP_TOOL_COSTS,
   MIN_BILL_CREDITS,
   REPORT_KIND_ACTION,
+  REPORT_REUSE_WINDOW_DAYS,
   SAFETY_LIMIT_CREDITS,
   isRunPaid,
   readState,
@@ -315,7 +316,7 @@ router.post(
         return;
       }
       const ref = `${action}:${parcelNodeId}:${b.runKey}`;
-      const r = await chargeAndSettle({ owner: userId, action, parcelNodeId, ref, note: b.tool });
+      const r = await chargeAndSettle({ owner: userId, action, parcelNodeId, ref, note: b.tool, reuseWithinDays: REPORT_REUSE_WINDOW_DAYS });
       if (!r.ok) return respondRefused(res, r);
       if (r.charged) { refs.push(ref); total += r.credits; }
     }

@@ -36,7 +36,9 @@ import {
   loadEngineApiConfig,
   type EngineApiConfig,
 } from "./engine-client.js";
+import { createHash } from "node:crypto";
 import { mintFileLink } from "./file-links.js";
+import { exportFileName, formatsFor, type FormatSpec } from "./export-formats.js";
 import { engineRefreshBody, type DescriptorResolver } from "./export-descriptor.js";
 
 /** Same package id the web app's flood BFF sends, so engine logs line up. */
@@ -77,6 +79,8 @@ export type FloodDrainageExportArgs = {
   parcelNodeId: string;
   /** Always "public-paid" today: the caller's plan check has already passed. Threaded, never defaulted. */
   callerTier: "public-free" | "public-paid";
+  /** The customer's word: pdf (default), csv or geojson. The caller has already validated it. */
+  format?: string;
   /** Credits: the parcel whose lookup is paid, when it is. */
   lookupPaidParcel?: string;
   /** Address, county and live-view link, as the web sends. Called only when a new study is started. */
@@ -221,7 +225,13 @@ async function readStatus(
   };
 }
 
+function floodSpec(word: string | undefined): FormatSpec {
+  const all = formatsFor("flood");
+  return all.find((f) => f.word === word) ?? all[0]!;
+}
+
 async function downloadReady(
+  spec: FormatSpec,
   parcelNodeId: string,
   path: string,
   headers: Record<string, string>,
@@ -234,7 +244,7 @@ async function downloadReady(
   let res: Response;
   try {
     res = await fetchImpl(
-      `${config.baseUrl}${path}/download?format=${FLOOD_DRAINAGE_FORMAT}`,
+      `${config.baseUrl}${path}/download?format=${spec.upstream}`,
       { headers, signal: t.signal },
     );
   } catch (err) {
@@ -278,14 +288,16 @@ async function downloadReady(
     tool: TOOL,
     kind: KIND,
     parcelNodeId,
-    format: FLOOD_DRAINAGE_FORMAT,
+    format: spec.upstream,
+    requestedFormat: spec.word,
   };
+  const fileName = exportFileName(spec, parcelNodeId);
 
-  // The data table CSV rides along when the engine has it (a 404 data_table_unavailable, or any failure, leaves it off).
-  const csv = await probeDataCsv(path, headers, config, fetchImpl, timeoutMs);
+  // The data table CSV rides along with the PDF when the engine has it (a 404 data_table_unavailable, or any failure, leaves it off).
+  const csv = spec.word === "pdf" ? await probeDataCsv(path, headers, config, fetchImpl, timeoutMs) : null;
 
   // A short-lived link instead of ~MBs of base64, when links are configured.
-  const link = mintFileLink("flood", parcelNodeId);
+  const link = spec.linkKind ? mintFileLink(spec.linkKind, parcelNodeId) : null;
   if (link) {
     const length = Number(res.headers.get("content-length"));
     await res.body?.cancel().catch(() => undefined);
@@ -296,8 +308,9 @@ async function downloadReady(
           text: JSON.stringify({
             ...head,
             download: {
-              format: FLOOD_DRAINAGE_FORMAT,
-              contentType: "application/pdf",
+              format: spec.upstream,
+              contentType: spec.contentType,
+              fileName,
               url: link.url,
               expiresAt: link.expiresAt,
               ...(Number.isFinite(length) && length > 0 ? { byteCount: length } : {}),
@@ -319,10 +332,12 @@ async function downloadReady(
         text: JSON.stringify({
           ...head,
           download: {
-            format: FLOOD_DRAINAGE_FORMAT,
-            contentType: "application/pdf",
+            format: spec.upstream,
+            contentType: spec.contentType,
+            fileName,
             base64: Buffer.from(buf).toString("base64"),
             byteCount: buf.byteLength,
+            sha256: createHash("sha256").update(Buffer.from(buf)).digest("hex"),
           },
           ...(csv ? { dataCsv: csvDownload(parcelNodeId, csv) } : {}),
           ...(generatedAt ? { generatedAt } : {}),
@@ -363,6 +378,115 @@ function csvDownload(parcelNodeId: string, text: string): Record<string, unknown
   return link ? { ...base, url: link.url, expiresAt: link.expiresAt } : { ...base, csv: text };
 }
 
+/** What the engine's study read gives back: the study object, or the engine's own refusal with its body. */
+export type StudyRead = { ok: true; study: Record<string, unknown> } | { ok: false; status: number; body: Record<string, unknown> };
+
+/** GET .../flood-drainage/study. The payload is { data: { parcelNodeId, study } }; a bare { study } is read the same way. */
+export async function readFloodStudy(
+  config: EngineApiConfig,
+  parcelNodeId: string,
+  headers: Record<string, string>,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<StudyRead> {
+  const t = timeoutSignal(timeoutMs);
+  try {
+    const res = await fetchImpl(`${config.baseUrl}/v1/property-nodes/${encodeURIComponent(parcelNodeId)}/flood-drainage/study`, { headers, signal: t.signal });
+    const body = asRecord(await res.json().catch(() => ({})));
+    if (!res.ok) return { ok: false, status: res.status, body };
+    const study = asRecord(asRecord(body.data).study ?? body.study);
+    return { ok: true, study };
+  } catch {
+    return { ok: false, status: 0, body: {} };
+  } finally {
+    t.clear();
+  }
+}
+
+function featuresOf(gj: unknown): Record<string, unknown>[] {
+  const g = asRecord(gj);
+  if (g.type === "FeatureCollection" && Array.isArray(g.features)) return g.features.map(asRecord).filter((f) => Object.keys(f).length > 0);
+  if (g.type === "Feature") return [g];
+  if (typeof g.type === "string" && (g.coordinates !== undefined || g.geometries !== undefined)) return [{ type: "Feature", geometry: g, properties: {} }];
+  return [];
+}
+
+/**
+ * One FeatureCollection from the study's own shapes: the catchment and the drainage zones, each feature tagged
+ * `layer: "catchment" | "drainage_zone"` with the properties the payload already carries. Nothing is derived or computed.
+ */
+export function buildFloodZonesGeoJson(study: Record<string, unknown>): Record<string, unknown> {
+  const layers: Array<[string, unknown]> = [
+    ["catchment", study.catchmentGeoJson],
+    ["drainage_zone", study.drainageZonesGeoJson],
+  ];
+  const features: Record<string, unknown>[] = [];
+  for (const [layer, gj] of layers) {
+    for (const f of featuresOf(gj)) {
+      features.push({
+        type: "Feature",
+        ...(f.id !== undefined ? { id: f.id } : {}),
+        geometry: f.geometry ?? null,
+        properties: { ...asRecord(f.properties), layer },
+      });
+    }
+  }
+  return {
+    type: "FeatureCollection",
+    features,
+    ...(features.length === 0 ? { note: "No catchment or drainage-zone shapes are on record for this property." } : {}),
+  };
+}
+
+async function deliverZones(
+  spec: FormatSpec,
+  parcelNodeId: string,
+  headers: Record<string, string>,
+  config: EngineApiConfig,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<ToolResult> {
+  const read = await readFloodStudy(config, parcelNodeId, headers, fetchImpl, timeoutMs);
+  if (!read.ok) {
+    if (read.status === 404 && (read.body.state === "queued" || read.body.state === "running")) {
+      return inProgress(read.body.state, typeof read.body.jobRef === "string" ? read.body.jobRef : undefined, read.body.pollAfterMs);
+    }
+    return declared({
+      status: "error",
+      isError: true,
+      reason: "study_unavailable",
+      message: "The Flood and Drainage zones are not available for this property right now. Nothing was charged. Try again in a minute.",
+    });
+  }
+  const collection = buildFloodZonesGeoJson(read.study);
+  const bytes = Buffer.from(JSON.stringify(collection), "utf8");
+  const link = spec.linkKind ? mintFileLink(spec.linkKind, parcelNodeId) : null;
+  return {
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          status: "ok",
+          tool: TOOL,
+          kind: KIND,
+          parcelNodeId,
+          format: spec.upstream,
+          requestedFormat: spec.word,
+          download: {
+            format: spec.upstream,
+            contentType: spec.contentType,
+            fileName: exportFileName(spec, parcelNodeId),
+            byteCount: bytes.length,
+            sha256: createHash("sha256").update(bytes).digest("hex"),
+            ...(link ? { url: link.url, expiresAt: link.expiresAt } : { base64: bytes.toString("base64") }),
+          },
+        }),
+      },
+    ],
+    isError: false,
+  };
+}
+
 function inProgress(state: unknown, jobRef: string | undefined, pollAfterMs: unknown): ToolResult {
   return declared({
     status: "in_progress",
@@ -384,12 +508,14 @@ export function executeFloodDrainageExport(
   args: FloodDrainageExportArgs,
   deps: FloodDrainageExportDeps = {},
 ): Promise<ToolResult> {
-  const existing = inFlight.get(args.parcelNodeId);
+  // one run per property AND format: parallel asks for two formats must each get their own file
+  const key = `${args.parcelNodeId}|${floodSpec(args.format).word}`;
+  const existing = inFlight.get(key);
   if (existing) return existing;
   const run = runFloodDrainageExport(args, deps).finally(() => {
-    inFlight.delete(args.parcelNodeId);
+    inFlight.delete(key);
   });
-  inFlight.set(args.parcelNodeId, run);
+  inFlight.set(key, run);
   return run;
 }
 
@@ -477,7 +603,9 @@ async function runFloodDrainageExport(
 
   if (current.state === "ready") {
     if (left() < MIN_DOWNLOAD_MS) return inProgress("running", current.jobRef, current.pollAfterMs);
-    return downloadReady(args.parcelNodeId, path, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), current.completedAt);
+    const spec = floodSpec(args.format);
+    if (spec.word === "geojson") return deliverZones(spec, args.parcelNodeId, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS));
+    return downloadReady(spec, args.parcelNodeId, path, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), current.completedAt);
   }
   if (current.state === "failed") {
     return declared({
