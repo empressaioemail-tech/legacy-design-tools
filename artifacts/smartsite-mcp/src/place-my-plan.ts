@@ -50,6 +50,11 @@ export type PlaceMyPlanDeps = {
   userId: string;
   /** The free single-parcel lookup for this parcel, wired for the card (find_parcel's own result), as JSON text. */
   parcelCard: (parcelNodeId: string) => Promise<string | null>;
+  /**
+   * Board D6: saves the lot to the person's properties named for the job (only when they have not named it), free, after a
+   * place in a job room. Returns the lot's name as stored, or null. A failure never undoes the placement.
+   */
+  saveJobLot?: (parcelNodeId: string, label: string) => Promise<string | null>;
   now?: () => Date;
   newKey?: () => string;
 };
@@ -234,11 +239,30 @@ function noRoom(): ToolResult {
 }
 
 /** What the card says about the room: only when it is a job room or shared in (a plain property room says nothing new). */
-export type PlanRoomView = { job: string | null; room: string; access: "own" | "shared"; role: string };
+export type PlanRoomView = { job: string | null; room: string; access: "own" | "shared"; role: string; savedAs?: string };
 function roomView(r: B1Room): PlanRoomView | null {
   const job = jobKey(r);
   if (!job && r.access !== "shared") return null;
   return { job, room: (r.name ?? "").slice(0, 120), access: r.access === "shared" ? "shared" : "own", role: r.role };
+}
+
+/** The lot's street line from the free lookup (its address fields or the card headline), or "". */
+function cardStreet(card: Record<string, unknown>): string {
+  const ic = card.inlineCard as Record<string, unknown> | undefined;
+  for (const raw of [card.situsAddress, card.address, card.label, ic?.title]) {
+    const v = raw && typeof raw === "object" ? (raw as Record<string, unknown>).value : raw;
+    if (typeof v === "string" && v.trim() && !/^parcel\b/i.test(v.trim())) return v;
+  }
+  return "";
+}
+
+/** "REYES-ADU · 2214 Kemp Blvd": the job name and the street line (the job's address, else the card's headline). */
+export function jobLotLabel(r: B1Room, card: Record<string, unknown>): string | null {
+  const job = jobKey(r);
+  if (!job) return null;
+  const addr = typeof r.job?.address === "string" && r.job.address.trim() ? r.job.address : cardStreet(card);
+  const street = addr.split(",")[0]!.replace(/\s+/g, " ").trim();
+  return `${job}${street && street.toLowerCase() !== job.toLowerCase() ? ` · ${street}` : ""}`.slice(0, 120);
 }
 
 type Building = {
@@ -380,7 +404,13 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
   } catch (e) {
     return b1Failure(e);
   }
-  return answer(card, { ...recordView(record, "placed"), from, room: roomView(room) }, parcelNodeId, { placed: true });
+  const view = roomView(room);
+  const lotLabel = jobLotLabel(room, card);
+  if (view && lotLabel && deps.saveJobLot) {
+    const saved = await deps.saveJobLot(parcelNodeId, lotLabel).catch(() => null);
+    if (saved) view.savedAs = saved;
+  }
+  return answer(card, { ...recordView(record, "placed"), from, room: view }, parcelNodeId, { placed: true });
 }
 
 function recordView(r: PlacedBuildingRecord, status: Building["status"]): Building {

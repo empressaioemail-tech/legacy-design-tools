@@ -964,6 +964,8 @@ const AddScreenRowBodySchema = z.object({
 const McpSaveBodySchema = z.object({
   status: z.string().optional(),
   note: z.string().optional(),
+  /* place_my_plan: the job name, set only when the lot has no name yet (job rooms board D6). */
+  labelIfUnset: z.string().max(120).optional(),
 });
 
 const McpStatusBodySchema = z.object({
@@ -1143,6 +1145,7 @@ router.post(
       parcelNodeId,
       status: parsed.data.status,
       note: parsed.data.note,
+      labelIfUnset: parsed.data.labelIfUnset,
     });
     if (!result.ok) {
       res.status(screenSaveHttpStatus(result.error.error)).json(result.error);
@@ -1153,6 +1156,7 @@ router.post(
       parcelNodeId: result.parcelNodeId,
       status: result.status,
       note: result.note,
+      label: result.label,
       ...(lifecycleEventId ? { [LIFECYCLE_EVENT_ID_FIELD]: lifecycleEventId } : {}),
     });
   },

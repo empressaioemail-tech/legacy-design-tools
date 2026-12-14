@@ -185,6 +185,7 @@ export function planBlockHtml(b: ProposedBuildingView): string {
     ? `<dl class="pb-rows">` +
       (b.room.job ? `<div><dt>Job</dt><dd>${escapeHtml(b.room.job)}${b.room.room && b.room.room !== b.room.job ? ` · ${escapeHtml(b.room.room)}` : ""}</dd></div>` : "") +
       `<div><dt>Room</dt><dd>${b.room.access === "shared" ? "Shared with you" : "Your room"}. You are ${b.room.role === "owner" ? "the owner" : `an ${escapeHtml(b.room.role)}`}.</dd></div>` +
+      (b.room.savedAs ? `<div><dt>Saved as</dt><dd>${escapeHtml(b.room.savedAs)}</dd></div>` : "") +
       `</dl>`
     : "";
   const notJob = b.room?.job && b.status === "to_confirm" ? `<button type="button" class="btn" data-act="other-room"${planAttrs}>Not this job</button>` : "";

@@ -299,6 +299,26 @@ describe("job rooms (board SZCSeNZ5)", () => {
     if (!r.ok) expect(body(r.result).reason).toBe("plan_job_choose");
   });
 
+  it("placing in a job room saves the lot under the job name, free; show and a plain room save nothing; a failed save still places", async () => {
+    const saves: Array<[string, string]> = [];
+    const saveJobLot = async (id: string, label: string) => (saves.push([id, label]), label);
+    const job = { ...JOB_A, job: { key: "MORGAN-ADU", parcel_id: PARCEL, address: "1 Test St, Wichita Falls, TX" } };
+    const f = fakeB1({ rooms: [job], ...dxf("room_job_a") });
+    await executePlaceMyPlan({ parcelNodeId: PARCEL }, { ...deps(f.b1), saveJobLot });
+    expect(saves).toEqual([]);
+    const placed = body(await executePlaceMyPlan({ parcelNodeId: PARCEL, action: "place" }, { ...deps(f.b1), saveJobLot }));
+    expect(saves).toEqual([[PARCEL, "MORGAN-ADU · 1 Test St"]]);
+    expect(placed.proposedBuilding.room.savedAs).toBe("MORGAN-ADU · 1 Test St");
+    expect(planBlockHtml(proposedBuildingFrom(placed.proposedBuilding)!)).toContain("Saved as");
+    const g = fakeB1({ rooms: [OWN], ...dxf("room_1") });
+    await executePlaceMyPlan({ parcelNodeId: PARCEL, action: "place" }, { ...deps(g.b1), saveJobLot });
+    expect(saves.length).toBe(1);
+    const h = fakeB1({ rooms: [job], ...dxf("room_job_a") });
+    const failed = body(await executePlaceMyPlan({ parcelNodeId: PARCEL, action: "place" }, { ...deps(h.b1), saveJobLot: async () => { throw new Error("down"); } }));
+    expect(failed.placed).toBe(true);
+    expect(failed.proposedBuilding.room.savedAs).toBeUndefined();
+  });
+
   it("the card buttons carry the job into the next call", () => {
     expect(planActionMessage("place-plan", PARCEL, "Morgan-house-A101.dxf", "MORGAN-ADU")).toContain(", job MORGAN-ADU.");
     expect(planActionMessage("siteplan-pdf", PARCEL, "", "SP-0417")).toContain("with_building true, job SP-0417.");

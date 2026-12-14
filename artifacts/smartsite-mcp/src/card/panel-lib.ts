@@ -960,7 +960,7 @@ export type ProposedBuildingView = {
   /** Plain notes on what the reader assumed (units, scale, a gap it closed). */
   notes: string[];
   /** The job room the plan is in, when it is a job room or shared in (job rooms board SZCSeNZ5). */
-  room: { job: string | null; room: string; access: "own" | "shared"; role: string } | null;
+  room: { job: string | null; room: string; access: "own" | "shared"; role: string; savedAs?: string } | null;
 };
 
 export function proposedBuildingFrom(raw: unknown): ProposedBuildingView | null {
@@ -976,7 +976,7 @@ export function proposedBuildingFrom(raw: unknown): ProposedBuildingView | null 
   const rm = asRecord(r.room);
   const room =
     rm && typeof rm.room === "string" && typeof rm.role === "string"
-      ? { job: typeof rm.job === "string" && rm.job ? rm.job : null, room: rm.room, access: rm.access === "shared" ? ("shared" as const) : ("own" as const), role: rm.role }
+      ? { job: typeof rm.job === "string" && rm.job ? rm.job : null, room: rm.room, access: rm.access === "shared" ? ("shared" as const) : ("own" as const), role: rm.role, ...(typeof rm.savedAs === "string" && rm.savedAs ? { savedAs: rm.savedAs } : {}) }
       : null;
   return {
     room, status, format, widthFt: w, depthFt: d, areaSqFt: a, ringFt: ring, parcelNodeId: str(r.parcelNodeId),

@@ -1778,6 +1778,18 @@ export function registerTools(server: McpServer): void {
                   const split = splitFindParcelHits(await res.text());
                   return wireFindParcelForMap(config, auth.userId, split, false);
                 }),
+              // Board D6: placing in a job room saves the lot under the job name. Free (no save_property charge).
+              saveJobLot: (id, label) =>
+                withCortexText(async (config) => {
+                  const res = await cortexFetch(config, `/api/property-explorer/v1/saved-properties/${encodeURIComponent(id)}/save`, {
+                    method: "POST",
+                    userId: auth.userId,
+                    body: JSON.stringify({ labelIfUnset: label }),
+                  });
+                  if (!res.ok) return null;
+                  const j = (await res.json().catch(() => ({}))) as { label?: unknown };
+                  return typeof j.label === "string" ? j.label : null;
+                }),
             });
             const text = result.content[0]?.type === "text" ? result.content[0].text : "";
             if (result.isError || !text.includes('"proposedBuilding"')) return result;
