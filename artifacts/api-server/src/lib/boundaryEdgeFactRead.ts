@@ -1,5 +1,8 @@
 /**
- * Inspect-card property-boundary-edge READ from property-boundary-edge atoms.
+ * Inspect-card property-boundary-edge READ, through the one door: the record's
+ * facts.boundaryEdges (hauska-engine #637), filled by factory parcel-boundary-edges
+ * from the property-boundary-edge atoms. This module no longer opens the atoms store.
+ * The notes below describe the atom payload shape, which the one-door fact carries as is.
  *
  * Writer seam `boundaryEdgeIdFromParts` (ident-p55 boundary-instances.ts)
  * stores entity_id = `${countyFips}:${propId}:boundary:${edgeIndex}`.
