@@ -46,7 +46,8 @@ export function buildHealthReport(
     version: SERVER_VERSION,
     authConfigured,
     cortexConfigured,
-    revision: process.env.K_REVISION ?? "local",
+    // SOURCE_REVISION is the full commit SHA, baked in by do-image.yml (--build-arg). K_REVISION is the retired Cloud Run name.
+    revision: process.env.SOURCE_REVISION || process.env.K_REVISION || "local",
     failureDomain: "smartsite-mcp",
   };
 }
