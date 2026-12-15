@@ -1,11 +1,6 @@
 [
   {
     "file": "artifacts/api-server/src/lib/boundaryEdgeFactRead.ts",
-    "token": "cad_property",
-    "row": "P-499-followup"
-  },
-  {
-    "file": "artifacts/api-server/src/lib/boundaryEdgeFactRead.ts",
     "token": "txgio_parcel",
     "row": "P-499-followup"
   },
