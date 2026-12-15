@@ -99,7 +99,7 @@ describe("smartsite-mcp constants", () => {
     expect(getSmartSite?.description).toContain("25 at depth node");
     expect(getSmartSite?.description).toMatch(/capped at 50 at depth stub and 25 at depth node/);
     expect(getSmartSite?.description).toMatch(/does not need to be saved/);
-    expect(getSmartSite?.description).toContain("Owner of record (name and mailing address, from the county appraisal roll) is part of the paid lookup");
+    expect(getSmartSite?.description).toContain("Owner of record (name and mailing address, from the county appraisal roll) is part of the full read");
     expect(getSmartSite?.description).toContain("not available");
     expect(getSmartSite?.description).not.toMatch(/does not carry at any depth/);
     expect(getSmartSite?.description).toContain("area figure is not available yet");

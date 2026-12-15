@@ -143,6 +143,7 @@ jobs:
             --file "${DOCKERFILE}" \
             --tag "${REGISTRY}/${SERVICE}:${FULL_SHA}" \
             --label "org.opencontainers.image.revision=${FULL_SHA}" \
+            --build-arg "SOURCE_REVISION=${FULL_SHA}" \
             --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" \
             "${CONTEXT}"
 

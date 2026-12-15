@@ -29,6 +29,18 @@ describe("P-87 item 17 health split", () => {
     expect(report.status).toBe("degraded");
   });
 
+  it("revision is the build's commit (SOURCE_REVISION), else the old Cloud Run name, else local", () => {
+    delete process.env.K_REVISION;
+    delete process.env.SOURCE_REVISION;
+    expect(buildHealthReport().revision).toBe("local");
+    process.env.K_REVISION = "smartsite-mcp-00042";
+    expect(buildHealthReport().revision).toBe("smartsite-mcp-00042");
+    process.env.SOURCE_REVISION = "a57d790759268f7a29c87fb7d48de5a7b792cbfe";
+    expect(buildHealthReport().revision).toBe("a57d790759268f7a29c87fb7d48de5a7b792cbfe");
+    process.env.SOURCE_REVISION = "";
+    expect(buildHealthReport().revision).toBe("smartsite-mcp-00042");
+  });
+
   it("health agrees with the /mcp gate: WORKOS_CLIENT_ID unset alone does not degrade", () => {
     delete process.env.WORKOS_CLIENT_ID;
     const report = buildHealthReport();

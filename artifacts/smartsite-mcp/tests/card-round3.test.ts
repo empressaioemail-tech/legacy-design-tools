@@ -88,7 +88,7 @@ describe("item 7: nothing invites the full read", () => {
   });
   it("the server instructions and the voice line forbid the offer", () => {
     expect(SMARTSITE_INSTRUCTIONS).toMatch(/Never end a reply by offering/);
-    expect(SMARTSITE_VOICE_LINE).toMatch(/Never offer, suggest or ask about a paid read/);
+    expect(SMARTSITE_VOICE_LINE).toMatch(/Never offer, suggest or ask about the full read or any other read that uses credits/);
     expect(SMARTSITE_INSTRUCTIONS).toMatch(/When the user asks for the full read/);
   });
   it("find_parcel's description no longer tells the model to go on to get_smart_site by itself", () => {

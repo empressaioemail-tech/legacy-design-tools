@@ -642,7 +642,7 @@ export const VALUE_HISTORY_DOLLAR_NOT_CARRIED_FOR_CALLER = {
   state: "refused",
   code: "lookup-gated",
   reason:
-    "County tax-assessed valuation (market/land/improvement/assessed value) is part of the property details. Callers without a paid lookup on this property receive no dollar value.",
+    "County tax-assessed valuation (market/land/improvement/assessed value) is part of the property details. Without a full read of this property on the account, no dollar value is returned.",
 } as const;
 
 export function stripValueHistoryDollarsForCaller<
