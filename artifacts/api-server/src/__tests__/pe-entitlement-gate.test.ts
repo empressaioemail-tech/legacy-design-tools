@@ -23,10 +23,10 @@ import {
   setFloodHazardAtomQueryableForTests,
 } from "../lib/floodHazardFactRead";
 import {
-  memoryBoundaryEdgeFactAtoms,
-  resetBoundaryEdgeFactAtomQueryableForTests,
-  setBoundaryEdgeFactAtomQueryableForTests,
-} from "../lib/boundaryEdgeFactRead";
+  boundaryEdgeOneDoorRows,
+  resetBoundaryEdgeOneDoor,
+  useBoundaryEdgeOneDoor,
+} from "./boundaryEdgeOneDoorFixtures";
 import {
   memoryPipelineFactAtoms,
   resetPipelineFactAtomQueryableForTests,
@@ -88,7 +88,7 @@ function exchangeAuth(req: Test): Test {
 describe("PE entitlement gate", () => {
   beforeEach(async () => {
     setFloodHazardAtomQueryableForTests(memoryFloodHazardAtoms([]));
-    setBoundaryEdgeFactAtomQueryableForTests(memoryBoundaryEdgeFactAtoms([]));
+    useBoundaryEdgeOneDoor(boundaryEdgeOneDoorRows([]));
     setPipelineFactAtomQueryableForTests(memoryPipelineFactAtoms([]));
     setWellFactAtomQueryableForTests(memoryWellFactAtoms([]));
     setSpecialDistrictFactAtomQueryableForTests(
@@ -114,7 +114,7 @@ describe("PE entitlement gate", () => {
 
   afterEach(() => {
     resetFloodHazardAtomQueryableForTests();
-    resetBoundaryEdgeFactAtomQueryableForTests();
+    resetBoundaryEdgeOneDoor();
     resetPipelineFactAtomQueryableForTests();
     resetWellFactAtomQueryableForTests();
     resetSpecialDistrictFactAtomQueryableForTests();

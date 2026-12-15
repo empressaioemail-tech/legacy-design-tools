@@ -545,7 +545,8 @@ async function assembleNodeBriefOneDoor(
     const readerGeometry = oneDoorParcelGeometry(record);
     const [placement, boundary] = await Promise.all([
       resolveOneDoorPlacement(parcelNodeId, record),
-      readerGeometry ? Promise.resolve(null) : loadBoundaryEdgeFactAtom(parcelNodeId),
+      // Same record, no second read: the edges ride with the outline.
+      loadBoundaryEdgeFactAtom(parcelNodeId, { record }),
     ]);
     const draw = tryAssembleGeometryOnlyParcelDraw({
       parcelNodeId,

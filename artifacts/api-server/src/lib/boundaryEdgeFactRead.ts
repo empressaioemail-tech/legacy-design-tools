@@ -1,5 +1,8 @@
 /**
- * Inspect-card property-boundary-edge READ from property-boundary-edge atoms.
+ * Inspect-card property-boundary-edge READ, through the one door: the record's
+ * facts.boundaryEdges (hauska-engine #637), filled by factory parcel-boundary-edges
+ * from the property-boundary-edge atoms. This module no longer opens the atoms store.
+ * The notes below describe the atom payload shape, which the one-door fact carries as is.
  *
  * Writer seam `boundaryEdgeIdFromParts` (ident-p55 boundary-instances.ts)
  * stores entity_id = `${countyFips}:${propId}:boundary:${edgeIndex}`.
@@ -17,15 +20,24 @@
  * Ring tessellation happens at WRITE. This module never queries bake /
  * place_layer_snapshots / CAD / GIS / txgio_parcel.
  *
- * TWO STORES. Atoms live in hauska_mcp (ATOMS_DATABASE_URL). The inspect
- * route's drizzle `db` is the deployment store. DATABASE_URL in api-server
- * means deployment, not atoms — this module does not read that name.
+ * ONE DOOR (Nick 12-12: "everything should be from the master table
+ * lookup"). The edges are read from the one-door record
+ * (`facts.boundaryEdges`, hauska-engine GET /property-nodes/:id/record), never
+ * from the atoms store by served id: on Williamson 48491 the served id is
+ * R-form and the atoms are numeric-keyed, so the by-id atom read missed every
+ * parcel. The factory writes the same edge rows (same payload, the same
+ * dual-grammar and retired-edge rules as `interpretBoundaryEdgeFactRows`) to
+ * the master table under the parcel's index key. This module no longer holds
+ * an atoms connection.
  *
  * Do not copy special-district `:sd:` picker. Do not copy pipeline
  * `entity_id = ANY(bare parcel)` (that misses `:boundary:${n}`).
  */
 
-import pg from "pg";
+import {
+  readOneDoorRecord,
+  type OneDoorRecord,
+} from "./oneDoor/oneDoorReaderClient";
 import {
   serveBoundaryEdgeSetback,
   type BoundaryEdgeSetbackServe,
@@ -42,13 +54,6 @@ export type BoundaryEdgeRole = (typeof ROLES)[number];
 
 const ADJACENCY_KINDS = ["ROW", "alley", "neighbor-parcel", "unmapped"] as const;
 export type BoundaryAdjacencyKind = (typeof ADJACENCY_KINDS)[number];
-
-export interface AtomQueryable {
-  query<T extends Record<string, unknown> = Record<string, unknown>>(
-    text: string,
-    params?: unknown[],
-  ): Promise<{ rows: T[] }>;
-}
 
 export type BoundaryEdgeFactBindPrefixes = readonly [string, string];
 
@@ -163,6 +168,7 @@ export type BoundaryEdgeFactRefusal = {
     | "atom-miss"
     | "bind-conflict"
     | "atoms-store-not-configured"
+    | "one-door-unavailable"
     | "malformed-atom";
   source: typeof BOUNDARY_EDGE_SOURCE;
   tried: BoundaryEdgeFactBindPrefixes | [];
@@ -174,48 +180,6 @@ export type BoundaryEdgeFactRead =
   | BoundaryEdgeFactRefusal;
 
 type AtomRow = { entity_id: string; body: unknown };
-
-const SELECT_BOUNDARY_EDGE_FACT = `
-SELECT entity_id, body
-  FROM atoms
- WHERE entity_type = $1
-   AND (
-     (entity_id >= $2 AND entity_id < $3)
-     OR (entity_id >= $4 AND entity_id < $5)
-   )
-`;
-
-let injectedQueryable: AtomQueryable | null | undefined;
-let sharedPool: pg.Pool | null = null;
-
-/** Test seam. `null` means store not configured. `undefined` (reset) means env. */
-export function setBoundaryEdgeFactAtomQueryableForTests(
-  queryable: AtomQueryable | null,
-): void {
-  injectedQueryable = queryable;
-}
-
-export function resetBoundaryEdgeFactAtomQueryableForTests(): void {
-  injectedQueryable = undefined;
-}
-
-function atomsQueryableFromEnv(): AtomQueryable | null {
-  const url = process.env.ATOMS_DATABASE_URL?.trim();
-  if (!url) return null;
-  if (!sharedPool) {
-    sharedPool = new pg.Pool({
-      connectionString: url,
-      ssl: url.includes("sslmode=") ? undefined : { rejectUnauthorized: false },
-      max: 2,
-    });
-  }
-  return sharedPool;
-}
-
-function resolveQueryable(): AtomQueryable | null {
-  if (injectedQueryable !== undefined) return injectedQueryable;
-  return atomsQueryableFromEnv();
-}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -481,118 +445,118 @@ export function interpretBoundaryEdgeFactRows(
   };
 }
 
-export async function loadBoundaryEdgeFactAtom(
+/** The one-door fact the factory writes the edges under. Mirrors hauska-engine `BOUNDARY_EDGES_FACT`. */
+export const BOUNDARY_EDGES_FACT = "boundaryEdges" as const;
+
+/**
+ * Interpret the row payloads of `facts.boundaryEdges`. Pure. Each payload is
+ * the edge the factory carried from the atom body (same field names), already
+ * bound to the parcel by the factory, so there is no prefix filter here: the
+ * payload's own entityId is the atom id (numeric on 48491), not the served
+ * R-form id. Retired edges are dropped; a payload without a finite edgeIndex
+ * is malformed (never an invented edge). Setback is classified at parse, as
+ * for atom rows.
+ */
+export function interpretBoundaryEdgePayloads(
   parcelNodeId: string,
-): Promise<BoundaryEdgeFactRead> {
+  payloads: ReadonlyArray<unknown>,
+): BoundaryEdgeFactRead {
   const tried = boundaryEdgeFactBindPrefixes(parcelNodeId);
-  const ranges = boundaryEdgeFactPrefixRanges(tried);
-  const atoms = resolveQueryable();
-  if (!atoms) {
-    return {
-      state: "refused",
-      code: "atoms-store-not-configured",
-      source: BOUNDARY_EDGE_SOURCE,
-      tried,
-      reason:
-        "property-boundary-edge lives in the ATOMS store (ATOMS_DATABASE_URL). That store is not configured. Refusing rather than reading place_layer_snapshots, CAD, GIS, txgio_parcel, or emitting a silent null.",
-    };
+  const items: BoundaryEdgeItem[] = [];
+  const bodyByEntityId = new Map<string, Record<string, unknown>>();
+  for (let i = 0; i < payloads.length; i++) {
+    const rec = asRecord(payloads[i]);
+    const entityId =
+      rec && typeof rec.entityId === "string" && rec.entityId.trim()
+        ? rec.entityId
+        : `${tried[0]}:boundary:${i}`;
+    if (rec) bodyByEntityId.set(entityId, rec);
+    const parsed = presentEdgeFromRow(entityId, payloads[i]);
+    if ("malformed" in parsed) {
+      return {
+        state: "refused",
+        code: "malformed-atom",
+        source: BOUNDARY_EDGE_SOURCE,
+        tried,
+        reason: parsed.malformed,
+      };
+    }
+    if ((parsed.status ?? "").trim() === "retired") continue;
+    items.push(parsed);
   }
-  const result = await atoms.query<AtomRow>(SELECT_BOUNDARY_EDGE_FACT, [
-    BOUNDARY_EDGE_ENTITY_TYPE,
-    ranges.integerStart,
-    ranges.integerEnd,
-    ranges.paddedStart,
-    ranges.paddedEnd,
-  ]);
-  return interpretBoundaryEdgeFactRows(parcelNodeId, result.rows);
+  return presentFromItems(items, bodyByEntityId, tried);
 }
 
-/** In-memory atoms table for tests. Refuses any query that is not this SELECT. */
-export function memoryBoundaryEdgeFactAtoms(
-  rows: ReadonlyArray<{ entityId: string; body: Record<string, unknown> }>,
-): AtomQueryable {
+function refusedMiss(
+  parcelNodeId: string,
+  code: "atom-miss" | "one-door-unavailable" | "malformed-atom",
+  reason: string,
+): BoundaryEdgeFactRefusal {
   return {
-    async query<T extends Record<string, unknown> = Record<string, unknown>>(
-      text: string,
-      params?: unknown[],
-    ): Promise<{ rows: T[] }> {
-      if (text.includes("place_layer_snapshots")) {
-        throw new Error(
-          "memoryBoundaryEdgeFactAtoms: place_layer_snapshots is not a property-boundary-edge source",
-        );
-      }
-      if (text.includes("cad_property")) {
-        throw new Error(
-          "memoryBoundaryEdgeFactAtoms: cad_property is not a property-boundary-edge source",
-        );
-      }
-      if (text.includes("txgio_parcel")) {
-        throw new Error(
-          "memoryBoundaryEdgeFactAtoms: txgio_parcel is GIS parcel outline, not this atom",
-        );
-      }
-      if (/gis/i.test(text) || text.includes("texas-rrc")) {
-        throw new Error(
-          "memoryBoundaryEdgeFactAtoms: GIS is not a property-boundary-edge source",
-        );
-      }
-      if (text.includes(":sd:")) {
-        throw new Error(
-          "memoryBoundaryEdgeFactAtoms: special-district :sd: picker is not the property-boundary-edge bind",
-        );
-      }
-      if (text.includes("entity_id = ANY")) {
-        throw new Error(
-          "memoryBoundaryEdgeFactAtoms: pipeline-style entity_id = ANY(bare parcel) misses ${parcel}:boundary:${edgeIndex}",
-        );
-      }
-      if (
-        !text.includes("FROM atoms") ||
-        !text.includes("entity_type") ||
-        !text.includes("entity_id >= $2")
-      ) {
-        throw new Error(
-          "memoryBoundaryEdgeFactAtoms: refusing a query that is not the property-boundary-edge prefix-range SELECT",
-        );
-      }
-      if (params?.[0] !== BOUNDARY_EDGE_ENTITY_TYPE) {
-        throw new Error(
-          `memoryBoundaryEdgeFactAtoms: expected entity_type property-boundary-edge, got ${String(params?.[0])}`,
-        );
-      }
-      const integerStart = params?.[1];
-      const integerEnd = params?.[2];
-      const paddedStart = params?.[3];
-      const paddedEnd = params?.[4];
-      if (
-        typeof integerStart !== "string" ||
-        typeof integerEnd !== "string" ||
-        typeof paddedStart !== "string" ||
-        typeof paddedEnd !== "string"
-      ) {
-        throw new Error(
-          "memoryBoundaryEdgeFactAtoms: expected prefix-range bounds as $2..$5",
-        );
-      }
-      if (
-        !integerStart.endsWith(":boundary:") ||
-        !integerEnd.endsWith(":boundary;") ||
-        !paddedStart.endsWith(":boundary:") ||
-        !paddedEnd.endsWith(":boundary;")
-      ) {
-        throw new Error(
-          "memoryBoundaryEdgeFactAtoms: expected :boundary: suffix ranges, not a bare-parcel range",
-        );
-      }
-      return {
-        rows: rows
-          .filter(
-            (r) =>
-              (r.entityId >= integerStart && r.entityId < integerEnd) ||
-              (r.entityId >= paddedStart && r.entityId < paddedEnd),
-          )
-          .map((r) => ({ entity_id: r.entityId, body: r.body })) as unknown as T[],
-      };
-    },
+    state: "refused",
+    code,
+    source: BOUNDARY_EDGE_SOURCE,
+    tried: boundaryEdgeFactBindPrefixes(parcelNodeId),
+    reason,
   };
+}
+
+/** The edge fact from a one-door record already in hand. Pure. */
+export function boundaryEdgeFactFromRecord(
+  parcelNodeId: string,
+  record: OneDoorRecord | null,
+): BoundaryEdgeFactRead {
+  if (!record) {
+    return refusedMiss(
+      parcelNodeId,
+      "one-door-unavailable",
+      "The one-door record for this parcel could not be read, so its boundary edges are unavailable. Refusing rather than reading atoms, place_layer_snapshots, CAD, GIS, txgio_parcel, or emitting a silent null.",
+    );
+  }
+  const fact = record.facts[BOUNDARY_EDGES_FACT];
+  if (fact?.state === "value" && Array.isArray(fact.value)) {
+    return interpretBoundaryEdgePayloads(parcelNodeId, fact.value);
+  }
+  if (fact?.state === "failed") {
+    return refusedMiss(
+      parcelNodeId,
+      "one-door-unavailable",
+      "The one-door record's boundary edges failed to load just now. Refusing rather than reading atoms or emitting a silent null.",
+    );
+  }
+  if (fact?.state === "held") {
+    const detail = fact.detail ?? {};
+    const reason = typeof detail.reason === "string" ? detail.reason : fact.words;
+    return refusedMiss(parcelNodeId, "malformed-atom", `The one-door record holds this parcel's boundary edges: ${reason}`);
+  }
+  return refusedMiss(
+    parcelNodeId,
+    "atom-miss",
+    `No property-boundary-edge on the one-door record for parcel ${parcelNodeId}. Not on record, not a GIS parcel outline.`,
+  );
+}
+
+/**
+ * The boundary edges of one parcel, through the ONE door. `opts.record` is the
+ * record the caller already read (no second fetch); without it the record is
+ * read here (public: no entitlements are needed for the edges). Never throws:
+ * a reader that cannot be reached is the typed `one-door-unavailable` refusal.
+ *
+ * (The name is historical: it kept the callers and their mocks stable when the
+ * source moved from the atoms store to the master table.)
+ */
+export async function loadBoundaryEdgeFactAtom(
+  parcelNodeId: string,
+  opts: { record?: OneDoorRecord | null } = {},
+): Promise<BoundaryEdgeFactRead> {
+  if (opts.record) return boundaryEdgeFactFromRecord(parcelNodeId, opts.record);
+  const read = await readOneDoorRecord(parcelNodeId, { entitlements: [] });
+  if (read.kind === "parcel-not-found") {
+    return refusedMiss(
+      parcelNodeId,
+      "atom-miss",
+      `The one-door record has no parcel ${parcelNodeId}, so no boundary edges. Not a GIS parcel outline.`,
+    );
+  }
+  return boundaryEdgeFactFromRecord(parcelNodeId, read.kind === "record" ? read.record : null);
 }
