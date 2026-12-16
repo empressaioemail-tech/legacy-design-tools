@@ -16,7 +16,8 @@
  * Burnet County") never matches and still goes to address search.
  */
 
-import { TX_PARCEL_COUNTIES } from "./brokerageTxParcels";
+import { servedTxParcelCounties, TX_PARCEL_COUNTIES_DERIVED, TX_PARCEL_COUNTIES } from "./brokerageTxParcels";
+import { warmTxParcelCountyModes } from "./txParcelCountyExposure";
 
 const COUNTY_PARCEL_RE =
   /^\s*([A-Za-z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*){0,2}?)\s+county\s*,?\s*(?:(?:tx|texas)\s*,?\s*)?(?:parcel|property|prop|apn|account|acct)(?:\s*(?:id|number|no\.?|num))?\s*(?:#|:|no\.?)?\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*\.?\s*$/i;
@@ -24,13 +25,20 @@ const COUNTY_PARCEL_RE =
 const ID_FIRST_RE =
   /^\s*((?:[A-Za-z]{1,2}\d{4,12})|(?:\d{5,12}))\s*,?\s+([A-Za-z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*){0,2}?)\s+county\s*(?:,?\s*(?:tx|texas))?\s*\.?\s*$/i;
 
-export function parcelNodeIdFromCountyQuery(query: string): string | null {
+export async function parcelNodeIdFromCountyQuery(query: string): Promise<string | null> {
   const m = COUNTY_PARCEL_RE.exec(query);
   const first = m ? null : ID_FIRST_RE.exec(query);
   if (!m && !first) return null;
   const name = (m ? m[1]! : first![2]!).trim().toLowerCase();
   const id = m ? m[2]! : first![1]!;
   if (!/\d/.test(id)) return null;
-  const county = TX_PARCEL_COUNTIES.find((c) => c.name.toLowerCase() === name);
+  // A county named only by the derived registry is usable only while its
+  // one-door mode is on: warm that one county, then read the served set.
+  const named = [...TX_PARCEL_COUNTIES, ...TX_PARCEL_COUNTIES_DERIVED].find(
+    (c) => c.name.toLowerCase() === name,
+  );
+  if (!named) return null;
+  await warmTxParcelCountyModes([named.fips]);
+  const county = servedTxParcelCounties().find((c) => c.fips === named.fips);
   return county ? `${county.fips}:${id}` : null;
 }

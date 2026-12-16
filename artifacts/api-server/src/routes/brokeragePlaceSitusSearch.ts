@@ -55,7 +55,7 @@ brokeragePlaceSitusSearchRouter.get(
     }
 
     // "Burnet County parcel 49296" is the typed node id 48053:49296 (county name -> FIPS).
-    const query = parcelNodeIdFromCountyQuery(parsed.data.q) ?? parsed.data.q;
+    const query = (await parcelNodeIdFromCountyQuery(parsed.data.q)) ?? parsed.data.q;
     if (PARCEL_NODE_ID_RE.test(query)) {
       const txgioHit = await lookupSitusByParcelNodeId({ parcelNodeId: query });
       res.json({
