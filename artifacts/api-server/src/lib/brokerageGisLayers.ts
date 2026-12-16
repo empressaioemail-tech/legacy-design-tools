@@ -44,6 +44,7 @@ import {
   txCountyProviderLabel,
   txParcelProviderMode,
 } from "./brokerageTxParcels";
+import { warmTxParcelCountyModesAt } from "./txParcelCountyExposure";
 
 const FEMA_NFHL_FLOOD_ZONES =
   "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28";
@@ -665,6 +666,14 @@ export async function queryGisLayerGeoJson(input: {
       // VIEWPORT (tile fetch) keep the cheap synchronous nearest-centroid
       // router — a viewport wants the dominant county, not a per-point PIP,
       // and it has no single point to test.
+      // A derived county is routable only while its one-door mode is on;
+      // refresh that answer for the counties this viewport/point can reach.
+      if (bbox) {
+        await warmTxParcelCountyModesAt(
+          (bbox.southLat + bbox.northLat) / 2,
+          (bbox.westLng + bbox.eastLng) / 2,
+        );
+      }
       const county = bbox
         ? resolveTxParcelCounty({
             bbox,

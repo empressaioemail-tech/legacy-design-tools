@@ -90,6 +90,7 @@ import {
   type PlaceSearchLocality,
 } from "./txgioAddressNormalize";
 import { allStoreCounties } from "./brokerageTxParcels";
+import { warmAllTxParcelCountyModes } from "./txParcelCountyExposure";
 
 /** Re-exported so existing import sites keep working; defined in the
  *  dependency-free `./txgioAddressNormalize` so its pure logic can be
@@ -1824,6 +1825,7 @@ export async function resolveRooftopAcrossCounties(input: {
   const keys = normalizeStreetLineCandidates(input.address);
   if (keys.length === 0) return null;
   const database = input.database ?? defaultDb;
+  await warmAllTxParcelCountyModes();
   const fipsList = allStoreCounties().map((c) => c.fips);
   if (fipsList.length === 0) return null;
 

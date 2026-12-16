@@ -1,10 +1,11 @@
 /**
  * Wichita (48485) and Montgomery (48339) as txgio-store parcel counties.
  *
- * Before this registration every buildable-envelope call for these counties
- * logged "identified parcel is in a county this build has no parcel source
- * for" and answered 404 parcel-source-absent-in-county. The store reader is
- * mocked (the integration suite covers the real drizzle reader).
+ * They are NOT hand-listed: they are derived from the statewide roster and
+ * routable only while their one-door mode is `on` (the mode source is
+ * stubbed here). The exposure gate itself is covered in
+ * txParcelCountyExposure.test.ts. The store reader is mocked (the
+ * integration suite covers the real drizzle reader).
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
@@ -33,6 +34,7 @@ vi.mock("../txgioParcelStore", async (importOriginal) => {
 
 import {
   TX_PARCEL_COUNTIES,
+  TX_PARCEL_COUNTIES_DERIVED,
   allStoreCounties,
   countiesContainingPoint,
   queryTxCountyParcelByPropId,
@@ -41,6 +43,10 @@ import {
   txCountyAdapterKey,
   txCountyProviderLabel,
 } from "../brokerageTxParcels";
+import {
+  setTxParcelCountyModeSourceForTests,
+  warmTxParcelCountyModes,
+} from "../txParcelCountyExposure";
 import { queryTxgioParcelByPropId } from "../txgioParcelStore";
 import { parcelNodeId, storedPropIdForms } from "../parcelNodeId";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -50,11 +56,14 @@ const CONROE = { latitude: 30.3119, longitude: -95.4561 };
 const THE_WOODLANDS = { latitude: 30.1658, longitude: -95.4613 };
 
 function byFips(fips: string) {
-  return TX_PARCEL_COUNTIES.find((c) => c.fips === fips);
+  return TX_PARCEL_COUNTIES_DERIVED.find((c) => c.fips === fips);
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   vi.clearAllMocks();
+  // Both counties are one-door `on`; every other county is off.
+  setTxParcelCountyModeSourceForTests(async (f) => (f === "48485" || f === "48339" ? "on" : "off"));
+  await warmTxParcelCountyModes(["48485", "48339"]);
 });
 
 describe("registry: Wichita 48485 and Montgomery 48339", () => {
@@ -75,6 +84,12 @@ describe("registry: Wichita 48485 and Montgomery 48339", () => {
     expect(allStoreCounties().map((s) => s.fips)).toContain(fips);
   });
 
+  it("neither is hand-listed (derived from the roster)", () => {
+    expect(TX_PARCEL_COUNTIES.map((c) => c.fips)).not.toContain("48485");
+    expect(TX_PARCEL_COUNTIES.map((c) => c.fips)).not.toContain("48339");
+    expect(TX_PARCEL_COUNTIES_DERIVED).toHaveLength(254 - TX_PARCEL_COUNTIES.length);
+  });
+
   it("each centroid sits inside its own routing bbox", () => {
     for (const fips of ["48485", "48339"]) {
       const c = byFips(fips)!;
@@ -88,7 +103,7 @@ describe("registry: Wichita 48485 and Montgomery 48339", () => {
   it("neither new bbox overlaps any other registered county's bbox (no centroid arbitration needed)", () => {
     for (const fips of ["48485", "48339"]) {
       const a = byFips(fips)!.bbox;
-      for (const other of TX_PARCEL_COUNTIES) {
+      for (const other of [...TX_PARCEL_COUNTIES, byFips("48485")!, byFips("48339")!]) {
         if (other.fips === fips) continue;
         const b = other.bbox;
         const overlaps =

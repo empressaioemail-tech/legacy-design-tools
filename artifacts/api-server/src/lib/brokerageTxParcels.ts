@@ -80,6 +80,12 @@ import {
 } from "./txgioParcelStore";
 import type { GisLayerBbox } from "./brokerageGisLayers";
 import { parcelNodeId } from "./parcelNodeId";
+import { deriveFromBundledRoster } from "./txParcelCountiesDerived";
+import {
+  isCountyOneDoorOn,
+  registerAlwaysServedTxParcelFips,
+  warmTxParcelCountyModesAt,
+} from "./txParcelCountyExposure";
 
 /**
  * Feature cap per request — matches the Cotality parcels path
@@ -209,10 +215,16 @@ function withoutNulls(
 }
 
 /**
- * Supported counties. Live-ArcGIS entries were probed 2026-07-13; the
- * store-backed entries carry their bbox from the ingested/promoted
- * `txgio_parcel` geometry. Bbox overlaps at county lines are resolved by
- * nearest centroid (see `resolveTxParcelCounty`).
+ * The HAND-LISTED counties (the legacy floor). Live-ArcGIS entries were
+ * probed 2026-07-13; the store-backed entries carry their bbox from the
+ * ingested/promoted `txgio_parcel` geometry. Bbox overlaps at county lines
+ * are resolved by nearest centroid (see `resolveTxParcelCounty`).
+ *
+ * These stay routable unconditionally (same behaviour as before the derived
+ * registry). Do NOT add a county here: every other Texas county is DERIVED
+ * from the statewide roster (`txParcelCountiesDerived.ts`) and is routable
+ * only while its one-door mode is `on` (`txParcelCountyExposure.ts`). Routing
+ * and serving code must read `servedTxParcelCounties()`, never this constant.
  */
 export const TX_PARCEL_COUNTIES: readonly TxParcelCounty[] = [
   {
@@ -506,44 +518,24 @@ export const TX_PARCEL_COUNTIES: readonly TxParcelCounty[] = [
     centroid: { latitude: 30.6849, longitude: -98.2484 },
     normalizeProps: (p) => p,
   },
-  {
-    name: "Wichita",
-    fips: "48485",
-    source: "txgio-store",
-    // No live queryable Wichita county GIS — served from the self-hosted
-    // TxGIO store (57,417 parcels loaded). serviceUrl is provenance.
-    serviceUrl:
-      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48485_lp.zip",
-    // Routing bbox from the stratmap25 Wichita shapefile header
-    // (202503 vintage; [-98.9532, 33.8340, -98.4220, 34.2019], read by ranged
-    // GET of the zip's .shp 2026-12-16), padded. Centroid is the header-bbox
-    // midpoint. No registered county borders Wichita, so no overlap
-    // arbitration is needed.
-    bbox: { westLng: -98.97, southLat: 33.82, eastLng: -98.41, northLat: 34.21 },
-    centroid: { latitude: 34.018, longitude: -98.688 },
-    normalizeProps: (p) => p,
-  },
-  {
-    name: "Montgomery",
-    fips: "48339",
-    source: "txgio-store",
-    // No live queryable Montgomery county GIS — served from the self-hosted
-    // TxGIO store. serviceUrl is provenance. NOTE the store keeps prop_id as
-    // "100000.00000000" while the canonical node id is "48339:100000"; the
-    // identity fetch (`queryTxgioParcelByPropId`) matches both spellings
-    // (see `storedPropIdForms`).
-    serviceUrl:
-      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48339_lp.zip",
-    // Routing bbox from the stratmap25 Montgomery shapefile header
-    // (202507 vintage; [-95.8302, 30.0270, -95.0967, 30.6303], read by ranged
-    // GET of the zip's .shp 2026-12-16), padded. Centroid is the header-bbox
-    // midpoint. No registered county borders Montgomery (Harris, Walker,
-    // Grimes, Waller, Liberty, San Jacinto are not in this table).
-    bbox: { westLng: -95.84, southLat: 30.01, eastLng: -95.08, northLat: 30.64 },
-    centroid: { latitude: 30.329, longitude: -95.463 },
-    normalizeProps: (p) => p,
-  },
 ];
+
+/** Roster-derived `txgio-store` entries for every county without a hand entry (NOT exposed by themselves). */
+const HAND_LISTED_FIPS: ReadonlySet<string> = new Set(TX_PARCEL_COUNTIES.map((c) => c.fips));
+registerAlwaysServedTxParcelFips(HAND_LISTED_FIPS);
+export const TX_PARCEL_COUNTIES_DERIVED: readonly TxParcelCounty[] =
+  deriveFromBundledRoster(HAND_LISTED_FIPS);
+
+/**
+ * The counties the routing/serving paths may use right now: the hand-listed
+ * floor plus every derived county whose one-door mode is `on` (fresh answer;
+ * fail closed, see `txParcelCountyExposure.ts`). Synchronous: it reads the
+ * mode cache, so async entry points `warmTxParcelCountyModes*` first.
+ */
+export function servedTxParcelCounties(): readonly TxParcelCounty[] {
+  const on = TX_PARCEL_COUNTIES_DERIVED.filter((c) => isCountyOneDoorOn(c.fips));
+  return on.length ? [...TX_PARCEL_COUNTIES, ...on] : TX_PARCEL_COUNTIES;
+}
 
 function bboxContains(bbox: GisLayerBbox, lat: number, lng: number): boolean {
   return (
@@ -583,7 +575,7 @@ export function resolveTxParcelCounty(input: {
 
   let best: TxParcelCounty | null = null;
   let bestDist = Infinity;
-  for (const county of TX_PARCEL_COUNTIES) {
+  for (const county of servedTxParcelCounties()) {
     if (!pointRouted(county)) continue;
     if (!bboxContains(county.bbox, lat, lng)) continue;
     const dLat = lat - county.centroid.latitude;
@@ -766,6 +758,7 @@ export async function resolvePointCountyByPip(input: {
     return { county: null, resolvedBy: "none" };
   }
 
+  await warmTxParcelCountyModesAt(latitude, longitude);
   const candidates = storeCountiesContainingPoint(latitude, longitude);
   if (candidates.length > 0) {
     const probes = await Promise.all(
@@ -865,7 +858,7 @@ export function storeCountiesContainingPoint(
   longitude: number,
 ): TxParcelCounty[] {
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
-  return TX_PARCEL_COUNTIES.filter(
+  return servedTxParcelCounties().filter(
     (c) =>
       c.source === "txgio-store" &&
       pointRouted(c) &&
@@ -897,7 +890,7 @@ export function countiesContainingPoint(
   longitude: number,
 ): TxParcelCounty[] {
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
-  return TX_PARCEL_COUNTIES.filter(
+  return servedTxParcelCounties().filter(
     (c) => pointRouted(c) && bboxContains(c.bbox, latitude, longitude),
   );
 }
@@ -909,7 +902,7 @@ export function countiesContainingPoint(
  * (2 counties today), so a full-store situs query is cheap and correct.
  */
 export function allStoreCounties(): TxParcelCounty[] {
-  return TX_PARCEL_COUNTIES.filter((c) => c.source === "txgio-store" && pointRouted(c));
+  return servedTxParcelCounties().filter((c) => c.source === "txgio-store" && pointRouted(c));
 }
 
 export function txCountyProviderLabel(county: TxParcelCounty): string {

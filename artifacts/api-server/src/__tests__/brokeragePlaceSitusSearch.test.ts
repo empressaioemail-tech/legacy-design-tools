@@ -38,13 +38,18 @@ vi.mock("../lib/txgioAddressResolve", () => ({
 }));
 
 // The real table imports the database client; the route only needs name -> FIPS.
-vi.mock("../lib/brokerageTxParcels", () => ({
-  TX_PARCEL_COUNTIES: [
+vi.mock("../lib/brokerageTxParcels", () => {
+  const hand = [
     { name: "Burnet", fips: "48053" },
     { name: "Travis", fips: "48453" },
     { name: "Williamson", fips: "48491" },
-  ],
-}));
+  ];
+  return {
+    TX_PARCEL_COUNTIES: hand,
+    TX_PARCEL_COUNTIES_DERIVED: [],
+    servedTxParcelCounties: () => hand,
+  };
+});
 
 function buildApp() {
   const app = express();
