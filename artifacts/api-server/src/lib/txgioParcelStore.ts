@@ -71,7 +71,7 @@ import {
 } from "@workspace/cad-ingest/txgio-geo";
 import { tryResolveDeclaredCadVintage } from "@workspace/cad-ingest";
 import { normalizeCadPropId } from "./cadPropertyLookup";
-import { parcelNodeId } from "./parcelNodeId";
+import { parcelNodeId, storedPropIdForms } from "./parcelNodeId";
 import { ptadLandUseDescription } from "./ptadLandUse";
 
 export const TXGIO_PARCEL_DISCLAIMER =
@@ -555,7 +555,9 @@ export async function queryTxgioParcelByPropId(input: {
     .where(
       and(
         eq(txgioParcel.countyFips, input.countyFips.trim()),
-        eq(txgioParcel.propId, propId),
+        // Montgomery (48339) stores "100000.00000000" for the canonical id
+        // "48339:100000": ask for every stored spelling of the identity.
+        inArray(txgioParcel.propId, storedPropIdForms(propId)),
       ),
     )
     .limit(TXGIO_PARCEL_FEATURE_CAP)) as TxgioCandidateRow[];

@@ -506,6 +506,43 @@ export const TX_PARCEL_COUNTIES: readonly TxParcelCounty[] = [
     centroid: { latitude: 30.6849, longitude: -98.2484 },
     normalizeProps: (p) => p,
   },
+  {
+    name: "Wichita",
+    fips: "48485",
+    source: "txgio-store",
+    // No live queryable Wichita county GIS — served from the self-hosted
+    // TxGIO store (57,417 parcels loaded). serviceUrl is provenance.
+    serviceUrl:
+      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48485_lp.zip",
+    // Routing bbox from the stratmap25 Wichita shapefile header
+    // (202503 vintage; [-98.9532, 33.8340, -98.4220, 34.2019], read by ranged
+    // GET of the zip's .shp 2026-12-16), padded. Centroid is the header-bbox
+    // midpoint. No registered county borders Wichita, so no overlap
+    // arbitration is needed.
+    bbox: { westLng: -98.97, southLat: 33.82, eastLng: -98.41, northLat: 34.21 },
+    centroid: { latitude: 34.018, longitude: -98.688 },
+    normalizeProps: (p) => p,
+  },
+  {
+    name: "Montgomery",
+    fips: "48339",
+    source: "txgio-store",
+    // No live queryable Montgomery county GIS — served from the self-hosted
+    // TxGIO store. serviceUrl is provenance. NOTE the store keeps prop_id as
+    // "100000.00000000" while the canonical node id is "48339:100000"; the
+    // identity fetch (`queryTxgioParcelByPropId`) matches both spellings
+    // (see `storedPropIdForms`).
+    serviceUrl:
+      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48339_lp.zip",
+    // Routing bbox from the stratmap25 Montgomery shapefile header
+    // (202507 vintage; [-95.8302, 30.0270, -95.0967, 30.6303], read by ranged
+    // GET of the zip's .shp 2026-12-16), padded. Centroid is the header-bbox
+    // midpoint. No registered county borders Montgomery (Harris, Walker,
+    // Grimes, Waller, Liberty, San Jacinto are not in this table).
+    bbox: { westLng: -95.84, southLat: 30.01, eastLng: -95.08, northLat: 30.64 },
+    centroid: { latitude: 30.329, longitude: -95.463 },
+    normalizeProps: (p) => p,
+  },
 ];
 
 function bboxContains(bbox: GisLayerBbox, lat: number, lng: number): boolean {
