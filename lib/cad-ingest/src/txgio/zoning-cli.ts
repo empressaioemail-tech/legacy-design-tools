@@ -76,7 +76,12 @@ import { pathToFileURL } from "node:url";
 import pg from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { normalizeDigitId } from "./geo";
-import { ZONING_LAYERS, resolveZoningLayer } from "./zoning-layers";
+import {
+  ZONING_LAYERS,
+  resolveZoningLayer,
+} from "./zoning-layers";
+import { isZoningLayersRegistryLoaded } from "./zoning-registry";
+import { loadApprovedZoningLayersFromFactory } from "./zoning-registry-boot";
 import {
   fetchZoningFeatures,
   type RawZoningFeature,
@@ -341,6 +346,9 @@ function logParseAudit(audit: LayerParseAudit): void {
 }
 
 async function main(): Promise<void> {
+  if (!isZoningLayersRegistryLoaded()) {
+    await loadApprovedZoningLayersFromFactory();
+  }
   const args = process.argv.slice(2).filter((a) => a !== "--");
   const { values } = parseArgs({
     args,
