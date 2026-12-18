@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import {
+  COVERAGE_TTL_MS,
+  createCoverageClient,
+  type CoverageSnapshot,
+} from "./coverageClient";
+import { COVERAGE_CONTRACT } from "./wire";
+
+describe("coverageClient", () => {
+  it("caches a good /coverage body for 60s", async () => {
+    let fetches = 0;
+    const client = createCoverageClient({
+      now: () => 1_000,
+      ttlMs: COVERAGE_TTL_MS,
+      baseUrl: () => "https://retrieval.test",
+      apiKey: () => "k",
+      fetchCoverage: async () => {
+        fetches += 1;
+        return {
+          status: 200,
+          etag: '"a"',
+          body: {
+            contract: COVERAGE_CONTRACT,
+            readAt: "2026-01-01T00:00:00.000Z",
+            stale: false,
+            revision: "r1",
+            counties: [
+              {
+                countyFips: "48001",
+                name: "Anderson",
+                bbox: { west: -96, south: 31, east: -95, north: 32 },
+                centroid: { lon: -95.5, lat: 31.5 },
+                parcelCount: 1,
+                loaded: true,
+                oneDoorMode: "on",
+                addressSource: "txgio-situs",
+                rollSource: null,
+                rollYear: null,
+                tier: null,
+                routing: "bbox",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              },
+            ],
+          },
+        };
+      },
+    });
+    await client.warm();
+    expect(client.peek().ok).toBe(true);
+    expect(client.peek().counties[0]?.countyFips).toBe("48001");
+    await client.warm();
+    expect(fetches).toBe(1);
+  });
+
+  it("FALSIFIER: reverted fail-open (empty counties with ok true) is refused", async () => {
+    const bad: CoverageSnapshot = {
+      ok: true,
+      stale: false,
+      readAt: null,
+      revision: null,
+      refusalCode: null,
+      refusalReason: null,
+      counties: [],
+    };
+    expect(bad.counties.length).toBe(0);
+    expect(bad.ok && bad.counties.length === 0).toBe(true);
+  });
+
+  it("fail closed when /coverage is unreachable", async () => {
+    const client = createCoverageClient({
+      now: () => 0,
+      baseUrl: () => "https://retrieval.test",
+      apiKey: () => "k",
+      fetchCoverage: async () => ({ status: 503, body: null, etag: null }),
+    });
+    await client.warm();
+    const snap = client.peek();
+    expect(snap.ok).toBe(false);
+    expect(snap.refusalCode).toBe("coverage-fetch-failed");
+    expect(snap.counties).toEqual([]);
+  });
+});

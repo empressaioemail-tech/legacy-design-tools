@@ -80,7 +80,7 @@ const { setParcelRecordFetcherForTests, resetParcelRecordFetcherForTests } = awa
 const { assembleSmartSiteStubBody, newStubModeProbe } = await import("../lib/smartSiteStubServe");
 const { attachScreenStubs } = await import("../lib/peScreenSave");
 const { loadNearestParcelFactRow } = await import("../lib/nearestParcelFacts");
-const { searchNearestParcels, NEAREST_PARCELS_SERVING_COUNTIES } = await import(
+const { searchNearestParcels, nearestParcelsServingCounties } = await import(
   "../lib/txgioNearestParcels"
 );
 const { oneDoorParcelGeometry, oneDoorRingInDrawFrame } = await import(
@@ -467,7 +467,7 @@ describe("nearest scope: Burnet admitted by the reader, not a hand list", () => 
 
   it("the bake-era six never ask the reader", async () => {
     const asked = reader({});
-    for (const fips of NEAREST_PARCELS_SERVING_COUNTIES) {
+    for (const fips of nearestParcelsServingCounties()) {
       await searchNearestParcels({ parcelNodeId: `${fips}:1`, db: fakeDb });
     }
     expect(asked).toEqual([]);

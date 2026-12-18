@@ -12,23 +12,18 @@
 import pg from "pg";
 import { parseParcelNodeId, parcelNodeId } from "./parcelNodeId";
 import { oneDoorServesParcel } from "./oneDoor/oneDoorCountyScope";
+import {
+  nearestParcelsFipsFromSnapshot,
+  peekCoverageRegistry,
+} from "./coverage/countyRegistryServe";
 
-/**
- * The six bake-era counties (same as `CONSTRAINT_SEARCH_COUNTIES`,
- * parcelConstraintSearch.ts). Every OTHER county is admitted by the one-door
- * reader, not by editing this list: see {@link NearestCountyAdmission}.
- */
-export const NEAREST_PARCELS_SERVING_COUNTIES = [
-  "48021",
-  "48055",
-  "48209",
-  "48309",
-  "48453",
-  "48491",
-] as const;
+/** Counties marked `loaded` in the registry (see constraint search gate). */
+export function nearestParcelsServingCounties(): readonly string[] {
+  return nearestParcelsFipsFromSnapshot(peekCoverageRegistry());
+}
 
 function isNearestParcelsCounty(fips: string): boolean {
-  return (NEAREST_PARCELS_SERVING_COUNTIES as readonly string[]).includes(fips);
+  return nearestParcelsServingCounties().includes(fips);
 }
 
 /**

@@ -91,6 +91,10 @@ import {
 } from "./txgioAddressNormalize";
 import { allStoreCounties } from "./brokerageTxParcels";
 import { warmAllTxParcelCountyModes } from "./txParcelCountyExposure";
+import {
+  addressSearchContextFipsFromSnapshot,
+  peekCoverageRegistry,
+} from "./coverage/countyRegistryServe";
 
 /** Re-exported so existing import sites keep working; defined in the
  *  dependency-free `./txgioAddressNormalize` so its pure logic can be
@@ -890,7 +894,13 @@ function normalizedPrefixMatch(
  *  - the comma-less city/street split fallback in {@link searchPlaceByPrefix} hands back only these.
  * Phase 2 widens this one list after each county's blank-city rate is measured.
  */
-export const BURNET_SEARCH_CONTEXT_COUNTIES: readonly string[] = Object.freeze(["48053"]);
+/** Counties whose blank-city / comma-less split rules apply (registry `addressSource`). */
+export function addressSearchContextCounties(): readonly string[] {
+  return addressSearchContextFipsFromSnapshot(peekCoverageRegistry());
+}
+
+/** @deprecated Use addressSearchContextCounties(). */
+export const BURNET_SEARCH_CONTEXT_COUNTIES: readonly string[] = Object.freeze([]);
 
 /**
  * Which of `countyFips` hold at least one parcel whose own situs names `city` (the `situs_city` column, or
@@ -1086,7 +1096,7 @@ export async function searchSitusByStreetKeys(input: {
   let confirmed = new Set<string>();
   if (locality.city) {
     const blank = candidates.filter(
-      (c) => !c.locality.city && BURNET_SEARCH_CONTEXT_COUNTIES.includes(c.countyFips),
+      (c) => !c.locality.city && addressSearchContextCounties().includes(c.countyFips),
     );
     if (blank.length > 0) {
       confirmed = await countiesConfirmingCity({
@@ -1748,7 +1758,7 @@ export async function searchPlaceByPrefix(input: {
         [] as SitusSearchHit[],
         onBudget,
       );
-      splitHits = found.filter((h) => BURNET_SEARCH_CONTEXT_COUNTIES.includes(h.countyFips));
+      splitHits = found.filter((h) => addressSearchContextCounties().includes(h.countyFips));
       if (splitHits.length > 0) break;
     }
   }

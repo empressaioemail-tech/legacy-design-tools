@@ -42,24 +42,13 @@ import {
   CONSTRAINT_RAILS,
   type ConstraintRail,
 } from "./parcelConstraintProjection";
+import {
+  constraintSearchFipsFromSnapshot,
+  peekCoverageRegistry,
+} from "./coverage/countyRegistryServe";
 
 export const CONSTRAINT_SEARCH_CAP = 50;
 export const CONSTRAINT_SEARCH_MAX_CAP = 200;
-
-/**
- * The six Central Texas counties the v1 projection covers. A county outside
- * this list is REFUSED, never answered with an empty set: an empty result is
- * not an absence, and "no parcels in Harris County match" would be a false
- * claim about a county the projection has never been built for.
- */
-export const CONSTRAINT_SEARCH_COUNTIES = [
-  "48021",
-  "48055",
-  "48209",
-  "48309",
-  "48453",
-  "48491",
-] as const;
 
 /**
  * How stale a projection may be before the response says so. This is a
@@ -165,8 +154,13 @@ export function readsAsSingleAddress(value: string | undefined): boolean {
   return HOUSE_NUMBER_PREFIX_RE.test(value);
 }
 
+/** Counties with `loaded` in the registry (constraint index may still be absent per county). */
+export function constraintSearchCounties(): readonly string[] {
+  return constraintSearchFipsFromSnapshot(peekCoverageRegistry());
+}
+
 export function isConstraintSearchCounty(fips: string): boolean {
-  return (CONSTRAINT_SEARCH_COUNTIES as readonly string[]).includes(fips);
+  return constraintSearchCounties().includes(fips);
 }
 
 /* ------------------------------------------------------------------ */
@@ -641,7 +635,7 @@ export async function runConstraintSearch(input: {
     return {
       refused: true,
       code: "constraint_county_out_of_scope",
-      reason: `County ${input.countyFips} has no constraint index. In scope for v1: ${CONSTRAINT_SEARCH_COUNTIES.join(", ")}. Refusing rather than returning an empty set, which would read as "no parcels match".`,
+      reason: `County ${input.countyFips} has no constraint index. Loaded registry counties: ${constraintSearchCounties().join(", ") || "(coverage unreadable)"}. Refusing rather than returning an empty set, which would read as "no parcels match".`,
     };
   }
   if (readsAsSingleAddress(input.query)) {
