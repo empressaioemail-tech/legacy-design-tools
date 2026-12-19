@@ -14,7 +14,7 @@
  *     signal". The fallback below tries every city/street split of such a query, only after the
  *     ordinary ladder found nothing.
  *
- * Both are scoped to {@link BURNET_SEARCH_CONTEXT_COUNTIES}: every other county answers exactly as
+ * Both are scoped to {@link addressSearchContextCounties}: every other county answers exactly as
  * before (regression tests at the bottom: Bastrop and Travis).
  *
  * Mock db only (no DATABASE_URL). The mock answers by call order; each test names the order.

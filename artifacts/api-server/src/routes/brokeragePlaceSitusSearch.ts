@@ -93,6 +93,9 @@ brokeragePlaceSitusSearchRouter.get(
             ...(result.coverageCheckUnavailableReason
               ? { coverageCheckUnavailableReason: result.coverageCheckUnavailableReason }
               : {}),
+            ...(result.refusalCode != null && result.refusalCode !== ""
+              ? { refusalCode: result.refusalCode }
+              : {}),
             // P-483 / A-340: carried on county_unconfirmed. Never the outage sentence.
             ...(result.missClassDisplayText
               ? { missClassDisplayText: result.missClassDisplayText }

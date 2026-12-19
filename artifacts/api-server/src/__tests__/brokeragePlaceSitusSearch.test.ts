@@ -45,8 +45,6 @@ vi.mock("../lib/brokerageTxParcels", () => {
     { name: "Williamson", fips: "48491" },
   ];
   return {
-    TX_PARCEL_COUNTIES: hand,
-    TX_PARCEL_COUNTIES_DERIVED: [],
     servedTxParcelCounties: () => hand,
   };
 });

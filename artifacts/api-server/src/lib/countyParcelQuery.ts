@@ -16,7 +16,8 @@
  * Burnet County") never matches and still goes to address search.
  */
 
-import { servedTxParcelCounties, TX_PARCEL_COUNTIES_DERIVED, TX_PARCEL_COUNTIES } from "./brokerageTxParcels";
+import texasCountyRoster from "../../data/texas_county_roster_v1.json";
+import { servedTxParcelCounties } from "./brokerageTxParcels";
 import { warmTxParcelCountyModes } from "./txParcelCountyExposure";
 
 const COUNTY_PARCEL_RE =
@@ -34,9 +35,8 @@ export async function parcelNodeIdFromCountyQuery(query: string): Promise<string
   if (!/\d/.test(id)) return null;
   // A county named only by the derived registry is usable only while its
   // one-door mode is on: warm that one county, then read the served set.
-  const named = [...TX_PARCEL_COUNTIES, ...TX_PARCEL_COUNTIES_DERIVED].find(
-    (c) => c.name.toLowerCase() === name,
-  );
+  const roster = texasCountyRoster.counties as { fips: string; name: string }[];
+  const named = roster.find((c) => c.name.toLowerCase() === name);
   if (!named) return null;
   await warmTxParcelCountyModes([named.fips]);
   const county = servedTxParcelCounties().find((c) => c.fips === named.fips);

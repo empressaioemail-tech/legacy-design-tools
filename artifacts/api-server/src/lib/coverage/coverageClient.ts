@@ -13,6 +13,7 @@ import {
 
 export const COVERAGE_TTL_MS = 60_000;
 export const COVERAGE_FAILURE_RETRY_MS = 15_000;
+export const COVERAGE_MAX_STALE_MS = 10 * 60_000;
 
 export type CoverageRefusalCode =
   | "coverage-unconfigured"
@@ -92,6 +93,7 @@ async function defaultFetcher(input: {
 export interface CoverageClientOptions {
   ttlMs?: number;
   failureRetryMs?: number;
+  maxStaleMs?: number;
   now?: () => number;
   baseUrl?: () => string | null;
   apiKey?: () => string | undefined;
@@ -221,6 +223,22 @@ export function createCoverageClient(options: CoverageClientOptions = {}): Cover
       await inflight;
     },
     peek() {
+      const maxStale = options.maxStaleMs ?? COVERAGE_MAX_STALE_MS;
+      if (readAtMs !== null && everGood && now() - readAtMs > maxStale) {
+        stale = true;
+        lastRefusal = {
+          refusalCode: "coverage-fetch-failed",
+          refusalReason: "coverage registry cache exceeded max age",
+        };
+        return emptySnapshot({
+          stale: true,
+          readAt: new Date(readAtMs).toISOString(),
+          revision,
+          refusalCode: lastRefusal.refusalCode,
+          refusalReason: lastRefusal.refusalReason,
+          counties: [],
+        });
+      }
       const ok = everGood && counties.length > 0 && !stale;
       return snapshot(ok);
     },

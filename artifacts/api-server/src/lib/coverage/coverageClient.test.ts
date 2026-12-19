@@ -66,6 +66,51 @@ describe("coverageClient", () => {
     expect(bad.ok && bad.counties.length === 0).toBe(true);
   });
 
+  it("peek is not ok after max stale age even when a prior good snapshot exists", async () => {
+    let t = 0;
+    const client = createCoverageClient({
+      now: () => t,
+      ttlMs: COVERAGE_TTL_MS,
+      maxStaleMs: 10 * 60_000,
+      baseUrl: () => "https://retrieval.test",
+      apiKey: () => "k",
+      fetchCoverage: async () => ({
+        status: 200,
+        etag: '"a"',
+        body: {
+          contract: COVERAGE_CONTRACT,
+          readAt: "2026-01-01T00:00:00.000Z",
+          stale: false,
+          revision: "r1",
+          counties: [
+            {
+              countyFips: "48001",
+              name: "Anderson",
+              bbox: { west: -96, south: 31, east: -95, north: 32 },
+              centroid: { lon: -95.5, lat: 31.5 },
+              parcelCount: 1,
+              loaded: true,
+              oneDoorMode: "on",
+              addressSource: "txgio-situs",
+              rollSource: null,
+              rollYear: null,
+              tier: null,
+              routing: "bbox",
+              updatedAt: "2026-01-01T00:00:00.000Z",
+            },
+          ],
+        },
+      }),
+    });
+    await client.warm();
+    expect(client.peek().ok).toBe(true);
+    t = 10 * 60_000 + 1;
+    const snap = client.peek();
+    expect(snap.ok).toBe(false);
+    expect(snap.counties).toEqual([]);
+    expect(snap.refusalCode).toBe("coverage-fetch-failed");
+  });
+
   it("fail closed when /coverage is unreachable", async () => {
     const client = createCoverageClient({
       now: () => 0,

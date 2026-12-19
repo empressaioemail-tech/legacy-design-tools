@@ -80,9 +80,10 @@ import {
 } from "./txgioParcelStore";
 import type { GisLayerBbox } from "./brokerageGisLayers";
 import { parcelNodeId } from "./parcelNodeId";
-import { warmTxParcelCountyModesAt } from "./txParcelCountyExposure";
+import { warmTxParcelCountyModes, warmTxParcelCountyModesAt } from "./txParcelCountyExposure";
 import {
   catalogFromSnapshot,
+  isCountyOneDoorOnInSnapshot,
   servedFipsFromSnapshot,
   peekCoverageRegistry,
   warmCoverageRegistry,
@@ -223,12 +224,6 @@ export function txParcelCountyCatalog(): readonly TxParcelCounty[] {
   return catalogFromSnapshot(peekCoverageRegistry());
 }
 
-/** @deprecated Tests should inject a fake coverage client instead of reading this. */
-export const TX_PARCEL_COUNTIES: readonly TxParcelCounty[] = [];
-
-/** @deprecated Roster-derived geometry is not a serving gate in L07. */
-export const TX_PARCEL_COUNTIES_DERIVED: readonly TxParcelCounty[] = [];
-
 /**
  * Counties the routing/serving paths may use: registry rows with oneDoorMode on.
  */
@@ -240,6 +235,15 @@ export function servedTxParcelCounties(): readonly TxParcelCounty[] {
 
 export async function warmServedTxParcelCounties(): Promise<void> {
   await warmCoverageRegistry();
+}
+
+export async function txParcelCountyByFips(fips: string): Promise<TxParcelCounty | null> {
+  const trimmed = fips.trim();
+  if (!trimmed) return null;
+  await warmTxParcelCountyModes([trimmed]);
+  const snap = peekCoverageRegistry();
+  if (!isCountyOneDoorOnInSnapshot(snap, trimmed)) return null;
+  return catalogFromSnapshot(snap).find((c) => c.fips === trimmed) ?? null;
 }
 
 function bboxContains(bbox: GisLayerBbox, lat: number, lng: number): boolean {

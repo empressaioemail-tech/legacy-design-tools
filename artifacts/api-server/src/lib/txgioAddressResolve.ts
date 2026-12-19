@@ -899,9 +899,6 @@ export function addressSearchContextCounties(): readonly string[] {
   return addressSearchContextFipsFromSnapshot(peekCoverageRegistry());
 }
 
-/** @deprecated Use addressSearchContextCounties(). */
-export const BURNET_SEARCH_CONTEXT_COUNTIES: readonly string[] = Object.freeze([]);
-
 /**
  * Which of `countyFips` hold at least one parcel whose own situs names `city` (the `situs_city` column, or
  * the composed `, CITY,` segment of `situs_address`). One bounded LIMIT 1 read per county, in county
@@ -1332,6 +1329,8 @@ export type PlaceSearchResult = {
   outOfCoverageCounty?: { countyFips: string; countyName: string; state: string };
   /** Present only when `missClass` is `"coverage_check_unavailable"`: why the coverage source could not answer. P-205/P-210. */
   coverageCheckUnavailableReason?: string;
+  /** L07: retrieval-api `/coverage` refusal when the county registry is unreadable. */
+  refusalCode?: string | null;
   /** Present on `county_unconfirmed` and on MCP-enriched misses. Never the outage sentence. */
   missClassDisplayText?: string;
 };
@@ -1683,6 +1682,17 @@ export async function searchPlaceByPrefix(input: {
       hits: [],
       missClass: "out_of_coverage",
       outOfCoverageState: locality.state!,
+    };
+  }
+
+  const registrySnap = peekCoverageRegistry();
+  if (!registrySnap.ok) {
+    return {
+      hits: [],
+      missClass: "coverage_check_unavailable",
+      coverageCheckUnavailableReason:
+        registrySnap.refusalReason ?? "county registry unreadable",
+      refusalCode: registrySnap.refusalCode,
     };
   }
 

@@ -9,6 +9,12 @@
  */
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
+import type { CoverageCountyWire } from "../coverage/wire";
+import {
+  centralTexasLegacyRows,
+  installFakeCoverageClient,
+} from "../coverage/testCoverageFixtures";
+import { seedCoverageRegistryForTests } from "../coverage/coverageClient";
 
 vi.mock("../brokerageGisCache", () => ({
   tileKey: vi.fn(),
@@ -33,8 +39,6 @@ vi.mock("../txgioParcelStore", async (importOriginal) => {
 });
 
 import {
-  TX_PARCEL_COUNTIES,
-  TX_PARCEL_COUNTIES_DERIVED,
   allStoreCounties,
   countiesContainingPoint,
   queryTxCountyParcelByPropId,
@@ -42,11 +46,8 @@ import {
   storeCountiesContainingPoint,
   txCountyAdapterKey,
   txCountyProviderLabel,
+  txParcelCountyCatalog,
 } from "../brokerageTxParcels";
-import {
-  setTxParcelCountyModeSourceForTests,
-  warmTxParcelCountyModes,
-} from "../txParcelCountyExposure";
 import { queryTxgioParcelByPropId } from "../txgioParcelStore";
 import { parcelNodeId, storedPropIdForms } from "../parcelNodeId";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -55,15 +56,50 @@ const WICHITA_FALLS = { latitude: 33.9137, longitude: -98.4934 };
 const CONROE = { latitude: 30.3119, longitude: -95.4561 };
 const THE_WOODLANDS = { latitude: 30.1658, longitude: -95.4613 };
 
-function byFips(fips: string) {
-  return TX_PARCEL_COUNTIES_DERIVED.find((c) => c.fips === fips);
+function wichitaRow(): CoverageCountyWire {
+  return {
+    countyFips: "48485",
+    name: "Wichita",
+    bbox: { west: -99.2, south: 33.6, east: -98.2, north: 34.2 },
+    centroid: { lon: -98.4934, lat: 33.9137 },
+    parcelCount: 1,
+    loaded: true,
+    oneDoorMode: "on",
+    addressSource: "txgio-situs",
+    rollSource: null,
+    rollYear: null,
+    tier: null,
+    routing: "bbox",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
 }
 
-beforeEach(async () => {
+function montgomeryRow(): CoverageCountyWire {
+  return {
+    countyFips: "48339",
+    name: "Montgomery",
+    bbox: { west: -95.7, south: 30.0, east: -95.0, north: 30.7 },
+    centroid: { lon: -95.4561, lat: 30.3119 },
+    parcelCount: 1,
+    loaded: true,
+    oneDoorMode: "on",
+    addressSource: "txgio-situs",
+    rollSource: null,
+    rollYear: null,
+    tier: null,
+    routing: "bbox",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+}
+
+function byFips(fips: string) {
+  return txParcelCountyCatalog().find((c) => c.fips === fips);
+}
+
+beforeEach(() => {
   vi.clearAllMocks();
-  // Both counties are one-door `on`; every other county is off.
-  setTxParcelCountyModeSourceForTests(async (f) => (f === "48485" || f === "48339" ? "on" : "off"));
-  await warmTxParcelCountyModes(["48485", "48339"]);
+  seedCoverageRegistryForTests(null);
+  installFakeCoverageClient([...centralTexasLegacyRows(), wichitaRow(), montgomeryRow()]);
 });
 
 describe("registry: Wichita 48485 and Montgomery 48339", () => {
@@ -84,12 +120,6 @@ describe("registry: Wichita 48485 and Montgomery 48339", () => {
     expect(allStoreCounties().map((s) => s.fips)).toContain(fips);
   });
 
-  it("neither is hand-listed (derived from the roster)", () => {
-    expect(TX_PARCEL_COUNTIES.map((c) => c.fips)).not.toContain("48485");
-    expect(TX_PARCEL_COUNTIES.map((c) => c.fips)).not.toContain("48339");
-    expect(TX_PARCEL_COUNTIES_DERIVED).toHaveLength(254 - TX_PARCEL_COUNTIES.length);
-  });
-
   it("each centroid sits inside its own routing bbox", () => {
     for (const fips of ["48485", "48339"]) {
       const c = byFips(fips)!;
@@ -100,20 +130,15 @@ describe("registry: Wichita 48485 and Montgomery 48339", () => {
     }
   });
 
-  it("neither new bbox overlaps any other registered county's bbox (no centroid arbitration needed)", () => {
-    for (const fips of ["48485", "48339"]) {
-      const a = byFips(fips)!.bbox;
-      for (const other of [...TX_PARCEL_COUNTIES, byFips("48485")!, byFips("48339")!]) {
-        if (other.fips === fips) continue;
-        const b = other.bbox;
-        const overlaps =
-          a.westLng <= b.eastLng &&
-          a.eastLng >= b.westLng &&
-          a.southLat <= b.northLat &&
-          a.northLat >= b.southLat;
-        expect(overlaps, `${fips} vs ${other.fips}`).toBe(false);
-      }
-    }
+  it("Wichita and Montgomery bboxes do not overlap each other", () => {
+    const a = byFips("48485")!.bbox;
+    const b = byFips("48339")!.bbox;
+    const overlaps =
+      a.westLng <= b.eastLng &&
+      a.eastLng >= b.westLng &&
+      a.southLat <= b.northLat &&
+      a.northLat >= b.southLat;
+    expect(overlaps).toBe(false);
   });
 });
 

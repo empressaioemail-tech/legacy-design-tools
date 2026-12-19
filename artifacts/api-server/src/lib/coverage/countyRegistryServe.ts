@@ -11,6 +11,14 @@ import type { CoverageCountyWire, CountyRegistryBbox, CountyRegistryCentroid } f
 const TXGIO_COLLECTION =
   "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources";
 
+const FIPS_ONLY_PLACEHOLDER_BBOX: GisLayerBbox = {
+  westLng: -106.65,
+  southLat: 25.84,
+  eastLng: -93.51,
+  northLat: 36.5,
+};
+const FIPS_ONLY_PLACEHOLDER_CENTROID = { latitude: 31.0, longitude: -99.5 };
+
 const ROSTER_URL_BY_FIPS = new Map<string, string>(
   (
     texasCountyRoster.counties as { fips: string; geometry?: { download_url?: string | null } }[]
@@ -105,9 +113,12 @@ const ARCGIS_ADAPTERS: Readonly<Record<string, ArcGisParcelAdapter>> = {
 };
 
 export function registryRowToTxParcelCounty(row: CoverageCountyWire): TxParcelCounty | null {
-  const bbox = bboxFromRegistry(row.bbox);
-  const centroid = centroidFromRegistry(row.centroid);
-  if (!bbox || !centroid) return null;
+  const fipsOnly = row.routing === "fips-only";
+  let bbox = bboxFromRegistry(row.bbox);
+  let centroid = centroidFromRegistry(row.centroid);
+  if ((!bbox || !centroid) && !fipsOnly) return null;
+  if (!bbox) bbox = FIPS_ONLY_PLACEHOLDER_BBOX;
+  if (!centroid) centroid = FIPS_ONLY_PLACEHOLDER_CENTROID;
   const arcgis = ARCGIS_ADAPTERS[row.countyFips];
   if (arcgis) {
     return {
@@ -137,6 +148,7 @@ export function registryRowToTxParcelCounty(row: CoverageCountyWire): TxParcelCo
 }
 
 export function catalogFromSnapshot(snapshot: CoverageSnapshot): readonly TxParcelCounty[] {
+  if (!snapshot.ok) return [];
   const out: TxParcelCounty[] = [];
   for (const row of snapshot.counties) {
     const county = registryRowToTxParcelCounty(row);
@@ -146,6 +158,7 @@ export function catalogFromSnapshot(snapshot: CoverageSnapshot): readonly TxParc
 }
 
 export function servedFipsFromSnapshot(snapshot: CoverageSnapshot): ReadonlySet<string> {
+  if (!snapshot.ok) return new Set();
   const set = new Set<string>();
   for (const row of snapshot.counties) {
     if (row.oneDoorMode === "on") set.add(row.countyFips);

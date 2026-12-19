@@ -60,6 +60,7 @@ import {
   txCountyProviderLabel,
   txParcelProviderMode,
   servedTxParcelCounties,
+  txParcelCountyByFips,
   type TxParcelCounty,
 } from "../lib/brokerageTxParcels";
 import {
@@ -413,15 +414,6 @@ async function resolveContext(
  * just the store-backed counties (P-373: an address/identity resolve must
  * be able to reach a live-ArcGIS county that the store cannot draw).
  */
-async function txParcelCountyByFips(fips: string): Promise<TxParcelCounty | null> {
-  const trimmed = fips.trim();
-  if (!trimmed) return null;
-  // Hand-listed counties always; a derived county only while its one-door
-  // mode is on (fail closed).
-  await warmTxParcelCountyModes([trimmed]);
-  return servedTxParcelCounties().find((c) => c.fips === trimmed) ?? null;
-}
-
 /**
  * AUTHORITATIVE situs->parcel resolution (F4e; supersedes the F4d
  * single-county unique-only `resolveParcelBySitusDirect`). Runs the

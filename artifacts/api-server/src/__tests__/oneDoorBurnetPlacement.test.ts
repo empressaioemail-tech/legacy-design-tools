@@ -87,12 +87,16 @@ const { oneDoorParcelGeometry, oneDoorRingInDrawFrame } = await import(
   "../lib/oneDoor/oneDoorParcelGeometry"
 );
 const {
-  TX_PARCEL_COUNTIES,
+  txParcelCountyCatalog,
   resolveTxParcelCounty,
   storeCountiesContainingPoint,
   countiesContainingPoint,
   allStoreCounties,
 } = await import("../lib/brokerageTxParcels");
+const { installFakeCoverageClient, centralTexasLegacyRows } = await import(
+  "../lib/coverage/testCoverageFixtures"
+);
+const { seedCoverageRegistryForTests } = await import("../lib/coverage/coverageClient");
 const { parseOneDoorRecord } = await import("../lib/oneDoor/oneDoorReaderClient");
 const { OD_PARCEL, odReaderBody, odState, odValue } = await import("./oneDoorFixtures");
 const {
@@ -136,6 +140,7 @@ let bakeReads = 0;
 const BAKE_POINT = { longitude: -97.9, latitude: 30.05 };
 
 beforeAll(() => {
+  installFakeCoverageClient(centralTexasLegacyRows());
   setParcelRecordFetcherForTests(null);
   setOneDoorPlacementReaderForTests(async () => {
     bakeReads += 1;
@@ -149,6 +154,8 @@ afterEach(() => {
   resetParcelRecordFetcherForTests();
   setParcelRecordFetcherForTests(null);
   bakeReads = 0;
+  seedCoverageRegistryForTests(null);
+  installFakeCoverageClient(centralTexasLegacyRows());
 });
 
 const facetsUrl = (id: string) => `/api/brokerage/v1/place/node/${encodeURIComponent(id)}/facets`;
@@ -531,7 +538,7 @@ describe("reader geometry parsing", () => {
 
 describe("cortex parcel county registry: Burnet by FIPS only", () => {
   it("Burnet is in the registry, store-backed, FIPS-only", () => {
-    const burnet = TX_PARCEL_COUNTIES.find((c) => c.fips === "48053");
+    const burnet = txParcelCountyCatalog().find((c) => c.fips === "48053");
     expect(burnet).toEqual(expect.objectContaining({ name: "Burnet", source: "txgio-store", routing: "fips-only" }));
   });
 
