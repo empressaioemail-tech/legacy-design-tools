@@ -59,9 +59,15 @@ import {
   queryTxCountyParcelByPropId,
   txCountyProviderLabel,
   txParcelProviderMode,
-  TX_PARCEL_COUNTIES,
+  servedTxParcelCounties,
+  txParcelCountyByFips,
   type TxParcelCounty,
 } from "../lib/brokerageTxParcels";
+import {
+  warmAllTxParcelCountyModes,
+  warmTxParcelCountyModes,
+  warmTxParcelCountyModesAt,
+} from "../lib/txParcelCountyExposure";
 import { parcelNodeId, parseParcelNodeId } from "../lib/parcelNodeId";
 import { parcelZoningCodeWire } from "../lib/buildableEnvelope/parcelZoningCodeWire";
 import { NO_ZONING_STAMP_REASON } from "../lib/buildableEnvelope/absentZoningHonesty";
@@ -408,12 +414,6 @@ async function resolveContext(
  * just the store-backed counties (P-373: an address/identity resolve must
  * be able to reach a live-ArcGIS county that the store cannot draw).
  */
-function txParcelCountyByFips(fips: string): TxParcelCounty | null {
-  const trimmed = fips.trim();
-  if (!trimmed) return null;
-  return TX_PARCEL_COUNTIES.find((c) => c.fips === trimmed) ?? null;
-}
-
 /**
  * AUTHORITATIVE situs->parcel resolution (F4e; supersedes the F4d
  * single-county unique-only `resolveParcelBySitusDirect`). Runs the
@@ -457,10 +457,17 @@ async function resolveParcelBySitusAuthoritative(input: {
   // unconsulted and let a Hays no-coverage 404 stand in for a real match.
   // With no point to route by, keep the store set (a no-point situs still
   // resolves across the counties that can be served from the table).
-  const counties =
-    input.point &&
+  const hasPoint =
+    !!input.point &&
     Number.isFinite(input.point.latitude) &&
-    Number.isFinite(input.point.longitude)
+    Number.isFinite(input.point.longitude);
+  if (hasPoint) {
+    await warmTxParcelCountyModesAt(input.point!.latitude, input.point!.longitude);
+  } else {
+    await warmAllTxParcelCountyModes();
+  }
+  const counties =
+    input.point && hasPoint
       ? countiesContainingPoint(input.point.latitude, input.point.longitude)
       : allStoreCounties();
   if (counties.length === 0) return null;
@@ -493,7 +500,7 @@ async function resolveParcelBySitusAuthoritative(input: {
   // and no polygon), so the fetch goes through the one function that knows
   // both sources; a genuine miss falls through unchanged.
   const nodeCountyFips = outcome.hit.parcelNodeId.split(":")[0] ?? "";
-  const county = txParcelCountyByFips(nodeCountyFips);
+  const county = await txParcelCountyByFips(nodeCountyFips);
   if (!county) return null;
 
   const result = await queryTxCountyParcelByPropId({
@@ -667,7 +674,7 @@ async function authoritativeRooftopForSitusHit(input: {
   address: string | null;
   log: typeof logger;
 }): Promise<{ latitude: number; longitude: number } | null> {
-  const owning = txParcelCountyByFips(input.owningCountyFips);
+  const owning = await txParcelCountyByFips(input.owningCountyFips);
   if (!owning || owning.source === "txgio-store") return null;
   if (!input.address) return null;
   if (txParcelProviderMode() !== "county-gis") return null;
@@ -837,7 +844,7 @@ async function resolvePostedParcelIdentity(input: {
   // `"48055:040428"` still reaches parcel 40428 rather than missing it on
   // a leading zero the id space does not carry.
   const canonicalPropId = canonical.slice(canonical.indexOf(":") + 1);
-  const county = txParcelCountyByFips(parsed.countyFips);
+  const county = await txParcelCountyByFips(parsed.countyFips);
   if (!county) {
     input.log.info(
       { parcelNodeId: canonical },
@@ -910,7 +917,7 @@ async function resolvePostedParcelIdentity(input: {
       });
     }
     if (atPoint?.parcelNodeId && atPoint.parcelNodeId !== canonical) {
-      const pointCounty = txParcelCountyByFips(atPoint.parcelNodeId.split(":")[0] ?? "");
+      const pointCounty = await txParcelCountyByFips(atPoint.parcelNodeId.split(":")[0] ?? "");
       input.log.info(
         {
           parcelNodeId: canonical,

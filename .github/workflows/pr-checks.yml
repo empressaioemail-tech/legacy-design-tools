@@ -36,6 +36,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: check-no-hauska-atom-contract
         run: node scripts/check-no-hauska-atom-contract.mjs
+      - name: check-no-county-lists (L07)
+        run: node scripts/check-no-county-lists.mjs
       # P-499 (OPS-16 A-382/A-383): one national source-table shape, keyed on
       # the provider's own id (lib/source-registry, lib/db/drizzle/0111_
       # source_feature.sql). Refuses a registry entry keyed positionally/on a

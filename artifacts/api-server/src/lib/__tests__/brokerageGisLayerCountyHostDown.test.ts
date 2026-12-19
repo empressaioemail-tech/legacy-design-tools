@@ -13,12 +13,16 @@ vi.mock("../txgioParcelStore", async (orig) => ({
   queryTxgioParcelsGeoJson: (...a: unknown[]) => storeResult(...a),
 }));
 
-import { TX_PARCEL_COUNTIES, queryTxCountyParcelsGeoJson } from "../brokerageTxParcels";
+import { queryTxCountyParcelsGeoJson, type TxParcelCounty } from "../brokerageTxParcels";
+import { registryRowToTxParcelCounty } from "../coverage/countyRegistryServe";
+import { centralTexasLegacyRows } from "../coverage/testCoverageFixtures";
 import { COUNTY_HOST_GUARD } from "@workspace/adapters/txCountyApn";
 import { countyHostBreaker, HostUnavailableError } from "@workspace/adapters/hostBreaker";
 import { AdapterRunError } from "@workspace/adapters/types";
 
-const bastrop = TX_PARCEL_COUNTIES.find((c) => c.fips === "48021")!;
+const bastrop = registryRowToTxParcelCounty(
+  centralTexasLegacyRows().find((r) => r.countyFips === "48021")!,
+) as TxParcelCounty;
 const hung = () =>
   vi.fn(() => new Promise<Response>(() => {})) as unknown as typeof fetch;
 const budget = COUNTY_HOST_GUARD.budgetMs;

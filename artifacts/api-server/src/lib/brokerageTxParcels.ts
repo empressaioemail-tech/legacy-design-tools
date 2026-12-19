@@ -80,6 +80,14 @@ import {
 } from "./txgioParcelStore";
 import type { GisLayerBbox } from "./brokerageGisLayers";
 import { parcelNodeId } from "./parcelNodeId";
+import { warmTxParcelCountyModes, warmTxParcelCountyModesAt } from "./txParcelCountyExposure";
+import {
+  catalogFromSnapshot,
+  isCountyOneDoorOnInSnapshot,
+  servedFipsFromSnapshot,
+  peekCoverageRegistry,
+  warmCoverageRegistry,
+} from "./coverage/countyRegistryServe";
 
 /**
  * Feature cap per request — matches the Cotality parcels path
@@ -209,304 +217,34 @@ function withoutNulls(
 }
 
 /**
- * Supported counties. Live-ArcGIS entries were probed 2026-07-13; the
- * store-backed entries carry their bbox from the ingested/promoted
- * `txgio_parcel` geometry. Bbox overlaps at county lines are resolved by
- * nearest centroid (see `resolveTxParcelCounty`).
+ * Full catalog from the retrieval-api county registry (bbox/centroid/routing).
+ * Empty when coverage is unreadable (fail closed).
  */
-export const TX_PARCEL_COUNTIES: readonly TxParcelCounty[] = [
-  {
-    name: "Travis",
-    fips: "48453",
-    source: "txgio-store",
-    // FLIPPED from the live TCAD ArcGIS service to the self-hosted TxGIO
-    // store (F4h). Travis geometry is promoted to prod `txgio_parcel`
-    // (894,657 rows / 828,773 distinct parcels), rooftop points to
-    // `txgio_address` (433,031 rows), and land-use joins from `cad_property`
-    // (453k coded), so store-backed resolution gives full identity
-    // consistency with the baked tiles and drops the live TCAD round-trip.
-    // Travis rides the ROOFTOP path, not situs: TCAD situs is mostly blank
-    // (the appraisal roll stores ", TX 78xxx" with no street for ~90% of
-    // parcels), so only ~10% of Travis is situs-matchable and the address
-    // path resolves via the `txgio_address` rooftop coordinate. serviceUrl
-    // is the TxGIO program resource (provenance only).
-    serviceUrl:
-      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48453_lp.zip",
-    // Routing bbox from the prod txgio_parcel geometry
-    // (min/max over all Travis rows: [-98.1856, 30.0224, -97.3695, 30.6416]),
-    // padded. Centroid is the parcel-MASS centroid (mean of per-parcel bbox
-    // centers over the 828,773 distinct parcels), NOT the bbox midpoint — the
-    // nearest-centroid tiebreak in resolveTxParcelCounty needs the mass point
-    // so Travis places correctly against Williamson's (north) and Hays'
-    // (southwest) overlapping bboxes. Travis parcel mass is dense in east
-    // Austin, so the mass centroid sits east of the county area-center; this
-    // maximizes correct routing (~85% of sampled Travis parcels resolve to
-    // Travis vs. ~64% on the old arcgis geometric-centroid entry). The
-    // residual west/north edge (SW Austin near the Hays line, north Austin
-    // near the Williamson line) resolves to the neighbor store under
-    // nearest-centroid; that never returns a WRONG parcel (the neighbor store
-    // filters by its own county_fips and has no Travis rows -> honest
-    // no-coverage), and the multi-county situs pre-pass (which searches ALL
-    // containing store counties) recovers any situs-bearing border address
-    // regardless of centroid distance.
-    bbox: { westLng: -98.19, southLat: 30.01, eastLng: -97.36, northLat: 30.65 },
-    centroid: { latitude: 30.3595, longitude: -97.6719 },
-    normalizeProps: (p) => p,
-  },
-  {
-    name: "Williamson",
-    fips: "48491",
-    source: "txgio-store",
-    // FLIPPED from the live WCAD ArcGIS service to the self-hosted TxGIO
-    // store (F4h). Williamson geometry is promoted to prod `txgio_parcel`
-    // (304,298 rows / 282,983 distinct parcels), rooftop points to
-    // `txgio_address` (345,111 rows), and land-use joins from `cad_property`
-    // (287k coded). Unlike Travis, WCAD situs IS populated
-    // ("14501 TEMPLEMORE CV, AUSTIN, TX 78717") — ~94% situs-matchable — so
-    // Williamson gets FULL situs + rooftop authority: the situs pre-pass
-    // resolves an address DIRECTLY to its parcel node id (no geocode), and
-    // rooftop covers the rest. serviceUrl is the TxGIO program resource.
-    serviceUrl:
-      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48491_lp.zip",
-    // Routing bbox from the prod txgio_parcel geometry
-    // (min/max over all Williamson rows: [-98.0500, 30.4028, -97.1549,
-    // 30.9045]), padded. Parcel-MASS centroid over the 282,983 distinct
-    // parcels. Routing accuracy ~94% of sampled Williamson parcels resolve to
-    // Williamson (vs. ~76% on the old arcgis geometric-centroid entry); the
-    // residual south edge (near the Travis line) that nearest-centroid hands
-    // to Travis is fully recovered for address resolution by the multi-county
-    // situs pre-pass, since WCAD situs is unique and situs wins over centroid
-    // distance.
-    bbox: { westLng: -98.06, southLat: 30.39, eastLng: -97.14, northLat: 30.91 },
-    centroid: { latitude: 30.5926, longitude: -97.7093 },
-    normalizeProps: (p) => p,
-  },
-  {
-    name: "Bexar",
-    fips: "48029",
-    source: "txgio-store",
-    // FLIPPED from the live BCAD ArcGIS service (maps.bexar.org Parcels
-    // MapServer/0) to the self-hosted TxGIO store (F4i), the LAST metro
-    // county to flip. Bexar geometry is in prod `txgio_parcel`
-    // (747,206 rows / 703,258 distinct parcels), rooftop points to
-    // `txgio_address` (710,316 rows, all carrying coordinates — San Antonio
-    // addresses confirmed geocoded). BCAD situs IS populated
-    // ("6519 TAHOKA ST , SAN ANTONIO, TX 78227") — ~91.9% situs-matchable —
-    // so Bexar gets FULL situs + rooftop authority (like Williamson/Hays/
-    // Comal): the situs pre-pass resolves an address DIRECTLY to its parcel
-    // node id (no geocode), and rooftop covers the rest. serviceUrl is the
-    // TxGIO program resource (provenance only).
-    //
-    // Bexar prop_id is a plain all-numeric appraisal id (1-7 digits, no
-    // "R" prefix, unlike WCAD/TCAD): 741,269 of 747,206 rows are all-digit
-    // (113 carry leading zeros, stripped by normalizeCadPropId). The
-    // ~5,937 non-digit ids are negative sentinels (e.g. "-1021", "-1") on
-    // ROW/placeholder parcels — kept verbatim by normalizeCadPropId (they
-    // fail /^\d+$/) so they never collide with a real parcel node id, and
-    // they carry no cad_property row so they render neutral. Identity is
-    // stamped by txgioParcelStore.ts from the store's own `prop_id` column,
-    // so no arcgis field-mapping or rawPropId is needed here.
-    //
-    // LAND-USE COLOR PENDING: Bexar cad_property is 0 rows (a PARALLEL
-    // ingest is loading it), so store-backed Bexar features carry no
-    // landUseCode/landUseDescription and render neutral until that lands.
-    // This is NOT a resolution regression — the old arcgis path returned an
-    // inline PropUse code, but resolution correctness (situs -> node id,
-    // rooftop -> parcel) does not depend on land-use; the choropleth color
-    // follows automatically when cad_property lands (the serve-time join in
-    // txgioParcelStore.ts already keys on the same normalized prop id).
-    serviceUrl:
-      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48029_lp.zip",
-    // Routing bbox from the prod txgio_parcel geometry
-    // (min/max over all Bexar rows: [-98.8100, 29.1144, -98.1170, 29.7606]),
-    // padded. Centroid is the parcel-MASS centroid (mean of per-parcel bbox
-    // centers over the 747,206 rows), NOT the bbox midpoint — the
-    // nearest-centroid tiebreak in resolveTxParcelCounty needs the mass
-    // point so Bexar places correctly against Comal's (NE), Guadalupe's (E),
-    // and Hays' (NE corner) overlapping bboxes. Bexar parcel mass is dense
-    // in the San Antonio urban core, so the mass centroid sits north/central
-    // of the bbox midpoint. Routing sampled over 3,000 random Bexar parcel
-    // centers: ~94.5% resolve to Bexar; the ~5.5% residual is the E/NE
-    // border straddle handed to Guadalupe (~3%) and Comal (~2.5%) stores
-    // under nearest-centroid — honest no-coverage there, never a WRONG
-    // parcel (the neighbor store filters by its own county_fips and has no
-    // Bexar rows), and the multi-county situs pre-pass recovers any
-    // situs-bearing border address regardless of centroid distance. The
-    // reverse leak is negligible: sampled Guadalupe/Hays parcels misroute
-    // to Bexar 0.00%, Comal only 0.47% (7 of 1,500) on the shared line.
-    bbox: { westLng: -98.82, southLat: 29.10, eastLng: -98.11, northLat: 29.77 },
-    centroid: { latitude: 29.4775, longitude: -98.5324 },
-    normalizeProps: (p) => p,
-  },
-  {
-    name: "Bastrop",
-    fips: "48021",
-    serviceUrl:
-      "https://maps.co.bastrop.tx.us/server/rest/services/Cadastral_BP/Bastrop_County_Parcels/FeatureServer/0",
-    bbox: { westLng: -97.55, southLat: 29.9, eastLng: -96.95, northLat: 30.45 },
-    centroid: { latitude: 30.104, longitude: -97.31 },
-    // Probed fields: prop_id, file_as_name (owner), situs_num/situs_street
-    // (note county's "situs_street_sufix" spelling), land_val/imprv_val/
-    // market, legal_acreage. NOTE: the old host gis.bastropcountytx.gov is
-    // DEAD; this is the live maps.co.bastrop.tx.us service.
-    normalizeProps: (p) =>
-      withoutNulls({
-        apn: str(p.prop_id) ?? str(p.prop_id_text),
-        situsAddress: joinSitus(
-          p.situs_num,
-          p.situs_street_prefx,
-          p.situs_street,
-          p.situs_street_sufix,
-        ),
-        owner: str(p.file_as_name),
-      }),
-    // prop_id_text is the same Bastrop prop id as text — a valid fallback,
-    // not a different id space (unlike geo_id/QuickRefID above).
-    rawPropId: (p) => str(p.prop_id) ?? str(p.prop_id_text),
-    propIdFields: ["prop_id", "prop_id_text"],
-  },
-  {
-    name: "Hays",
-    fips: "48209",
-    source: "txgio-store",
-    // No live queryable Hays county GIS — served from the self-hosted
-    // TxGIO store. serviceUrl is the program resource (provenance).
-    serviceUrl:
-      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48209_lp.zip",
-    // Routing bbox from the stratmap25 Hays shapefile header
-    // ([-98.2975, 29.7525, -97.7089, 30.3565]), padded. Matches the
-    // txCountyApn entry.
-    bbox: { westLng: -98.31, southLat: 29.74, eastLng: -97.7, northLat: 30.37 },
-    centroid: { latitude: 30.058, longitude: -98.031 },
-    normalizeProps: (p) => p,
-  },
-  {
-    name: "Comal",
-    fips: "48091",
-    source: "txgio-store",
-    serviceUrl:
-      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48091_lp.zip",
-    // Routing bbox from the stratmap25 Comal shapefile header
-    // ([-98.6463, 29.5942, -97.9991, 30.0380]), padded. Matches the
-    // txCountyApn entry.
-    bbox: { westLng: -98.66, southLat: 29.58, eastLng: -97.99, northLat: 30.05 },
-    centroid: { latitude: 29.808, longitude: -98.278 },
-    normalizeProps: (p) => p,
-  },
-  {
-    name: "Bell",
-    fips: "48027",
-    source: "txgio-store",
-    // No live queryable Bell county GIS — served from the self-hosted TxGIO
-    // store (promoted from txgio_parcel_staging). serviceUrl is provenance.
-    // No cad_property (land-use) or txgio_address rows for this county yet, so
-    // features resolve by geometry and render neutral (no land-use color, no
-    // rooftop/situs authority) — geocode-point resolution only, honest per
-    // the store's not-survey-grade posture.
-    serviceUrl:
-      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48027_lp.zip",
-    // Routing bbox from the promoted staging geometry
-    // (west/south/east/north min/max: [-97.9219, 30.7371, -97.0633, 31.4063]),
-    // padded. Centroid is the parcel-MASS centroid (mean of per-parcel bbox
-    // centers), not the bbox midpoint, so the nearest-centroid tiebreak in
-    // resolveTxParcelCounty places Bell's mass correctly against Williamson's
-    // overlapping bbox to the south (verified: ~98% of sampled Bell parcels
-    // resolve to Bell).
-    bbox: { westLng: -97.94, southLat: 30.72, eastLng: -97.05, northLat: 31.42 },
-    centroid: { latitude: 31.0744, longitude: -97.5432 },
-    normalizeProps: (p) => p,
-  },
-  {
-    name: "McLennan",
-    fips: "48309",
-    source: "txgio-store",
-    // No live queryable McLennan county GIS — served from the TxGIO store
-    // (promoted from staging). No land-use/address rows yet: geometry-only,
-    // neutral render, geocode-point resolution. serviceUrl is provenance.
-    serviceUrl:
-      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48309_lp.zip",
-    // Routing bbox from the promoted staging geometry
-    // ([-97.6054, 31.2454, -96.7968, 31.8632]), padded. Parcel-MASS centroid
-    // (verified: ~99% of sampled McLennan parcels resolve to McLennan).
-    bbox: { westLng: -97.62, southLat: 31.23, eastLng: -96.78, northLat: 31.88 },
-    centroid: { latitude: 31.544, longitude: -97.1794 },
-    normalizeProps: (p) => p,
-  },
-  {
-    name: "Guadalupe",
-    fips: "48187",
-    source: "txgio-store",
-    // No live queryable Guadalupe county GIS — served from the TxGIO store
-    // (promoted from staging). No land-use/address rows yet: geometry-only,
-    // neutral render, geocode-point resolution. serviceUrl is provenance.
-    serviceUrl:
-      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48187_lp.zip",
-    // Routing bbox from the promoted staging geometry
-    // ([-98.3120, 29.3653, -97.6310, 29.8580]), padded. Parcel-MASS centroid
-    // (mean of per-parcel bbox centers). NOTE: Guadalupe's routing bbox
-    // overlaps Comal (48091), Bexar (48029), and Caldwell (48055) at their
-    // shared borders. The mass centroid lifts correct resolution to ~95% of
-    // sampled Guadalupe parcels, but the nearest-centroid heuristic cannot
-    // fully separate the New-Braunfels-area interleave: a small number of
-    // border points (notably some genuine Comal parcels near New Braunfels)
-    // still resolve here and will read as no-coverage against the Guadalupe
-    // store. This is the known limit of bbox+centroid pre-routing for
-    // interleaved store counties; true separation needs point-in-polygon
-    // pre-resolution (out of scope for this router change). See the F4g PR
-    // description and the promote runbook.
-    bbox: { westLng: -98.33, southLat: 29.35, eastLng: -97.62, northLat: 29.87 },
-    centroid: { latitude: 29.6026, longitude: -98.075 },
-    normalizeProps: (p) => p,
-  },
-  {
-    name: "Caldwell",
-    fips: "48055",
-    serviceUrl:
-      "https://services.arcgis.com/rVxY74DxxIDrDbc0/arcgis/rest/services/Caldwell_CAD_Parcel_Map/FeatureServer/1",
-    bbox: { westLng: -97.95, southLat: 29.5, eastLng: -97.3, northLat: 30.1 },
-    centroid: { latitude: 29.837, longitude: -97.62 },
-    // Attribute-thin: geometry + Prop_ID only (probed). Marked degraded so
-    // consumers know attributes beyond the parcel id are unavailable.
-    attributesDegraded: true,
-    normalizeProps: (p) =>
-      withoutNulls({
-        apn: str(p.Prop_ID) ?? str(p.OLDPROPID),
-      }),
-    // Node id keys on the current Prop_ID only (OLDPROPID is superseded).
-    rawPropId: (p) => str(p.Prop_ID),
-    // P-373: the live Caldwell CAD service is the ONLY source of Caldwell
-    // parcel GEOMETRY (the store holds its situs rows with no polygon —
-    // the county's known geometry gap), so identity resolution needs a
-    // `where` on the service's own field. Probed 2026-09-19: Prop_ID is
-    // an integer field, so the unquoted literal form answers first.
-    propIdFields: ["Prop_ID"],
-  },
-  {
-    name: "Burnet",
-    fips: "48053",
-    source: "txgio-store",
-    // ONE DOOR (burnet_publish_without_bake item 5). Burnet is published
-    // through the one-door reader with no bake; its geometry is in prod
-    // `txgio_parcel` (59,785 rows / 49,243 distinct props, every row with
-    // geom). This entry lets the buildable-envelope identity hop
-    // (`parcel-source-absent-in-county` before) fetch a Burnet parcel by
-    // prop id. It is FIPS-ONLY on purpose: measured 2026-10-15, 14,708
-    // Travis and 1,682 Williamson parcels inside Burnet's bbox sit nearer
-    // Burnet's mass centroid than their own, so point routing would hand
-    // those live-county parcels to the Burnet store. Point routing for
-    // Burnet waits for point-in-polygon pre-resolution to cover it.
-    routing: "fips-only",
-    serviceUrl:
-      "https://data.geographic.texas.gov/0fa04328-872e-481c-b453-126a74777593/resources/stratmap25-landparcels_48053_lp.zip",
-    // Bbox from prod txgio_parcel (min/max over all Burnet rows:
-    // [-98.4594, 30.4262, -97.8275, 31.0349]), padded. Parcel-MASS centroid
-    // (mean of per-row bbox centers). Neither is used for routing while the
-    // entry is fips-only; they are recorded for when it is not.
-    bbox: { westLng: -98.47, southLat: 30.41, eastLng: -97.82, northLat: 31.05 },
-    centroid: { latitude: 30.6849, longitude: -98.2484 },
-    normalizeProps: (p) => p,
-  },
-];
+export function txParcelCountyCatalog(): readonly TxParcelCounty[] {
+  return catalogFromSnapshot(peekCoverageRegistry());
+}
+
+/**
+ * Counties the routing/serving paths may use: registry rows with oneDoorMode on.
+ */
+export function servedTxParcelCounties(): readonly TxParcelCounty[] {
+  const snap = peekCoverageRegistry();
+  const served = servedFipsFromSnapshot(snap);
+  return txParcelCountyCatalog().filter((c) => served.has(c.fips));
+}
+
+export async function warmServedTxParcelCounties(): Promise<void> {
+  await warmCoverageRegistry();
+}
+
+export async function txParcelCountyByFips(fips: string): Promise<TxParcelCounty | null> {
+  const trimmed = fips.trim();
+  if (!trimmed) return null;
+  await warmTxParcelCountyModes([trimmed]);
+  const snap = peekCoverageRegistry();
+  if (!isCountyOneDoorOnInSnapshot(snap, trimmed)) return null;
+  return catalogFromSnapshot(snap).find((c) => c.fips === trimmed) ?? null;
+}
 
 function bboxContains(bbox: GisLayerBbox, lat: number, lng: number): boolean {
   return (
@@ -546,7 +284,7 @@ export function resolveTxParcelCounty(input: {
 
   let best: TxParcelCounty | null = null;
   let bestDist = Infinity;
-  for (const county of TX_PARCEL_COUNTIES) {
+  for (const county of servedTxParcelCounties()) {
     if (!pointRouted(county)) continue;
     if (!bboxContains(county.bbox, lat, lng)) continue;
     const dLat = lat - county.centroid.latitude;
@@ -729,6 +467,7 @@ export async function resolvePointCountyByPip(input: {
     return { county: null, resolvedBy: "none" };
   }
 
+  await warmTxParcelCountyModesAt(latitude, longitude);
   const candidates = storeCountiesContainingPoint(latitude, longitude);
   if (candidates.length > 0) {
     const probes = await Promise.all(
@@ -828,7 +567,7 @@ export function storeCountiesContainingPoint(
   longitude: number,
 ): TxParcelCounty[] {
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
-  return TX_PARCEL_COUNTIES.filter(
+  return servedTxParcelCounties().filter(
     (c) =>
       c.source === "txgio-store" &&
       pointRouted(c) &&
@@ -860,7 +599,7 @@ export function countiesContainingPoint(
   longitude: number,
 ): TxParcelCounty[] {
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
-  return TX_PARCEL_COUNTIES.filter(
+  return servedTxParcelCounties().filter(
     (c) => pointRouted(c) && bboxContains(c.bbox, latitude, longitude),
   );
 }
@@ -872,7 +611,7 @@ export function countiesContainingPoint(
  * (2 counties today), so a full-store situs query is cheap and correct.
  */
 export function allStoreCounties(): TxParcelCounty[] {
-  return TX_PARCEL_COUNTIES.filter((c) => c.source === "txgio-store" && pointRouted(c));
+  return servedTxParcelCounties().filter((c) => c.source === "txgio-store" && pointRouted(c));
 }
 
 export function txCountyProviderLabel(county: TxParcelCounty): string {

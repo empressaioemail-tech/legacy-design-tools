@@ -29,7 +29,7 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import {
-  CONSTRAINT_SEARCH_COUNTIES,
+  constraintSearchCounties,
 } from "./parcelConstraintSearch";
 import {
   projectConstraintCells,
@@ -337,11 +337,11 @@ export async function buildConstraintIndexForCounty(input: {
 }): Promise<ConstraintBuildResult> {
   const { countyFips, store } = input;
   const now = input.now ?? (() => new Date());
-  if (!(CONSTRAINT_SEARCH_COUNTIES as readonly string[]).includes(countyFips)) {
+  if (!constraintSearchCounties().includes(countyFips)) {
     return {
       ok: false,
       refused: true,
-      reason: `County ${countyFips} is not one of the v1 constraint-search counties (${CONSTRAINT_SEARCH_COUNTIES.join(", ")}).`,
+      reason: `County ${countyFips} is not in the loaded registry set (${constraintSearchCounties().join(", ") || "coverage unreadable"}).`,
     };
   }
   const dryRun = input.dryRun === true;

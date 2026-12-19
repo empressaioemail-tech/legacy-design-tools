@@ -19,9 +19,10 @@ export interface AddressCounty {
 }
 
 /**
- * Convenience registry — the counties with a self-hosted parcel/roll
- * store today. Not exhaustive; the CLI's `--county-name` path reaches
- * any of the 254 counties without an entry here.
+ * INGEST-ONLY convenience registry for the address-point CLI (`--county=`).
+ * Serving gates (find_parcel, cortex routing) read retrieval-api `/coverage`
+ * in legacy-design-tools L07 — not this map. The CLI's `--county-name` path
+ * reaches any of the 254 counties without an entry here.
  */
 export const ADDRESS_COUNTIES: Record<string, AddressCounty> = {
   "48453": { fips: "48453", name: "Travis" },

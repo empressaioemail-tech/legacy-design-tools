@@ -14,7 +14,7 @@
  * rows, i.e. no bake), the reader injected through the client's own seam.
  */
 
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express, { type NextFunction, type Request, type Response } from "express";
 import request from "supertest";
 
@@ -80,19 +80,22 @@ const { setParcelRecordFetcherForTests, resetParcelRecordFetcherForTests } = awa
 const { assembleSmartSiteStubBody, newStubModeProbe } = await import("../lib/smartSiteStubServe");
 const { attachScreenStubs } = await import("../lib/peScreenSave");
 const { loadNearestParcelFactRow } = await import("../lib/nearestParcelFacts");
-const { searchNearestParcels, NEAREST_PARCELS_SERVING_COUNTIES } = await import(
+const { searchNearestParcels, nearestParcelsServingCounties } = await import(
   "../lib/txgioNearestParcels"
 );
 const { oneDoorParcelGeometry, oneDoorRingInDrawFrame } = await import(
   "../lib/oneDoor/oneDoorParcelGeometry"
 );
 const {
-  TX_PARCEL_COUNTIES,
+  txParcelCountyCatalog,
   resolveTxParcelCounty,
   storeCountiesContainingPoint,
   countiesContainingPoint,
   allStoreCounties,
 } = await import("../lib/brokerageTxParcels");
+const { installFakeCoverageClient, centralTexasLegacyRows } = await import(
+  "../lib/coverage/testCoverageFixtures"
+);
 const { parseOneDoorRecord } = await import("../lib/oneDoor/oneDoorReaderClient");
 const { OD_PARCEL, odReaderBody, odState, odValue } = await import("./oneDoorFixtures");
 const {
@@ -141,6 +144,10 @@ beforeAll(() => {
     bakeReads += 1;
     return BAKE_POINT;
   });
+});
+
+beforeEach(() => {
+  installFakeCoverageClient(centralTexasLegacyRows());
 });
 
 afterEach(() => {
@@ -467,7 +474,7 @@ describe("nearest scope: Burnet admitted by the reader, not a hand list", () => 
 
   it("the bake-era six never ask the reader", async () => {
     const asked = reader({});
-    for (const fips of NEAREST_PARCELS_SERVING_COUNTIES) {
+    for (const fips of nearestParcelsServingCounties()) {
       await searchNearestParcels({ parcelNodeId: `${fips}:1`, db: fakeDb });
     }
     expect(asked).toEqual([]);
@@ -531,7 +538,7 @@ describe("reader geometry parsing", () => {
 
 describe("cortex parcel county registry: Burnet by FIPS only", () => {
   it("Burnet is in the registry, store-backed, FIPS-only", () => {
-    const burnet = TX_PARCEL_COUNTIES.find((c) => c.fips === "48053");
+    const burnet = txParcelCountyCatalog().find((c) => c.fips === "48053");
     expect(burnet).toEqual(expect.objectContaining({ name: "Burnet", source: "txgio-store", routing: "fips-only" }));
   });
 

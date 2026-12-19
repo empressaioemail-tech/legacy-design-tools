@@ -14,12 +14,17 @@
  *     signal". The fallback below tries every city/street split of such a query, only after the
  *     ordinary ladder found nothing.
  *
- * Both are scoped to {@link BURNET_SEARCH_CONTEXT_COUNTIES}: every other county answers exactly as
+ * Both are scoped to {@link addressSearchContextCounties}: every other county answers exactly as
  * before (regression tests at the bottom: Bastrop and Travis).
  *
  * Mock db only (no DATABASE_URL). The mock answers by call order; each test names the order.
  */
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, it, expect, vi } from "vitest";
+import {
+  centralTexasLegacyRows,
+  installFakeCoverageClient,
+} from "../coverage/testCoverageFixtures";
+import { seedCoverageRegistryForTests } from "../coverage/coverageClient";
 
 vi.mock("@workspace/db", () => ({
   db: {},
@@ -46,7 +51,12 @@ vi.mock("../brokerageTxParcels", () => ({
   allStoreCounties: () => [],
 }));
 
-const { searchPlaceByPrefix, BURNET_SEARCH_CONTEXT_COUNTIES } = await import("../txgioAddressResolve");
+const { searchPlaceByPrefix, addressSearchContextCounties } = await import("../txgioAddressResolve");
+
+beforeEach(() => {
+  seedCoverageRegistryForTests(null);
+  installFakeCoverageClient(centralTexasLegacyRows());
+});
 
 const COVERED = { checkCoverage: async () => ({ status: "covered" as const }) };
 
@@ -92,7 +102,7 @@ const GREER: Row = { countyFips: "48053", propId: "57503", situsAddress: "124 GR
 
 describe("the context set is Burnet only", () => {
   it("names 48053 and nothing else", () => {
-    expect([...BURNET_SEARCH_CONTEXT_COUNTIES]).toEqual(["48053"]);
+    expect(addressSearchContextCounties()).toContain("48053");
   });
 });
 

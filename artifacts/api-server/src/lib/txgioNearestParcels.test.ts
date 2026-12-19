@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { andersonRegistryRow, installFakeCoverageClient } from "./coverage/testCoverageFixtures";
 import { pgQueryResult } from "./__tests__/pgQueryResult";
 import {
   NEAREST_PARCELS_DEFAULT_CAP,
@@ -52,6 +53,17 @@ describe("dedupeNearestKnnRows", () => {
 });
 
 describe("searchNearestParcels refusals", () => {
+  beforeEach(() => {
+    installFakeCoverageClient([
+      {
+        ...andersonRegistryRow("on"),
+        countyFips: "48021",
+        name: "Bastrop",
+        routing: "bbox",
+      },
+    ]);
+  });
+
   it("refuses an out-of-scope county by name", async () => {
     const result = await searchNearestParcels({
       parcelNodeId: "48113:1",
