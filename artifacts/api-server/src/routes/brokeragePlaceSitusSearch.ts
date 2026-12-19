@@ -12,6 +12,7 @@ import { z } from "zod";
 import { fetchCoverageFromRetrievalApi } from "../lib/placeCoverageSource";
 import { parcelNodeIdFromCountyQuery } from "../lib/countyParcelQuery";
 import { gtmErrorBody } from "../lib/gtmErrorClass";
+import { servedVerdictForNodeId } from "../lib/servedLookupGate";
 import {
   lookupSitusByParcelNodeId,
   searchPlaceByPrefix,
@@ -57,6 +58,26 @@ brokeragePlaceSitusSearchRouter.get(
     // "Burnet County parcel 49296" is the typed node id 48053:49296 (county name -> FIPS).
     const query = (await parcelNodeIdFromCountyQuery(parsed.data.q)) ?? parsed.data.q;
     if (PARCEL_NODE_ID_RE.test(query)) {
+      // Served-county gate (owner ruling 2026-12-19): an id in a county we do not serve is the named
+      // county decline, in the same 200 miss shape the address search answers.
+      const verdict = await servedVerdictForNodeId(query);
+      if (verdict.kind === "unavailable") {
+        res.json({
+          hits: [],
+          missClass: "coverage_check_unavailable",
+          coverageCheckUnavailableReason: verdict.reason,
+          ...(verdict.refusalCode ? { refusalCode: verdict.refusalCode } : {}),
+        });
+        return;
+      }
+      if (verdict.kind === "unserved") {
+        res.json({
+          hits: [],
+          missClass: "county_out_of_coverage",
+          outOfCoverageCounty: { countyFips: verdict.countyFips, countyName: verdict.countyName, state: "TX" },
+        });
+        return;
+      }
       const txgioHit = await lookupSitusByParcelNodeId({ parcelNodeId: query });
       res.json({
         hits: [

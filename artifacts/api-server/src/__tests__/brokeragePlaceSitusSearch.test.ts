@@ -319,3 +319,42 @@ describe("county + parcel number queries", () => {
     expect(searchMock).toHaveBeenCalled();
   });
 });
+
+describe("GET situs-search with a node id: served-county gate (owner ruling 2026-12-19)", () => {
+  beforeEach(async () => {
+    lookupMock.mockClear();
+    const { seedCoverageRegistryForTests } = await import("../lib/coverage/coverageClient");
+    const { servedGateProdRows, snapshotFromRows } = await import("../lib/coverage/testCoverageFixtures");
+    seedCoverageRegistryForTests(snapshotFromRows(servedGateProdRows()));
+  });
+
+  it("an id in an unserved county is the named county decline and never reads the store", async () => {
+    const res = await request(buildApp())
+      .get("/api/brokerage/v1/place/situs-search")
+      .query({ q: "48339:100004" });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      hits: [],
+      missClass: "county_out_of_coverage",
+      outOfCoverageCounty: { countyFips: "48339", countyName: "Montgomery", state: "TX" },
+    });
+    expect(lookupMock).not.toHaveBeenCalled();
+  });
+
+  it("a served id (Burnet on, Bexar legacy) still reads the store", async () => {
+    for (const q of ["48053:10001", "48029:101165"]) {
+      const res = await request(buildApp()).get("/api/brokerage/v1/place/situs-search").query({ q });
+      expect(res.body.hits[0].parcelNodeId).toBe(q);
+    }
+    expect(lookupMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("an unreadable registry is coverage_check_unavailable, never a hit", async () => {
+    const { seedCoverageRegistryForTests } = await import("../lib/coverage/coverageClient");
+    const { snapshotFromRows } = await import("../lib/coverage/testCoverageFixtures");
+    seedCoverageRegistryForTests(snapshotFromRows([], { ok: false, refusalCode: "coverage-fetch-failed", refusalReason: "down" }));
+    const res = await request(buildApp()).get("/api/brokerage/v1/place/situs-search").query({ q: "48053:10001" });
+    expect(res.body).toMatchObject({ hits: [], missClass: "coverage_check_unavailable" });
+    expect(lookupMock).not.toHaveBeenCalled();
+  });
+});

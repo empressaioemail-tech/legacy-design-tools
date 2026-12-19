@@ -11,6 +11,7 @@ import type { ToolResult } from "./tools-types.js";
 export const PLAIN_CODE_SENTENCES: Readonly<Record<string, string>> = {
   tile_source_not_configured: "The aerial photo is not available right now.",
   tile_unavailable: "The aerial photo is not available right now.",
+  county_out_of_coverage: "Smart Site doesn't cover this county yet.",
   ...REFUSAL_PLAIN,
   /* Not in the card table: the served card must not carry this token (htmlContractViolations). */
   export_format_unknown: "That file format is not available for this report. Nothing was charged.",

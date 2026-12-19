@@ -111,3 +111,11 @@ describe("legacy-served Bexar and Comal (owner ruling 2026-12-19)", () => {
     expect(bexar[0]!.bbox).toEqual({ westLng: -98.82, southLat: 29.1, eastLng: -98.11, northLat: 29.77 });
   });
 });
+
+describe("the dependency-free legacy FIPS set matches the legacy county list (12-19)", () => {
+  it("lists exactly the legacy counties' FIPS", async () => {
+    const { LEGACY_SERVED_FIPS: standalone } = await import("./legacyServedFips");
+    const { LEGACY_SERVED_TX_PARCEL_COUNTIES } = await import("../brokerageTxParcels");
+    expect([...standalone].sort()).toEqual(LEGACY_SERVED_TX_PARCEL_COUNTIES.map((c) => c.fips).sort());
+  });
+});

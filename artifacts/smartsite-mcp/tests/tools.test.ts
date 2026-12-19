@@ -2291,3 +2291,21 @@ describe("Flood and Drainage export and my_account through the public MCP surfac
     }
   });
 });
+
+describe("find_parcel: county_out_of_coverage carries a plain sentence (owner ruling 2026-12-19)", () => {
+  it("names the county and says it is not a no-match", () => {
+    const out = JSON.parse(
+      splitFindParcelHits(
+        JSON.stringify({
+          hits: [],
+          missClass: "county_out_of_coverage",
+          outOfCoverageCounty: { countyFips: "48339", countyName: "Montgomery", state: "TX" },
+        }),
+      ),
+    );
+    expect(out.missClass).toBe("county_out_of_coverage");
+    expect(out.missClassDisplayText).toBe("Smart Site doesn't cover Montgomery County yet.");
+    expect(out.agentGuidance).toContain("NOT a no-match");
+    expect(out.outOfCoverageCounty).toEqual({ countyFips: "48339", countyName: "Montgomery", state: "TX" });
+  });
+});

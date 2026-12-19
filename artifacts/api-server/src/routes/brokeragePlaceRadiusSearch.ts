@@ -8,6 +8,7 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
 import { gtmErrorBody } from "../lib/gtmErrorClass";
+import { gateHitListAnswer } from "../lib/servedLookupGate";
 import {
   RADIUS_SEARCH_CAP,
   RADIUS_SEARCH_MAX_FT,
@@ -45,6 +46,12 @@ brokeragePlaceRadiusSearchRouter.get(
       );
       return;
     }
-    res.json(result);
+    // Served-county gate (owner ruling 2026-12-19).
+    const gated = await gateHitListAnswer(result);
+    if (gated.kind === "refused") {
+      res.status(gated.status).json(gated.body);
+      return;
+    }
+    res.json(gated.body);
   },
 );

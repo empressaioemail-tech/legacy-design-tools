@@ -831,7 +831,12 @@ export type GetSmartSiteMissReason =
    * id) both reached the customer as `parcel_not_found` with
    * `parcelExists: false`.
    */
-  | "record_retired";
+  | "record_retired"
+  /**
+   * 2026-12-19 (owner ruling). The parcel's county is not served yet: a statement about the COUNTY,
+   * never about the parcel, so `parcelExists` is always "unmeasured".
+   */
+  | "county_out_of_coverage";
 
 /**
  * P-206. The retirement the serve declined for, carried through as the
@@ -895,6 +900,10 @@ export type GetSmartSiteNonOkResult =
       parcelExists: boolean | "unmeasured";
       /** P-206: present only on `record_retired`, and only when well-formed. */
       retirement?: GetSmartSiteRetirement;
+      /** Present only on `county_out_of_coverage`. */
+      outOfCoverageCounty?: { countyFips: string; countyName: string; state: string };
+      reasonDisplayText?: string;
+      agentGuidance?: string;
     }
   | { parcels: []; notFound: []; refused: GetSmartSiteRefusal[] };
 
@@ -958,6 +967,20 @@ export function mapGetSmartSiteNonOk(
     return JSON.stringify(retired);
   }
 
+  if (body.error === "county_out_of_coverage") {
+    const county = readOutOfCoverageCounty(body.outOfCoverageCounty);
+    const declined: GetSmartSiteNonOkResult = {
+      parcels: [],
+      notFound: [id],
+      reason: "county_out_of_coverage",
+      parcelExists: "unmeasured",
+      ...(county ? { outOfCoverageCounty: county } : {}),
+      reasonDisplayText: countyOutOfCoverageDisplayText(county?.countyName),
+      agentGuidance: COUNTY_OUT_OF_COVERAGE_GUIDANCE,
+    };
+    return JSON.stringify(declined);
+  }
+
   if (body.error === "parcel_not_found") {
     const absent: GetSmartSiteNonOkResult = {
       parcels: [],
@@ -981,6 +1004,29 @@ export function mapGetSmartSiteNonOk(
 
   return null;
 }
+
+/** Reads cortex's `outOfCoverageCounty` only when every field is a non-empty string. */
+export function readOutOfCoverageCounty(
+  raw: unknown,
+): { countyFips: string; countyName: string; state: string } | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const ok = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+  if (!ok(r.countyFips) || !ok(r.countyName) || !ok(r.state)) return undefined;
+  return { countyFips: r.countyFips, countyName: r.countyName, state: r.state };
+}
+
+/** 2026-12-19. The one sentence for a county Smart Site does not serve yet. */
+export function countyOutOfCoverageDisplayText(countyName?: string): string {
+  return countyName
+    ? `Smart Site doesn't cover ${countyName} County yet.`
+    : "Smart Site doesn't cover this county yet.";
+}
+
+export const COUNTY_OUT_OF_COVERAGE_GUIDANCE =
+  "This is NOT a no-match and NOT a claim that the parcel or address does not exist. The property is " +
+  "in a Texas county Smart Site does not serve yet. Say that plainly, naming the county; do not guess " +
+  "facts about the property and do not suggest a different read.";
 
 /** The ledger's refusal tokens, as the api-server routes send them in a 402 body. */
 const CREDIT_REFUSAL_TOKENS = ["add_card", "out_of_credit", "payment_failed", "monthly_cap", "lookup_not_paid"];

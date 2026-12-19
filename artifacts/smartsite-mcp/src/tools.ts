@@ -45,6 +45,9 @@ import { beginToolCharge, settleToolCharge } from "./credits.js";
 import {
   COVERAGE_CHECK_UNAVAILABLE_DISPLAY,
   COVERAGE_CHECK_UNAVAILABLE_GUIDANCE,
+  COUNTY_OUT_OF_COVERAGE_GUIDANCE,
+  countyOutOfCoverageDisplayText,
+  readOutOfCoverageCounty,
   declarePlaceSearchRefusal,
   declareUpstreamNonOk,
   mapGetSmartSiteNonOk,
@@ -361,6 +364,11 @@ export function splitFindParcelHits(bodyText: string): string {
         ? record.outOfCoverageState
         : undefined,
     );
+  }
+  if (out.missClass === "county_out_of_coverage" && parcelHits.length === 0) {
+    const county = readOutOfCoverageCounty(record.outOfCoverageCounty);
+    out.missClassDisplayText = countyOutOfCoverageDisplayText(county?.countyName);
+    out.agentGuidance = COUNTY_OUT_OF_COVERAGE_GUIDANCE;
   }
   if (out.missClass === "coverage_check_unavailable" && parcelHits.length === 0) {
     out.missClassDisplayText = COVERAGE_CHECK_UNAVAILABLE_DISPLAY;

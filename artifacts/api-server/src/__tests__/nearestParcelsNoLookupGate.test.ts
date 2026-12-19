@@ -103,3 +103,25 @@ describe("research routes that are priced per call, not lookup-gated", () => {
     expect(routeSrc).toContain("research/layer-manifest/:runId");
   });
 });
+
+describe("nearest-parcels served-county gate on the anchor (owner ruling 2026-12-19)", () => {
+  it("an anchor in an unserved county is 404 county_out_of_coverage; unreadable registry is 503", async () => {
+    const { seedCoverageRegistryForTests } = await import("../lib/coverage/coverageClient");
+    const { servedGateProdRows, snapshotFromRows } = await import("../lib/coverage/testCoverageFixtures");
+    seedCoverageRegistryForTests(snapshotFromRows(servedGateProdRows()));
+    const res = await request(app(true))
+      .post("/api/property-explorer/v1/research/nearest-parcels")
+      .send({ parcelNodeId: "48339:100004" });
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({
+      error: "county_out_of_coverage",
+      outOfCoverageCounty: { countyFips: "48339", countyName: "Montgomery" },
+    });
+    seedCoverageRegistryForTests(snapshotFromRows([], { ok: false, refusalCode: "coverage-fetch-failed", refusalReason: "down" }));
+    const down = await request(app(true))
+      .post("/api/property-explorer/v1/research/nearest-parcels")
+      .send({ parcelNodeId: "48053:10001" });
+    expect(down.status).toBe(503);
+    expect(down.body.error).toBe("coverage_check_unavailable");
+  });
+});

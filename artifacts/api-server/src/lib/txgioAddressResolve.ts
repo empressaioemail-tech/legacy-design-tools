@@ -91,6 +91,7 @@ import {
 } from "./txgioAddressNormalize";
 import { allStoreCounties } from "./brokerageTxParcels";
 import { warmAllTxParcelCountyModes } from "./txParcelCountyExposure";
+import { partitionHitsToServed } from "./servedLookupGate";
 import {
   addressSearchContextFipsFromSnapshot,
   coverageUnavailable,
@@ -1673,7 +1674,31 @@ export async function searchPlaceByPrefix(input: {
     };
   };
 
-  const finish = (hits: PlaceSearchHit[]): Promise<PlaceSearchResult> => {
+  const finish = (rawHits: PlaceSearchHit[]): Promise<PlaceSearchResult> => {
+    // Served-county gate (owner ruling 2026-12-19): a hit outside registry-`on` + the legacy set is
+    // never handed back; when every hit is unserved the answer is the named county decline, before
+    // any brief. Unreadable registry: unavailable, never hits.
+    let hits = rawHits;
+    if (rawHits.length > 0) {
+      const snap = peekCoverageRegistry();
+      if (coverageUnavailable(snap)) {
+        return Promise.resolve({
+          hits: [],
+          missClass: "coverage_check_unavailable",
+          coverageCheckUnavailableReason: snap.refusalReason ?? "county registry unreadable or empty",
+          refusalCode: snap.refusalCode,
+        });
+      }
+      const gated = partitionHitsToServed(rawHits, snap);
+      hits = gated.served;
+      if (hits.length === 0 && gated.firstUnserved) {
+        return Promise.resolve({
+          hits: [],
+          missClass: "county_out_of_coverage",
+          outOfCoverageCounty: { ...gated.firstUnserved, state: "TX" },
+        });
+      }
+    }
     if (hits.length > 0) return Promise.resolve({ hits });
     if (budgetExhausted) {
       return Promise.resolve({ hits: [], missClass: SITUS_SEARCH_BUDGET_ERROR });
