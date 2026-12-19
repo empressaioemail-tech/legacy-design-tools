@@ -13,7 +13,7 @@ vi.mock("@workspace/db", () => ({
 }));
 
 import type { CoverageCountyWire } from "./wire";
-import { setCoverageClientForTests } from "./coverageClient";
+import { seedCoverageRegistryForTests, setCoverageClientForTests } from "./coverageClient";
 import { centralTexasLegacyRows, installFakeCoverageClient } from "./testCoverageFixtures";
 import {
   LEGACY_SERVED_FIPS,
@@ -91,6 +91,16 @@ describe("legacy-served Bexar and Comal (owner ruling 2026-12-19)", () => {
       expect(constraintSearchCounties()).not.toContain(fips);
       expect(nearestParcelsServingCounties()).not.toContain(fips);
     }
+  });
+
+  it("an unreadable registry routes nothing, legacy included (fail closed)", async () => {
+    seedCoverageRegistryForTests({
+      ok: false, stale: true, readAt: null, revision: null,
+      refusalCode: "coverage-fetch-failed", refusalReason: "down", counties: [],
+    });
+    expect(servedTxParcelCounties()).toEqual([]);
+    expect(resolveTxParcelCounty(SAN_ANTONIO)).toBeNull();
+    expect(await txParcelCountyByFips("48029")).toBeNull();
   });
 
   it("once the registry turns a legacy county on, the registry entry is used, once", () => {

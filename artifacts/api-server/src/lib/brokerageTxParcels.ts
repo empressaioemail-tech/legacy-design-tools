@@ -83,6 +83,7 @@ import { parcelNodeId } from "./parcelNodeId";
 import { warmTxParcelCountyModes, warmTxParcelCountyModesAt } from "./txParcelCountyExposure";
 import {
   catalogFromSnapshot,
+  coverageUnavailable,
   isCountyOneDoorOnInSnapshot,
   servedFipsFromSnapshot,
   peekCoverageRegistry,
@@ -234,7 +235,8 @@ export function txParcelCountyCatalog(): readonly TxParcelCounty[] {
  * Scope: catalog routing only. Constraint search and nearest parcels never
  * included them on main and still key on `oneDoorMode === "on"` alone.
  *
- * Retire: when a county's registry row is `on`, the registry entry wins (see
+ * Like every served county, they route only while /coverage is readable and non-empty
+ * (fail closed). Retire: when a county's registry row is `on`, the registry entry wins (see
  * servedTxParcelCounties); delete its entry here at onboarding. Tracked on
  * doc_repo PICKUP_LIST ("retire LEGACY_SERVED_TX_PARCEL_COUNTIES").
  */
@@ -324,6 +326,8 @@ export function servedTxParcelCounties(): readonly TxParcelCounty[] {
   const snap = peekCoverageRegistry();
   const served = servedFipsFromSnapshot(snap);
   const fromRegistry = txParcelCountyCatalog().filter((c) => served.has(c.fips));
+  // Fail closed like the rest: an unreadable or empty registry routes nothing, legacy included.
+  if (coverageUnavailable(snap)) return fromRegistry;
   const legacy = LEGACY_SERVED_TX_PARCEL_COUNTIES.filter((c) => !served.has(c.fips));
   return [...fromRegistry, ...legacy];
 }
@@ -338,6 +342,7 @@ export async function txParcelCountyByFips(fips: string): Promise<TxParcelCounty
   await warmTxParcelCountyModes([trimmed]);
   const snap = peekCoverageRegistry();
   if (!isCountyOneDoorOnInSnapshot(snap, trimmed)) {
+    if (coverageUnavailable(snap)) return null;
     return LEGACY_SERVED_TX_PARCEL_COUNTIES.find((c) => c.fips === trimmed) ?? null;
   }
   return catalogFromSnapshot(snap).find((c) => c.fips === trimmed) ?? null;
