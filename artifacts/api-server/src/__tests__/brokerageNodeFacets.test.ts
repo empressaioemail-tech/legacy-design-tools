@@ -13,6 +13,12 @@
  *      404, malformed ids 400 — all WITHOUT an API key (browse is public-tier).
  */
 
+import { seedCoverageRegistryForTests } from "../lib/coverage/coverageClient";
+import {
+  andersonRegistryRow,
+  centralTexasLegacyRows,
+  snapshotFromRows,
+} from "../lib/coverage/testCoverageFixtures";
 import {
   describe,
   it,
@@ -138,6 +144,21 @@ vi.mock("@workspace/db", async () => {
 // -------------------------------------------------------------------------
 // 1. Pure unit tests — no DB, always run, exit-bounded.
 // -------------------------------------------------------------------------
+
+// Served-county gate (owner ruling 2026-12-19): this file's fixture counties must be SERVED (oneDoorMode
+// on) to reach the facet read. Anderson 48001 and Crane 48103 are not in the default Central Texas
+// registry, so every test here adds them. "UNSLATED" in the cases below is about rails, not serving.
+// Static imports on purpose: the boot-proof case calls vi.resetModules(), and a dynamic import after it
+// would seed a fresh coverage module the router never reads.
+beforeEach(() => {
+  seedCoverageRegistryForTests(
+    snapshotFromRows([
+      ...centralTexasLegacyRows(),
+      andersonRegistryRow("on"),
+      { ...andersonRegistryRow("on"), countyFips: "48103", name: "Crane" },
+    ]),
+  );
+});
 
 describe("brokerageNodeFacets helpers (pure)", () => {
   it("validates {fips}:{propId} node ids and rejects junk", () => {
@@ -880,6 +901,18 @@ describe.skipIf(!hasDb)("node-facet read endpoint (integration)", () => {
     resetCityLimitsIndexForTests();
     if (!ctx.schema) return;
     await truncateAll(ctx.schema.pool, ["place_layer_snapshots"]);
+  });
+
+  it("served-county gate (12-19): an unserved county's facets read is 404 county_out_of_coverage", async () => {
+    const res = await request(getApp()).get(
+      `/api/brokerage/v1/place/node/${encodeURIComponent("48201:780990020040")}/facets`,
+    );
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({
+      error: "county_out_of_coverage",
+      parcelNodeId: "48201:780990020040",
+      outOfCoverageCounty: { countyFips: "48201", state: "TX" },
+    });
   });
 
   it("returns a baked node's facets ANONYMOUSLY (no API key) and OMITS owner", async () => {
