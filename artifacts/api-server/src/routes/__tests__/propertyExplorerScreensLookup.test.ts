@@ -453,3 +453,23 @@ describe("add_to_screen served-county gate (owner ruling 2026-12-19)", () => {
     expect(store.rows).toHaveLength(0);
   });
 });
+
+describe("add_to_screen refuses an id it cannot place in a county (review nit on #955)", () => {
+  it("400 invalid_parcel_node_id: never charged, never looked up, no row", async () => {
+    store.screens = [];
+    store.rows = [];
+    credits.refuse = null;
+    fakes.lookup.mockReset();
+    const app = buildApp();
+    const screenId = await createEmptyScreen(app);
+    credits.charges = [];
+    const res = await request(app)
+      .post(`/api/property-explorer/v1/screens/${screenId}/rows`)
+      .send({ parcelNodeId: "R609663", source: "walk" });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe("invalid_parcel_node_id");
+    expect(credits.charges).toHaveLength(0);
+    expect(fakes.lookup).not.toHaveBeenCalled();
+    expect(store.rows).toHaveLength(0);
+  });
+});

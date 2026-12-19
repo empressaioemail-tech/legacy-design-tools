@@ -20,7 +20,7 @@ export function cortexQueryResolver(): QueryResolver {
         // row; an unreadable registry throws (the route's 503), never an unresolved claim.
         const verdict = await servedVerdictForNodeId(parcelNodeId);
         if (verdict.kind === "unavailable") throw new Error(`coverage_check_unavailable: ${verdict.reason}`);
-        if (verdict.kind === "unserved") return null;
+        if (verdict.kind !== "served") return null;
         return lookupParcelNodeForScreen({ parcelNodeId });
       },
     );

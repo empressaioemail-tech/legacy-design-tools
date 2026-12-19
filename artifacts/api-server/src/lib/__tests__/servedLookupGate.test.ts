@@ -130,3 +130,17 @@ describe("partitionHitsToServed / gateHitListAnswer", () => {
     }
   });
 });
+
+describe("ids the gate cannot place in a county are refused, never passed (review nit on #955)", () => {
+  it.each(["R609663", "48201", "4820:1", "abc:1", "", " 48201 1"])("%j is invalid", async (id) => {
+    seedCoverageRegistryForTests(PROD);
+    expect(await servedVerdictForNodeId(id)).toEqual({ kind: "invalid", parcelNodeId: id.trim() });
+  });
+
+  it("invalid is a 400 invalid_parcel_node_id", () => {
+    expect(unservedRefusal({ kind: "invalid", parcelNodeId: "x" })).toMatchObject({
+      status: 400,
+      body: { error: "invalid_parcel_node_id" },
+    });
+  });
+});

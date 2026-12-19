@@ -70,6 +70,12 @@ brokeragePlaceSitusSearchRouter.get(
         });
         return;
       }
+      if (verdict.kind === "invalid") {
+        res.status(400).json(
+          gtmErrorBody("validation_error", "invalid_request", "parcelNodeId must be '{fips}:{propId}'"),
+        );
+        return;
+      }
       if (verdict.kind === "unserved") {
         res.json({
           hits: [],

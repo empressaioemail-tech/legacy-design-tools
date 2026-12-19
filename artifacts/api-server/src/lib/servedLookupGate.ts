@@ -24,7 +24,9 @@ import {
 export type ServedLookupVerdict =
   | { kind: "served"; countyFips: string }
   | { kind: "unserved"; countyFips: string; countyName: string }
-  | { kind: "unavailable"; reason: string; refusalCode: string | null };
+  | { kind: "unavailable"; reason: string; refusalCode: string | null }
+  /** Not a county-scoped `fips:propId` id: refused, never passed (fail closed by construction). */
+  | { kind: "invalid"; parcelNodeId: string };
 
 /** The served set: registry `on` rows plus the legacy set. Empty when the registry is unreadable. */
 export function servedLookupFips(snapshot: CoverageSnapshot): ReadonlySet<string> {
@@ -70,12 +72,9 @@ export async function readServedLookupSnapshot(): Promise<CoverageSnapshot> {
 export async function servedVerdictForNodeId(parcelNodeId: string): Promise<ServedLookupVerdict> {
   const snapshot = await readServedLookupSnapshot();
   const fips = countyFipsOfNodeId(parcelNodeId);
-  if (fips === null) {
-    // Not a county-scoped id: the route's own validation answers it. Only the outage is decided here.
-    return coverageUnavailable(snapshot)
-      ? servedVerdictForFips("", snapshot)
-      : { kind: "served", countyFips: "" };
-  }
+  // An id the gate cannot place in a county is refused, never passed: if a parser ever accepts
+  // another id form, this gate still fails closed (review nit on #955).
+  if (fips === null) return { kind: "invalid", parcelNodeId: parcelNodeId.trim() };
   return servedVerdictForFips(fips, snapshot);
 }
 
@@ -83,6 +82,15 @@ export async function servedVerdictForNodeId(parcelNodeId: string): Promise<Serv
 export function unservedRefusal(
   verdict: Exclude<ServedLookupVerdict, { kind: "served" }>,
 ): { status: number; body: Record<string, unknown> } {
+  if (verdict.kind === "invalid") {
+    return {
+      status: 400,
+      body: {
+        error: "invalid_parcel_node_id",
+        message: "parcelNodeId must be '{fips}:{propId}' (e.g. 48055:10068)",
+      },
+    };
+  }
   if (verdict.kind === "unavailable") {
     return {
       status: 503,

@@ -1139,12 +1139,7 @@ router.post(
       return;
     }
     // Served-county gate (owner ruling 2026-12-19), before the 10c charge.
-    if (
-      countyFipsOfNodeId(parsed.data.parcelNodeId) !== null &&
-      (await refuseUnservedNode(res, parsed.data.parcelNodeId, { node: parsed.data.parcelNodeId }))
-    ) {
-      return;
-    }
+    if (await refuseUnservedNode(res, parsed.data.parcelNodeId, { node: parsed.data.parcelNodeId })) return;
     const rowRef = `screenrow:${screenId}:${parsed.data.parcelNodeId}`;
     const rowPaid = await chargeOrRefuse(
       res,
