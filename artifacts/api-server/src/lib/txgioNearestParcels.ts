@@ -30,8 +30,8 @@ function isNearestParcelsCounty(fips: string): boolean {
 
 /**
  * Admission for a county outside the bake-era six. Default: the one-door
- * reader serves the subject parcel under the per-county switch (`shadow` or
- * `on`), i.e. the county is onboarded to the reader (Burnet 48053 first;
+ * reader serves the subject parcel with the per-county switch `on`
+ * (`shadow` is not admitted), i.e. the county is served by the reader (Burnet 48053 first;
  * Bell and Milam follow with no edit here). A reader that cannot be reached
  * admits nothing (fail closed: the refusal stands).
  */
