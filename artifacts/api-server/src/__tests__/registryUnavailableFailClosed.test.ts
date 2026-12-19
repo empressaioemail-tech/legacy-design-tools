@@ -17,6 +17,18 @@ vi.mock("@workspace/db", async () => {
   return { ...actual, db: {} };
 });
 
+const disambiguateMock = vi.hoisted(() => vi.fn());
+vi.mock("../lib/txgioAddressResolve", async () => {
+  const actual = await vi.importActual<typeof import("../lib/txgioAddressResolve")>(
+    "../lib/txgioAddressResolve",
+  );
+  return {
+    ...actual,
+    resolveParcelBySitusDisambiguated: disambiguateMock,
+    resolveRooftopAcrossCounties: vi.fn(async () => null),
+  };
+});
+
 import { createCoverageClient, seedCoverageRegistryForTests } from "../lib/coverage/coverageClient";
 import { COVERAGE_CONTRACT } from "../lib/coverage/wire";
 import {
@@ -28,6 +40,8 @@ import {
   resetConstraintSearchQueryableForTests,
   setConstraintSearchQueryableForTests,
 } from "../routes/brokeragePlaceConstraintSearch";
+import { searchNearestParcels } from "../lib/txgioNearestParcels";
+import { searchPlaceByPrefix } from "../lib/txgioAddressResolve";
 import { brokeragePlaceBuildableEnvelopeRouter } from "../routes/brokeragePlaceBuildableEnvelope";
 
 const UNREADABLE = snapshotFromRows([], {
@@ -143,5 +157,123 @@ describe("an EMPTY registry (200 with zero counties) is unavailable, not 'nothin
       .send({ parcel_node_id: "48453:1" });
     expect(res.status).toBe(503);
     expect(res.body.error).toBe("registry-unavailable");
+  });
+});
+
+/* ---- the three formerly silent-empty surfaces ---- */
+
+const UNAVAILABLE_STATES = [
+  ["unreadable", UNREADABLE],
+  ["empty", snapshotFromRows([])],
+] as const;
+
+function nearestDb(rows: Array<{ county_fips: string; prop_id: string; distance_ft: number }>) {
+  return {
+    query: async () => ({ rows }),
+  } as never;
+}
+
+describe("nearest-parcels", () => {
+  for (const [label, snap] of UNAVAILABLE_STATES) {
+    it(`${label} registry: typed nearest_registry_unavailable, never an empty list or out_of_scope`, async () => {
+      seedCoverageRegistryForTests(snap);
+      const result = await searchNearestParcels({
+        parcelNodeId: "48453:100",
+        db: nearestDb([]),
+        admitCounty: async () => true,
+      });
+      expect(result).toMatchObject({ refused: true, code: "nearest_registry_unavailable" });
+    });
+  }
+
+  it("CONTROL: readable registry answers neighbors for a loaded county", async () => {
+    seedCoverageRegistryForTests(snapshotFromRows(centralTexasLegacyRows()));
+    const result = await searchNearestParcels({
+      parcelNodeId: "48453:100",
+      db: nearestDb([
+        { county_fips: "48453", prop_id: "100", distance_ft: 0 },
+        { county_fips: "48453", prop_id: "101", distance_ft: 40 },
+      ]),
+    });
+    expect("refused" in result).toBe(false);
+    expect((result as { neighbors: unknown[] }).neighbors).toHaveLength(1);
+  });
+
+  it("CONTROL: readable registry, county absent keeps nearest_county_out_of_scope", async () => {
+    seedCoverageRegistryForTests(snapshotFromRows(centralTexasLegacyRows()));
+    const result = await searchNearestParcels({
+      parcelNodeId: "48999:100",
+      db: nearestDb([]),
+      admitCounty: async () => false,
+    });
+    expect(result).toMatchObject({ refused: true, code: "nearest_county_out_of_scope" });
+  });
+});
+
+describe("address-context (searchPlaceByPrefix)", () => {
+  const emptyDb = {
+    select: () => ({ from: () => ({ where: () => ({ limit: async () => [] }) }) }),
+  } as never;
+  const covered = { checkCoverage: async () => ({ status: "covered" as const }) };
+
+  for (const [label, snap] of UNAVAILABLE_STATES) {
+    it(`${label} registry: coverage_check_unavailable, never no-hit`, async () => {
+      seedCoverageRegistryForTests(snap);
+      const result = await searchPlaceByPrefix({
+        query: "100 Main St, Palestine, TX 75801",
+        database: emptyDb,
+        coverageSource: covered,
+      });
+      expect(result.missClass).toBe("coverage_check_unavailable");
+      expect(result.hits).toEqual([]);
+    });
+  }
+
+  it("CONTROL: readable registry with confirmed coverage and no match is the honest no-hit", async () => {
+    seedCoverageRegistryForTests(snapshotFromRows(centralTexasLegacyRows()));
+    const result = await searchPlaceByPrefix({
+      query: "100 Main St, Palestine, TX 75801",
+      database: emptyDb,
+      coverageSource: covered,
+    });
+    expect(result.missClass).toBe("no-hit");
+  });
+});
+
+describe("buildable-envelope situs path", () => {
+  const prevMode = process.env.TX_PARCEL_PROVIDER;
+  beforeEach(() => {
+    disambiguateMock.mockReset();
+    process.env.TX_PARCEL_PROVIDER = "county-gis";
+  });
+  afterEach(() => {
+    if (prevMode === undefined) delete process.env.TX_PARCEL_PROVIDER;
+    else process.env.TX_PARCEL_PROVIDER = prevMode;
+  });
+
+  for (const [label, snap] of UNAVAILABLE_STATES) {
+    it(`${label} registry: 503 registry-unavailable, not a silent fall-through`, async () => {
+      seedCoverageRegistryForTests(snap);
+      const res = await request(app())
+        .post("/api/brokerage/v1/place/buildable-envelope")
+        .send({ address: "100 Main St, Austin, TX 78701", lat: 30.2672, lng: -97.7431 });
+      expect(res.status).toBe(503);
+      expect(res.body.error).toBe("registry-unavailable");
+    });
+  }
+
+  it("CONTROL: a readable registry reaches the situs resolver (ambiguity stays the honest 404)", async () => {
+    seedCoverageRegistryForTests(snapshotFromRows(centralTexasLegacyRows()));
+    disambiguateMock.mockResolvedValueOnce({
+      hit: null,
+      reason: "ambiguous-situs",
+      ambiguousCandidateCount: 2,
+    });
+    const res = await request(app())
+      .post("/api/brokerage/v1/place/buildable-envelope")
+      .send({ address: "100 Main St, Austin, TX 78701", lat: 30.2672, lng: -97.7431 });
+    expect(disambiguateMock).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(404);
+    expect(res.body.error).not.toBe("registry-unavailable");
   });
 });

@@ -93,7 +93,9 @@ import { allStoreCounties } from "./brokerageTxParcels";
 import { warmAllTxParcelCountyModes } from "./txParcelCountyExposure";
 import {
   addressSearchContextFipsFromSnapshot,
+  coverageUnavailable,
   peekCoverageRegistry,
+  warmCoverageRegistry,
 } from "./coverage/countyRegistryServe";
 
 /** Re-exported so existing import sites keep working; defined in the
@@ -1685,13 +1687,14 @@ export async function searchPlaceByPrefix(input: {
     };
   }
 
+  await warmCoverageRegistry();
   const registrySnap = peekCoverageRegistry();
-  if (!registrySnap.ok) {
+  if (coverageUnavailable(registrySnap)) {
     return {
       hits: [],
       missClass: "coverage_check_unavailable",
       coverageCheckUnavailableReason:
-        registrySnap.refusalReason ?? "county registry unreadable",
+        registrySnap.refusalReason ?? "county registry unreadable or empty",
       refusalCode: registrySnap.refusalCode,
     };
   }

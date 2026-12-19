@@ -446,6 +446,7 @@ async function resolveParcelBySitusAuthoritative(input: {
 }): Promise<
   | { parcelGeo: { geojson: unknown; provider: string | null }; nodeCountyFips: string }
   | { decline: SitusResolveOutcome }
+  | { registryUnavailable: true; refusalCode: string | null }
   | null
 > {
   if (txParcelProviderMode() !== "county-gis") return null;
@@ -466,6 +467,16 @@ async function resolveParcelBySitusAuthoritative(input: {
     await warmTxParcelCountyModesAt(input.point!.latitude, input.point!.longitude);
   } else {
     await warmAllTxParcelCountyModes();
+  }
+  // Fail closed: an unreadable or empty registry is "coverage unknown", not
+  // "no county here". Say so instead of falling through as no-match.
+  const registry = peekCoverageRegistry();
+  if (coverageUnavailable(registry)) {
+    input.log.warn(
+      { placeKey: input.placeKey, refusalCode: registry.refusalCode },
+      "buildable-envelope: county registry unavailable on the situs path - refusing",
+    );
+    return { registryUnavailable: true, refusalCode: registry.refusalCode };
   }
   const counties =
     input.point && hasPoint
@@ -576,6 +587,7 @@ async function situsFirstPreResolve(input: {
   situs:
     | { parcelGeo: { geojson: unknown; provider: string | null }; nodeCountyFips: string }
     | { decline: SitusResolveOutcome }
+    | { registryUnavailable: true; refusalCode: string | null }
     | null;
   geocode: Awaited<ReturnType<typeof geocodeAddress>> | null;
 }> {
@@ -1066,6 +1078,19 @@ async function handleBuildableEnvelope(
     provider: string | null;
   };
   let ctx: EnvelopeContext;
+
+  if (situs && "registryUnavailable" in situs) {
+    res.status(503).json({
+      error: "registry-unavailable",
+      status: "unavailable",
+      reason:
+        "The county coverage registry could not be read (or is empty), so which county holds this address is unknown. Try again shortly.",
+      refusalCode: situs.refusalCode,
+      placeKey: "placeKey" in input ? input.placeKey : null,
+      parcel_node_id: null,
+    });
+    return;
+  }
 
   if (situs && "decline" in situs) {
     // Ambiguous situs, point did not disambiguate -> honest decline. Build a

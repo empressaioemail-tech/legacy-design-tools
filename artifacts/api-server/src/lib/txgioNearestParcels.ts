@@ -13,8 +13,10 @@ import pg from "pg";
 import { parseParcelNodeId, parcelNodeId } from "./parcelNodeId";
 import { oneDoorServesParcel } from "./oneDoor/oneDoorCountyScope";
 import {
+  coverageUnavailable,
   nearestParcelsFipsFromSnapshot,
   peekCoverageRegistry,
+  warmCoverageRegistry,
 } from "./coverage/countyRegistryServe";
 
 /** Counties marked `loaded` in the registry (see constraint search gate). */
@@ -71,6 +73,7 @@ export type NearestParcelsRefuse = {
   code:
     | "nearest_invalid_node"
     | "nearest_county_out_of_scope"
+    | "nearest_registry_unavailable"
     | "nearest_subject_not_in_store"
     | "nearest_store_not_configured";
   reason: string;
@@ -133,6 +136,16 @@ export async function searchNearestParcels(input: {
       refused: true,
       code: "nearest_invalid_node",
       reason: "parcelNodeId must be a canonical countyFips:propId node id.",
+    };
+  }
+  await warmCoverageRegistry();
+  const registry = peekCoverageRegistry();
+  if (coverageUnavailable(registry)) {
+    // Unknown coverage is not "out of scope": name it, never an empty list.
+    return {
+      refused: true,
+      code: "nearest_registry_unavailable",
+      reason: `The county coverage registry could not be read (${registry.refusalCode ?? "empty"}), so nearest-parcels scope is unknown. Refusing rather than returning an empty list.`,
     };
   }
   if (

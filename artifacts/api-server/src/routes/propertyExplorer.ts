@@ -1687,7 +1687,8 @@ router.post(
     });
     if ("refused" in geom) {
       const status =
-        geom.code === "nearest_store_not_configured"
+        geom.code === "nearest_store_not_configured" ||
+        geom.code === "nearest_registry_unavailable"
           ? 503
           : geom.code === "nearest_subject_not_in_store"
             ? 404
