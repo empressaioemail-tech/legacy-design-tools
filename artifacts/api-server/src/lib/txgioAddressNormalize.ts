@@ -631,6 +631,34 @@ export function hasPlaceSearchLocality(query: PlaceSearchLocality): boolean {
 }
 
 /**
+ * First street line for `txgio_address` ILIKE prefix search. Comma form already
+ * uses segment 0; comma-less queries must drop the parsed city/state/ZIP tail
+ * or the prefix never matches `full_addr` (Burnet: "220 S Pierce St Burnet TX").
+ */
+export function streetLineForAddressPointPrefix(rawQuery: string): string {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return trimmed;
+  if (trimmed.includes(",")) {
+    const head = trimmed.split(",")[0]?.trim();
+    return head && head.length > 0 ? head : trimmed;
+  }
+  const loc = parsePlaceSearchLocality(trimmed);
+  if (!hasPlaceSearchLocality(loc)) return trimmed;
+  let t = trimmed;
+  if (loc.zip && loc.state) {
+    t = t.replace(new RegExp(`\\s+${loc.state}\\s+${loc.zip}\\s*$`, "i"), "").trim();
+  }
+  if (loc.state) {
+    t = t.replace(new RegExp(`\\s+${loc.state}\\s*$`, "i"), "").trim();
+  }
+  if (loc.city) {
+    const cityPat = loc.city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    t = t.replace(new RegExp(`\\s+${cityPat}\\s*$`, "i"), "").trim();
+  }
+  return t.length > 0 ? t : trimmed;
+}
+
+/**
  * QUERY-SIDE key derivation for the F4d/F4e situs + rooftop lookups. Given
  * a typed address, return the set of candidate normalized street-line keys
  * to match against the stored (comma-bearing) situs/full_addr — most

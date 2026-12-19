@@ -63,7 +63,12 @@ import {
   pointInGeometry,
   type GeoJsonGeometry,
 } from "@workspace/cad-ingest/txgio-geo";
-import { parcelNodeId, parseParcelNodeId, storedPropIdForms } from "./parcelNodeId";
+import {
+  isStoreParcelPropId,
+  parcelNodeId,
+  parseParcelNodeId,
+  storedPropIdForms,
+} from "./parcelNodeId";
 import { isPunctuationOnlySitus } from "./situsCompose";
 import {
   COUNTY_UNCONFIRMED_DISPLAY,
@@ -81,6 +86,7 @@ import {
   localityFromStoredAddress,
   placeSearchLocalityMatches,
   hasPlaceSearchLocality,
+  streetLineForAddressPointPrefix,
   situsSearchPrefixVariants,
   situsSearchStreetKeys,
   situsCitySplits,
@@ -1378,7 +1384,11 @@ export async function searchAddressPointsByPrefix(input: {
   locality?: PlaceSearchLocality;
   database?: TxgioAddressResolveDb;
 }): Promise<AddressPointSearchHit[]> {
-  const prefix = normalizeSitusSearchPrefix(input.query);
+  const locality =
+    input.locality ?? parsePlaceSearchLocality(input.query);
+  const prefix = normalizeSitusSearchPrefix(
+    streetLineForAddressPointPrefix(input.query),
+  );
   if (!prefix) return [];
 
   const limit = Math.min(
@@ -1387,7 +1397,6 @@ export async function searchAddressPointsByPrefix(input: {
   );
 
   const database = input.database ?? defaultDb;
-  const locality = input.locality ?? { city: null, state: null, zip: null };
 
   const localityFilters: ReturnType<typeof sql>[] = [];
   if (locality.zip) {
@@ -1519,12 +1528,12 @@ async function bindAddressPointByContainment(
   const propIds = new Set<string>();
   for (const r of rows) {
     const propId = r.propId?.trim();
-    if (propId) propIds.add(propId);
+    if (propId && isStoreParcelPropId(propId)) propIds.add(propId);
   }
   if (propIds.size !== 1) return hit; // none or ambiguous (overlap): leave unbound, honest.
 
   const [txgioPropId] = [...propIds];
-  const nodeId = parcelNodeId(hit.countyFips, txgioPropId!);
+  const nodeId = parcelNodeId(hit.countyFips, txgioPropId);
   if (!nodeId) return hit;
 
   return {

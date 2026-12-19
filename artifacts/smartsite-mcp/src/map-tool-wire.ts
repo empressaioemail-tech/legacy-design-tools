@@ -9,7 +9,12 @@ function mapWireEnabled(): boolean {
 import type { CortexClientConfig } from "./cortex-client.js";
 import { cortexFetch } from "./cortex-client.js";
 import { cardViewFromToolPayload, injectCardContract } from "./card-contract.js";
-import { mapGroundReasonWords } from "./map-reason-words.js";
+import {
+  lookupReadsAsParcelNodeId,
+  mapGroundReasonWords,
+  mapNoParcelHitsDisplayText,
+  mapParcelNotFoundDisplayText,
+} from "./map-reason-words.js";
 import { freeLookupAllowList } from "./free-lookup-allow-list.js";
 import { LIST_NODE_DEPTH_CAP } from "./map-reliability.js";
 import {
@@ -53,6 +58,19 @@ export function parcelIdsFromMatched(matched: unknown): string[] {
     if (id.length > 0) out.push(id);
   }
   return out;
+}
+
+function findParcelLookupWasAddress(rec: Record<string, unknown>): boolean {
+  const q = typeof rec.lookupQuery === "string" ? rec.lookupQuery.trim() : "";
+  if (q.length > 0) return !lookupReadsAsParcelNodeId(q);
+  const hits = Array.isArray(rec.hits) ? rec.hits : [];
+  for (const raw of hits) {
+    const hit = asRecord(raw);
+    if (!hit) continue;
+    if (hit.source === "parcel-node-id") return false;
+    if (typeof hit.parcelNodeId === "string" && hit.parcelNodeId.length > 0) return true;
+  }
+  return false;
 }
 
 function withMapNote(
@@ -169,22 +187,39 @@ export async function wireFindParcelForMap(
   const ids = parcelIdsFromHits(rec.hits);
   if (ids.length === 0) {
     const missClass = typeof rec.missClass === "string" ? rec.missClass : "no-hit";
+    const fromAddress = findParcelLookupWasAddress(rec);
     const reason =
       missClass === "located-unbound" || (Array.isArray(rec.located) && rec.located.length > 0)
         ? "map_located_unbound"
-        : "map_no_parcel_hits";
-    const view = cardViewFromToolPayload("find_parcel", withMapNote(rec, reason));
-    return injectCardContract(JSON.stringify(withMapNote(rec, reason)), view).text;
+        : fromAddress
+          ? "map_no_parcel_hits_address"
+          : "map_no_parcel_hits";
+    const missBody =
+      fromAddress && missClass === "no-hit"
+        ? {
+            ...rec,
+            missClassDisplayText: mapNoParcelHitsDisplayText(true),
+          }
+        : rec;
+    const view = cardViewFromToolPayload("find_parcel", withMapNote(missBody, reason));
+    return injectCardContract(JSON.stringify(withMapNote(missBody, reason)), view).text;
   }
 
   const wired = await fetchNodeBriefWire(config, userId, ids, false, true);
   if (!wired.ok && wired.reason === "map_parcel_not_found" && ids.length === 1) {
     // The id looked well formed so situs-search echoed it, but the store has no such parcel.
     // Say so: no hit, a not-found miss, never a load error and never "on record".
+    const fromAddress = findParcelLookupWasAddress(rec);
+    const mapReason = fromAddress ? "map_parcel_not_found_address" : "map_parcel_not_found";
     const { hits: _hits, ...rest } = rec;
     const merged = withMapNote(
-      { ...rest, hits: [], missClass: "parcel_not_found", missClassDisplayText: mapGroundReasonWords("map_parcel_not_found") },
-      "map_parcel_not_found",
+      {
+        ...rest,
+        hits: [],
+        missClass: "parcel_not_found",
+        missClassDisplayText: mapParcelNotFoundDisplayText(fromAddress),
+      },
+      mapReason,
       wired.httpStatus,
     );
     const view = cardViewFromToolPayload("find_parcel", merged);
