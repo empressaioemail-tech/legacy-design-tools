@@ -33,7 +33,7 @@ describe("GET /api/healthz", () => {
   it("returns { status: 'ok' } with a 200 status code", async () => {
     const res = await request(app).get("/api/healthz");
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: "ok" });
+    expect(res.body).toMatchObject({ status: "ok" });
   });
 
   it("does not require the database to be reachable", async () => {

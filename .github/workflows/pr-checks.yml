@@ -51,6 +51,13 @@ jobs:
       # entry that no longer reads (the list only shrinks).
       - name: check-serving-source-reads (P-499)
         run: node scripts/check-serving-source-reads.mjs
+      # #952 deploy gate: the frozen ZONING_LAYERS literal vs factory
+      # zoning_source. CI runs only the selftest (missing row + changed
+      # field_map must be reported, full fixture must pass, fixture sha256
+      # pinned); the real comparison runs against prod before merge:
+      #   node scripts/check-zoning-source-equality.mjs --db-url "$FACTORY_DATABASE_URL_RO"
+      - name: check-zoning-source-equality selftest (#952)
+        run: node scripts/check-zoning-source-equality.mjs --selftest
       # P-492 (OPS-16 A-368): GoHighLevel is retired from Smart Site with a hard
       # cut. Nothing under cortex-api's source may call it or read its
       # credentials again. rg exit 0 = a hit (fail), 1 = clean (pass), anything

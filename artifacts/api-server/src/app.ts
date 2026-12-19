@@ -10,6 +10,7 @@ import pinoHttp from "pino-http";
 import { startQueueWorker } from "@workspace/codes";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { refuseIfZoningSourceUnavailable } from "./lib/zoningSourceRefusal";
 import { sessionMiddleware } from "./middlewares/session";
 import { userRateLimitMiddleware } from "./middlewares/userRateLimit";
 import { browserProxyEndUserMiddleware } from "./middlewares/browserProxyEndUser";
@@ -148,6 +149,11 @@ function exposedClientErrorStatus(err: unknown): number | null {
 app.use(
   "/api",
   (err: unknown, req: Request, res: Response, next: NextFunction) => {
+    // Backstop: any handler that lets the registry's "not available" error
+    // escape answers the named 503, never a generic 500 or an empty answer.
+    if (!res.headersSent && refuseIfZoningSourceUnavailable(err, req, res)) {
+      return;
+    }
     const path = req.originalUrl?.split("?")[0] ?? req.url;
     const clientStatus = exposedClientErrorStatus(err);
     if (clientStatus === null) {
