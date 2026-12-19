@@ -127,37 +127,55 @@ export function createCoverageClient(options: CoverageClientOptions = {}): Cover
     refusalReason: null,
   };
 
+  function maxStaleMs(): number {
+    return options.maxStaleMs ?? COVERAGE_MAX_STALE_MS;
+  }
+
+  /** Last-good snapshot may keep serving until this age; independent of refresh errors. */
+  function withinServeMaxAge(): boolean {
+    return (
+      readAtMs !== null && everGood && counties.length > 0 && now() - readAtMs <= maxStaleMs()
+    );
+  }
+
   function snapshot(ok: boolean): CoverageSnapshot {
+    const serving = withinServeMaxAge();
     return {
       ok,
-      stale,
+      stale: serving ? stale : true,
       readAt: readAtMs === null ? null : new Date(readAtMs).toISOString(),
       revision,
       refusalCode: ok ? null : lastRefusal.refusalCode,
       refusalReason: ok ? null : lastRefusal.refusalReason,
-      counties,
+      counties: ok ? counties : [],
     };
+  }
+
+  function noteRefreshFailure(
+    refusal: Pick<CoverageSnapshot, "refusalCode" | "refusalReason">,
+  ): void {
+    if (!withinServeMaxAge()) {
+      stale = true;
+      lastRefusal = refusal;
+    }
+    nextAttemptAt = now() + failureRetry;
   }
 
   async function refresh(): Promise<void> {
     const url = baseUrl();
     if (!url) {
-      stale = true;
-      lastRefusal = {
+      noteRefreshFailure({
         refusalCode: "coverage-unconfigured",
         refusalReason: retrievalBaseUrlUnsetReason(),
-      };
-      nextAttemptAt = now() + failureRetry;
+      });
       return;
     }
     const key = apiKey();
     if (!key) {
-      stale = true;
-      lastRefusal = {
+      noteRefreshFailure({
         refusalCode: "coverage-unconfigured",
         refusalReason: "retrieval-api key not configured",
-      };
-      nextAttemptAt = now() + failureRetry;
+      });
       return;
     }
     try {
@@ -170,30 +188,24 @@ export function createCoverageClient(options: CoverageClientOptions = {}): Cover
         return;
       }
       if (res.status < 200 || res.status >= 300 || res.body === null) {
-        stale = true;
-        lastRefusal = {
+        noteRefreshFailure({
           refusalCode: "coverage-fetch-failed",
           refusalReason: `coverage endpoint returned HTTP ${res.status}`,
-        };
-        nextAttemptAt = now() + failureRetry;
+        });
         return;
       }
       if (!isCoverageBody(res.body)) {
-        stale = true;
-        lastRefusal = {
+        noteRefreshFailure({
           refusalCode: "coverage-malformed",
           refusalReason: "coverage endpoint returned a malformed body",
-        };
-        nextAttemptAt = now() + failureRetry;
+        });
         return;
       }
       if (res.body.refusal?.code) {
-        stale = true;
-        lastRefusal = {
+        noteRefreshFailure({
           refusalCode: "coverage-refused",
           refusalReason: res.body.refusal.reason ?? res.body.refusal.code,
-        };
-        nextAttemptAt = now() + failureRetry;
+        });
         return;
       }
       counties = res.body.counties;
@@ -205,12 +217,10 @@ export function createCoverageClient(options: CoverageClientOptions = {}): Cover
       lastRefusal = { refusalCode: null, refusalReason: null };
       nextAttemptAt = readAtMs + ttl;
     } catch (err) {
-      stale = true;
-      lastRefusal = {
+      noteRefreshFailure({
         refusalCode: "coverage-fetch-failed",
         refusalReason: `coverage fetch failed: ${err instanceof Error ? err.message : String(err)}`,
-      };
-      nextAttemptAt = now() + failureRetry;
+      });
     }
   }
 
@@ -223,8 +233,7 @@ export function createCoverageClient(options: CoverageClientOptions = {}): Cover
       await inflight;
     },
     peek() {
-      const maxStale = options.maxStaleMs ?? COVERAGE_MAX_STALE_MS;
-      if (readAtMs !== null && everGood && now() - readAtMs > maxStale) {
+      if (readAtMs !== null && everGood && now() - readAtMs > maxStaleMs()) {
         stale = true;
         lastRefusal = {
           refusalCode: "coverage-fetch-failed",
@@ -239,7 +248,7 @@ export function createCoverageClient(options: CoverageClientOptions = {}): Cover
           counties: [],
         });
       }
-      const ok = everGood && counties.length > 0 && !stale;
+      const ok = withinServeMaxAge();
       return snapshot(ok);
     },
     resetForTests() {

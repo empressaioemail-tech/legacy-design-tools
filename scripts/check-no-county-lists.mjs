@@ -19,6 +19,8 @@ const SKIP_DIR = new Set([
   "coverage",
   ".turbo",
   ".claude",
+  // CI sibling checkout (pr-checks.yml); not LDT routing authority.
+  "hauska-engine-checkout",
 ]);
 
 const SKIP_FILE_SUFFIX = [

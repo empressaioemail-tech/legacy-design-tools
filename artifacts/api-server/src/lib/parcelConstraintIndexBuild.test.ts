@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { installFakeCoverageClient, centralTexasLegacyRows } from "./coverage/testCoverageFixtures";
 import {
   buildConstraintIndexForCounty,
   indexRowFromBake,
@@ -9,6 +10,10 @@ import {
   type ConstraintBuildStore,
   type ConstraintIndexColumns,
 } from "./parcelConstraintIndexBuild";
+
+beforeEach(() => {
+  installFakeCoverageClient(centralTexasLegacyRows());
+});
 
 const ctx = { buildRunId: "11111111-1111-4111-8111-111111111111", builtAt: new Date("2026-12-03T00:00:00Z") };
 const keys = (county: string, ...ids: string[]) => new Set(ids.map((i) => `${county}:${i}`));

@@ -1214,6 +1214,17 @@ describe("find_parcel hits carry parcel records only (P-91 QA 2026-08-30 D1)", (
     expect(String(out.agentGuidance)).toMatch(/NOT a no-match/);
   });
 
+  it("passes refusalCode through on coverage_check_unavailable (L07 registry decline)", () => {
+    const body = JSON.stringify({
+      hits: [],
+      missClass: "coverage_check_unavailable",
+      coverageCheckUnavailableReason: "coverage endpoint returned HTTP 503",
+      refusalCode: "coverage-fetch-failed",
+    });
+    const out = JSON.parse(splitFindParcelHits(body)) as Record<string, unknown>;
+    expect(out.refusalCode).toBe("coverage-fetch-failed");
+  });
+
   it("leaves a plain no-hit unenriched", () => {
     const out = JSON.parse(splitFindParcelHits(JSON.stringify({ hits: [], missClass: "no-hit" }))) as Record<string, unknown>;
     expect(out).toEqual({ hits: [], missClass: "no-hit" });
