@@ -73,6 +73,17 @@ describe("zoning_source reader (L17)", () => {
     );
   });
 
+  it("parses factory-shaped Austin rows with expanded knownBaseCodes in field_map", () => {
+    const austinRow = SEED_ROWS.find((r) => r.registry_key === "austin-tx");
+    expect(austinRow).toBeDefined();
+    const bcp = austinRow!.field_map.baseCodeParse as Record<string, unknown>;
+    expect(Array.isArray(bcp.knownBaseCodes)).toBe(true);
+    expect((bcp.knownBaseCodes as string[]).length).toBeGreaterThan(10);
+    const cfg = zoningSourceRowToLayerConfig(austinRow!);
+    expect(cfg.baseCodeParse?.knownBaseCodes?.length).toBeGreaterThan(10);
+    expect(cfg.codeField).toBe("ZONING_ZTYPE");
+  });
+
   it("refuses a blocked host (Municode / eCode360)", () => {
     const row: ZoningSourceRow = {
       registry_key: "blocked-host-tx",

@@ -141,6 +141,8 @@ function smokeEnv(port) {
     // during boot, so an unroutable host is the honest value here: it must not
     // be able to pass by reaching something real.
     ENGINE_API_URL: "https://engine-api.boot-smoke.invalid",
+    // NODE_ENV=production (deploy path) — static seed is allowed only for this gate.
+    API_SERVER_BOOT_SMOKE: "1",
     ZONING_REGISTRY_SEED_JSON: path.join(
       REPO_ROOT,
       "lib/cad-ingest/src/__tests__/__fixtures__/zoning-source-seed-rows.json",

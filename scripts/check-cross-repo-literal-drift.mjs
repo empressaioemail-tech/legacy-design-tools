@@ -906,7 +906,7 @@ function selftest() {
       "lib/cad-ingest/src/__tests__/__fixtures__/zoning-source-seed-rows.json",
     );
     const ZONING_SOURCE_SEED_SHA =
-      "9312106af6a78e67073e89d8aef5407bb561136967bcb3cc09300699027a3fb3";
+      "88e566d02d32d90f8edcf22cd185cf2ac8e1fe0ffd8c17c6e9da63158fe1cf10";
     const seedBytes = readFileSync(zoningSeedFixture, "utf8").replace(/\r\n/g, "\n");
     expect(
       sha256(seedBytes) === ZONING_SOURCE_SEED_SHA,

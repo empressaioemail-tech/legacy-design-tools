@@ -22,7 +22,14 @@ function factoryRoDsn(): string | null {
 
 function seedJsonPath(): string | null {
   const raw = process.env.ZONING_REGISTRY_SEED_JSON?.trim();
-  return raw || null;
+  if (!raw) return null;
+  const nodeEnv = (process.env.NODE_ENV ?? "").trim();
+  if (nodeEnv === "production" && process.env.API_SERVER_BOOT_SMOKE !== "1") {
+    throw new Error(
+      "ZONING_REGISTRY_SEED_JSON is forbidden when NODE_ENV=production; set FACTORY_DATABASE_URL_RO for approved zoning_source rows",
+    );
+  }
+  return raw;
 }
 
 function loadRowsFromSeedJson(path: string): ZoningSourceRow[] {
