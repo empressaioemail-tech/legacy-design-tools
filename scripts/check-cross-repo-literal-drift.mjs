@@ -120,6 +120,7 @@ const MAP_FILES = {
 
 const LDT_FILES = {
   zoningLayers: "lib/cad-ingest/src/txgio/zoning-layers.ts",
+  zoningLayersTypes: "lib/cad-ingest/src/txgio/zoning-layers-types.ts",
   txgioAddressResolve: "artifacts/api-server/src/lib/txgioAddressResolve.ts",
   plannedDevelopmentSetback:
     "artifacts/api-server/src/lib/buildableEnvelope/plannedDevelopmentSetback.ts",
@@ -176,8 +177,8 @@ export const LITERALS = [
     name: "PLANNED_DEVELOPMENT_PATTERN",
     map: { file: MAP_FILES.plannedDevelopmentDistrict, why: "vendored copy" },
     ldt: {
-      file: LDT_FILES.zoningLayers,
-      why: "the one definition this repo owns (P-255 census, P-257)",
+      file: LDT_FILES.zoningLayersTypes,
+      why: "L17: const moved out of deleted ZONING_LAYERS literal",
     },
     value: "^(PUD|PDD|PD|PC|P-?U-?D)([\\s-].*)?$",
   },
@@ -186,7 +187,10 @@ export const LITERALS = [
     kind: "const",
     name: "PLANNED_DEVELOPMENT_FLAGS",
     map: { file: MAP_FILES.plannedDevelopmentDistrict, why: "vendored copy" },
-    ldt: { file: LDT_FILES.zoningLayers, why: "the one definition" },
+    ldt: {
+      file: LDT_FILES.zoningLayersTypes,
+      why: "L17: const moved out of deleted ZONING_LAYERS literal",
+    },
     value: "i",
   },
   {
@@ -875,7 +879,7 @@ function selftest() {
 
     // 4. a renamed declaration refuses, loudly (never a skip).
     writeFixtureTree(ldtRoot, "ldt");
-    const renamedPath = join(ldtRoot, LDT_FILES.zoningLayers);
+    const renamedPath = join(ldtRoot, LDT_FILES.zoningLayersTypes);
     writeFileSync(
       renamedPath,
       readFileSync(renamedPath, "utf8").replace(
@@ -894,6 +898,19 @@ function selftest() {
       `selftest/renamed: expected DRIFT_MARKER_MISSING, got ${
         refused ? `${refused.code}: ${refused.message}` : "no refusal"
       }`,
+      failures,
+    );
+
+    const zoningSeedFixture = join(
+      SELF_ROOT,
+      "lib/cad-ingest/src/__tests__/__fixtures__/zoning-source-seed-rows.json",
+    );
+    const ZONING_SOURCE_SEED_SHA =
+      "9312106af6a78e67073e89d8aef5407bb561136967bcb3cc09300699027a3fb3";
+    const seedBytes = readFileSync(zoningSeedFixture, "utf8").replace(/\r\n/g, "\n");
+    expect(
+      sha256(seedBytes) === ZONING_SOURCE_SEED_SHA,
+      "selftest/zoning-seed-pin: zoning-source-seed-rows.json drifted; run export-zoning-seed-fixtures.mjs and update ZONING_SOURCE_SEED_SHA",
       failures,
     );
   } finally {
@@ -916,6 +933,7 @@ function selftest() {
           "both sides changed together pass",
           "union kind: a member dropped on one side fails",
           "renamed declaration refuses (DRIFT_MARKER_MISSING)",
+          "zoning-source seed fixture sha256 pin (L17)",
         ],
         literals: LITERALS.length,
       },

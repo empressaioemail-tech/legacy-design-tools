@@ -19,7 +19,8 @@ export type ZoningSourceLayerKind =
 
 /** Factory `zoning_source` row shape (L17). */
 export interface ZoningSourceRow {
-  entry_key: string;
+  registry_key: string;
+  city_key: string;
   city_name: string;
   county_fips: string;
   layer_url: string;
@@ -35,7 +36,8 @@ export interface ZoningSourceRow {
 
 export const ZONING_SOURCE_APPROVED_SQL = `
 SELECT
-  entry_key,
+  registry_key,
+  city_key,
   city_name,
   county_fips,
   layer_url,
@@ -50,18 +52,19 @@ SELECT
 FROM zoning_source
 WHERE status = 'approved'
   AND layer_kind = 'arcgis-featureserver'
-ORDER BY entry_key
+ORDER BY registry_key
 `;
 
 function resolveBaseCodeParse(
   raw: unknown,
+  entryKey: string,
 ): BaseCodeParseConfig | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const o = raw as Record<string, unknown>;
   const matchMode = o.matchMode ?? "longest-match";
   if (matchMode !== "longest-match") {
     throw new Error(
-      `zoning_source field_map.baseCodeParse: unsupported matchMode ${String(matchMode)}`,
+      `zoning_source ${entryKey}: field_map.baseCodeParse: unsupported matchMode ${String(matchMode)}`,
     );
   }
   let knownBaseCodes: readonly string[];
@@ -71,7 +74,7 @@ function resolveBaseCodeParse(
     knownBaseCodes = o.knownBaseCodes.map(String);
   } else {
     throw new Error(
-      "zoning_source field_map.baseCodeParse: knownBaseCodesProfile or knownBaseCodes required",
+      `zoning_source ${entryKey}: field_map.baseCodeParse: knownBaseCodesProfile or knownBaseCodes required`,
     );
   }
   const cfg: BaseCodeParseConfig = { knownBaseCodes };
@@ -116,9 +119,13 @@ export function zoningSourceRowToLayerConfig(
     throw new ZoningLayerHostRefusedError(ruledOff.id, row.layer_url);
   }
   const fm = row.field_map;
-  const entryKey = row.entry_key.trim();
+  const entryKey = row.registry_key.trim();
+  const cityKey = row.city_key.trim();
+  if (!cityKey) {
+    throw new Error(`zoning_source row missing city_key (${entryKey || "?"})`);
+  }
   const cfg: ZoningLayerConfig = {
-    cityKey: stringField(fm, "cityKey", entryKey),
+    cityKey,
     cityName: row.city_name.trim(),
     countyFips: row.county_fips.trim(),
     layerUrl: row.layer_url.trim(),
@@ -157,7 +164,7 @@ export function zoningSourceRowToLayerConfig(
     cfg.subareaField = fm.subareaField.trim();
   }
   if (fm.baseCodeParse !== undefined) {
-    cfg.baseCodeParse = resolveBaseCodeParse(fm.baseCodeParse);
+    cfg.baseCodeParse = resolveBaseCodeParse(fm.baseCodeParse, entryKey);
   }
   return cfg;
 }
@@ -184,13 +191,13 @@ export function registryFromApprovedZoningRows(
   for (const row of rows) {
     if (row.status !== "approved") {
       throw new Error(
-        `zoning_source ${row.entry_key}: candidate/retired row must not be installed`,
+        `zoning_source ${row.registry_key}: candidate/retired row must not be installed`,
       );
     }
-    const key = row.entry_key.trim();
-    if (!key) throw new Error("zoning_source row missing entry_key");
+    const key = row.registry_key.trim();
+    if (!key) throw new Error("zoning_source row missing registry_key");
     if (out[key]) {
-      throw new Error(`duplicate zoning_source entry_key ${key}`);
+      throw new Error(`duplicate zoning_source registry_key ${key}`);
     }
     out[key] = zoningSourceRowToLayerConfig(row);
   }

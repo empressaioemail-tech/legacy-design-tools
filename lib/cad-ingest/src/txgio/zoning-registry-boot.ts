@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import pg from "pg";
 import {
   fetchApprovedZoningSourceRows,
   registryFromApprovedZoningRows,
+  type ZoningSourceRow,
 } from "./zoning-source-read";
 import {
   getZoningLayersRegistry,
@@ -18,12 +20,35 @@ function factoryRoDsn(): string | null {
   return dsn || null;
 }
 
+function seedJsonPath(): string | null {
+  const raw = process.env.ZONING_REGISTRY_SEED_JSON?.trim();
+  return raw || null;
+}
+
+function loadRowsFromSeedJson(path: string): ZoningSourceRow[] {
+  const rows = JSON.parse(readFileSync(path, "utf8")) as ZoningSourceRow[];
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error(
+      `zoning_source: seed JSON at ${path} is empty or not an array`,
+    );
+  }
+  return rows;
+}
+
 export async function loadApprovedZoningLayersFromFactory(
   dsn?: string,
 ): Promise<number> {
   if (isZoningLayersRegistryLoaded()) {
     return Object.keys(getZoningLayersRegistry()).length;
   }
+
+  const seedPath = seedJsonPath();
+  if (seedPath) {
+    const rows = loadRowsFromSeedJson(seedPath);
+    installZoningLayersRegistry(registryFromApprovedZoningRows(rows));
+    return rows.length;
+  }
+
   const resolved = dsn?.trim() || factoryRoDsn();
   if (!resolved) {
     throw new Error(
@@ -32,7 +57,20 @@ export async function loadApprovedZoningLayersFromFactory(
   }
   const pool = new pg.Pool({ connectionString: resolved, max: 2 });
   try {
-    const rows = await fetchApprovedZoningSourceRows(pool);
+    let rows: ZoningSourceRow[];
+    try {
+      rows = await fetchApprovedZoningSourceRows(pool);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new Error(
+        `zoning_source: cannot read approved rows from factory (${detail})`,
+      );
+    }
+    if (rows.length === 0) {
+      throw new Error(
+        "zoning_source: factory returned no approved arcgis-featureserver rows",
+      );
+    }
     installZoningLayersRegistry(registryFromApprovedZoningRows(rows));
     return rows.length;
   } finally {

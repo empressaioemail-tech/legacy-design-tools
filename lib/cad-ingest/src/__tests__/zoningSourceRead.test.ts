@@ -38,12 +38,13 @@ describe("zoning_source reader (L17)", () => {
 
   it("serves a new approved row without a code change", () => {
     const extra: ZoningSourceRow = {
-      entry_key: "synthetic-demo-tx",
+      registry_key: "synthetic-demo-tx",
+      city_key: "synthetic-demo-tx",
       city_name: "Synthetic Demo",
       county_fips: "48999",
       layer_url: "https://gis.example.com/arcgis/rest/services/Zoning/FeatureServer/0",
       layer_kind: "arcgis-featureserver",
-      field_map: { cityKey: "synthetic-demo-tx", codeField: "ZONE" },
+      field_map: { codeField: "ZONE" },
       terms_class: "public-gis",
       attribution: "unit test",
       verified_at: "2026-12-18T00:00:00.000Z",
@@ -54,7 +55,7 @@ describe("zoning_source reader (L17)", () => {
     const base = registryFromApprovedZoningRows(SEED_ROWS);
     installZoningLayersRegistry({
       ...base,
-      [extra.entry_key]: zoningSourceRowToLayerConfig(extra),
+      [extra.registry_key]: zoningSourceRowToLayerConfig(extra),
     });
     expect(ZONING_LAYERS["synthetic-demo-tx"]?.codeField).toBe("ZONE");
     installZoningLayersFromApprovedRows(SEED_ROWS);
@@ -63,7 +64,8 @@ describe("zoning_source reader (L17)", () => {
   it("never serves a candidate row", () => {
     const candidate: ZoningSourceRow = {
       ...SEED_ROWS[0]!,
-      entry_key: "candidate-only-tx",
+      registry_key: "candidate-only-tx",
+      city_key: SEED_ROWS[0]!.city_key,
       status: "candidate",
     };
     expect(() => registryFromApprovedZoningRows([candidate])).toThrow(
@@ -73,12 +75,13 @@ describe("zoning_source reader (L17)", () => {
 
   it("refuses a blocked host (Municode / eCode360)", () => {
     const row: ZoningSourceRow = {
-      entry_key: "blocked-host-tx",
+      registry_key: "blocked-host-tx",
+      city_key: "blocked-host-tx",
       city_name: "Blocked",
       county_fips: "48001",
       layer_url: "https://library.municode.com/tx/foo/arcgis/rest/services/Z/MapServer/0",
       layer_kind: "arcgis-featureserver",
-      field_map: { cityKey: "blocked-host-tx", codeField: "ZONE" },
+      field_map: { codeField: "ZONE" },
       terms_class: "public-gis",
       attribution: "test",
       verified_at: null,
