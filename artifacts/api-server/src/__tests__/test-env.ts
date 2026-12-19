@@ -1,3 +1,8 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { installZoningLayersFromApprovedRows } from "@workspace/cad-ingest/zoning-layers";
+
 /**
  * Vitest setupFile: provision env vars BEFORE any test module's imports
  * resolve. Vitest evaluates setupFiles ahead of the test-file module graph,
@@ -126,3 +131,16 @@ if (
     return Promise.reject(err);
   }) as typeof fetch;
 }
+
+const _testEnvDir = dirname(fileURLToPath(import.meta.url));
+installZoningLayersFromApprovedRows(
+  JSON.parse(
+    readFileSync(
+      join(
+        _testEnvDir,
+        "../../../../lib/cad-ingest/src/__tests__/__fixtures__/zoning-source-seed-rows.json",
+      ),
+      "utf8",
+    ),
+  ),
+);

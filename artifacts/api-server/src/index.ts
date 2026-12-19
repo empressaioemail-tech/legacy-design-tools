@@ -12,6 +12,7 @@ import { validateSheetContentEnvAtBoot } from "./lib/sheetContentLlmClient";
 import { validateClassificationEnvAtBoot } from "@workspace/submission-classifier";
 import { reconcileOrphanedAutopilotRuns } from "./lib/qa/autopilot";
 import { ensureBrokerageFederalDataFromGcs } from "./lib/brokerageFederalDataBootstrap";
+import { loadApprovedZoningLayersFromFactory } from "@workspace/cad-ingest/zoning-layers";
 
 // Process-level diagnosability safety net. Before this, an unhandled
 // rejection vanished silently and an uncaught exception (e.g. an unhandled
@@ -197,6 +198,17 @@ bootstrapAtomRegistry(logger);
 // non-fatal — the API surface should still come up so an operator can
 // debug from the UI.
 async function bootAndListen(): Promise<void> {
+  try {
+    const zoningCount = await loadApprovedZoningLayersFromFactory();
+    logger.info({ count: zoningCount }, "zoning_source: loaded approved layers");
+  } catch (err) {
+    logger.error(
+      { err },
+      "zoning_source: boot load failed — refusing to start",
+    );
+    process.exit(1);
+  }
+
   try {
     const reconciled = await reconcileOrphanedAutopilotRuns();
     if (reconciled > 0) {

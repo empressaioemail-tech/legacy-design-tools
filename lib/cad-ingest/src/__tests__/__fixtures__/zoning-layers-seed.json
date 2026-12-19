@@ -1,0 +1,459 @@
+{
+  "georgetown-tx": {
+    "cityKey": "georgetown-tx",
+    "cityName": "Georgetown",
+    "countyFips": "48491",
+    "layerUrl": "https://gis.georgetowntexas.gov/arcgis/rest/services/Planning/PlanningDevelopmentNew_WebMap/MapServer/20",
+    "codeField": "ZONE",
+    "descriptionField": "FULLZONE"
+  },
+  "round-rock-tx": {
+    "cityKey": "round-rock-tx",
+    "cityName": "Round Rock",
+    "countyFips": "48491",
+    "layerUrl": "https://maps.roundrocktexas.gov/arcgis/rest/services/Planning/Planning_Multi/MapServer/12",
+    "codeField": "BASE_ZONIN",
+    "descriptionField": "URL"
+  },
+  "leander-tx": {
+    "cityKey": "leander-tx",
+    "cityName": "Leander",
+    "countyFips": "48491",
+    "layerUrl": "https://services1.arcgis.com/L0MLvN0Ay0iEjnCT/arcgis/rest/services/Leander_Current_Zoning/FeatureServer/3",
+    "codeField": "Use_",
+    "descriptionField": "Descr"
+  },
+  "new-braunfels-tx": {
+    "cityKey": "new-braunfels-tx",
+    "cityName": "New Braunfels",
+    "countyFips": "48091",
+    "layerUrl": "https://gismaps.newbraunfels.gov/arcserverwa22/rest/services/OpenData/PlanningZoning/MapServer/9",
+    "codeField": "District",
+    "descriptionField": "Name"
+  },
+  "dripping-springs-tx": {
+    "cityKey": "dripping-springs-tx",
+    "cityName": "Dripping Springs",
+    "countyFips": "48209",
+    "layerUrl": "https://services6.arcgis.com/XnTA1N5QxtOFa9o8/arcgis/rest/services/CODS_Zoning/FeatureServer/0",
+    "codeField": "Zoning_Abbreviation",
+    "descriptionField": "Zoning_District"
+  },
+  "hutto-tx": {
+    "cityKey": "hutto-tx",
+    "cityName": "Hutto",
+    "countyFips": "48491",
+    "layerUrl": "https://services.arcgis.com/YZhxlqU7ABWQBGTG/arcgis/rest/services/Hutto_Zoning_Districts/FeatureServer/0",
+    "codeField": "ZONING",
+    "descriptionField": "ZONING",
+    "codeExtractRegex": "\\(([^)]+)\\)"
+  },
+  "buda-tx": {
+    "cityKey": "buda-tx",
+    "cityName": "Buda",
+    "countyFips": "48209",
+    "layerUrl": "https://services6.arcgis.com/vXZW4vAaPRr14z2s/arcgis/rest/services/Zoning/FeatureServer/0",
+    "codeField": "Zoning_Category",
+    "descriptionField": "Zoning_Description"
+  },
+  "kyle-tx": {
+    "cityKey": "kyle-tx",
+    "cityName": "Kyle",
+    "countyFips": "48209",
+    "layerUrl": "https://utility.arcgis.com/usrsvcs/servers/cb715452b5464cd08d53449e26fa913d/rest/services/KCH-ESRI/Zoning/FeatureServer/0",
+    "codeField": "Z_Code",
+    "descriptionField": "Description"
+  },
+  "san-marcos-tx": {
+    "cityKey": "san-marcos-tx",
+    "cityName": "San Marcos",
+    "countyFips": "48209",
+    "layerUrl": "https://smgis.sanmarcostx.gov/arcgis/rest/services/MPN/MyPermitNowFeatures/MapServer/6",
+    "codeField": "ZONECODE",
+    "descriptionField": "ZONINGDISTRICT"
+  },
+  "cedar-park-tx": {
+    "cityKey": "cedar-park-tx",
+    "cityName": "Cedar Park",
+    "countyFips": "48491",
+    "layerUrl": "https://gisrest.cedarparktexas.gov/cpgis/rest/services/Planning/Zoning/MapServer/3",
+    "codeField": "ZoningAbbrev",
+    "descriptionField": "ZoningType"
+  },
+  "taylor-tx": {
+    "cityKey": "taylor-tx",
+    "cityName": "Taylor",
+    "countyFips": "48491",
+    "layerUrl": "https://services7.arcgis.com/SQVxkeGOcRYhZqOD/arcgis/rest/services/Zoning_011720/FeatureServer/46",
+    "codeField": "First_Plac",
+    "descriptionField": "First_Plac"
+  },
+  "liberty-hill-tx": {
+    "cityKey": "liberty-hill-tx",
+    "cityName": "Liberty Hill",
+    "countyFips": "48491",
+    "layerUrl": "https://services8.arcgis.com/qwMz1Ra8Qny9RDxC/ArcGIS/rest/services/Zoning_241031/FeatureServer/0",
+    "codeField": "SHORT_DESC",
+    "descriptionField": "ZONING"
+  },
+  "pflugerville-tx": {
+    "cityKey": "pflugerville-tx",
+    "cityName": "Pflugerville",
+    "countyFips": "48453",
+    "layerUrl": "https://maps.pflugervilletx.gov/arcgis/rest/services/Planning/Zoning_Districts/FeatureServer/0",
+    "codeField": "ZOINING_TY",
+    "descriptionField": "ZONING_DES"
+  },
+  "austin-tx": {
+    "cityKey": "austin-tx",
+    "cityName": "Austin",
+    "countyFips": "48453",
+    "layerUrl": "https://services.arcgis.com/0L95CJ0VTaxqcmED/arcgis/rest/services/PLANNINGCADASTRE_zoning_large_map_scale/FeatureServer/0",
+    "codeField": "ZONING_ZTYPE",
+    "descriptionField": "ZONING_BASE",
+    "baseCodeParse": {
+      "knownBaseCodes": [
+        "SF-1",
+        "SF-2",
+        "SF-3",
+        "SF-4A",
+        "SF-4B",
+        "SF-5",
+        "SF-6",
+        "MF-1",
+        "MF-2",
+        "MF-3",
+        "MF-4",
+        "MF-5",
+        "MF-6",
+        "CS",
+        "CS-1",
+        "GR",
+        "LI",
+        "RR",
+        "P",
+        "LO",
+        "LA",
+        "LR",
+        "MH",
+        "DR",
+        "CBD",
+        "GO",
+        "DMU",
+        "NO",
+        "IP",
+        "W/LO",
+        "CH",
+        "AV",
+        "MI",
+        "AG",
+        "R&D",
+        "CR",
+        "L"
+      ],
+      "plannedDevelopmentPattern": "^(PUD|PDD|PD|PC|P-?U-?D)([\\s-].*)?$",
+      "plannedDevelopmentFlags": "i",
+      "interimQualifiers": [
+        "I"
+      ]
+    }
+  },
+  "austin-tx-williamson": {
+    "cityKey": "austin-tx",
+    "cityName": "Austin",
+    "countyFips": "48491",
+    "layerUrl": "https://services.arcgis.com/0L95CJ0VTaxqcmED/arcgis/rest/services/PLANNINGCADASTRE_zoning_large_map_scale/FeatureServer/0",
+    "codeField": "ZONING_ZTYPE",
+    "descriptionField": "ZONING_BASE",
+    "baseCodeParse": {
+      "knownBaseCodes": [
+        "SF-1",
+        "SF-2",
+        "SF-3",
+        "SF-4A",
+        "SF-4B",
+        "SF-5",
+        "SF-6",
+        "MF-1",
+        "MF-2",
+        "MF-3",
+        "MF-4",
+        "MF-5",
+        "MF-6",
+        "CS",
+        "CS-1",
+        "GR",
+        "LI",
+        "RR",
+        "P",
+        "LO",
+        "LA",
+        "LR",
+        "MH",
+        "DR",
+        "CBD",
+        "GO",
+        "DMU",
+        "NO",
+        "IP",
+        "W/LO",
+        "CH",
+        "AV",
+        "MI",
+        "AG",
+        "R&D",
+        "CR",
+        "L"
+      ],
+      "plannedDevelopmentPattern": "^(PUD|PDD|PD|PC|P-?U-?D)([\\s-].*)?$",
+      "plannedDevelopmentFlags": "i",
+      "interimQualifiers": [
+        "I"
+      ]
+    }
+  },
+  "austin-tx-hays": {
+    "cityKey": "austin-tx",
+    "cityName": "Austin",
+    "countyFips": "48209",
+    "layerUrl": "https://services.arcgis.com/0L95CJ0VTaxqcmED/arcgis/rest/services/PLANNINGCADASTRE_zoning_large_map_scale/FeatureServer/0",
+    "codeField": "ZONING_ZTYPE",
+    "descriptionField": "ZONING_BASE",
+    "baseCodeParse": {
+      "knownBaseCodes": [
+        "SF-1",
+        "SF-2",
+        "SF-3",
+        "SF-4A",
+        "SF-4B",
+        "SF-5",
+        "SF-6",
+        "MF-1",
+        "MF-2",
+        "MF-3",
+        "MF-4",
+        "MF-5",
+        "MF-6",
+        "CS",
+        "CS-1",
+        "GR",
+        "LI",
+        "RR",
+        "P",
+        "LO",
+        "LA",
+        "LR",
+        "MH",
+        "DR",
+        "CBD",
+        "GO",
+        "DMU",
+        "NO",
+        "IP",
+        "W/LO",
+        "CH",
+        "AV",
+        "MI",
+        "AG",
+        "R&D",
+        "CR",
+        "L"
+      ],
+      "plannedDevelopmentPattern": "^(PUD|PDD|PD|PC|P-?U-?D)([\\s-].*)?$",
+      "plannedDevelopmentFlags": "i",
+      "interimQualifiers": [
+        "I"
+      ]
+    }
+  },
+  "bastrop-city-tx": {
+    "cityKey": "bastrop-city-tx",
+    "cityName": "Bastrop",
+    "countyFips": "48021",
+    "layerUrl": "https://services7.arcgis.com/qOeXJdBtGknaCJC4/arcgis/rest/services/Zoned_Parcels/FeatureServer/83",
+    "codeField": "ZoneTypeClass",
+    "descriptionField": "ZoneDesc",
+    "codeDomainMap": {
+      "1": "P/OS",
+      "2": "RR",
+      "3": "SF-1",
+      "4": "SF-2",
+      "5": "SF-3",
+      "6": "MU",
+      "7": "GC",
+      "8": "PI",
+      "9": "IND",
+      "10": "PDD"
+    }
+  },
+  "san-antonio-tx": {
+    "cityKey": "san-antonio-tx",
+    "cityName": "San Antonio",
+    "countyFips": "48029",
+    "layerUrl": "https://services.arcgis.com/g1fRTDLeMgspWrYp/arcgis/rest/services/COSA_Zoning/FeatureServer/12",
+    "codeField": "Base",
+    "descriptionField": "BaseDescription",
+    "nullDistrictCodes": [
+      "OCL",
+      "UZROW"
+    ],
+    "layerWhere": "Base NOT IN ('OCL','UZROW')"
+  },
+  "elgin-tx": {
+    "cityKey": "elgin-tx",
+    "cityName": "Elgin",
+    "countyFips": "48021",
+    "layerUrl": "https://services3.arcgis.com/wdTkTU0MdZbNBEZy/arcgis/rest/services/Elgin_Zoning/FeatureServer/0",
+    "codeField": "Zone_Code",
+    "descriptionField": "Zoning",
+    "layerWhere": "CITY_LIMIT = 'ELGIN'",
+    "codeDomainMap": {
+      "R-1": "R-1",
+      "R-2": "R-2",
+      "R-3": "R-3",
+      "A": "R-4",
+      "C-1": "C-1",
+      "C-2": "C-2",
+      "C-3": "C-3",
+      "I": "I",
+      "S-P": "S-P"
+    }
+  },
+  "elgin-tx-travis": {
+    "cityKey": "elgin-tx",
+    "cityName": "Elgin",
+    "countyFips": "48453",
+    "layerUrl": "https://services3.arcgis.com/wdTkTU0MdZbNBEZy/arcgis/rest/services/Elgin_Zoning/FeatureServer/1",
+    "codeField": "Zone_Code",
+    "descriptionField": "Zoning",
+    "layerWhere": "CITY_LIMIT = 'ELGIN'",
+    "codeDomainMap": {
+      "R-1": "R-1",
+      "R-2": "R-2",
+      "R-3": "R-3",
+      "A": "R-4",
+      "C-1": "C-1",
+      "C-2": "C-2",
+      "C-3": "C-3",
+      "I": "I"
+    }
+  },
+  "lockhart-tx": {
+    "cityKey": "lockhart-tx",
+    "cityName": "Lockhart",
+    "countyFips": "48055",
+    "layerUrl": "https://services3.arcgis.com/kPfGI7KGlXn5IaHL/arcgis/rest/services/Lockhart_City_Zoning_Online/FeatureServer/0",
+    "codeField": "ZONING"
+  },
+  "smithville-tx": {
+    "cityKey": "smithville-tx",
+    "cityName": "Smithville",
+    "countyFips": "48021",
+    "layerUrl": "https://services3.arcgis.com/wdTkTU0MdZbNBEZy/arcgis/rest/services/Smithville_Zoning/FeatureServer/0",
+    "codeField": "ZONING"
+  },
+  "luling-tx": {
+    "cityKey": "luling-tx",
+    "cityName": "Luling",
+    "countyFips": "48055",
+    "layerUrl": "https://services.arcgis.com/rVxY74DxxIDrDbc0/arcgis/rest/services/Caldwell_CAD_Parcel_Map/FeatureServer/50",
+    "codeField": "ZONING"
+  },
+  "martindale-tx": {
+    "cityKey": "martindale-tx",
+    "cityName": "Martindale",
+    "countyFips": "48055",
+    "layerUrl": "https://services.arcgis.com/rVxY74DxxIDrDbc0/arcgis/rest/services/Caldwell_CAD_Parcel_Map/FeatureServer/51",
+    "codeField": "Zoning"
+  },
+  "woodcreek-tx": {
+    "cityKey": "woodcreek-tx",
+    "cityName": "Woodcreek",
+    "countyFips": "48209",
+    "layerUrl": "https://services3.arcgis.com/NYBb8GS1tDodacOa/arcgis/rest/services/Woodcreek_Zoning/FeatureServer/0",
+    "codeField": "Zoning"
+  },
+  "lakeway-tx": {
+    "cityKey": "lakeway-tx",
+    "cityName": "Lakeway",
+    "countyFips": "48453",
+    "layerUrl": "https://services8.arcgis.com/Ovzem8VyXkJhfTgz/arcgis/rest/services/Zoning_Districts/FeatureServer/0",
+    "codeField": "Zoning"
+  },
+  "robinson-tx": {
+    "cityKey": "robinson-tx",
+    "cityName": "Robinson",
+    "countyFips": "48309",
+    "layerUrl": "https://services7.arcgis.com/Ls5quuABi3I5K4Lg/arcgis/rest/services/Zoning_2024/FeatureServer/21",
+    "codeField": "ZoneCode"
+  },
+  "seguin-tx": {
+    "cityKey": "seguin-tx",
+    "cityName": "Seguin",
+    "countyFips": "48187",
+    "layerUrl": "https://gis.seguintexas.gov/arcgis/rest/services/Planning/Zoning/FeatureServer/1",
+    "codeField": "zone",
+    "descriptionField": "orgzon",
+    "nullDistrictCodes": [
+      "None",
+      "ROW"
+    ]
+  },
+  "cibolo-tx": {
+    "cityKey": "cibolo-tx",
+    "cityName": "Cibolo",
+    "countyFips": "48187",
+    "layerUrl": "https://services3.arcgis.com/D32JCd9p0r1BYMwd/arcgis/rest/services/City_of_Cibolo__Zoning_(view)/FeatureServer/0",
+    "codeField": "ZONING",
+    "descriptionField": "Zoning_des"
+  },
+  "waco-tx": {
+    "cityKey": "waco-tx",
+    "cityName": "Waco",
+    "countyFips": "48309",
+    "layerUrl": "https://gis.wacotx.gov/server/rest/services/PublicMap/PublicMap_Planning_and_Economical_Development/FeatureServer/1",
+    "codeField": "ZONING",
+    "nullDistrictCodes": [
+      "OUT",
+      "STATE"
+    ],
+    "layerWhere": "ZONING NOT IN ('OUT','STATE')"
+  },
+  "killeen-tx": {
+    "cityKey": "killeen-tx",
+    "cityName": "Killeen",
+    "countyFips": "48027",
+    "layerUrl": "https://killeengis.killeentexas.gov/arcgis/rest/services/Zoning/MapServer/7",
+    "codeField": "CODE"
+  },
+  "belton-tx": {
+    "cityKey": "belton-tx",
+    "cityName": "Belton",
+    "countyFips": "48027",
+    "layerUrl": "https://services5.arcgis.com/FkDUU6xkZJTbBa9X/arcgis/rest/services/Planning/FeatureServer/6",
+    "codeField": "Zoning_Abbr",
+    "descriptionField": "Zoning"
+  },
+  "marble-falls-tx": {
+    "cityKey": "marble-falls-tx",
+    "cityName": "Marble Falls",
+    "countyFips": "48053",
+    "layerUrl": "https://mfgis.marblefallstx.gov/arcgis/rest/services/Planning/PDS/MapServer/16",
+    "codeField": "Zone_ID",
+    "descriptionField": "Zone_Name"
+  },
+  "horseshoe-bay-tx": {
+    "cityKey": "horseshoe-bay-tx",
+    "cityName": "Horseshoe Bay",
+    "countyFips": "48053",
+    "layerUrl": "https://horseshoebaygis.newedgeservices.com/arcgis/rest/services/Public/Zoning/FeatureServer/2",
+    "codeField": "ZONING",
+    "descriptionField": "SUB_ZONING",
+    "parcelIdField": "PROP_ID",
+    "parcelIdDiscriminatorField": "county",
+    "parcelIdDiscriminatorValues": [
+      "GBU"
+    ],
+    "subareaField": "SUBDIVISION"
+  }
+}
