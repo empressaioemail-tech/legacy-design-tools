@@ -178,6 +178,9 @@ export const LITERALS = [
     map: { file: MAP_FILES.plannedDevelopmentDistrict, why: "vendored copy" },
     ldt: {
       file: LDT_FILES.zoningLayersTypes,
+      // Until LDT #952 is on main the const still lives in zoning-layers.ts;
+      // read it there rather than refusing, so the pair can land in any order.
+      fallbackFile: LDT_FILES.zoningLayers,
       why: "L17: const moved out of deleted ZONING_LAYERS literal",
     },
     value: "^(PUD|PDD|PD|PC|P-?U-?D)([\\s-].*)?$",
@@ -189,6 +192,9 @@ export const LITERALS = [
     map: { file: MAP_FILES.plannedDevelopmentDistrict, why: "vendored copy" },
     ldt: {
       file: LDT_FILES.zoningLayersTypes,
+      // Until LDT #952 is on main the const still lives in zoning-layers.ts;
+      // read it there rather than refusing, so the pair can land in any order.
+      fallbackFile: LDT_FILES.zoningLayers,
       why: "L17: const moved out of deleted ZONING_LAYERS literal",
     },
     value: "i",
@@ -707,7 +713,14 @@ export function checkPair({ mapRoot, ldtRoot }) {
       continue;
     }
     const mapValue = extractValue(readSideFile(mapRoot, local, literal.id, "hauska-map"), literal);
-    const ldtValue = extractValue(readSideFile(ldtRoot, remote, literal.id, "legacy-design-tools"), literal);
+    let ldtSource;
+    try {
+      ldtSource = readSideFile(ldtRoot, remote, literal.id, "legacy-design-tools");
+    } catch (err) {
+      if (!(err instanceof DriftRefuse) || !literal.ldt.fallbackFile) throw err;
+      ldtSource = readSideFile(ldtRoot, literal.ldt.fallbackFile, literal.id, "legacy-design-tools");
+    }
+    const ldtValue = extractValue(ldtSource, literal);
     if (mapValue !== ldtValue) {
       diffs.push({
         id: literal.id,
@@ -907,12 +920,19 @@ function selftest() {
     );
     const ZONING_SOURCE_SEED_SHA =
       "88e566d02d32d90f8edcf22cd185cf2ac8e1fe0ffd8c17c6e9da63158fe1cf10";
-    const seedBytes = readFileSync(zoningSeedFixture, "utf8").replace(/\r\n/g, "\n");
-    expect(
-      sha256(seedBytes) === ZONING_SOURCE_SEED_SHA,
-      "selftest/zoning-seed-pin: zoning-source-seed-rows.json drifted; run export-zoning-seed-fixtures.mjs and update ZONING_SOURCE_SEED_SHA",
-      failures,
-    );
+    // The fixture lives in legacy-design-tools only. This script is byte-
+    // identical in both repos, so the pin applies where the file exists and is
+    // reported as skipped (not silently) where it does not (hauska-map).
+    if (existsSync(zoningSeedFixture)) {
+      const seedBytes = readFileSync(zoningSeedFixture, "utf8").replace(/\r\n/g, "\n");
+      expect(
+        sha256(seedBytes) === ZONING_SOURCE_SEED_SHA,
+        "selftest/zoning-seed-pin: zoning-source-seed-rows.json drifted; run export-zoning-seed-fixtures.mjs and update ZONING_SOURCE_SEED_SHA",
+        failures,
+      );
+    } else {
+      console.log("selftest/zoning-seed-pin: skipped (fixture is legacy-design-tools only)");
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -981,7 +1001,14 @@ function defaultRemoteRoot(side) {
 
 function main() {
   const argv = process.argv.slice(2);
-  if (argv.includes("--selftest")) process.exit(selftest());
+  if (argv.includes("--selftest")) {
+    try {
+      process.exit(selftest());
+    } catch (err) {
+      console.error(JSON.stringify({ error: `selftest crashed: ${String(err?.stack ?? err)}` }, null, 2));
+      process.exit(EXIT.REFUSE);
+    }
+  }
 
   const args = parseArgs(argv);
   const side = args.side ?? detectSide(SELF_ROOT);
