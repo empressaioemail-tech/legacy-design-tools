@@ -237,6 +237,7 @@
  */
 
 import { Router, type IRouter, type Request, type Response } from "express";
+import { refuseUnservedNode } from "../lib/servedLookupGate";
 import { db, placeLayerSnapshots } from "@workspace/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { brokerageCors } from "../middlewares/brokerageCors";
@@ -939,6 +940,9 @@ brokerageNodeFacetsRouter.get(
         );
       return;
     }
+
+    // Served-county gate (owner ruling 2026-12-19), before any read.
+    if (await refuseUnservedNode(res, parcelNodeId, { parcelNodeId })) return;
 
     const grantsOwnerFact = await callerGrantsOwnerFact(req, parcelNodeId);
     // ONE DOOR (WP-L): the reader decides the mode per request, read as the

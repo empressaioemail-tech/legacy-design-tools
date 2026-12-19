@@ -262,3 +262,77 @@ describe("POST /property-explorer/v1/research/brief miss split", () => {
     expect(fakes.probe).not.toHaveBeenCalled();
   });
 });
+
+describe("POST /property-explorer/v1/research/brief served-county gate (owner ruling 2026-12-19)", () => {
+  beforeEach(async () => {
+    fakes.probe.mockReset();
+    fakes.snapshot.mockReset();
+    fakes.snapshot.mockResolvedValue(null);
+    const { seedCoverageRegistryForTests } = await import("../../lib/coverage/coverageClient");
+    const { servedGateProdRows, snapshotFromRows } = await import("../../lib/coverage/testCoverageFixtures");
+    seedCoverageRegistryForTests(snapshotFromRows(servedGateProdRows()));
+  });
+
+  it.each([
+    ["48027:100004", "Bell"],
+    ["48187:106109", "Guadalupe"],
+    ["48085:2571849", "Collin"],
+    ["48201:780990020040", "Harris"],
+    ["48339:100004", "Montgomery"],
+    ["48485:100000", "Wichita"],
+    ["48141:100001", "El Paso"],
+  ])("%s (%s): 404 county_out_of_coverage at stub and node depth, before any store read", async (id, name) => {
+    for (const body of [{ parcelNodeId: id, depth: "stub" }, { parcelNodeId: id }]) {
+      const res = await request(buildApp()).post("/api/property-explorer/v1/research/brief").send(body);
+      expect(res.status).toBe(404);
+      expect(res.body).toMatchObject({
+        error: "county_out_of_coverage",
+        parcelNodeId: id,
+        outOfCoverageCounty: { countyFips: id.slice(0, 5), countyName: name, state: "TX" },
+      });
+    }
+    expect(fakes.probe).not.toHaveBeenCalled();
+    expect(fakes.snapshot).not.toHaveBeenCalled();
+  });
+
+  it("legacy Bexar and Comal, read OFF by the registry, still pass the gate (reach the store)", async () => {
+    fakes.probe.mockResolvedValue(null);
+    for (const id of ["48029:101165", "48091:864"]) {
+      const res = await request(buildApp())
+        .post("/api/property-explorer/v1/research/brief")
+        .send({ parcelNodeId: id, depth: "stub" });
+      expect(res.body.error).not.toBe("county_out_of_coverage");
+    }
+    expect(fakes.probe).toHaveBeenCalled();
+  });
+
+  it("an unreadable registry is 503 coverage_check_unavailable for a served county too", async () => {
+    const { seedCoverageRegistryForTests } = await import("../../lib/coverage/coverageClient");
+    const { snapshotFromRows } = await import("../../lib/coverage/testCoverageFixtures");
+    seedCoverageRegistryForTests(
+      snapshotFromRows([], { ok: false, refusalCode: "coverage-fetch-failed", refusalReason: "down" }),
+    );
+    for (const body of [
+      { parcelNodeId: "48053:10001", depth: "stub" },
+      { parcelNodeId: ["48053:10001", "48201:780990020040"], depth: "stub" },
+    ]) {
+      const res = await request(buildApp()).post("/api/property-explorer/v1/research/brief").send(body);
+      expect(res.status).toBe(503);
+      expect(res.body.error).toBe("coverage_check_unavailable");
+    }
+    expect(fakes.probe).not.toHaveBeenCalled();
+  });
+
+  it("the array path reports an unserved id per id as county_out_of_coverage and never reads it", async () => {
+    const res = await request(buildApp())
+      .post("/api/property-explorer/v1/research/brief")
+      .send({ parcelNodeId: ["48201:780990020040", UNBAKED], depth: "stub" });
+    expect(res.status).toBe(200);
+    expect(res.body.notFoundReasons["48201:780990020040"]).toEqual({
+      reason: "county_out_of_coverage",
+      parcelExists: "unmeasured",
+    });
+    expect(res.body.notFoundReasons[UNBAKED].reason).not.toBe("county_out_of_coverage");
+    expect(fakes.snapshot).not.toHaveBeenCalledWith("48201:780990020040");
+  });
+});

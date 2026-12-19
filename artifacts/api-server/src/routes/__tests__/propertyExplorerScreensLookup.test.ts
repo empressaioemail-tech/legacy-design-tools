@@ -421,3 +421,35 @@ describe("adding a row is charged, and a refusal precedes the lookup", () => {
     expect(credits.reversals).toEqual([`screenrow:not-a-screen:${HIT}`]);
   });
 });
+
+describe("add_to_screen served-county gate (owner ruling 2026-12-19)", () => {
+  beforeEach(async () => {
+    store.screens = [];
+    store.rows = [];
+    credits.refuse = null;
+    credits.charges = [];
+    fakes.lookup.mockReset();
+    fakes.resolver.mockReset();
+    fakes.resolver.mockImplementation(async () => []);
+    const { seedCoverageRegistryForTests } = await import("../../lib/coverage/coverageClient");
+    const { servedGateProdRows, snapshotFromRows } = await import("../../lib/coverage/testCoverageFixtures");
+    seedCoverageRegistryForTests(snapshotFromRows(servedGateProdRows()));
+  });
+
+  it("an unserved id is 404 county_out_of_coverage: never charged, never looked up, no row", async () => {
+    const app = buildApp();
+    const screenId = await createEmptyScreen(app);
+    credits.charges = [];
+    const res = await request(app)
+      .post(`/api/property-explorer/v1/screens/${screenId}/rows`)
+      .send({ parcelNodeId: "48201:780990020040", source: "walk" });
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({
+      error: "county_out_of_coverage",
+      outOfCoverageCounty: { countyName: "Harris" },
+    });
+    expect(credits.charges).toHaveLength(0);
+    expect(fakes.lookup).not.toHaveBeenCalled();
+    expect(store.rows).toHaveLength(0);
+  });
+});

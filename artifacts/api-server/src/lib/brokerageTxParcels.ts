@@ -59,6 +59,7 @@
  * only — pin queries are uncached, mirroring the Cotality path.
  */
 
+import { LEGACY_SERVED_FIPS } from "./coverage/legacyServedFips";
 import {
   arcgisEnvelopeQueryGeoJson,
   arcgisPointQuery,
@@ -313,9 +314,7 @@ export const LEGACY_SERVED_TX_PARCEL_COUNTIES: readonly TxParcelCounty[] = [
   },
 ];
 
-export const LEGACY_SERVED_FIPS: ReadonlySet<string> = new Set(
-  LEGACY_SERVED_TX_PARCEL_COUNTIES.map((c) => c.fips),
-);
+export { LEGACY_SERVED_FIPS };
 
 /**
  * Counties the routing/serving paths may use: registry rows with oneDoorMode

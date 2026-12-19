@@ -250,3 +250,38 @@ describe("other counties answer exactly as before (Bastrop and Travis)", () => {
     expect(r.hits.map((h) => h.parcelNodeId)).toEqual(["48453:113408"]);
   });
 });
+
+describe("served-county gate on situs hits (owner ruling 2026-12-19)", () => {
+  const offBurnet = () =>
+    centralTexasLegacyRows().map((r) => (r.countyFips === "48053" ? { ...r, oneDoorMode: "off" as const } : r));
+
+  it("the same Burnet address, with Burnet off in the registry, is the named county decline, no hit", async () => {
+    installFakeCoverageClient(offBurnet());
+    const { db } = planDb([[MF_NINTH]]);
+    const r = await searchPlaceByPrefix({ query: "2204 Ninth St Marble Falls TX", database: db });
+    expect(r.hits).toEqual([]);
+    expect(r.missClass).toBe("county_out_of_coverage");
+    expect(r.outOfCoverageCounty).toEqual({ countyFips: "48053", countyName: "Burnet", state: "TX" });
+  });
+
+  it("shadow is not served either", async () => {
+    installFakeCoverageClient(
+      centralTexasLegacyRows().map((r) => (r.countyFips === "48053" ? { ...r, oneDoorMode: "shadow" as const } : r)),
+    );
+    const { db } = planDb([[MF_NINTH]]);
+    const r = await searchPlaceByPrefix({ query: "2204 Ninth St Marble Falls TX", database: db });
+    expect(r.missClass).toBe("county_out_of_coverage");
+  });
+
+  it("mixed hits: the unserved one is dropped, the served one is kept (Bastrop over a Burnet-off homonym)", async () => {
+    installFakeCoverageClient(offBurnet());
+    const { db } = planDb([
+      [
+        { countyFips: "48053", propId: "777", situsAddress: "908 PINE ST, BURNET, TX 78611" },
+        { countyFips: "48021", propId: "34137", situsAddress: "908 PINE , BASTROP, TX 78602" },
+      ],
+    ]);
+    const r = await searchPlaceByPrefix({ query: "908 Pine St", database: db });
+    expect(r.hits.map((h) => h.parcelNodeId)).toEqual(["48021:34137"]);
+  });
+});

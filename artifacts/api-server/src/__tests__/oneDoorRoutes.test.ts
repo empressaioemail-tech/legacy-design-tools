@@ -346,3 +346,22 @@ afterEach(() => {
   resetParcelRecordFetcherForTests();
   setParcelRecordFetcherForTests(null);
 });
+
+describe("facets route served-county gate (owner ruling 2026-12-19)", () => {
+  it("an unserved county is 404 county_out_of_coverage before the one-door read; unreadable is 503", async () => {
+    const { seedCoverageRegistryForTests } = await import("../lib/coverage/coverageClient");
+    const { servedGateProdRows, snapshotFromRows } = await import("../lib/coverage/testCoverageFixtures");
+    seedCoverageRegistryForTests(snapshotFromRows(servedGateProdRows()));
+    const res = await request(app()).get(`/api/brokerage/v1/place/node/${encodeURIComponent("48187:106109")}/facets`);
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({
+      error: "county_out_of_coverage",
+      parcelNodeId: "48187:106109",
+      outOfCoverageCounty: { countyFips: "48187", countyName: "Guadalupe" },
+    });
+    seedCoverageRegistryForTests(snapshotFromRows([], { ok: false, refusalCode: "coverage-fetch-failed", refusalReason: "down" }));
+    const down = await request(app()).get(`/api/brokerage/v1/place/node/${encodeURIComponent("48053:10001")}/facets`);
+    expect(down.status).toBe(503);
+    expect(down.body.error).toBe("coverage_check_unavailable");
+  });
+});

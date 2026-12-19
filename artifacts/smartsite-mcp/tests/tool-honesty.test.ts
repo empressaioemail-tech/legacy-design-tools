@@ -1625,3 +1625,35 @@ describe("missClassDisplayText / outOfCoverageAgentGuidance (P-107 / OPS-16 A-07
     expect(guidance).toMatch(/expanding|not a permanent boundary/);
   });
 });
+
+describe("get_smart_site: county_out_of_coverage is a declared decline (owner ruling 2026-12-19)", () => {
+  it("maps the cortex 404 to a named, unmeasured decline, never a parcel absence", async () => {
+    const { mapGetSmartSiteNonOk } = await import("../src/tool-honesty.js");
+    const body = JSON.stringify({
+      error: "county_out_of_coverage",
+      message: "Smart Site does not serve Harris County yet.",
+      parcelNodeId: "48201:780990020040",
+      outOfCoverageCounty: { countyFips: "48201", countyName: "Harris", state: "TX" },
+    });
+    const out = JSON.parse(mapGetSmartSiteNonOk(404, body, ["48201:780990020040"])!);
+    expect(out).toMatchObject({
+      parcels: [],
+      notFound: ["48201:780990020040"],
+      reason: "county_out_of_coverage",
+      parcelExists: "unmeasured",
+      outOfCoverageCounty: { countyFips: "48201", countyName: "Harris", state: "TX" },
+      reasonDisplayText: "Smart Site doesn't cover Harris County yet.",
+    });
+    expect(out.agentGuidance).toContain("NOT a no-match");
+  });
+
+  it("without a well-formed county it still declines, with the generic sentence", async () => {
+    const { mapGetSmartSiteNonOk } = await import("../src/tool-honesty.js");
+    const out = JSON.parse(
+      mapGetSmartSiteNonOk(404, JSON.stringify({ error: "county_out_of_coverage" }), ["48201:1"])!,
+    );
+    expect(out.reasonDisplayText).toBe("Smart Site doesn't cover this county yet.");
+    expect(out).not.toHaveProperty("outOfCoverageCounty");
+    expect(out.parcelExists).toBe("unmeasured");
+  });
+});

@@ -23,6 +23,13 @@ import { emitLotSaved, emitShareSent } from "../lib/peLifecycleHooks";
 import { LIFECYCLE_EVENT_ID_FIELD } from "../lib/peLifecycleTypes";
 import { createDrizzleScreenSaveStore } from "../lib/peScreenSaveDb";
 import { cortexNodeLookup, cortexQueryResolver } from "../lib/peScreenSaveResolve";
+import {
+  countyFipsOfNodeId,
+  readServedLookupSnapshot,
+  refuseUnservedNode,
+  servedVerdictForFips,
+  unservedRefusal,
+} from "../lib/servedLookupGate";
 import type { NodeLookup } from "../lib/peScreenSave";
 import {
   hasPeDevPaidBypass,
@@ -1131,6 +1138,13 @@ router.post(
       res.status(401).json({ error: "authentication_required" });
       return;
     }
+    // Served-county gate (owner ruling 2026-12-19), before the 10c charge.
+    if (
+      countyFipsOfNodeId(parsed.data.parcelNodeId) !== null &&
+      (await refuseUnservedNode(res, parsed.data.parcelNodeId, { node: parsed.data.parcelNodeId }))
+    ) {
+      return;
+    }
     const rowRef = `screenrow:${screenId}:${parsed.data.parcelNodeId}`;
     const rowPaid = await chargeOrRefuse(
       res,
@@ -1559,6 +1573,8 @@ router.post(
         res.status(400).json({ error: "invalid_parcel_node_id" });
         return;
       }
+      // Served-county gate (owner ruling 2026-12-19), before any charge or store read.
+      if (await refuseUnservedNode(res, parcelNodeId, { parcelNodeId })) return;
       if (parsed.depth === "stub") {
         const stubStarted = Date.now();
         const stubRead = await readSmartSiteStub(parcelNodeId);
@@ -1640,6 +1656,23 @@ router.post(
     // probe here: the ltrim arm of the probe reads a county's index entries
     // per id, so fifty misses on a large county is not a bounded cost.
 
+    // Served-county gate (owner ruling 2026-12-19): one registry read for the batch; an unserved id
+    // is never charged or read and is reported per id; an unreadable registry refuses the batch.
+    const gateSnap = await readServedLookupSnapshot();
+    const batchOutage = servedVerdictForFips("", gateSnap);
+    if (batchOutage.kind === "unavailable") {
+      const { status, body } = unservedRefusal(batchOutage);
+      res.status(status).json(body);
+      return;
+    }
+    const unservedIds = new Set(
+      parsed.ids.filter(
+        (id) =>
+          isValidParcelNodeId(id) &&
+          servedVerdictForFips(countyFipsOfNodeId(id) ?? "", gateSnap).kind !== "served",
+      ),
+    );
+
     const parcels: unknown[] = [];
     const notFound: string[] = [];
     const stubProbe = newStubModeProbe();
@@ -1648,7 +1681,7 @@ router.post(
     const charged = new Map<string, { giveBack: () => Promise<void> }>();
     if (parsed.depth === "node") {
       for (const id of parsed.ids) {
-        if (!isValidParcelNodeId(id)) continue;
+        if (!isValidParcelNodeId(id) || unservedIds.has(id)) continue;
         const lookup = await chargeBriefLookup(req, res, id);
         if (!lookup) return;
         charged.set(id, lookup);
@@ -1658,6 +1691,9 @@ router.post(
       parsed.ids.map(async (id) => {
         if (!isValidParcelNodeId(id)) {
           return { id, row: null };
+        }
+        if (unservedIds.has(id)) {
+          return { id, row: null, unserved: true };
         }
         if (parsed.depth === "node") {
           const outcome = await assembleNodeBriefOneDoor(id, await grantsCadRollValuationFor(id));
@@ -1687,6 +1723,8 @@ router.post(
         notFound.push(item.id);
         notFoundReasons[item.id] = !isValidParcelNodeId(item.id)
           ? { reason: "invalid_parcel_node_id", parcelExists: false }
+          : "unserved" in item && item.unserved
+            ? { reason: "county_out_of_coverage", parcelExists: "unmeasured" as const }
           : "readerNotFound" in item && item.readerNotFound
             ? { reason: "parcel_not_found", parcelExists: false }
             : { reason: "baked_snapshot_not_found", parcelExists: "unmeasured" };
@@ -1719,6 +1757,10 @@ router.post(
     const parsed = NearestParcelsBodySchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       res.status(400).json({ error: "invalid_input" });
+      return;
+    }
+    // Served-county gate (owner ruling 2026-12-19) on the anchor; neighbours are already served-only.
+    if (await refuseUnservedNode(res, parsed.data.parcelNodeId, { parcelNodeId: parsed.data.parcelNodeId })) {
       return;
     }
     const db = resolveNearestParcelsQueryable();

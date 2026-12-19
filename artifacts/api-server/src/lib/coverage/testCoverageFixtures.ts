@@ -74,3 +74,34 @@ export function snapshotFromRows(
 export function installFakeCoverageClient(counties: CoverageCountyWire[]): void {
   seedCoverageRegistryForTests(snapshotFromRows(counties));
 }
+/**
+ * Prod-shaped registry for the served-county gate (12-19): the seven `on` counties; Montgomery loaded
+ * but off; Wichita shadow; Bexar and Comal OFF (served only through the legacy set); Bell, Guadalupe,
+ * Collin, Harris and El Paso loaded but off (situs rows, no one-door service).
+ */
+export function servedGateProdRows(): CoverageCountyWire[] {
+  const row = (fips: string, name: string, mode: CoverageCountyWire["oneDoorMode"]): CoverageCountyWire => ({
+    ...andersonRegistryRow(),
+    countyFips: fips,
+    name,
+    oneDoorMode: mode,
+  });
+  return [
+    row("48021", "Bastrop", "on"),
+    row("48053", "Burnet", "on"),
+    row("48055", "Caldwell", "on"),
+    row("48209", "Hays", "on"),
+    row("48309", "McLennan", "on"),
+    row("48453", "Travis", "on"),
+    row("48491", "Williamson", "on"),
+    row("48339", "Montgomery", "off"),
+    row("48485", "Wichita", "shadow"),
+    row("48029", "Bexar", "off"),
+    row("48091", "Comal", "off"),
+    row("48027", "Bell", "off"),
+    row("48187", "Guadalupe", "off"),
+    row("48085", "Collin", "off"),
+    row("48201", "Harris", "off"),
+    row("48141", "El Paso", "off"),
+  ];
+}
