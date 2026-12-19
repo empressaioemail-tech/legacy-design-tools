@@ -65,9 +65,18 @@ export {
   getZoningLayersRegistry,
   installZoningLayersRegistry,
   isZoningLayersRegistryLoaded,
+  getZoningSourceState,
+  isZoningSourceUnavailableError,
+  markZoningSourceUnavailable,
+  ZONING_SOURCE_UNAVAILABLE_CODE,
   ZoningLayersNotLoadedError,
+  ZoningSourceUnavailableError,
 } from "./zoning-registry";
-export { loadApprovedZoningLayersFromFactory } from "./zoning-registry-boot";
+export type { ZoningSourceState } from "./zoning-registry";
+export {
+  bootZoningSource,
+  loadApprovedZoningLayersFromFactory,
+} from "./zoning-registry-boot";
 import { getZoningLayersRegistry } from "./zoning-registry";
 import {
   installZoningLayersRegistry as installRegistry,

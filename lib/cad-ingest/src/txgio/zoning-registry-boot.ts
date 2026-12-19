@@ -3,12 +3,16 @@ import pg from "pg";
 import {
   fetchApprovedZoningSourceRows,
   registryFromApprovedZoningRows,
+  type ZoningSourceQueryClient,
   type ZoningSourceRow,
 } from "./zoning-source-read";
 import {
   getZoningLayersRegistry,
+  getZoningSourceState,
   installZoningLayersRegistry,
   isZoningLayersRegistryLoaded,
+  markZoningSourceUnavailable,
+  type ZoningSourceState,
 } from "./zoning-registry";
 
 function factoryRoDsn(): string | null {
@@ -42,8 +46,17 @@ function loadRowsFromSeedJson(path: string): ZoningSourceRow[] {
   return rows;
 }
 
+/** Test seam: replace the pg pool (query + end only). */
+export interface ZoningBootDeps {
+  createPool?: (dsn: string) => {
+    query: ZoningSourceQueryClient["query"];
+    end(): Promise<void>;
+  };
+}
+
 export async function loadApprovedZoningLayersFromFactory(
   dsn?: string,
+  deps: ZoningBootDeps = {},
 ): Promise<number> {
   if (isZoningLayersRegistryLoaded()) {
     return Object.keys(getZoningLayersRegistry()).length;
@@ -62,7 +75,13 @@ export async function loadApprovedZoningLayersFromFactory(
       "FACTORY_DATABASE_URL_RO is not set — cannot load approved zoning_source rows",
     );
   }
-  const pool = new pg.Pool({ connectionString: resolved, max: 2 });
+  const pool =
+    deps.createPool?.(resolved) ??
+    new pg.Pool({
+      connectionString: resolved,
+      max: 2,
+      connectionTimeoutMillis: 10_000,
+    });
   try {
     let rows: ZoningSourceRow[];
     try {
@@ -83,4 +102,25 @@ export async function loadApprovedZoningLayersFromFactory(
   } finally {
     await pool.end();
   }
+}
+
+/**
+ * Boot-time load that never throws. Zero approved rows, a read error, or a
+ * missing `zoning_source` table all leave the registry empty and record the
+ * reason; every consumer then refuses with `zoning-source-unavailable`
+ * ({@link ZoningSourceUnavailableError}) instead of answering as if there were
+ * no zoning. Callers that want the old hard exit check the returned state
+ * (ZONING_SOURCE_BOOT_STRICT=1 in the API server).
+ */
+export async function bootZoningSource(
+  dsn?: string,
+  deps: ZoningBootDeps = {},
+): Promise<ZoningSourceState> {
+  try {
+    await loadApprovedZoningLayersFromFactory(dsn, deps);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    markZoningSourceUnavailable(reason);
+  }
+  return getZoningSourceState();
 }
