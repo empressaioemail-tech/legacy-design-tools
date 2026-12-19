@@ -14,7 +14,7 @@
  * rows, i.e. no bake), the reader injected through the client's own seam.
  */
 
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import express, { type NextFunction, type Request, type Response } from "express";
 import request from "supertest";
 
@@ -96,7 +96,6 @@ const {
 const { installFakeCoverageClient, centralTexasLegacyRows } = await import(
   "../lib/coverage/testCoverageFixtures"
 );
-const { seedCoverageRegistryForTests } = await import("../lib/coverage/coverageClient");
 const { parseOneDoorRecord } = await import("../lib/oneDoor/oneDoorReaderClient");
 const { OD_PARCEL, odReaderBody, odState, odValue } = await import("./oneDoorFixtures");
 const {
@@ -140,12 +139,15 @@ let bakeReads = 0;
 const BAKE_POINT = { longitude: -97.9, latitude: 30.05 };
 
 beforeAll(() => {
-  installFakeCoverageClient(centralTexasLegacyRows());
   setParcelRecordFetcherForTests(null);
   setOneDoorPlacementReaderForTests(async () => {
     bakeReads += 1;
     return BAKE_POINT;
   });
+});
+
+beforeEach(() => {
+  installFakeCoverageClient(centralTexasLegacyRows());
 });
 
 afterEach(() => {
@@ -154,8 +156,6 @@ afterEach(() => {
   resetParcelRecordFetcherForTests();
   setParcelRecordFetcherForTests(null);
   bakeReads = 0;
-  seedCoverageRegistryForTests(null);
-  installFakeCoverageClient(centralTexasLegacyRows());
 });
 
 const facetsUrl = (id: string) => `/api/brokerage/v1/place/node/${encodeURIComponent(id)}/facets`;

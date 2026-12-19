@@ -33,6 +33,7 @@ export default defineConfig({
     setupFiles: [
       "./src/__tests__/test-env.ts",
       "./src/__tests__/engine-spine-test-setup.ts",
+      "./src/__tests__/coverage-registry-test-setup.ts",
     ],
     include: ["src/**/*.test.ts"],
     globals: false,

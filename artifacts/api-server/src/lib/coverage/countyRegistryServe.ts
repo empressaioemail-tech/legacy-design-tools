@@ -178,7 +178,10 @@ export function constraintSearchFipsFromSnapshot(snapshot: CoverageSnapshot): re
 }
 
 export function nearestParcelsFipsFromSnapshot(snapshot: CoverageSnapshot): readonly string[] {
-  return constraintSearchFipsFromSnapshot(snapshot);
+  if (!snapshot.ok) return [];
+  return snapshot.counties
+    .filter((r) => r.loaded && r.routing !== "fips-only")
+    .map((r) => r.countyFips);
 }
 
 export function addressCountiesFromSnapshot(
@@ -196,9 +199,7 @@ export function addressCountiesFromSnapshot(
 
 export function addressSearchContextFipsFromSnapshot(snapshot: CoverageSnapshot): readonly string[] {
   if (!snapshot.ok) return [];
-  return snapshot.counties
-    .filter((r) => r.addressSource === "address-points" || r.addressSource === "txgio-situs")
-    .map((r) => r.countyFips);
+  return snapshot.counties.filter((r) => r.routing === "fips-only").map((r) => r.countyFips);
 }
 
 export async function warmCoverageRegistry(): Promise<CoverageSnapshot> {
