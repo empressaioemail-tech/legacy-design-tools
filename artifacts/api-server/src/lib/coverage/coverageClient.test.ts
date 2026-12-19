@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  COVERAGE_FETCH_TIMEOUT_MS,
   COVERAGE_TTL_MS,
   createCoverageClient,
   type CoverageSnapshot,
@@ -213,5 +214,31 @@ describe("coverageClient", () => {
     expect(snap.ok).toBe(true);
     expect(snap.stale).toBe(true);
     expect(snap.counties[0]?.countyFips).toBe("48053");
+  });
+});
+
+describe("coverageClient default fetcher is bounded (12-19)", () => {
+  it("passes an abort signal, and a hung /coverage fails closed instead of holding warm()", async () => {
+    expect(COVERAGE_FETCH_TIMEOUT_MS).toBeLessThanOrEqual(5_000);
+    let seenSignal: AbortSignal | undefined;
+    const hung = vi.fn((_url: string, init?: RequestInit) => {
+      seenSignal = init?.signal ?? undefined;
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+      });
+    });
+    vi.stubGlobal("fetch", hung);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const client = createCoverageClient({ baseUrl: () => "https://retrieval.test", apiKey: () => "k" });
+      const warmed = client.warm();
+      await vi.advanceTimersByTimeAsync(COVERAGE_FETCH_TIMEOUT_MS + 100);
+      await warmed;
+      expect(seenSignal).toBeInstanceOf(AbortSignal);
+      expect(client.peek().ok).toBe(false);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });

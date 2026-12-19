@@ -37,7 +37,12 @@
  * `@workspace/cad-ingest`'s `stripLeadingZeros`.
  */
 export function normalizeCadPropId(propId: string): string {
-  const t = propId.trim();
+  let t = propId.trim();
+  // Numeric-column StratMap loads (Montgomery 48339 and six others) store "66064.00000000"; the canonical
+  // id is "66064", as the factory mints it (txgio-prop-id.mjs: strip a trailing .0+ from a purely numeric
+  // id). Only a purely numeric id with an all-zero fraction is touched.
+  const suffixed = /^(\d+)\.0+$/.exec(t);
+  if (suffixed) t = suffixed[1]!;
   if (!/^\d+$/.test(t)) return t;
   return t.replace(/^0+(?=\d)/, "");
 }

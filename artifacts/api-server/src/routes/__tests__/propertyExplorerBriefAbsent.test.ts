@@ -235,6 +235,18 @@ describe("POST /property-explorer/v1/research/brief miss split", () => {
     }
   });
 
+  it("FALSIFIER (12-19 Harris 35 s timeout): a probe that never settles is 503 lookup_unavailable inside the budget, never a hang and never a 404", async () => {
+    fakes.probe.mockImplementation(() => new Promise(() => {}));
+    const started = Date.now();
+    const res = await request(buildApp())
+      .post("/api/property-explorer/v1/research/brief")
+      .send({ parcelNodeId: ABSENT, depth: "stub" });
+    const elapsed = Date.now() - started;
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ error: "lookup_unavailable", parcelNodeId: ABSENT });
+    expect(elapsed).toBeLessThan(10_000);
+  }, 20_000);
+
   it("the array path keeps per-id notFound inside a 200 and does not probe", async () => {
     fakes.probe.mockResolvedValue(null);
     const res = await request(buildApp())

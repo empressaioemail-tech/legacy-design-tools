@@ -889,6 +889,31 @@ function sendScreenSaveRefuse(
  * that throws is a third state (`lookup_unavailable`, 503) and is never
  * collapsed into either 404.
  */
+/**
+ * Deadlines on the brief miss path (12-19). Prod: an off-county stub miss took 39-50 s and Harris ran
+ * past the smartsite-mcp 30 s client abort, so the caller saw "took too long" instead of the decline.
+ * Both budgets together sit well under that abort. A deadline is never an answer about the parcel: a
+ * slow retirement read falls through exactly like a failed one, and a slow existence probe is the
+ * existing 503 `lookup_unavailable`, never a 404.
+ */
+export const BRIEF_MISS_RETIREMENT_BUDGET_MS = 3_000;
+export const BRIEF_MISS_PROBE_BUDGET_MS = 5_000;
+
+export class BriefMissDeadlineError extends Error {
+  constructor(step: string, ms: number) {
+    super(`${step} exceeded ${ms} ms`);
+    this.name = "BriefMissDeadlineError";
+  }
+}
+
+export function withBriefMissDeadline<T>(work: Promise<T>, ms: number, step: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new BriefMissDeadlineError(step, ms)), ms);
+  });
+  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+}
+
 async function sendBriefMiss(res: Response, parcelNodeId: string): Promise<void> {
   // P-206 (2026-09-16). Before the existence probe, ask the store the one
   // question the probe cannot answer. Measured live on production 2026-09-16:
@@ -907,7 +932,11 @@ async function sendBriefMiss(res: Response, parcelNodeId: string): Promise<void>
   // why the existence probe below reads "not found" for them and why the
   // probe alone can never produce an honest answer here.
   try {
-    const bakedRead = await readBakedNodeFacetSnapshot(parcelNodeId);
+    const bakedRead = await withBriefMissDeadline(
+      readBakedNodeFacetSnapshot(parcelNodeId),
+      BRIEF_MISS_RETIREMENT_BUDGET_MS,
+      "retirement read",
+    );
     if (bakedRead.kind === "retired") {
       res.status(404).json({
         error: "record_retired",
@@ -929,7 +958,11 @@ async function sendBriefMiss(res: Response, parcelNodeId: string): Promise<void>
   // tables at load, and the route suites mock the seam, not the store.
   let probe: Awaited<ReturnType<NodeLookup>>;
   try {
-    probe = await cortexNodeLookup()(parcelNodeId);
+    probe = await withBriefMissDeadline(
+      cortexNodeLookup()(parcelNodeId),
+      BRIEF_MISS_PROBE_BUDGET_MS,
+      "existence probe",
+    );
   } catch (err) {
     logger.warn({ err, parcelNodeId }, "pe_brief_existence_probe_unavailable");
     res.status(503).json({ error: "lookup_unavailable", parcelNodeId });
@@ -1527,14 +1560,23 @@ router.post(
         return;
       }
       if (parsed.depth === "stub") {
+        const stubStarted = Date.now();
         const stubRead = await readSmartSiteStub(parcelNodeId);
+        const stubReadMs = Date.now() - stubStarted;
         if (stubRead.kind === "parcel-not-found") {
           // ONE DOOR `on`: the reader's own distinct 404 (§2), not a bake miss.
           res.status(404).json({ error: "parcel_not_found", parcelNodeId, parcelExists: false });
           return;
         }
         if (stubRead.kind === "miss") {
+          const missStarted = Date.now();
           await sendBriefMiss(res, parcelNodeId);
+          // 12-19: an off-county stub miss took 39-50 s; this splits the time between the stub read and the
+          // miss probes so the next measurement names the slow step.
+          logger.info(
+            { parcelNodeId, stubReadMs, missMs: Date.now() - missStarted, status: res.statusCode },
+            "pe_brief_stub_miss_timing",
+          );
           return;
         }
         if (stubRead.record && recordHasFailedFact(stubRead.record)) {

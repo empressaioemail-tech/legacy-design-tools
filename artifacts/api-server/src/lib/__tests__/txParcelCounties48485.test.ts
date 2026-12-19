@@ -198,8 +198,8 @@ describe("identity hop (buildable-envelope parcel fetch by node id)", () => {
     expect(storedPropIdForms("  ")).toEqual([]);
   });
 
-  it("the tile/store stamp of the padded row and the canonical id differ, which is why the fetch needs both forms", () => {
-    expect(parcelNodeId("48339", "100000.00000000")).toBe("48339:100000.00000000");
+  it("the tile/store stamp of the '.00000000' row IS the canonical id (12-19; factory place_key form); the fetch still binds both stored forms", () => {
+    expect(parcelNodeId("48339", "100000.00000000")).toBe("48339:100000");
     expect(parcelNodeId("48339", "100000")).toBe("48339:100000");
   });
 

@@ -163,6 +163,17 @@ function evaluate(
       return v;
     }
     const l = operand();
+    if (peek()?.t === "word" && peek()?.v === "in") {
+      take();
+      expectSym("(");
+      const list: (string | null)[] = [operand()];
+      while (peek()?.t === "sym" && peek()?.v === ",") {
+        take();
+        list.push(operand());
+      }
+      expectSym(")");
+      return l !== null && list.some((x) => x !== null && x === l);
+    }
     expectSym("=");
     const r = operand();
     return l !== null && r !== null && l === r;
@@ -308,6 +319,32 @@ describe("lookupParcelNodeForScreen", () => {
     await expect(
       lookupParcelNodeForScreen({ parcelNodeId: "48021:0034137", database }),
     ).resolves.toBeNull();
+  });
+
+  it("FALSIFIER (12-19 Harris timeout): the predicate is exact-match only, never the county-wide ltrim scan", async () => {
+    const { database, calls } = fakeParcelDb([]);
+    await lookupParcelNodeForScreen({ parcelNodeId: "48201:780990020040", database });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.sql.toLowerCase()).not.toContain("ltrim");
+    expect(calls[0]!.sql.toLowerCase()).toContain(" in (");
+  });
+
+  it("Harris-style 13-digit zero-padded stored id resolves from the canonical suffix", async () => {
+    const { database } = fakeParcelDb([
+      { county_fips: "48201", prop_id: "0780990020040", situs_address: "15011 MONRAD DR, HOUSTON" },
+    ]);
+    await expect(
+      lookupParcelNodeForScreen({ parcelNodeId: "48201:780990020040", database }),
+    ).resolves.toEqual({ parcelNodeId: "48201:780990020040", label: "15011 MONRAD DR, HOUSTON" });
+  });
+
+  it("Montgomery '.00000000' stored id resolves from the canonical suffix", async () => {
+    const { database } = fakeParcelDb([
+      { county_fips: "48339", prop_id: "66064.00000000", situs_address: "301 N MAIN ST, CONROE, TX 77301" },
+    ]);
+    await expect(
+      lookupParcelNodeForScreen({ parcelNodeId: "48339:66064", database }),
+    ).resolves.toEqual({ parcelNodeId: "48339:66064", label: "301 N MAIN ST, CONROE, TX 77301" });
   });
 
   it("does not query the store for an id that does not parse", async () => {
