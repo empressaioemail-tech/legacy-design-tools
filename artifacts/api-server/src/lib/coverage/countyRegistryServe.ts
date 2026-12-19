@@ -172,15 +172,19 @@ export function isCountyOneDoorOnInSnapshot(snapshot: CoverageSnapshot, fips: st
   return row?.oneDoorMode === "on";
 }
 
+/**
+ * Served = `oneDoorMode === "on"`. `loaded` only says data exists; a county
+ * loaded with its switch off (onboarding, awaiting the owner's go) is not served.
+ */
 export function constraintSearchFipsFromSnapshot(snapshot: CoverageSnapshot): readonly string[] {
   if (!snapshot.ok) return [];
-  return snapshot.counties.filter((r) => r.loaded).map((r) => r.countyFips);
+  return snapshot.counties.filter((r) => r.oneDoorMode === "on").map((r) => r.countyFips);
 }
 
 export function nearestParcelsFipsFromSnapshot(snapshot: CoverageSnapshot): readonly string[] {
   if (!snapshot.ok) return [];
   return snapshot.counties
-    .filter((r) => r.loaded && r.routing !== "fips-only")
+    .filter((r) => r.oneDoorMode === "on" && r.routing !== "fips-only")
     .map((r) => r.countyFips);
 }
 

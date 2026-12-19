@@ -157,7 +157,7 @@ export function readsAsSingleAddress(value: string | undefined): boolean {
   return HOUSE_NUMBER_PREFIX_RE.test(value);
 }
 
-/** Counties with `loaded` in the registry (constraint index may still be absent per county). */
+/** Registry counties with oneDoorMode "on" (constraint index may still be absent per county). */
 export function constraintSearchCounties(): readonly string[] {
   return constraintSearchFipsFromSnapshot(peekCoverageRegistry());
 }

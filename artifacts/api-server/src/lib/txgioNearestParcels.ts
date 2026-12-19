@@ -19,7 +19,7 @@ import {
   warmCoverageRegistry,
 } from "./coverage/countyRegistryServe";
 
-/** Counties marked `loaded` in the registry (see constraint search gate). */
+/** Registry counties with oneDoorMode "on", bbox-routed (see constraint search gate). */
 export function nearestParcelsServingCounties(): readonly string[] {
   return nearestParcelsFipsFromSnapshot(peekCoverageRegistry());
 }
