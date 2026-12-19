@@ -44,6 +44,7 @@ import {
 } from "./parcelConstraintProjection";
 import {
   constraintSearchFipsFromSnapshot,
+  coverageUnavailable,
   peekCoverageRegistry,
   warmCoverageRegistry,
 } from "./coverage/countyRegistryServe";
@@ -635,7 +636,7 @@ export async function runConstraintSearch(input: {
   }
   await warmCoverageRegistry();
   const registry = peekCoverageRegistry();
-  if (!registry.ok) {
+  if (coverageUnavailable(registry)) {
     // An unreadable registry is not "no county is in scope": name it.
     return {
       refused: true,

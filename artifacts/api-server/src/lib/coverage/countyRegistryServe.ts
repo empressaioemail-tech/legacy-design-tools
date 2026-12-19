@@ -208,6 +208,11 @@ export async function warmCoverageRegistry(): Promise<CoverageSnapshot> {
   return client.peek();
 }
 
+/** Unreadable OR empty: coverage is unknown, so callers answer "unavailable", never "uncovered". */
+export function coverageUnavailable(snapshot: CoverageSnapshot): boolean {
+  return !snapshot.ok || snapshot.counties.length === 0;
+}
+
 export function peekCoverageRegistry(): CoverageSnapshot {
   return getCoverageClient().peek();
 }

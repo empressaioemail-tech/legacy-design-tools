@@ -68,7 +68,7 @@ import {
   warmTxParcelCountyModes,
   warmTxParcelCountyModesAt,
 } from "../lib/txParcelCountyExposure";
-import { peekCoverageRegistry } from "../lib/coverage/countyRegistryServe";
+import { coverageUnavailable, peekCoverageRegistry } from "../lib/coverage/countyRegistryServe";
 import { parcelNodeId, parseParcelNodeId } from "../lib/parcelNodeId";
 import { parcelZoningCodeWire } from "../lib/buildableEnvelope/parcelZoningCodeWire";
 import { NO_ZONING_STAMP_REASON } from "../lib/buildableEnvelope/absentZoningHonesty";
@@ -851,7 +851,7 @@ async function resolvePostedParcelIdentity(input: {
     // has no parcel source". Say the registry is unavailable (503) rather
     // than 404 every county as uncovered.
     const registry = peekCoverageRegistry();
-    if (!registry.ok) {
+    if (coverageUnavailable(registry)) {
       input.log.warn(
         { parcelNodeId: canonical, refusalCode: registry.refusalCode },
         "buildable-envelope: county registry unavailable - refusing rather than guessing coverage",

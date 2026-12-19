@@ -19,6 +19,7 @@ export type CoverageRefusalCode =
   | "coverage-unconfigured"
   | "coverage-fetch-failed"
   | "coverage-malformed"
+  | "coverage-empty"
   | "coverage-refused";
 
 export interface CoverageSnapshot {
@@ -205,6 +206,15 @@ export function createCoverageClient(options: CoverageClientOptions = {}): Cover
         noteRefreshFailure({
           refusalCode: "coverage-refused",
           refusalReason: res.body.refusal.reason ?? res.body.refusal.code,
+        });
+        return;
+      }
+      if (res.body.counties.length === 0) {
+        // An empty registry is "not populated yet", not "no county is covered".
+        // Treated as a refresh failure: unavailable, and any last-good snapshot keeps serving.
+        noteRefreshFailure({
+          refusalCode: "coverage-empty",
+          refusalReason: "coverage registry answered with zero counties (not yet populated)",
         });
         return;
       }

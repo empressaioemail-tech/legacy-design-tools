@@ -17,7 +17,8 @@ vi.mock("@workspace/db", async () => {
   return { ...actual, db: {} };
 });
 
-import { seedCoverageRegistryForTests } from "../lib/coverage/coverageClient";
+import { createCoverageClient, seedCoverageRegistryForTests } from "../lib/coverage/coverageClient";
+import { COVERAGE_CONTRACT } from "../lib/coverage/wire";
 import {
   centralTexasLegacyRows,
   snapshotFromRows,
@@ -96,5 +97,51 @@ describe("buildable-envelope identity path with an unreadable registry", () => {
       .send({ parcel_node_id: "48999:1" });
     expect(res.status).toBe(404);
     expect(res.body.declineReason).toBe("parcel-source-absent-in-county");
+  });
+});
+
+describe("an EMPTY registry (200 with zero counties) is unavailable, not 'nothing covered'", () => {
+  const EMPTY_OK = snapshotFromRows([]);
+
+  it("client: an empty /coverage body is a refresh failure (coverage-empty), never ok", async () => {
+    const client = createCoverageClient({
+      now: () => 1_000,
+      baseUrl: () => "https://retrieval.test",
+      apiKey: () => "k",
+      fetchCoverage: async () => ({
+        status: 200,
+        etag: null,
+        body: {
+          contract: COVERAGE_CONTRACT,
+          readAt: "2026-01-01T00:00:00.000Z",
+          stale: false,
+          revision: "r0",
+          counties: [],
+        },
+      }),
+    });
+    await client.warm();
+    const snap = client.peek();
+    expect(snap.ok).toBe(false);
+    expect(snap.refusalCode).toBe("coverage-empty");
+    expect(snap.counties).toEqual([]);
+  });
+
+  it("constraint-search: seeded-empty registry answers 503, not 422 out-of-scope", async () => {
+    seedCoverageRegistryForTests(EMPTY_OK);
+    const res = await request(app())
+      .get("/api/brokerage/v1/place/constraint-search")
+      .query({ countyFips: "48021", filters: FILTERS });
+    expect(res.status).toBe(503);
+    expect(JSON.stringify(res.body)).toContain("constraint_registry_unavailable");
+  });
+
+  it("buildable-envelope: seeded-empty registry answers 503, not 404 for every parcel", async () => {
+    seedCoverageRegistryForTests(EMPTY_OK);
+    const res = await request(app())
+      .post("/api/brokerage/v1/place/buildable-envelope")
+      .send({ parcel_node_id: "48453:1" });
+    expect(res.status).toBe(503);
+    expect(res.body.error).toBe("registry-unavailable");
   });
 });
