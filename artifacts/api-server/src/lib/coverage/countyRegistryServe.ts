@@ -124,7 +124,7 @@ export function registryRowToTxParcelCounty(row: CoverageCountyWire): TxParcelCo
     return {
       name: row.name,
       fips: row.countyFips,
-      source: "arcgis",
+      // `source` stays unset for live-ArcGIS counties, as in the pre-registry catalog.
       serviceUrl: arcgis.serviceUrl,
       bbox,
       centroid,

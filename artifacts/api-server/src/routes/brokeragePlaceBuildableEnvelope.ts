@@ -68,6 +68,7 @@ import {
   warmTxParcelCountyModes,
   warmTxParcelCountyModesAt,
 } from "../lib/txParcelCountyExposure";
+import { peekCoverageRegistry } from "../lib/coverage/countyRegistryServe";
 import { parcelNodeId, parseParcelNodeId } from "../lib/parcelNodeId";
 import { parcelZoningCodeWire } from "../lib/buildableEnvelope/parcelZoningCodeWire";
 import { NO_ZONING_STAMP_REASON } from "../lib/buildableEnvelope/absentZoningHonesty";
@@ -846,6 +847,24 @@ async function resolvePostedParcelIdentity(input: {
   const canonicalPropId = canonical.slice(canonical.indexOf(":") + 1);
   const county = await txParcelCountyByFips(parsed.countyFips);
   if (!county) {
+    // Fail closed, loudly: an unreadable county registry is NOT "this county
+    // has no parcel source". Say the registry is unavailable (503) rather
+    // than 404 every county as uncovered.
+    const registry = peekCoverageRegistry();
+    if (!registry.ok) {
+      input.log.warn(
+        { parcelNodeId: canonical, refusalCode: registry.refusalCode },
+        "buildable-envelope: county registry unavailable - refusing rather than guessing coverage",
+      );
+      return refuse(503, {
+        error: "registry-unavailable",
+        status: "unavailable",
+        reason:
+          "The county coverage registry could not be read, so whether this county has a parcel source is unknown. Try again shortly.",
+        refusalCode: registry.refusalCode,
+        parcel_node_id: canonical,
+      });
+    }
     input.log.info(
       { parcelNodeId: canonical },
       "buildable-envelope: identified parcel is in a county this build has no parcel source for",

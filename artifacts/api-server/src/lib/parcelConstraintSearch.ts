@@ -45,6 +45,7 @@ import {
 import {
   constraintSearchFipsFromSnapshot,
   peekCoverageRegistry,
+  warmCoverageRegistry,
 } from "./coverage/countyRegistryServe";
 
 export const CONSTRAINT_SEARCH_CAP = 50;
@@ -76,6 +77,7 @@ export type ConstraintSearchRefuse = {
   code:
     | "constraint_bound_missing"
     | "constraint_county_out_of_scope"
+    | "constraint_registry_unavailable"
     | "constraint_single_address"
     | "constraint_filters_missing"
     | "constraint_rail_unknown"
@@ -629,6 +631,16 @@ export async function runConstraintSearch(input: {
       code: "constraint_bound_missing",
       reason:
         "A geographic bound is required. Give countyFips; there is no statewide constraint search, because incorporation is dispositioned for about 13 percent of Texas parcels and a statewide answer would imply coverage that does not exist.",
+    };
+  }
+  await warmCoverageRegistry();
+  const registry = peekCoverageRegistry();
+  if (!registry.ok) {
+    // An unreadable registry is not "no county is in scope": name it.
+    return {
+      refused: true,
+      code: "constraint_registry_unavailable",
+      reason: `The county coverage registry could not be read (${registry.refusalCode ?? "unknown"}), so constraint-search scope is unknown. Refusing rather than treating every county as out of scope or in scope.`,
     };
   }
   if (!isConstraintSearchCounty(input.countyFips)) {
