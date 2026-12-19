@@ -96,6 +96,7 @@ import pg from "pg";
 
 import { tryResolveDeclaredCadVintage } from "@workspace/cad-ingest";
 import { parcelNodeId, normalizeCadPropId } from "./lib/parcelNodeId";
+import { requireZoningSourceAtStartup } from "./lib/zoningSourceCli";
 import {
   landUseJoinKey,
   addressJoinKey,
@@ -1214,6 +1215,7 @@ async function bakeCounty(args: {
 // ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
+  await requireZoningSourceAtStartup("node-facet-bake-t1");
   const rawArgs = process.argv.slice(2).filter((a) => a !== "--");
   const { values } = parseArgs({
     args: rawArgs,
