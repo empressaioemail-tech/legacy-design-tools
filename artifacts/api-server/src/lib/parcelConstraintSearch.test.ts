@@ -12,8 +12,9 @@
 import { describe, it, expect } from "vitest";
 import { sql } from "drizzle-orm";
 import { withTestSchema } from "@workspace/db/testing";
+import { installFakeCoverageClient, centralTexasLegacyRows } from "./coverage/testCoverageFixtures";
 import {
-  CONSTRAINT_SEARCH_COUNTIES,
+  constraintSearchCounties,
   assembleConstraintSearchResult,
   buildConstraintSearchSql,
   clampConstraintCap,
@@ -96,15 +97,24 @@ describe("constraint search refusals", () => {
     ).toMatchObject({ refused: true, code: "constraint_rail_unknown" });
   });
 
-  it("holds the six in-scope counties and nothing else", () => {
-    expect([...CONSTRAINT_SEARCH_COUNTIES]).toEqual([
-      "48021",
-      "48055",
-      "48209",
-      "48309",
-      "48453",
-      "48491",
-    ]);
+  it("loaded registry counties are in scope for constraint search", () => {
+    installFakeCoverageClient(centralTexasLegacyRows());
+    const loaded = [...constraintSearchCounties()].sort();
+    expect(loaded).toEqual(
+      [
+        "48021",
+        "48027",
+        "48029",
+        "48053",
+        "48055",
+        "48091",
+        "48187",
+        "48209",
+        "48309",
+        "48453",
+        "48491",
+      ].sort(),
+    );
     expect(isConstraintSearchCounty("48453")).toBe(true);
     expect(isConstraintSearchCounty("48201")).toBe(false);
   });

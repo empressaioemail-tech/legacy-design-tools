@@ -12,6 +12,7 @@ import { validateSheetContentEnvAtBoot } from "./lib/sheetContentLlmClient";
 import { validateClassificationEnvAtBoot } from "@workspace/submission-classifier";
 import { reconcileOrphanedAutopilotRuns } from "./lib/qa/autopilot";
 import { ensureBrokerageFederalDataFromGcs } from "./lib/brokerageFederalDataBootstrap";
+import { warmCoverageRegistry } from "./lib/coverage/countyRegistryServe";
 import { bootZoningSourceForServer } from "./lib/zoningSourceBoot";
 
 // Process-level diagnosability safety net. Before this, an unhandled
@@ -221,6 +222,29 @@ async function bootAndListen(): Promise<void> {
     logger.warn(
       { err },
       "brokerage federal data: GCS bootstrap failed — using image fixtures",
+    );
+  }
+
+  try {
+    const coverage = await warmCoverageRegistry();
+    if (!coverage.ok) {
+      logger.warn(
+        {
+          refusalCode: coverage.refusalCode,
+          refusalReason: coverage.refusalReason,
+        },
+        "county registry: boot warm unreadable — parcel serving fail closed until /coverage answers",
+      );
+    } else {
+      logger.info(
+        { countyCount: coverage.counties.length, revision: coverage.revision },
+        "county registry: boot warm complete",
+      );
+    }
+  } catch (err) {
+    logger.error(
+      { err },
+      "county registry: boot warm failed — parcel serving fail closed",
     );
   }
 

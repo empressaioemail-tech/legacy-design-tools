@@ -12,29 +12,26 @@
 import pg from "pg";
 import { parseParcelNodeId, parcelNodeId } from "./parcelNodeId";
 import { oneDoorServesParcel } from "./oneDoor/oneDoorCountyScope";
+import {
+  coverageUnavailable,
+  nearestParcelsFipsFromSnapshot,
+  peekCoverageRegistry,
+  warmCoverageRegistry,
+} from "./coverage/countyRegistryServe";
 
-/**
- * The six bake-era counties (same as `CONSTRAINT_SEARCH_COUNTIES`,
- * parcelConstraintSearch.ts). Every OTHER county is admitted by the one-door
- * reader, not by editing this list: see {@link NearestCountyAdmission}.
- */
-export const NEAREST_PARCELS_SERVING_COUNTIES = [
-  "48021",
-  "48055",
-  "48209",
-  "48309",
-  "48453",
-  "48491",
-] as const;
+/** Registry counties with oneDoorMode "on", bbox-routed (see constraint search gate). */
+export function nearestParcelsServingCounties(): readonly string[] {
+  return nearestParcelsFipsFromSnapshot(peekCoverageRegistry());
+}
 
 function isNearestParcelsCounty(fips: string): boolean {
-  return (NEAREST_PARCELS_SERVING_COUNTIES as readonly string[]).includes(fips);
+  return nearestParcelsServingCounties().includes(fips);
 }
 
 /**
  * Admission for a county outside the bake-era six. Default: the one-door
- * reader serves the subject parcel under the per-county switch (`shadow` or
- * `on`), i.e. the county is onboarded to the reader (Burnet 48053 first;
+ * reader serves the subject parcel with the per-county switch `on`
+ * (`shadow` is not admitted), i.e. the county is served by the reader (Burnet 48053 first;
  * Bell and Milam follow with no edit here). A reader that cannot be reached
  * admits nothing (fail closed: the refusal stands).
  */
@@ -76,6 +73,7 @@ export type NearestParcelsRefuse = {
   code:
     | "nearest_invalid_node"
     | "nearest_county_out_of_scope"
+    | "nearest_registry_unavailable"
     | "nearest_subject_not_in_store"
     | "nearest_store_not_configured";
   reason: string;
@@ -138,6 +136,16 @@ export async function searchNearestParcels(input: {
       refused: true,
       code: "nearest_invalid_node",
       reason: "parcelNodeId must be a canonical countyFips:propId node id.",
+    };
+  }
+  await warmCoverageRegistry();
+  const registry = peekCoverageRegistry();
+  if (coverageUnavailable(registry)) {
+    // Unknown coverage is not "out of scope": name it, never an empty list.
+    return {
+      refused: true,
+      code: "nearest_registry_unavailable",
+      reason: `The county coverage registry could not be read (${registry.refusalCode ?? "empty"}), so nearest-parcels scope is unknown. Refusing rather than returning an empty list.`,
     };
   }
   if (

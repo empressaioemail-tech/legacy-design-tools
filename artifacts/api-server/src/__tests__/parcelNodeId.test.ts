@@ -16,11 +16,15 @@
 
 import { describe, it, expect } from "vitest";
 import { parcelNodeId, normalizeCadPropId } from "../lib/parcelNodeId";
-import {
-  normalizeTxCountyFeatures,
-  TX_PARCEL_COUNTIES,
-  type TxParcelCounty,
-} from "../lib/brokerageTxParcels";
+import { normalizeTxCountyFeatures, type TxParcelCounty } from "../lib/brokerageTxParcels";
+import { registryRowToTxParcelCounty } from "../lib/coverage/countyRegistryServe";
+import { centralTexasLegacyRows } from "../lib/coverage/testCoverageFixtures";
+
+function arcGisCounty(fips: string): TxParcelCounty {
+  return registryRowToTxParcelCounty(
+    centralTexasLegacyRows().find((r) => r.countyFips === fips)!,
+  ) as TxParcelCounty;
+}
 
 describe("parcelNodeId — canonical id shape", () => {
   it("builds {county_fips}:{normalizeCadPropId(propId)}", () => {
@@ -61,9 +65,7 @@ describe("parcelNodeId — honesty on missing input", () => {
 });
 
 describe("live county-ArcGIS emit path stamps parcel_node_id", () => {
-  const bastrop = TX_PARCEL_COUNTIES.find(
-    (c) => c.fips === "48021",
-  ) as TxParcelCounty;
+  const bastrop = arcGisCounty("48021");
 
   it("stamps the canonical id on a Bastrop feature (prop_id field)", () => {
     const [feature] = normalizeTxCountyFeatures(
@@ -107,9 +109,7 @@ describe("live county-ArcGIS emit path stamps parcel_node_id", () => {
     // CAD/txgio join key, so parcel_node_id must be omitted when only the
     // fallback id is present. (Caldwell: apn = Prop_ID ?? OLDPROPID;
     // rawPropId = Prop_ID only.)
-    const caldwell = TX_PARCEL_COUNTIES.find(
-      (c) => c.fips === "48055",
-    ) as TxParcelCounty;
+    const caldwell = arcGisCounty("48055");
     const [feature] = normalizeTxCountyFeatures(
       caldwell,
       [
@@ -131,9 +131,7 @@ describe("live county-ArcGIS emit path stamps parcel_node_id", () => {
 
 describe("cross-path determinism: live == self-hosted store", () => {
   it("live Bastrop feature id equals what the store would stamp", () => {
-    const bastrop = TX_PARCEL_COUNTIES.find(
-      (c) => c.fips === "48021",
-    ) as TxParcelCounty;
+    const bastrop = arcGisCounty("48021");
 
     // Live path: county ArcGIS returns a zero-padded prop_id.
     const [live] = normalizeTxCountyFeatures(

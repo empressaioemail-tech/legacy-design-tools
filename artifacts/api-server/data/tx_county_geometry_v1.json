@@ -1,0 +1,3057 @@
+{
+ "schema_version": "tx_county_geometry_v1",
+ "source": "US Census Bureau 2023 cartographic boundary cb_2023_us_county_500k (bbox) and 2023 Gazetteer counties (internal point); public domain",
+ "generator": "artifacts/api-server/scripts/gen-tx-county-geometry.mjs",
+ "pad_degrees": 0.01,
+ "county_count": 254,
+ "counties": {
+  "48001": {
+   "bbox": {
+    "westLng": -96.0748,
+    "southLat": 31.4941,
+    "eastLng": -95.2489,
+    "northLat": 32.0945
+   },
+   "centroid": {
+    "latitude": 31.841261,
+    "longitude": -95.661727
+   }
+  },
+  "48003": {
+   "bbox": {
+    "westLng": -103.0747,
+    "southLat": 32.0758,
+    "eastLng": -102.2008,
+    "northLat": 32.5334
+   },
+   "centroid": {
+    "latitude": 32.312258,
+    "longitude": -102.640206
+   }
+  },
+  "48005": {
+   "bbox": {
+    "westLng": -95.0155,
+    "southLat": 31.0164,
+    "eastLng": -94.1196,
+    "northLat": 31.5369
+   },
+   "centroid": {
+    "latitude": 31.251896,
+    "longitude": -94.611134
+   }
+  },
+  "48007": {
+   "bbox": {
+    "westLng": -97.2708,
+    "southLat": 27.8295,
+    "eastLng": -96.7805,
+    "northLat": 28.3292
+   },
+   "centroid": {
+    "latitude": 28.122621,
+    "longitude": -96.967501
+   }
+  },
+  "48009": {
+   "bbox": {
+    "westLng": -98.9639,
+    "southLat": 33.3854,
+    "eastLng": -98.4107,
+    "northLat": 33.846
+   },
+   "centroid": {
+    "latitude": 33.616305,
+    "longitude": -98.687267
+   }
+  },
+  "48011": {
+   "bbox": {
+    "westLng": -101.6394,
+    "southLat": 34.7374,
+    "eastLng": -101.0763,
+    "northLat": 35.1932
+   },
+   "centroid": {
+    "latitude": 34.964179,
+    "longitude": -101.356636
+   }
+  },
+  "48013": {
+   "bbox": {
+    "westLng": -98.8149,
+    "southLat": 28.6027,
+    "eastLng": -98.0883,
+    "northLat": 29.2607
+   },
+   "centroid": {
+    "latitude": 28.891478,
+    "longitude": -98.535381
+   }
+  },
+  "48015": {
+   "bbox": {
+    "westLng": -96.632,
+    "southLat": 29.5917,
+    "eastLng": -95.9946,
+    "northLat": 30.1068
+   },
+   "centroid": {
+    "latitude": 29.891901,
+    "longitude": -96.27017
+   }
+  },
+  "48017": {
+   "bbox": {
+    "westLng": -103.0573,
+    "southLat": 33.8147,
+    "eastLng": -102.6051,
+    "northLat": 34.3229
+   },
+   "centroid": {
+    "latitude": 34.067521,
+    "longitude": -102.830345
+   }
+  },
+  "48019": {
+   "bbox": {
+    "westLng": -99.6133,
+    "southLat": 29.5418,
+    "eastLng": -98.7688,
+    "northLat": 29.9177
+   },
+   "centroid": {
+    "latitude": 29.756389,
+    "longitude": -99.248285
+   }
+  },
+  "48021": {
+   "bbox": {
+    "westLng": -97.6594,
+    "southLat": 29.7765,
+    "eastLng": -97.0145,
+    "northLat": 30.4296
+   },
+   "centroid": {
+    "latitude": 30.100772,
+    "longitude": -97.310639
+   }
+  },
+  "48023": {
+   "bbox": {
+    "westLng": -99.4857,
+    "southLat": 33.3875,
+    "eastLng": -98.943,
+    "northLat": 33.8442
+   },
+   "centroid": {
+    "latitude": 33.618802,
+    "longitude": -99.208189
+   }
+  },
+  "48025": {
+   "bbox": {
+    "westLng": -98.0998,
+    "southLat": 28.1197,
+    "eastLng": -97.3656,
+    "northLat": 28.7296
+   },
+   "centroid": {
+    "latitude": 28.416077,
+    "longitude": -97.742586
+   }
+  },
+  "48027": {
+   "bbox": {
+    "westLng": -97.9238,
+    "southLat": 30.7424,
+    "eastLng": -97.0601,
+    "northLat": 31.3302
+   },
+   "centroid": {
+    "latitude": 31.04275,
+    "longitude": -97.481268
+   }
+  },
+  "48029": {
+   "bbox": {
+    "westLng": -98.8166,
+    "southLat": 29.1044,
+    "eastLng": -98.1069,
+    "northLat": 29.7707
+   },
+   "centroid": {
+    "latitude": 29.448671,
+    "longitude": -98.520147
+   }
+  },
+  "48031": {
+   "bbox": {
+    "westLng": -98.6017,
+    "southLat": 29.9276,
+    "eastLng": -98.1156,
+    "northLat": 30.5121
+   },
+   "centroid": {
+    "latitude": 30.266203,
+    "longitude": -98.399332
+   }
+  },
+  "48033": {
+   "bbox": {
+    "westLng": -101.7013,
+    "southLat": 32.514,
+    "eastLng": -101.1634,
+    "northLat": 32.9736
+   },
+   "centroid": {
+    "latitude": 32.73859,
+    "longitude": -101.439199
+   }
+  },
+  "48035": {
+   "bbox": {
+    "westLng": -98.0155,
+    "southLat": 31.5778,
+    "eastLng": -97.2667,
+    "northLat": 32.2174
+   },
+   "centroid": {
+    "latitude": 31.900819,
+    "longitude": -97.637641
+   }
+  },
+  "48037": {
+   "bbox": {
+    "westLng": -94.7569,
+    "southLat": 33.227,
+    "eastLng": -94.0329,
+    "northLat": 33.726
+   },
+   "centroid": {
+    "latitude": 33.446065,
+    "longitude": -94.422393
+   }
+  },
+  "48039": {
+   "bbox": {
+    "westLng": -95.884,
+    "southLat": 28.8156,
+    "eastLng": -95.0471,
+    "northLat": 29.6091
+   },
+   "centroid": {
+    "latitude": 29.167817,
+    "longitude": -95.434647
+   }
+  },
+  "48041": {
+   "bbox": {
+    "westLng": -96.6118,
+    "southLat": 30.3203,
+    "eastLng": -96.07,
+    "northLat": 30.9837
+   },
+   "centroid": {
+    "latitude": 30.656713,
+    "longitude": -96.302394
+   }
+  },
+  "48043": {
+   "bbox": {
+    "westLng": -103.8107,
+    "southLat": 28.9616,
+    "eastLng": -102.3107,
+    "northLat": 30.6759
+   },
+   "centroid": {
+    "latitude": 29.808997,
+    "longitude": -103.252458
+   }
+  },
+  "48045": {
+   "bbox": {
+    "westLng": -101.4821,
+    "southLat": 34.3022,
+    "eastLng": -100.9349,
+    "northLat": 34.7584
+   },
+   "centroid": {
+    "latitude": 34.525172,
+    "longitude": -101.205893
+   }
+  },
+  "48047": {
+   "bbox": {
+    "westLng": -98.5466,
+    "southLat": 26.7709,
+    "eastLng": -97.9755,
+    "northLat": 27.2752
+   },
+   "centroid": {
+    "latitude": 27.034994,
+    "longitude": -98.215276
+   }
+  },
+  "48049": {
+   "bbox": {
+    "westLng": -99.2134,
+    "southLat": 31.4382,
+    "eastLng": -98.6584,
+    "northLat": 32.0896
+   },
+   "centroid": {
+    "latitude": 31.764137,
+    "longitude": -98.998456
+   }
+  },
+  "48051": {
+   "bbox": {
+    "westLng": -96.9736,
+    "southLat": 30.2855,
+    "eastLng": -96.2618,
+    "northLat": 30.7408
+   },
+   "centroid": {
+    "latitude": 30.493487,
+    "longitude": -96.622091
+   }
+  },
+  "48053": {
+   "bbox": {
+    "westLng": -98.4692,
+    "southLat": 30.4162,
+    "eastLng": -97.8181,
+    "northLat": 31.045
+   },
+   "centroid": {
+    "latitude": 30.78963,
+    "longitude": -98.201187
+   }
+  },
+  "48055": {
+   "bbox": {
+    "westLng": -97.9093,
+    "southLat": 29.6207,
+    "eastLng": -97.3058,
+    "northLat": 30.0816
+   },
+   "centroid": {
+    "latitude": 29.832399,
+    "longitude": -97.628141
+   }
+  },
+  "48057": {
+   "bbox": {
+    "westLng": -96.9404,
+    "southLat": 28.0508,
+    "eastLng": -96.3127,
+    "northLat": 28.7402
+   },
+   "centroid": {
+    "latitude": 28.441719,
+    "longitude": -96.579574
+   }
+  },
+  "48059": {
+   "bbox": {
+    "westLng": -99.6414,
+    "southLat": 32.0691,
+    "eastLng": -99.104,
+    "northLat": 32.5251
+   },
+   "centroid": {
+    "latitude": 32.29315,
+    "longitude": -99.372249
+   }
+  },
+  "48061": {
+   "bbox": {
+    "westLng": -97.8722,
+    "southLat": 25.8274,
+    "eastLng": -97.1361,
+    "northLat": 26.4212
+   },
+   "centroid": {
+    "latitude": 26.102923,
+    "longitude": -97.478958
+   }
+  },
+  "48063": {
+   "bbox": {
+    "westLng": -95.1626,
+    "southLat": 32.8924,
+    "eastLng": -94.7099,
+    "northLat": 33.0873
+   },
+   "centroid": {
+    "latitude": 32.974581,
+    "longitude": -94.979085
+   }
+  },
+  "48065": {
+   "bbox": {
+    "westLng": -101.6329,
+    "southLat": 35.1717,
+    "eastLng": -101.0759,
+    "northLat": 35.6353
+   },
+   "centroid": {
+    "latitude": 35.405496,
+    "longitude": -101.355356
+   }
+  },
+  "48067": {
+   "bbox": {
+    "westLng": -94.664,
+    "southLat": 32.8695,
+    "eastLng": -94.0327,
+    "northLat": 33.322
+   },
+   "centroid": {
+    "latitude": 33.083698,
+    "longitude": -94.357579
+   }
+  },
+  "48069": {
+   "bbox": {
+    "westLng": -102.5358,
+    "southLat": 34.3027,
+    "eastLng": -101.988,
+    "northLat": 34.7582
+   },
+   "centroid": {
+    "latitude": 34.533621,
+    "longitude": -102.258786
+   }
+  },
+  "48071": {
+   "bbox": {
+    "westLng": -94.9915,
+    "southLat": 29.5142,
+    "eastLng": -94.3434,
+    "northLat": 29.8999
+   },
+   "centroid": {
+    "latitude": 29.696374,
+    "longitude": -94.669445
+   }
+  },
+  "48073": {
+   "bbox": {
+    "westLng": -95.4721,
+    "southLat": 31.4157,
+    "eastLng": -94.8559,
+    "northLat": 32.148
+   },
+   "centroid": {
+    "latitude": 31.843881,
+    "longitude": -95.156343
+   }
+  },
+  "48075": {
+   "bbox": {
+    "westLng": -100.4278,
+    "southLat": 34.3018,
+    "eastLng": -99.9875,
+    "northLat": 34.7575
+   },
+   "centroid": {
+    "latitude": 34.524624,
+    "longitude": -100.208166
+   }
+  },
+  "48077": {
+   "bbox": {
+    "westLng": -98.4336,
+    "southLat": 33.4563,
+    "eastLng": -97.9357,
+    "northLat": 34.1671
+   },
+   "centroid": {
+    "latitude": 33.785904,
+    "longitude": -98.212917
+   }
+  },
+  "48079": {
+   "bbox": {
+    "westLng": -103.0667,
+    "southLat": 33.3782,
+    "eastLng": -102.5848,
+    "northLat": 33.8351
+   },
+   "centroid": {
+    "latitude": 33.60844,
+    "longitude": -102.830449
+   }
+  },
+  "48081": {
+   "bbox": {
+    "westLng": -100.8354,
+    "southLat": 31.6827,
+    "eastLng": -100.2251,
+    "northLat": 32.0966
+   },
+   "centroid": {
+    "latitude": 31.87711,
+    "longitude": -100.635231
+   }
+  },
+  "48083": {
+   "bbox": {
+    "westLng": -99.7324,
+    "southLat": 31.3998,
+    "eastLng": -99.1859,
+    "northLat": 32.0921
+   },
+   "centroid": {
+    "latitude": 31.914205,
+    "longitude": -99.346622
+   }
+  },
+  "48085": {
+   "bbox": {
+    "westLng": -96.8541,
+    "southLat": 32.9715,
+    "eastLng": -96.2851,
+    "northLat": 33.4155
+   },
+   "centroid": {
+    "latitude": 33.194494,
+    "longitude": -96.579428
+   }
+  },
+  "48087": {
+   "bbox": {
+    "westLng": -100.551,
+    "southLat": 34.7364,
+    "eastLng": -99.9904,
+    "northLat": 35.1931
+   },
+   "centroid": {
+    "latitude": 34.963358,
+    "longitude": -100.272135
+   }
+  },
+  "48089": {
+   "bbox": {
+    "westLng": -96.8842,
+    "southLat": 29.2378,
+    "eastLng": -96.1654,
+    "northLat": 29.9715
+   },
+   "centroid": {
+    "latitude": 29.596296,
+    "longitude": -96.508935
+   }
+  },
+  "48091": {
+   "bbox": {
+    "westLng": -98.6562,
+    "southLat": 29.5845,
+    "eastLng": -97.9893,
+    "northLat": 30.048
+   },
+   "centroid": {
+    "latitude": 29.812377,
+    "longitude": -98.258129
+   }
+  },
+  "48093": {
+   "bbox": {
+    "westLng": -98.9344,
+    "southLat": 31.674,
+    "eastLng": -98.1466,
+    "northLat": 32.2714
+   },
+   "centroid": {
+    "latitude": 31.951645,
+    "longitude": -98.549617
+   }
+  },
+  "48095": {
+   "bbox": {
+    "westLng": -100.1252,
+    "southLat": 31.077,
+    "eastLng": -99.5917,
+    "northLat": 31.5903
+   },
+   "centroid": {
+    "latitude": 31.318883,
+    "longitude": -99.863649
+   }
+  },
+  "48097": {
+   "bbox": {
+    "westLng": -97.4971,
+    "southLat": 33.4064,
+    "eastLng": -96.9333,
+    "northLat": 33.9664
+   },
+   "centroid": {
+    "latitude": 33.639196,
+    "longitude": -97.210343
+   }
+  },
+  "48099": {
+   "bbox": {
+    "westLng": -98.19,
+    "southLat": 31.0594,
+    "eastLng": -97.4086,
+    "northLat": 31.721
+   },
+   "centroid": {
+    "latitude": 31.391177,
+    "longitude": -97.798022
+   }
+  },
+  "48101": {
+   "bbox": {
+    "westLng": -100.5287,
+    "southLat": 33.8257,
+    "eastLng": -99.9876,
+    "northLat": 34.3241
+   },
+   "centroid": {
+    "latitude": 34.091906,
+    "longitude": -100.276442
+   }
+  },
+  "48103": {
+   "bbox": {
+    "westLng": -102.7777,
+    "southLat": 31.0762,
+    "eastLng": -102.2909,
+    "northLat": 31.6617
+   },
+   "centroid": {
+    "latitude": 31.422796,
+    "longitude": -102.487774
+   }
+  },
+  "48105": {
+   "bbox": {
+    "westLng": -102.4005,
+    "southLat": 30.2773,
+    "eastLng": -100.9505,
+    "northLat": 31.0972
+   },
+   "centroid": {
+    "latitude": 30.717532,
+    "longitude": -101.404211
+   }
+  },
+  "48107": {
+   "bbox": {
+    "westLng": -101.5736,
+    "southLat": 33.3848,
+    "eastLng": -101.0288,
+    "northLat": 33.8436
+   },
+   "centroid": {
+    "latitude": 33.609144,
+    "longitude": -101.29871
+   }
+  },
+  "48109": {
+   "bbox": {
+    "westLng": -104.9285,
+    "southLat": 30.6536,
+    "eastLng": -104.0145,
+    "northLat": 32.0105
+   },
+   "centroid": {
+    "latitude": 31.445908,
+    "longitude": -104.526945
+   }
+  },
+  "48111": {
+   "bbox": {
+    "westLng": -103.0519,
+    "southLat": 36.0451,
+    "eastLng": -102.1525,
+    "northLat": 36.5107
+   },
+   "centroid": {
+    "latitude": 36.28637,
+    "longitude": -102.59402
+   }
+  },
+  "48113": {
+   "bbox": {
+    "westLng": -97.0487,
+    "southLat": 32.5352,
+    "eastLng": -96.507,
+    "northLat": 32.9997
+   },
+   "centroid": {
+    "latitude": 32.766987,
+    "longitude": -96.778424
+   }
+  },
+  "48115": {
+   "bbox": {
+    "westLng": -102.2185,
+    "southLat": 32.5133,
+    "eastLng": -101.6787,
+    "northLat": 32.972
+   },
+   "centroid": {
+    "latitude": 32.742528,
+    "longitude": -101.948771
+   }
+  },
+  "48117": {
+   "bbox": {
+    "westLng": -103.0533,
+    "southLat": 34.736,
+    "eastLng": -102.1575,
+    "northLat": 35.1972
+   },
+   "centroid": {
+    "latitude": 34.940766,
+    "longitude": -102.607564
+   }
+  },
+  "48119": {
+   "bbox": {
+    "westLng": -95.8718,
+    "southLat": 33.2086,
+    "eastLng": -95.2966,
+    "northLat": 33.5055
+   },
+   "centroid": {
+    "latitude": 33.385933,
+    "longitude": -95.67335
+   }
+  },
+  "48121": {
+   "bbox": {
+    "westLng": -97.4085,
+    "southLat": 32.9774,
+    "eastLng": -96.8241,
+    "northLat": 33.4405
+   },
+   "centroid": {
+    "latitude": 33.205132,
+    "longitude": -97.12114
+   }
+  },
+  "48123": {
+   "bbox": {
+    "westLng": -97.7651,
+    "southLat": 28.8033,
+    "eastLng": -96.9664,
+    "northLat": 29.3945
+   },
+   "centroid": {
+    "latitude": 29.082346,
+    "longitude": -97.361654
+   }
+  },
+  "48125": {
+   "bbox": {
+    "westLng": -101.0512,
+    "southLat": 33.3872,
+    "eastLng": -100.5074,
+    "northLat": 33.8457
+   },
+   "centroid": {
+    "latitude": 33.615363,
+    "longitude": -100.787617
+   }
+  },
+  "48127": {
+   "bbox": {
+    "westLng": -100.1243,
+    "southLat": 28.1878,
+    "eastLng": -99.3842,
+    "northLat": 28.6581
+   },
+   "centroid": {
+    "latitude": 28.423587,
+    "longitude": -99.765871
+   }
+  },
+  "48129": {
+   "bbox": {
+    "westLng": -101.1008,
+    "southLat": 34.7377,
+    "eastLng": -100.529,
+    "northLat": 35.1933
+   },
+   "centroid": {
+    "latitude": 34.955036,
+    "longitude": -100.815846
+   }
+  },
+  "48131": {
+   "bbox": {
+    "westLng": -98.8133,
+    "southLat": 27.2525,
+    "eastLng": -98.2225,
+    "northLat": 28.068
+   },
+   "centroid": {
+    "latitude": 27.681123,
+    "longitude": -98.497393
+   }
+  },
+  "48133": {
+   "bbox": {
+    "westLng": -99.1287,
+    "southLat": 32.068,
+    "eastLng": -98.4647,
+    "northLat": 32.5256
+   },
+   "centroid": {
+    "latitude": 32.324645,
+    "longitude": -98.83656
+   }
+  },
+  "48135": {
+   "bbox": {
+    "westLng": -102.8091,
+    "southLat": 31.6413,
+    "eastLng": -102.277,
+    "northLat": 32.097
+   },
+   "centroid": {
+    "latitude": 31.865301,
+    "longitude": -102.542507
+   }
+  },
+  "48137": {
+   "bbox": {
+    "westLng": -100.7104,
+    "southLat": 29.6133,
+    "eastLng": -99.7441,
+    "northLat": 30.3007
+   },
+   "centroid": {
+    "latitude": 29.985933,
+    "longitude": -100.3074
+   }
+  },
+  "48139": {
+   "bbox": {
+    "westLng": -97.0971,
+    "southLat": 32.0421,
+    "eastLng": -96.3729,
+    "northLat": 32.5593
+   },
+   "centroid": {
+    "latitude": 32.346878,
+    "longitude": -96.79694
+   }
+  },
+  "48141": {
+   "bbox": {
+    "westLng": -106.6556,
+    "southLat": 31.3772,
+    "eastLng": -105.9443,
+    "northLat": 32.0125
+   },
+   "centroid": {
+    "latitude": 31.766456,
+    "longitude": -106.24152
+   }
+  },
+  "48143": {
+   "bbox": {
+    "westLng": -98.5612,
+    "southLat": 31.9075,
+    "eastLng": -97.8549,
+    "northLat": 32.523
+   },
+   "centroid": {
+    "latitude": 32.236669,
+    "longitude": -98.220545
+   }
+  },
+  "48145": {
+   "bbox": {
+    "westLng": -97.2881,
+    "southLat": 30.976,
+    "eastLng": -96.5869,
+    "northLat": 31.5323
+   },
+   "centroid": {
+    "latitude": 31.25193,
+    "longitude": -96.934127
+   }
+  },
+  "48147": {
+   "bbox": {
+    "westLng": -96.3948,
+    "southLat": 33.3311,
+    "eastLng": -95.8364,
+    "northLat": 33.895
+   },
+   "centroid": {
+    "latitude": 33.591161,
+    "longitude": -96.104988
+   }
+  },
+  "48149": {
+   "bbox": {
+    "westLng": -97.3279,
+    "southLat": 29.6181,
+    "eastLng": -96.5598,
+    "northLat": 30.1744
+   },
+   "centroid": {
+    "latitude": 29.877886,
+    "longitude": -96.921231
+   }
+  },
+  "48151": {
+   "bbox": {
+    "westLng": -100.6706,
+    "southLat": 32.5128,
+    "eastLng": -100.1342,
+    "northLat": 32.9735
+   },
+   "centroid": {
+    "latitude": 32.740473,
+    "longitude": -100.40312
+   }
+  },
+  "48153": {
+   "bbox": {
+    "westLng": -101.575,
+    "southLat": 33.8205,
+    "eastLng": -101.0312,
+    "northLat": 34.3225
+   },
+   "centroid": {
+    "latitude": 34.07373,
+    "longitude": -101.303274
+   }
+  },
+  "48155": {
+   "bbox": {
+    "westLng": -100.0585,
+    "southLat": 33.7238,
+    "eastLng": -99.4645,
+    "northLat": 34.252
+   },
+   "centroid": {
+    "latitude": 33.963306,
+    "longitude": -99.816828
+   }
+  },
+  "48157": {
+   "bbox": {
+    "westLng": -96.0989,
+    "southLat": 29.2526,
+    "eastLng": -95.4143,
+    "northLat": 29.7986
+   },
+   "centroid": {
+    "latitude": 29.526602,
+    "longitude": -95.771015
+   }
+  },
+  "48159": {
+   "bbox": {
+    "westLng": -95.319,
+    "southLat": 32.9518,
+    "eastLng": -95.1145,
+    "northLat": 33.3995
+   },
+   "centroid": {
+    "latitude": 33.175846,
+    "longitude": -95.219066
+   }
+  },
+  "48161": {
+   "bbox": {
+    "westLng": -96.5067,
+    "southLat": 31.4034,
+    "eastLng": -95.7697,
+    "northLat": 32.0225
+   },
+   "centroid": {
+    "latitude": 31.701749,
+    "longitude": -96.144957
+   }
+  },
+  "48163": {
+   "bbox": {
+    "westLng": -99.4239,
+    "southLat": 28.6306,
+    "eastLng": -98.7908,
+    "northLat": 29.1015
+   },
+   "centroid": {
+    "latitude": 28.869383,
+    "longitude": -99.109005
+   }
+  },
+  "48165": {
+   "bbox": {
+    "westLng": -103.0749,
+    "southLat": 32.5122,
+    "eastLng": -102.1927,
+    "northLat": 32.9695
+   },
+   "centroid": {
+    "latitude": 32.743942,
+    "longitude": -102.631561
+   }
+  },
+  "48167": {
+   "bbox": {
+    "westLng": -95.2431,
+    "southLat": 29.0746,
+    "eastLng": -94.3608,
+    "northLat": 29.6083
+   },
+   "centroid": {
+    "latitude": 29.233927,
+    "longitude": -94.888197
+   }
+  },
+  "48169": {
+   "bbox": {
+    "westLng": -101.5676,
+    "southLat": 32.951,
+    "eastLng": -101.0285,
+    "northLat": 33.4072
+   },
+   "centroid": {
+    "latitude": 33.183792,
+    "longitude": -101.301134
+   }
+  },
+  "48171": {
+   "bbox": {
+    "westLng": -99.314,
+    "southLat": 30.1243,
+    "eastLng": -98.5779,
+    "northLat": 30.5099
+   },
+   "centroid": {
+    "latitude": 30.325093,
+    "longitude": -98.94185
+   }
+  },
+  "48173": {
+   "bbox": {
+    "westLng": -101.7861,
+    "southLat": 31.6409,
+    "eastLng": -101.2542,
+    "northLat": 32.0975
+   },
+   "centroid": {
+    "latitude": 31.868006,
+    "longitude": -101.521494
+   }
+  },
+  "48175": {
+   "bbox": {
+    "westLng": -97.7885,
+    "southLat": 28.3787,
+    "eastLng": -97.1436,
+    "northLat": 28.9353
+   },
+   "centroid": {
+    "latitude": 28.6607,
+    "longitude": -97.430415
+   }
+  },
+  "48177": {
+   "bbox": {
+    "westLng": -97.8688,
+    "southLat": 29.0998,
+    "eastLng": -97.1205,
+    "northLat": 29.7947
+   },
+   "centroid": {
+    "latitude": 29.461912,
+    "longitude": -97.49192
+   }
+  },
+  "48179": {
+   "bbox": {
+    "westLng": -101.0964,
+    "southLat": 35.1721,
+    "eastLng": -100.5283,
+    "northLat": 35.6305
+   },
+   "centroid": {
+    "latitude": 35.402542,
+    "longitude": -100.812374
+   }
+  },
+  "48181": {
+   "bbox": {
+    "westLng": -96.9547,
+    "southLat": 33.3878,
+    "eastLng": -96.3694,
+    "northLat": 33.9696
+   },
+   "centroid": {
+    "latitude": 33.624548,
+    "longitude": -96.675777
+   }
+  },
+  "48183": {
+   "bbox": {
+    "westLng": -94.9969,
+    "southLat": 32.3499,
+    "eastLng": -94.5692,
+    "northLat": 32.6775
+   },
+   "centroid": {
+    "latitude": 32.486401,
+    "longitude": -94.816277
+   }
+  },
+  "48185": {
+   "bbox": {
+    "westLng": -96.1983,
+    "southLat": 30.2152,
+    "eastLng": -95.7943,
+    "northLat": 30.8741
+   },
+   "centroid": {
+    "latitude": 30.543231,
+    "longitude": -95.988082
+   }
+  },
+  "48187": {
+   "bbox": {
+    "westLng": -98.3221,
+    "southLat": 29.3557,
+    "eastLng": -97.621,
+    "northLat": 29.8682
+   },
+   "centroid": {
+    "latitude": 29.582671,
+    "longitude": -97.948995
+   }
+  },
+  "48189": {
+   "bbox": {
+    "westLng": -102.1004,
+    "southLat": 33.8147,
+    "eastLng": -101.5536,
+    "northLat": 34.3231
+   },
+   "centroid": {
+    "latitude": 34.068436,
+    "longitude": -101.822888
+   }
+  },
+  "48191": {
+   "bbox": {
+    "westLng": -100.9561,
+    "southLat": 34.3028,
+    "eastLng": -100.4058,
+    "northLat": 34.7583
+   },
+   "centroid": {
+    "latitude": 34.453189,
+    "longitude": -100.576343
+   }
+  },
+  "48193": {
+   "bbox": {
+    "westLng": -98.4737,
+    "southLat": 31.4064,
+    "eastLng": -97.7564,
+    "northLat": 32.0279
+   },
+   "centroid": {
+    "latitude": 31.707342,
+    "longitude": -98.111756
+   }
+  },
+  "48195": {
+   "bbox": {
+    "westLng": -101.6339,
+    "southLat": 36.0452,
+    "eastLng": -101.0748,
+    "northLat": 36.5095
+   },
+   "centroid": {
+    "latitude": 36.272847,
+    "longitude": -101.35693
+   }
+  },
+  "48197": {
+   "bbox": {
+    "westLng": -100.008,
+    "southLat": 34.0458,
+    "eastLng": -99.4651,
+    "northLat": 34.5893
+   },
+   "centroid": {
+    "latitude": 34.289904,
+    "longitude": -99.745697
+   }
+  },
+  "48199": {
+   "bbox": {
+    "westLng": -94.7427,
+    "southLat": 30.0872,
+    "eastLng": -94.061,
+    "northLat": 30.5371
+   },
+   "centroid": {
+    "latitude": 30.329648,
+    "longitude": -94.393178
+   }
+  },
+  "48201": {
+   "bbox": {
+    "westLng": -95.9707,
+    "southLat": 29.4875,
+    "eastLng": -94.8985,
+    "northLat": 30.1806
+   },
+   "centroid": {
+    "latitude": 29.857273,
+    "longitude": -95.393037
+   }
+  },
+  "48203": {
+   "bbox": {
+    "westLng": -94.7122,
+    "southLat": 32.3166,
+    "eastLng": -94.0328,
+    "northLat": 32.8031
+   },
+   "centroid": {
+    "latitude": 32.547991,
+    "longitude": -94.374434
+   }
+  },
+  "48205": {
+   "bbox": {
+    "westLng": -103.0522,
+    "southLat": 35.6125,
+    "eastLng": -102.1528,
+    "northLat": 36.0655
+   },
+   "centroid": {
+    "latitude": 35.840244,
+    "longitude": -102.610047
+   }
+  },
+  "48207": {
+   "bbox": {
+    "westLng": -100.0013,
+    "southLat": 32.947,
+    "eastLng": -99.4613,
+    "northLat": 33.409
+   },
+   "centroid": {
+    "latitude": 33.175964,
+    "longitude": -99.730774
+   }
+  },
+  "48209": {
+   "bbox": {
+    "westLng": -98.3076,
+    "southLat": 29.7424,
+    "eastLng": -97.6988,
+    "northLat": 30.3663
+   },
+   "centroid": {
+    "latitude": 30.061225,
+    "longitude": -98.029267
+   }
+  },
+  "48211": {
+   "bbox": {
+    "westLng": -100.5513,
+    "southLat": 35.6091,
+    "eastLng": -99.9904,
+    "northLat": 36.0665
+   },
+   "centroid": {
+    "latitude": 35.815956,
+    "longitude": -100.27921
+   }
+  },
+  "48213": {
+   "bbox": {
+    "westLng": -96.4646,
+    "southLat": 31.9959,
+    "eastLng": -95.4181,
+    "northLat": 32.3688
+   },
+   "centroid": {
+    "latitude": 32.211633,
+    "longitude": -95.853418
+   }
+  },
+  "48215": {
+   "bbox": {
+    "westLng": -98.5965,
+    "southLat": 26.0264,
+    "eastLng": -97.8517,
+    "northLat": 26.7931
+   },
+   "centroid": {
+    "latitude": 26.396384,
+    "longitude": -98.18099
+   }
+  },
+  "48217": {
+   "bbox": {
+    "westLng": -97.5071,
+    "southLat": 31.6989,
+    "eastLng": -96.7091,
+    "northLat": 32.2768
+   },
+   "centroid": {
+    "latitude": 31.982681,
+    "longitude": -97.130668
+   }
+  },
+  "48219": {
+   "bbox": {
+    "westLng": -102.6254,
+    "southLat": 33.3783,
+    "eastLng": -102.0659,
+    "northLat": 33.8351
+   },
+   "centroid": {
+    "latitude": 33.605932,
+    "longitude": -102.343398
+   }
+  },
+  "48221": {
+   "bbox": {
+    "westLng": -98.0785,
+    "southLat": 32.2235,
+    "eastLng": -97.6052,
+    "northLat": 32.5688
+   },
+   "centroid": {
+    "latitude": 32.430149,
+    "longitude": -97.831677
+   }
+  },
+  "48223": {
+   "bbox": {
+    "westLng": -95.8733,
+    "southLat": 32.9504,
+    "eastLng": -95.2977,
+    "northLat": 33.3872
+   },
+   "centroid": {
+    "latitude": 33.148967,
+    "longitude": -95.565434
+   }
+  },
+  "48225": {
+   "bbox": {
+    "westLng": -95.7869,
+    "southLat": 30.9159,
+    "eastLng": -94.9481,
+    "northLat": 31.6029
+   },
+   "centroid": {
+    "latitude": 31.323036,
+    "longitude": -95.4216
+   }
+  },
+  "48227": {
+   "bbox": {
+    "westLng": -101.705,
+    "southLat": 32.0771,
+    "eastLng": -101.1646,
+    "northLat": 32.5352
+   },
+   "centroid": {
+    "latitude": 32.30343,
+    "longitude": -101.438721
+   }
+  },
+  "48229": {
+   "bbox": {
+    "westLng": -106.008,
+    "southLat": 30.6192,
+    "eastLng": -104.8974,
+    "northLat": 32.0124
+   },
+   "centroid": {
+    "latitude": 31.450868,
+    "longitude": -105.377549
+   }
+  },
+  "48231": {
+   "bbox": {
+    "westLng": -96.3073,
+    "southLat": 32.8272,
+    "eastLng": -95.8487,
+    "northLat": 33.4195
+   },
+   "centroid": {
+    "latitude": 33.123308,
+    "longitude": -96.08423
+   }
+  },
+  "48233": {
+   "bbox": {
+    "westLng": -101.6335,
+    "southLat": 35.6141,
+    "eastLng": -101.0757,
+    "northLat": 36.0654
+   },
+   "centroid": {
+    "latitude": 35.837047,
+    "longitude": -101.362746
+   }
+  },
+  "48235": {
+   "bbox": {
+    "westLng": -101.2848,
+    "southLat": 31.0694,
+    "eastLng": -100.6788,
+    "northLat": 31.5387
+   },
+   "centroid": {
+    "latitude": 31.303424,
+    "longitude": -100.981304
+   }
+  },
+  "48237": {
+   "bbox": {
+    "westLng": -98.4366,
+    "southLat": 32.9913,
+    "eastLng": -97.9081,
+    "northLat": 33.4771
+   },
+   "centroid": {
+    "latitude": 33.23216,
+    "longitude": -98.171177
+   }
+  },
+  "48239": {
+   "bbox": {
+    "westLng": -96.9486,
+    "southLat": 28.6644,
+    "eastLng": -96.2992,
+    "northLat": 29.2739
+   },
+   "centroid": {
+    "latitude": 28.959802,
+    "longitude": -96.58908
+   }
+  },
+  "48241": {
+   "bbox": {
+    "westLng": -94.4702,
+    "southLat": 30.2317,
+    "eastLng": -93.8557,
+    "northLat": 31.1681
+   },
+   "centroid": {
+    "latitude": 30.752932,
+    "longitude": -94.022294
+   }
+  },
+  "48243": {
+   "bbox": {
+    "westLng": -104.99,
+    "southLat": 30.4022,
+    "eastLng": -103.43,
+    "northLat": 31.1152
+   },
+   "centroid": {
+    "latitude": 30.625357,
+    "longitude": -104.191873
+   }
+  },
+  "48245": {
+   "bbox": {
+    "westLng": -94.4551,
+    "southLat": 29.5526,
+    "eastLng": -93.8277,
+    "northLat": 30.1991
+   },
+   "centroid": {
+    "latitude": 29.854,
+    "longitude": -94.149331
+   }
+  },
+  "48247": {
+   "bbox": {
+    "westLng": -98.9648,
+    "southLat": 26.7735,
+    "eastLng": -98.4079,
+    "northLat": 27.3691
+   },
+   "centroid": {
+    "latitude": 27.053231,
+    "longitude": -98.747572
+   }
+  },
+  "48249": {
+   "bbox": {
+    "westLng": -98.2455,
+    "southLat": 27.251,
+    "eastLng": -97.7792,
+    "northLat": 28.068
+   },
+   "centroid": {
+    "latitude": 27.733516,
+    "longitude": -98.090814
+   }
+  },
+  "48251": {
+   "bbox": {
+    "westLng": -97.6271,
+    "southLat": 32.1238,
+    "eastLng": -97.077,
+    "northLat": 32.5655
+   },
+   "centroid": {
+    "latitude": 32.379654,
+    "longitude": -97.364906
+   }
+  },
+  "48253": {
+   "bbox": {
+    "westLng": -100.1565,
+    "southLat": 32.5047,
+    "eastLng": -99.6018,
+    "northLat": 32.9703
+   },
+   "centroid": {
+    "latitude": 32.743709,
+    "longitude": -99.87443
+   }
+  },
+  "48255": {
+   "bbox": {
+    "westLng": -98.201,
+    "southLat": 28.658,
+    "eastLng": -97.5646,
+    "northLat": 29.2317
+   },
+   "centroid": {
+    "latitude": 28.908996,
+    "longitude": -97.852205
+   }
+  },
+  "48257": {
+   "bbox": {
+    "westLng": -96.5397,
+    "southLat": 32.3447,
+    "eastLng": -96.0655,
+    "northLat": 32.8517
+   },
+   "centroid": {
+    "latitude": 32.598944,
+    "longitude": -96.288377
+   }
+  },
+  "48259": {
+   "bbox": {
+    "westLng": -98.9306,
+    "southLat": 29.7065,
+    "eastLng": -98.404,
+    "northLat": 30.149
+   },
+   "centroid": {
+    "latitude": 29.943525,
+    "longitude": -98.709269
+   }
+  },
+  "48261": {
+   "bbox": {
+    "westLng": -97.9959,
+    "southLat": 26.588,
+    "eastLng": -97.2802,
+    "northLat": 27.2938
+   },
+   "centroid": {
+    "latitude": 26.890213,
+    "longitude": -97.591143
+   }
+  },
+  "48263": {
+   "bbox": {
+    "westLng": -101.0489,
+    "southLat": 32.9529,
+    "eastLng": -100.5071,
+    "northLat": 33.4085
+   },
+   "centroid": {
+    "latitude": 33.18478,
+    "longitude": -100.76972
+   }
+  },
+  "48265": {
+   "bbox": {
+    "westLng": -99.7676,
+    "southLat": 29.7714,
+    "eastLng": -98.9077,
+    "northLat": 30.3007
+   },
+   "centroid": {
+    "latitude": 30.059953,
+    "longitude": -99.353339
+   }
+  },
+  "48267": {
+   "bbox": {
+    "westLng": -100.1265,
+    "southLat": 30.2767,
+    "eastLng": -99.2917,
+    "northLat": 30.721
+   },
+   "centroid": {
+    "latitude": 30.479472,
+    "longitude": -99.746396
+   }
+  },
+  "48269": {
+   "bbox": {
+    "westLng": -100.5287,
+    "southLat": 33.3874,
+    "eastLng": -99.981,
+    "northLat": 33.8461
+   },
+   "centroid": {
+    "latitude": 33.614268,
+    "longitude": -100.245345
+   }
+  },
+  "48271": {
+   "bbox": {
+    "westLng": -100.807,
+    "southLat": 29.0743,
+    "eastLng": -100.1014,
+    "northLat": 29.6339
+   },
+   "centroid": {
+    "latitude": 29.347086,
+    "longitude": -100.4177
+   }
+  },
+  "48273": {
+   "bbox": {
+    "westLng": -98.0698,
+    "southLat": 27.1993,
+    "eastLng": -97.2127,
+    "northLat": 27.6459
+   },
+   "centroid": {
+    "latitude": 27.438735,
+    "longitude": -97.66062
+   }
+  },
+  "48275": {
+   "bbox": {
+    "westLng": -100.0064,
+    "southLat": 33.3874,
+    "eastLng": -99.4624,
+    "northLat": 33.846
+   },
+   "centroid": {
+    "latitude": 33.61189,
+    "longitude": -99.730356
+   }
+  },
+  "48277": {
+   "bbox": {
+    "westLng": -95.8677,
+    "southLat": 33.3677,
+    "eastLng": -95.2981,
+    "northLat": 33.953
+   },
+   "centroid": {
+    "latitude": 33.667263,
+    "longitude": -95.570348
+   }
+  },
+  "48279": {
+   "bbox": {
+    "westLng": -102.6256,
+    "southLat": 33.8147,
+    "eastLng": -102.0757,
+    "northLat": 34.3232
+   },
+   "centroid": {
+    "latitude": 34.068861,
+    "longitude": -102.348018
+   }
+  },
+  "48281": {
+   "bbox": {
+    "westLng": -98.5796,
+    "southLat": 31.0196,
+    "eastLng": -97.8971,
+    "northLat": 31.4737
+   },
+   "centroid": {
+    "latitude": 31.196731,
+    "longitude": -98.240889
+   }
+  },
+  "48283": {
+   "bbox": {
+    "westLng": -99.4067,
+    "southLat": 28.0204,
+    "eastLng": -98.7905,
+    "northLat": 28.6575
+   },
+   "centroid": {
+    "latitude": 28.351098,
+    "longitude": -99.096774
+   }
+  },
+  "48285": {
+   "bbox": {
+    "westLng": -97.2501,
+    "southLat": 29.0532,
+    "eastLng": -96.5506,
+    "northLat": 29.6427
+   },
+   "centroid": {
+    "latitude": 29.382578,
+    "longitude": -96.923633
+   }
+  },
+  "48287": {
+   "bbox": {
+    "westLng": -97.3445,
+    "southLat": 30.022,
+    "eastLng": -96.6309,
+    "northLat": 30.5672
+   },
+   "centroid": {
+    "latitude": 30.321498,
+    "longitude": -96.976823
+   }
+  },
+  "48289": {
+   "bbox": {
+    "westLng": -96.3411,
+    "southLat": 30.9637,
+    "eastLng": -95.6455,
+    "northLat": 31.664
+   },
+   "centroid": {
+    "latitude": 31.300493,
+    "longitude": -95.995622
+   }
+  },
+  "48291": {
+   "bbox": {
+    "westLng": -95.1759,
+    "southLat": 29.8743,
+    "eastLng": -94.4322,
+    "northLat": 30.5036
+   },
+   "centroid": {
+    "latitude": 30.158508,
+    "longitude": -94.844061
+   }
+  },
+  "48293": {
+   "bbox": {
+    "westLng": -96.9422,
+    "southLat": 31.2109,
+    "eastLng": -96.2266,
+    "northLat": 31.8249
+   },
+   "centroid": {
+    "latitude": 31.547543,
+    "longitude": -96.593623
+   }
+  },
+  "48295": {
+   "bbox": {
+    "westLng": -100.5567,
+    "southLat": 36.0454,
+    "eastLng": -99.9904,
+    "northLat": 36.5097
+   },
+   "centroid": {
+    "latitude": 36.2802,
+    "longitude": -100.272683
+   }
+  },
+  "48297": {
+   "bbox": {
+    "westLng": -98.345,
+    "southLat": 28.0469,
+    "eastLng": -97.7988,
+    "northLat": 28.7969
+   },
+   "centroid": {
+    "latitude": 28.351535,
+    "longitude": -98.126961
+   }
+  },
+  "48299": {
+   "bbox": {
+    "westLng": -98.9746,
+    "southLat": 30.4761,
+    "eastLng": -98.341,
+    "northLat": 30.9321
+   },
+   "centroid": {
+    "latitude": 30.707584,
+    "longitude": -98.68469
+   }
+  },
+  "48301": {
+   "bbox": {
+    "westLng": -103.9939,
+    "southLat": 31.6406,
+    "eastLng": -103.3165,
+    "northLat": 32.0106
+   },
+   "centroid": {
+    "latitude": 31.844936,
+    "longitude": -103.561229
+   }
+  },
+  "48303": {
+   "bbox": {
+    "westLng": -102.0957,
+    "southLat": 33.3796,
+    "eastLng": -101.5469,
+    "northLat": 33.8405
+   },
+   "centroid": {
+    "latitude": 33.611469,
+    "longitude": -101.819944
+   }
+  },
+  "48305": {
+   "bbox": {
+    "westLng": -102.0862,
+    "southLat": 32.9497,
+    "eastLng": -101.5467,
+    "northLat": 33.4048
+   },
+   "centroid": {
+    "latitude": 33.178412,
+    "longitude": -101.818493
+   }
+  },
+  "48307": {
+   "bbox": {
+    "westLng": -99.6137,
+    "southLat": 30.9306,
+    "eastLng": -99.0806,
+    "northLat": 31.5037
+   },
+   "centroid": {
+    "latitude": 31.205477,
+    "longitude": -99.359856
+   }
+  },
+  "48309": {
+   "bbox": {
+    "westLng": -97.6152,
+    "southLat": 31.2342,
+    "eastLng": -96.7911,
+    "northLat": 31.8731
+   },
+   "centroid": {
+    "latitude": 31.549596,
+    "longitude": -97.201511
+   }
+  },
+  "48311": {
+   "bbox": {
+    "westLng": -98.8133,
+    "southLat": 28.0475,
+    "eastLng": -98.3243,
+    "northLat": 28.6584
+   },
+   "centroid": {
+    "latitude": 28.384922,
+    "longitude": -98.578853
+   }
+  },
+  "48313": {
+   "bbox": {
+    "westLng": -96.251,
+    "southLat": 30.813,
+    "eastLng": -95.6019,
+    "northLat": 31.1042
+   },
+   "centroid": {
+    "latitude": 30.966878,
+    "longitude": -95.930372
+   }
+  },
+  "48315": {
+   "bbox": {
+    "westLng": -94.7194,
+    "southLat": 32.6771,
+    "eastLng": -94.0327,
+    "northLat": 32.8911
+   },
+   "centroid": {
+    "latitude": 32.798182,
+    "longitude": -94.356853
+   }
+  },
+  "48317": {
+   "bbox": {
+    "westLng": -102.2212,
+    "southLat": 32.0768,
+    "eastLng": -101.6787,
+    "northLat": 32.5353
+   },
+   "centroid": {
+    "latitude": 32.30983,
+    "longitude": -101.961836
+   }
+  },
+  "48319": {
+   "bbox": {
+    "westLng": -99.4948,
+    "southLat": 30.4881,
+    "eastLng": -98.954,
+    "northLat": 30.9512
+   },
+   "centroid": {
+    "latitude": 30.703916,
+    "longitude": -99.237302
+   }
+  },
+  "48321": {
+   "bbox": {
+    "westLng": -96.3883,
+    "southLat": 28.3808,
+    "eastLng": -95.4939,
+    "northLat": 29.2397
+   },
+   "centroid": {
+    "latitude": 28.77476,
+    "longitude": -96.001532
+   }
+  },
+  "48323": {
+   "bbox": {
+    "westLng": -100.6775,
+    "southLat": 28.1868,
+    "eastLng": -100.1014,
+    "northLat": 29.0963
+   },
+   "centroid": {
+    "latitude": 28.729787,
+    "longitude": -100.316678
+   }
+  },
+  "48325": {
+   "bbox": {
+    "westLng": -99.4239,
+    "southLat": 29.0802,
+    "eastLng": -98.7946,
+    "northLat": 29.7007
+   },
+   "centroid": {
+    "latitude": 29.353661,
+    "longitude": -99.111085
+   }
+  },
+  "48327": {
+   "bbox": {
+    "westLng": -100.1262,
+    "southLat": 30.7004,
+    "eastLng": -99.4739,
+    "northLat": 31.098
+   },
+   "centroid": {
+    "latitude": 30.885268,
+    "longitude": -99.858861
+   }
+  },
+  "48329": {
+   "bbox": {
+    "westLng": -102.2974,
+    "southLat": 31.6413,
+    "eastLng": -101.7658,
+    "northLat": 32.097
+   },
+   "centroid": {
+    "latitude": 31.814269,
+    "longitude": -102.002454
+   }
+  },
+  "48331": {
+   "bbox": {
+    "westLng": -97.3255,
+    "southLat": 30.4473,
+    "eastLng": -96.6021,
+    "northLat": 31.1204
+   },
+   "centroid": {
+    "latitude": 30.791242,
+    "longitude": -96.984395
+   }
+  },
+  "48333": {
+   "bbox": {
+    "westLng": -99.005,
+    "southLat": 31.2204,
+    "eastLng": -98.2568,
+    "northLat": 31.7336
+   },
+   "centroid": {
+    "latitude": 31.494888,
+    "longitude": -98.594623
+   }
+  },
+  "48335": {
+   "bbox": {
+    "westLng": -101.194,
+    "southLat": 32.0754,
+    "eastLng": -100.6506,
+    "northLat": 32.5379
+   },
+   "centroid": {
+    "latitude": 32.304117,
+    "longitude": -100.924392
+   }
+  },
+  "48337": {
+   "bbox": {
+    "westLng": -97.989,
+    "southLat": 33.4237,
+    "eastLng": -97.474,
+    "northLat": 34.0014
+   },
+   "centroid": {
+    "latitude": 33.678356,
+    "longitude": -97.725014
+   }
+  },
+  "48339": {
+   "bbox": {
+    "westLng": -95.8402,
+    "southLat": 30.0179,
+    "eastLng": -95.0867,
+    "northLat": 30.6403
+   },
+   "centroid": {
+    "latitude": 30.298801,
+    "longitude": -95.50295
+   }
+  },
+  "48341": {
+   "bbox": {
+    "westLng": -102.173,
+    "southLat": 35.61,
+    "eastLng": -101.6127,
+    "northLat": 36.0656
+   },
+   "centroid": {
+    "latitude": 35.835676,
+    "longitude": -101.890502
+   }
+  },
+  "48343": {
+   "bbox": {
+    "westLng": -94.8298,
+    "southLat": 32.8692,
+    "eastLng": -94.6422,
+    "northLat": 33.376
+   },
+   "centroid": {
+    "latitude": 33.116466,
+    "longitude": -94.731265
+   }
+  },
+  "48345": {
+   "bbox": {
+    "westLng": -101.0518,
+    "southLat": 33.8236,
+    "eastLng": -100.5073,
+    "northLat": 34.3242
+   },
+   "centroid": {
+    "latitude": 34.057899,
+    "longitude": -100.793152
+   }
+  },
+  "48347": {
+   "bbox": {
+    "westLng": -94.9881,
+    "southLat": 31.2128,
+    "eastLng": -94.2901,
+    "northLat": 31.8556
+   },
+   "centroid": {
+    "latitude": 31.62056,
+    "longitude": -94.62025
+   }
+  },
+  "48349": {
+   "bbox": {
+    "westLng": -96.9062,
+    "southLat": 31.7862,
+    "eastLng": -96.0408,
+    "northLat": 32.3389
+   },
+   "centroid": {
+    "latitude": 32.048448,
+    "longitude": -96.476909
+   }
+  },
+  "48351": {
+   "bbox": {
+    "westLng": -93.9211,
+    "southLat": 30.2327,
+    "eastLng": -93.4983,
+    "northLat": 31.1966
+   },
+   "centroid": {
+    "latitude": 30.786718,
+    "longitude": -93.73925
+   }
+  },
+  "48353": {
+   "bbox": {
+    "westLng": -100.6754,
+    "southLat": 32.0714,
+    "eastLng": -100.1365,
+    "northLat": 32.5353
+   },
+   "centroid": {
+    "latitude": 32.312338,
+    "longitude": -100.418108
+   }
+  },
+  "48355": {
+   "bbox": {
+    "westLng": -97.9521,
+    "southLat": 27.5484,
+    "eastLng": -97.0348,
+    "northLat": 28.0057
+   },
+   "centroid": {
+    "latitude": 27.740032,
+    "longitude": -97.516214
+   }
+  },
+  "48357": {
+   "bbox": {
+    "westLng": -101.0957,
+    "southLat": 36.0465,
+    "eastLng": -100.536,
+    "northLat": 36.5097
+   },
+   "centroid": {
+    "latitude": 36.278744,
+    "longitude": -100.815864
+   }
+  },
+  "48359": {
+   "bbox": {
+    "westLng": -103.0528,
+    "southLat": 35.173,
+    "eastLng": -102.1528,
+    "northLat": 35.6375
+   },
+   "centroid": {
+    "latitude": 35.401921,
+    "longitude": -102.59762
+   }
+  },
+  "48361": {
+   "bbox": {
+    "westLng": -94.128,
+    "southLat": 29.855,
+    "eastLng": -93.6786,
+    "northLat": 30.2543
+   },
+   "centroid": {
+    "latitude": 30.122323,
+    "longitude": -93.8941
+   }
+  },
+  "48363": {
+   "bbox": {
+    "westLng": -98.5863,
+    "southLat": 32.5016,
+    "eastLng": -98.0461,
+    "northLat": 33.0179
+   },
+   "centroid": {
+    "latitude": 32.752204,
+    "longitude": -98.317967
+   }
+  },
+  "48365": {
+   "bbox": {
+    "westLng": -94.6119,
+    "southLat": 31.9632,
+    "eastLng": -94.0054,
+    "northLat": 32.4041
+   },
+   "centroid": {
+    "latitude": 32.163978,
+    "longitude": -94.305156
+   }
+  },
+  "48367": {
+   "bbox": {
+    "westLng": -98.0768,
+    "southLat": 32.5453,
+    "eastLng": -97.5342,
+    "northLat": 33.0133
+   },
+   "centroid": {
+    "latitude": 32.777096,
+    "longitude": -97.805905
+   }
+  },
+  "48369": {
+   "bbox": {
+    "westLng": -103.054,
+    "southLat": 34.3027,
+    "eastLng": -102.5152,
+    "northLat": 34.7576
+   },
+   "centroid": {
+    "latitude": 34.532163,
+    "longitude": -102.784853
+   }
+  },
+  "48371": {
+   "bbox": {
+    "westLng": -103.5951,
+    "southLat": 30.0428,
+    "eastLng": -101.7584,
+    "northLat": 31.3813
+   },
+   "centroid": {
+    "latitude": 30.773298,
+    "longitude": -102.718153
+   }
+  },
+  "48373": {
+   "bbox": {
+    "westLng": -95.2102,
+    "southLat": 30.479,
+    "eastLng": -94.5279,
+    "northLat": 31.1566
+   },
+   "centroid": {
+    "latitude": 30.784553,
+    "longitude": -94.837338
+   }
+  },
+  "48375": {
+   "bbox": {
+    "westLng": -102.1775,
+    "southLat": 35.1728,
+    "eastLng": -101.6128,
+    "northLat": 35.6302
+   },
+   "centroid": {
+    "latitude": 35.398675,
+    "longitude": -101.893804
+   }
+  },
+  "48377": {
+   "bbox": {
+    "westLng": -104.9903,
+    "southLat": 29.2486,
+    "eastLng": -103.7827,
+    "northLat": 30.6392
+   },
+   "centroid": {
+    "latitude": 30.005891,
+    "longitude": -104.261619
+   }
+  },
+  "48379": {
+   "bbox": {
+    "westLng": -95.9973,
+    "southLat": 32.7016,
+    "eastLng": -95.6249,
+    "northLat": 32.9902
+   },
+   "centroid": {
+    "latitude": 32.870457,
+    "longitude": -95.795613
+   }
+  },
+  "48381": {
+   "bbox": {
+    "westLng": -102.1788,
+    "southLat": 34.7374,
+    "eastLng": -101.6129,
+    "northLat": 35.1934
+   },
+   "centroid": {
+    "latitude": 34.962529,
+    "longitude": -101.895547
+   }
+  },
+  "48383": {
+   "bbox": {
+    "westLng": -101.7862,
+    "southLat": 31.0693,
+    "eastLng": -101.257,
+    "northLat": 31.6615
+   },
+   "centroid": {
+    "latitude": 31.375191,
+    "longitude": -101.514395
+   }
+  },
+  "48385": {
+   "bbox": {
+    "westLng": -100.0737,
+    "southLat": 29.6135,
+    "eastLng": -99.5928,
+    "northLat": 30.0924
+   },
+   "centroid": {
+    "latitude": 29.830097,
+    "longitude": -99.812549
+   }
+  },
+  "48387": {
+   "bbox": {
+    "westLng": -95.321,
+    "southLat": 33.3074,
+    "eastLng": -94.7226,
+    "northLat": 33.9726
+   },
+   "centroid": {
+    "latitude": 33.619625,
+    "longitude": -95.048429
+   }
+  },
+  "48389": {
+   "bbox": {
+    "westLng": -104.1124,
+    "southLat": 30.7565,
+    "eastLng": -103.0005,
+    "northLat": 32.0101
+   },
+   "centroid": {
+    "latitude": 31.308366,
+    "longitude": -103.712706
+   }
+  },
+  "48391": {
+   "bbox": {
+    "westLng": -97.5511,
+    "southLat": 28.0515,
+    "eastLng": -96.7546,
+    "northLat": 28.5648
+   },
+   "centroid": {
+    "latitude": 28.322116,
+    "longitude": -97.162472
+   }
+  },
+  "48393": {
+   "bbox": {
+    "westLng": -101.0961,
+    "southLat": 35.6091,
+    "eastLng": -100.5301,
+    "northLat": 36.0677
+   },
+   "centroid": {
+    "latitude": 35.838596,
+    "longitude": -100.836682
+   }
+  },
+  "48395": {
+   "bbox": {
+    "westLng": -96.8411,
+    "southLat": 30.6857,
+    "eastLng": -96.2251,
+    "northLat": 31.3671
+   },
+   "centroid": {
+    "latitude": 31.025481,
+    "longitude": -96.514941
+   }
+  },
+  "48397": {
+   "bbox": {
+    "westLng": -96.529,
+    "southLat": 32.8032,
+    "eastLng": -96.2872,
+    "northLat": 32.993
+   },
+   "centroid": {
+    "latitude": 32.899886,
+    "longitude": -96.41205
+   }
+  },
+  "48399": {
+   "bbox": {
+    "westLng": -100.246,
+    "southLat": 31.5667,
+    "eastLng": -99.704,
+    "northLat": 32.0926
+   },
+   "centroid": {
+    "latitude": 31.845119,
+    "longitude": -99.982715
+   }
+  },
+  "48401": {
+   "bbox": {
+    "westLng": -94.996,
+    "southLat": 31.8338,
+    "eastLng": -94.4425,
+    "northLat": 32.4176
+   },
+   "centroid": {
+    "latitude": 32.109423,
+    "longitude": -94.756382
+   }
+  },
+  "48403": {
+   "bbox": {
+    "westLng": -94.0589,
+    "southLat": 31.1242,
+    "eastLng": -93.585,
+    "northLat": 31.6218
+   },
+   "centroid": {
+    "latitude": 31.3433,
+    "longitude": -93.851913
+   }
+  },
+  "48405": {
+   "bbox": {
+    "westLng": -94.4096,
+    "southLat": 31.0893,
+    "eastLng": -93.9732,
+    "northLat": 31.6636
+   },
+   "centroid": {
+    "latitude": 31.382449,
+    "longitude": -94.16318
+   }
+  },
+  "48407": {
+   "bbox": {
+    "westLng": -95.3692,
+    "southLat": 30.3095,
+    "eastLng": -94.8197,
+    "northLat": 30.9167
+   },
+   "centroid": {
+    "latitude": 30.574388,
+    "longitude": -95.163136
+   }
+  },
+  "48409": {
+   "bbox": {
+    "westLng": -97.9187,
+    "southLat": 27.8113,
+    "eastLng": -97.1254,
+    "northLat": 28.1893
+   },
+   "centroid": {
+    "latitude": 28.011794,
+    "longitude": -97.517157
+   }
+  },
+  "48411": {
+   "bbox": {
+    "westLng": -99.1024,
+    "southLat": 30.9103,
+    "eastLng": -98.4045,
+    "northLat": 31.5003
+   },
+   "centroid": {
+    "latitude": 31.155138,
+    "longitude": -98.819292
+   }
+  },
+  "48413": {
+   "bbox": {
+    "westLng": -100.9722,
+    "southLat": 30.6961,
+    "eastLng": -100.1052,
+    "northLat": 31.0987
+   },
+   "centroid": {
+    "latitude": 30.896233,
+    "longitude": -100.527216
+   }
+  },
+  "48415": {
+   "bbox": {
+    "westLng": -101.1846,
+    "southLat": 32.5153,
+    "eastLng": -100.6459,
+    "northLat": 32.9802
+   },
+   "centroid": {
+    "latitude": 32.744353,
+    "longitude": -100.913346
+   }
+  },
+  "48417": {
+   "bbox": {
+    "westLng": -99.6222,
+    "southLat": 32.5047,
+    "eastLng": -99.0858,
+    "northLat": 32.9671
+   },
+   "centroid": {
+    "latitude": 32.74382,
+    "longitude": -99.347005
+   }
+  },
+  "48419": {
+   "bbox": {
+    "westLng": -94.5215,
+    "southLat": 31.5594,
+    "eastLng": -93.7845,
+    "northLat": 31.9902
+   },
+   "centroid": {
+    "latitude": 31.790139,
+    "longitude": -94.142579
+   }
+  },
+  "48421": {
+   "bbox": {
+    "westLng": -102.173,
+    "southLat": 36.0452,
+    "eastLng": -101.6135,
+    "northLat": 36.5107
+   },
+   "centroid": {
+    "latitude": 36.278593,
+    "longitude": -101.899265
+   }
+  },
+  "48423": {
+   "bbox": {
+    "westLng": -95.6045,
+    "southLat": 32.1254,
+    "eastLng": -94.9753,
+    "northLat": 32.697
+   },
+   "centroid": {
+    "latitude": 32.375105,
+    "longitude": -95.268939
+   }
+  },
+  "48425": {
+   "bbox": {
+    "westLng": -97.9556,
+    "southLat": 32.0773,
+    "eastLng": -97.6051,
+    "northLat": 32.3286
+   },
+   "centroid": {
+    "latitude": 32.218071,
+    "longitude": -97.769217
+   }
+  },
+  "48427": {
+   "bbox": {
+    "westLng": -99.1817,
+    "southLat": 26.2252,
+    "eastLng": -98.3107,
+    "northLat": 26.7957
+   },
+   "centroid": {
+    "latitude": 26.530903,
+    "longitude": -98.740235
+   }
+  },
+  "48429": {
+   "bbox": {
+    "westLng": -99.1061,
+    "southLat": 32.5047,
+    "eastLng": -98.5656,
+    "northLat": 32.9672
+   },
+   "centroid": {
+    "latitude": 32.738052,
+    "longitude": -98.839344
+   }
+  },
+  "48431": {
+   "bbox": {
+    "westLng": -101.2776,
+    "southLat": 31.5465,
+    "eastLng": -100.8116,
+    "northLat": 32.0972
+   },
+   "centroid": {
+    "latitude": 31.835773,
+    "longitude": -101.054911
+   }
+  },
+  "48433": {
+   "bbox": {
+    "westLng": -100.5292,
+    "southLat": 32.9498,
+    "eastLng": -99.9788,
+    "northLat": 33.408
+   },
+   "centroid": {
+    "latitude": 33.17958,
+    "longitude": -100.253807
+   }
+  },
+  "48435": {
+   "bbox": {
+    "westLng": -100.9707,
+    "southLat": 30.2778,
+    "eastLng": -100.1062,
+    "northLat": 30.7204
+   },
+   "centroid": {
+    "latitude": 30.522185,
+    "longitude": -100.513359
+   }
+  },
+  "48437": {
+   "bbox": {
+    "westLng": -102.0085,
+    "southLat": 34.3022,
+    "eastLng": -101.4614,
+    "northLat": 34.7582
+   },
+   "centroid": {
+    "latitude": 34.526319,
+    "longitude": -101.743865
+   }
+  },
+  "48439": {
+   "bbox": {
+    "westLng": -97.5606,
+    "southLat": 32.5387,
+    "eastLng": -97.021,
+    "northLat": 33.0042
+   },
+   "centroid": {
+    "latitude": 32.772119,
+    "longitude": -97.291224
+   }
+  },
+  "48441": {
+   "bbox": {
+    "westLng": -100.1619,
+    "southLat": 32.0713,
+    "eastLng": -99.6196,
+    "northLat": 32.533
+   },
+   "centroid": {
+    "latitude": 32.297126,
+    "longitude": -99.89043
+   }
+  },
+  "48443": {
+   "bbox": {
+    "westLng": -102.577,
+    "southLat": 29.7691,
+    "eastLng": -101.6362,
+    "northLat": 30.6683
+   },
+   "centroid": {
+    "latitude": 30.232343,
+    "longitude": -102.072513
+   }
+  },
+  "48445": {
+   "bbox": {
+    "westLng": -102.605,
+    "southLat": 32.9486,
+    "eastLng": -102.0654,
+    "northLat": 33.3996
+   },
+   "centroid": {
+    "latitude": 33.171229,
+    "longitude": -102.339284
+   }
+  },
+  "48447": {
+   "bbox": {
+    "westLng": -99.4824,
+    "southLat": 32.9464,
+    "eastLng": -98.9409,
+    "northLat": 33.409
+   },
+   "centroid": {
+    "latitude": 33.170695,
+    "longitude": -99.205796
+   }
+  },
+  "48449": {
+   "bbox": {
+    "westLng": -95.1361,
+    "southLat": 32.9725,
+    "eastLng": -94.7988,
+    "northLat": 33.4085
+   },
+   "centroid": {
+    "latitude": 33.214599,
+    "longitude": -94.966783
+   }
+  },
+  "48451": {
+   "bbox": {
+    "westLng": -101.2779,
+    "southLat": 31.0762,
+    "eastLng": -100.1012,
+    "northLat": 31.7154
+   },
+   "centroid": {
+    "latitude": 31.398295,
+    "longitude": -100.46385
+   }
+  },
+  "48453": {
+   "bbox": {
+    "westLng": -98.183,
+    "southLat": 30.0135,
+    "eastLng": -97.3595,
+    "northLat": 30.6382
+   },
+   "centroid": {
+    "latitude": 30.239513,
+    "longitude": -97.69127
+   }
+  },
+  "48455": {
+   "bbox": {
+    "westLng": -95.4448,
+    "southLat": 30.8146,
+    "eastLng": -94.8329,
+    "northLat": 31.3969
+   },
+   "centroid": {
+    "latitude": 31.096675,
+    "longitude": -95.151687
+   }
+  },
+  "48457": {
+   "bbox": {
+    "westLng": -94.668,
+    "southLat": 30.516,
+    "eastLng": -94.041,
+    "northLat": 31.0691
+   },
+   "centroid": {
+    "latitude": 30.769295,
+    "longitude": -94.375656
+   }
+  },
+  "48459": {
+   "bbox": {
+    "westLng": -95.1634,
+    "southLat": 32.5065,
+    "eastLng": -94.6624,
+    "northLat": 32.9145
+   },
+   "centroid": {
+    "latitude": 32.735349,
+    "longitude": -94.941184
+   }
+  },
+  "48461": {
+   "bbox": {
+    "westLng": -102.328,
+    "southLat": 31.0698,
+    "eastLng": -101.7654,
+    "northLat": 31.6616
+   },
+   "centroid": {
+    "latitude": 31.353816,
+    "longitude": -102.041546
+   }
+  },
+  "48463": {
+   "bbox": {
+    "westLng": -100.1223,
+    "southLat": 29.0763,
+    "eastLng": -99.4018,
+    "northLat": 29.6377
+   },
+   "centroid": {
+    "latitude": 29.350308,
+    "longitude": -99.768427
+   }
+  },
+  "48465": {
+   "bbox": {
+    "westLng": -101.7709,
+    "southLat": 29.2276,
+    "eastLng": -100.6891,
+    "northLat": 30.2985
+   },
+   "centroid": {
+    "latitude": 29.875285,
+    "longitude": -101.143324
+   }
+  },
+  "48467": {
+   "bbox": {
+    "westLng": -96.0868,
+    "southLat": 32.3451,
+    "eastLng": -95.4392,
+    "northLat": 32.8485
+   },
+   "centroid": {
+    "latitude": 32.558787,
+    "longitude": -95.836906
+   }
+  },
+  "48469": {
+   "bbox": {
+    "westLng": -97.3159,
+    "southLat": 28.4757,
+    "eastLng": -96.6323,
+    "northLat": 29.114
+   },
+   "centroid": {
+    "latitude": 28.79637,
+    "longitude": -96.971198
+   }
+  },
+  "48471": {
+   "bbox": {
+    "westLng": -95.8731,
+    "southLat": 30.4944,
+    "eastLng": -95.3175,
+    "northLat": 31.0681
+   },
+   "centroid": {
+    "latitude": 30.743163,
+    "longitude": -95.569825
+   }
+  },
+  "48473": {
+   "bbox": {
+    "westLng": -96.2022,
+    "southLat": 29.7179,
+    "eastLng": -95.7933,
+    "northLat": 30.2556
+   },
+   "centroid": {
+    "latitude": 30.01359,
+    "longitude": -95.982149
+   }
+  },
+  "48475": {
+   "bbox": {
+    "westLng": -103.6209,
+    "southLat": 31.2569,
+    "eastLng": -102.7572,
+    "northLat": 31.6618
+   },
+   "centroid": {
+    "latitude": 31.513069,
+    "longitude": -103.105113
+   }
+  },
+  "48477": {
+   "bbox": {
+    "westLng": -96.8046,
+    "southLat": 30.0343,
+    "eastLng": -96.0708,
+    "northLat": 30.4099
+   },
+   "centroid": {
+    "latitude": 30.215075,
+    "longitude": -96.410272
+   }
+  },
+  "48479": {
+   "bbox": {
+    "westLng": -100.2222,
+    "southLat": 27.2494,
+    "eastLng": -98.7881,
+    "northLat": 28.2146
+   },
+   "centroid": {
+    "latitude": 27.760799,
+    "longitude": -99.340752
+   }
+  },
+  "48481": {
+   "bbox": {
+    "westLng": -96.6503,
+    "southLat": 28.9533,
+    "eastLng": -95.8319,
+    "northLat": 29.6438
+   },
+   "centroid": {
+    "latitude": 29.27848,
+    "longitude": -96.229674
+   }
+  },
+  "48483": {
+   "bbox": {
+    "westLng": -100.5502,
+    "southLat": 35.1727,
+    "eastLng": -99.9904,
+    "northLat": 35.6297
+   },
+   "centroid": {
+    "latitude": 35.392593,
+    "longitude": -100.253107
+   }
+  },
+  "48485": {
+   "bbox": {
+    "westLng": -98.9632,
+    "southLat": 33.824,
+    "eastLng": -98.413,
+    "northLat": 34.2226
+   },
+   "centroid": {
+    "latitude": 33.988212,
+    "longitude": -98.70801
+   }
+  },
+  "48487": {
+   "bbox": {
+    "westLng": -99.4857,
+    "southLat": 33.824,
+    "eastLng": -98.9424,
+    "northLat": 34.4688
+   },
+   "centroid": {
+    "latitude": 34.08492,
+    "longitude": -99.24244
+   }
+  },
+  "48489": {
+   "bbox": {
+    "westLng": -98.0142,
+    "southLat": 26.2893,
+    "eastLng": -97.2149,
+    "northLat": 26.6218
+   },
+   "centroid": {
+    "latitude": 26.481861,
+    "longitude": -97.594731
+   }
+  },
+  "48491": {
+   "bbox": {
+    "westLng": -98.0599,
+    "southLat": 30.3928,
+    "eastLng": -97.1452,
+    "northLat": 30.9144
+   },
+   "centroid": {
+    "latitude": 30.649082,
+    "longitude": -97.605065
+   }
+  },
+  "48493": {
+   "bbox": {
+    "westLng": -98.4173,
+    "southLat": 28.8723,
+    "eastLng": -97.7184,
+    "northLat": 29.4518
+   },
+   "centroid": {
+    "latitude": 29.173883,
+    "longitude": -98.086734
+   }
+  },
+  "48495": {
+   "bbox": {
+    "westLng": -103.3375,
+    "southLat": 31.6413,
+    "eastLng": -102.7884,
+    "northLat": 32.0972
+   },
+   "centroid": {
+    "latitude": 31.832862,
+    "longitude": -103.054925
+   }
+  },
+  "48497": {
+   "bbox": {
+    "westLng": -97.9316,
+    "southLat": 32.9808,
+    "eastLng": -97.373,
+    "northLat": 33.444
+   },
+   "centroid": {
+    "latitude": 33.219095,
+    "longitude": -97.653997
+   }
+  },
+  "48499": {
+   "bbox": {
+    "westLng": -95.6754,
+    "southLat": 32.531,
+    "eastLng": -95.14,
+    "northLat": 33.0234
+   },
+   "centroid": {
+    "latitude": 32.783588,
+    "longitude": -95.382166
+   }
+  },
+  "48501": {
+   "bbox": {
+    "westLng": -103.0747,
+    "southLat": 32.9485,
+    "eastLng": -102.5842,
+    "northLat": 33.3985
+   },
+   "centroid": {
+    "latitude": 33.162339,
+    "longitude": -102.832241
+   }
+  },
+  "48503": {
+   "bbox": {
+    "westLng": -98.9639,
+    "southLat": 32.9423,
+    "eastLng": -98.4104,
+    "northLat": 33.4075
+   },
+   "centroid": {
+    "latitude": 33.158778,
+    "longitude": -98.67839
+   }
+  },
+  "48505": {
+   "bbox": {
+    "westLng": -99.4638,
+    "southLat": 26.5617,
+    "eastLng": -98.9442,
+    "northLat": 27.3292
+   },
+   "centroid": {
+    "latitude": 26.996981,
+    "longitude": -99.182603
+   }
+  },
+  "48507": {
+   "bbox": {
+    "westLng": -100.1243,
+    "southLat": 28.6306,
+    "eastLng": -99.399,
+    "northLat": 29.1013
+   },
+   "centroid": {
+    "latitude": 28.864652,
+    "longitude": -99.75983
+   }
+  }
+ }
+}

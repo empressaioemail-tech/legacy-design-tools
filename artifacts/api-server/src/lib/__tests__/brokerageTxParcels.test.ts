@@ -7,6 +7,8 @@
  */
 
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { centralTexasLegacyRows, installFakeCoverageClient } from "../coverage/testCoverageFixtures";
+import { seedCoverageRegistryForTests } from "../coverage/coverageClient";
 
 vi.mock("../brokerageGisCache", () => ({
   tileKey: vi.fn(
@@ -39,7 +41,7 @@ vi.mock("../txgioParcelStore", async (importOriginal) => {
 
 import { AdapterRunError } from "@workspace/adapters/types";
 import {
-  TX_PARCEL_COUNTIES,
+  servedTxParcelCounties,
   TX_PARCEL_FEATURE_CAP,
   TX_COUNTY_PARCEL_DISCLAIMER,
   txParcelProviderMode,
@@ -69,7 +71,7 @@ import {
 import { TX_COUNTY_PARCEL_FIXTURES } from "./__fixtures__/txCountyParcels";
 
 function countyByName(name: string): TxParcelCounty {
-  const county = TX_PARCEL_COUNTIES.find((c) => c.name === name);
+  const county = servedTxParcelCounties().find((c) => c.name === name);
   if (!county) throw new Error(`no county fixture: ${name}`);
   return county;
 }
@@ -96,6 +98,8 @@ function fixtureFetchFor(fixture: unknown): typeof fetch {
 const savedEnv: Record<string, string | undefined> = {};
 
 beforeEach(() => {
+  seedCoverageRegistryForTests(null);
+  installFakeCoverageClient(centralTexasLegacyRows());
   savedEnv.TX_PARCEL_PROVIDER = process.env.TX_PARCEL_PROVIDER;
   savedEnv.COTALITY_LICENSED_ENABLED = process.env.COTALITY_LICENSED_ENABLED;
   delete process.env.COTALITY_LICENSED_ENABLED;
@@ -169,7 +173,7 @@ describe("resolveTxParcelCounty", () => {
 
 describe("F4h: Travis/Williamson flipped to the TxGIO store", () => {
   function county(fips: string): TxParcelCounty {
-    const c = TX_PARCEL_COUNTIES.find((x) => x.fips === fips);
+    const c = servedTxParcelCounties().find((x) => x.fips === fips);
     if (!c) throw new Error(`no county ${fips}`);
     return c;
   }
@@ -252,7 +256,7 @@ describe("F4h: Travis/Williamson flipped to the TxGIO store", () => {
     // The same point IS contained by Travis' routing bbox, so the situs
     // multi-county candidate set (all store counties containing the point)
     // includes Travis — the recovery path for a situs-bearing address.
-    const t = TX_PARCEL_COUNTIES.find((c) => c.fips === "48453")!;
+    const t = servedTxParcelCounties().find((c) => c.fips === "48453")!;
     const inTravisBbox =
       -97.87057 >= t.bbox.westLng &&
       -97.87057 <= t.bbox.eastLng &&
@@ -279,7 +283,7 @@ describe("F4h: Travis/Williamson flipped to the TxGIO store", () => {
 
 describe("F4i: Bexar flipped to the TxGIO store (last metro county)", () => {
   function county(fips: string): TxParcelCounty {
-    const c = TX_PARCEL_COUNTIES.find((x) => x.fips === fips);
+    const c = servedTxParcelCounties().find((x) => x.fips === fips);
     if (!c) throw new Error(`no county ${fips}`);
     return c;
   }

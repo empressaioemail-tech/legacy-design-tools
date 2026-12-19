@@ -42,24 +42,15 @@ import {
   CONSTRAINT_RAILS,
   type ConstraintRail,
 } from "./parcelConstraintProjection";
+import {
+  constraintSearchFipsFromSnapshot,
+  coverageUnavailable,
+  peekCoverageRegistry,
+  warmCoverageRegistry,
+} from "./coverage/countyRegistryServe";
 
 export const CONSTRAINT_SEARCH_CAP = 50;
 export const CONSTRAINT_SEARCH_MAX_CAP = 200;
-
-/**
- * The six Central Texas counties the v1 projection covers. A county outside
- * this list is REFUSED, never answered with an empty set: an empty result is
- * not an absence, and "no parcels in Harris County match" would be a false
- * claim about a county the projection has never been built for.
- */
-export const CONSTRAINT_SEARCH_COUNTIES = [
-  "48021",
-  "48055",
-  "48209",
-  "48309",
-  "48453",
-  "48491",
-] as const;
 
 /**
  * How stale a projection may be before the response says so. This is a
@@ -87,6 +78,7 @@ export type ConstraintSearchRefuse = {
   code:
     | "constraint_bound_missing"
     | "constraint_county_out_of_scope"
+    | "constraint_registry_unavailable"
     | "constraint_single_address"
     | "constraint_filters_missing"
     | "constraint_rail_unknown"
@@ -165,8 +157,13 @@ export function readsAsSingleAddress(value: string | undefined): boolean {
   return HOUSE_NUMBER_PREFIX_RE.test(value);
 }
 
+/** Registry counties with oneDoorMode "on" (constraint index may still be absent per county). */
+export function constraintSearchCounties(): readonly string[] {
+  return constraintSearchFipsFromSnapshot(peekCoverageRegistry());
+}
+
 export function isConstraintSearchCounty(fips: string): boolean {
-  return (CONSTRAINT_SEARCH_COUNTIES as readonly string[]).includes(fips);
+  return constraintSearchCounties().includes(fips);
 }
 
 /* ------------------------------------------------------------------ */
@@ -637,11 +634,21 @@ export async function runConstraintSearch(input: {
         "A geographic bound is required. Give countyFips; there is no statewide constraint search, because incorporation is dispositioned for about 13 percent of Texas parcels and a statewide answer would imply coverage that does not exist.",
     };
   }
+  await warmCoverageRegistry();
+  const registry = peekCoverageRegistry();
+  if (coverageUnavailable(registry)) {
+    // An unreadable registry is not "no county is in scope": name it.
+    return {
+      refused: true,
+      code: "constraint_registry_unavailable",
+      reason: `The county coverage registry could not be read (${registry.refusalCode ?? "unknown"}), so constraint-search scope is unknown. Refusing rather than treating every county as out of scope or in scope.`,
+    };
+  }
   if (!isConstraintSearchCounty(input.countyFips)) {
     return {
       refused: true,
       code: "constraint_county_out_of_scope",
-      reason: `County ${input.countyFips} has no constraint index. In scope for v1: ${CONSTRAINT_SEARCH_COUNTIES.join(", ")}. Refusing rather than returning an empty set, which would read as "no parcels match".`,
+      reason: `County ${input.countyFips} has no constraint index. Loaded registry counties: ${constraintSearchCounties().join(", ") || "(coverage unreadable)"}. Refusing rather than returning an empty set, which would read as "no parcels match".`,
     };
   }
   if (readsAsSingleAddress(input.query)) {

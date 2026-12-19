@@ -78,3 +78,27 @@ export function parseParcelNodeId(
     propId: trimmed.slice(idx + 1),
   };
 }
+
+/** The zero-fraction suffix some StratMap counties carry on the stored `prop_id`. */
+const STORED_PADDED_SUFFIX = ".00000000";
+
+/**
+ * The `txgio_parcel.prop_id` spellings one parcel identity can be stored
+ * under. Montgomery (48339) loads its prop id as `"100000.00000000"` (the
+ * StratMap DBF writes a float), while the canonical id every served surface
+ * names it by is `48339:100000`. The identity fetch (`eq(prop_id, …)`) must
+ * reach the row from EITHER spelling, so it asks for both. A bare integer
+ * yields [integer, integer + suffix]; an id already carrying the suffix yields
+ * [suffix form, integer]; anything else (non-numeric, a leading-zero county
+ * id) is asked for as given. Order is stable; the first form is the one the
+ * caller passed.
+ */
+export function storedPropIdForms(propId: string): string[] {
+  const t = propId.trim();
+  if (!t) return [];
+  if (t.endsWith(STORED_PADDED_SUFFIX)) {
+    const integerForm = t.slice(0, -STORED_PADDED_SUFFIX.length);
+    return /^\d+$/.test(integerForm) ? [t, integerForm] : [t];
+  }
+  return /^\d+$/.test(t) ? [t, `${t}${STORED_PADDED_SUFFIX}`] : [t];
+}

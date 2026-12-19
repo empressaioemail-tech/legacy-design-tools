@@ -176,7 +176,7 @@ brokeragePlaceConstraintSearchRouter.get(
       // that names a threshold while hiding the number it was measured
       // against is an assertion, not a determination.
       res
-        .status(422)
+        .status(result.code === "constraint_registry_unavailable" ? 503 : 422)
         .json(
           gtmErrorBody(
             "serve_refused",

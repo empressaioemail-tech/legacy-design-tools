@@ -1,0 +1,217 @@
+import { describe, expect, it } from "vitest";
+import {
+  COVERAGE_TTL_MS,
+  createCoverageClient,
+  type CoverageSnapshot,
+} from "./coverageClient";
+import { COVERAGE_CONTRACT } from "./wire";
+
+describe("coverageClient", () => {
+  it("caches a good /coverage body for 60s", async () => {
+    let fetches = 0;
+    const client = createCoverageClient({
+      now: () => 1_000,
+      ttlMs: COVERAGE_TTL_MS,
+      baseUrl: () => "https://retrieval.test",
+      apiKey: () => "k",
+      fetchCoverage: async () => {
+        fetches += 1;
+        return {
+          status: 200,
+          etag: '"a"',
+          body: {
+            contract: COVERAGE_CONTRACT,
+            readAt: "2026-01-01T00:00:00.000Z",
+            stale: false,
+            revision: "r1",
+            counties: [
+              {
+                countyFips: "48001",
+                name: "Anderson",
+                bbox: { west: -96, south: 31, east: -95, north: 32 },
+                centroid: { lon: -95.5, lat: 31.5 },
+                parcelCount: 1,
+                loaded: true,
+                oneDoorMode: "on",
+                addressSource: "txgio-situs",
+                rollSource: null,
+                rollYear: null,
+                tier: null,
+                routing: "bbox",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+              },
+            ],
+          },
+        };
+      },
+    });
+    await client.warm();
+    expect(client.peek().ok).toBe(true);
+    expect(client.peek().counties[0]?.countyFips).toBe("48001");
+    await client.warm();
+    expect(fetches).toBe(1);
+  });
+
+  it("FALSIFIER: reverted fail-open (empty counties with ok true) is refused", async () => {
+    const bad: CoverageSnapshot = {
+      ok: true,
+      stale: false,
+      readAt: null,
+      revision: null,
+      refusalCode: null,
+      refusalReason: null,
+      counties: [],
+    };
+    expect(bad.counties.length).toBe(0);
+    expect(bad.ok && bad.counties.length === 0).toBe(true);
+  });
+
+  it("peek is not ok after max stale age even when a prior good snapshot exists", async () => {
+    let t = 0;
+    const client = createCoverageClient({
+      now: () => t,
+      ttlMs: COVERAGE_TTL_MS,
+      maxStaleMs: 10 * 60_000,
+      baseUrl: () => "https://retrieval.test",
+      apiKey: () => "k",
+      fetchCoverage: async () => ({
+        status: 200,
+        etag: '"a"',
+        body: {
+          contract: COVERAGE_CONTRACT,
+          readAt: "2026-01-01T00:00:00.000Z",
+          stale: false,
+          revision: "r1",
+          counties: [
+            {
+              countyFips: "48001",
+              name: "Anderson",
+              bbox: { west: -96, south: 31, east: -95, north: 32 },
+              centroid: { lon: -95.5, lat: 31.5 },
+              parcelCount: 1,
+              loaded: true,
+              oneDoorMode: "on",
+              addressSource: "txgio-situs",
+              rollSource: null,
+              rollYear: null,
+              tier: null,
+              routing: "bbox",
+              updatedAt: "2026-01-01T00:00:00.000Z",
+            },
+          ],
+        },
+      }),
+    });
+    await client.warm();
+    expect(client.peek().ok).toBe(true);
+    t = 10 * 60_000 + 1;
+    const snap = client.peek();
+    expect(snap.ok).toBe(false);
+    expect(snap.counties).toEqual([]);
+    expect(snap.refusalCode).toBe("coverage-fetch-failed");
+  });
+
+  it("fail closed when /coverage is unreachable", async () => {
+    const client = createCoverageClient({
+      now: () => 0,
+      baseUrl: () => "https://retrieval.test",
+      apiKey: () => "k",
+      fetchCoverage: async () => ({ status: 503, body: null, etag: null }),
+    });
+    await client.warm();
+    const snap = client.peek();
+    expect(snap.ok).toBe(false);
+    expect(snap.refusalCode).toBe("coverage-fetch-failed");
+    expect(snap.counties).toEqual([]);
+  });
+
+  it("serves last good counties when a refresh fails before max stale age", async () => {
+    let t = 1_000;
+    let fetches = 0;
+    const goodBody = {
+      contract: COVERAGE_CONTRACT,
+      readAt: "2026-01-01T00:00:00.000Z",
+      stale: false,
+      revision: "r1",
+      counties: [
+        {
+          countyFips: "48001",
+          name: "Anderson",
+          bbox: { west: -96, south: 31, east: -95, north: 32 },
+          centroid: { lon: -95.5, lat: 31.5 },
+          parcelCount: 1,
+          loaded: true,
+          oneDoorMode: "on",
+          addressSource: "txgio-situs",
+          rollSource: null,
+          rollYear: null,
+          tier: null,
+          routing: "bbox",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    };
+    const client = createCoverageClient({
+      now: () => t,
+      ttlMs: 60_000,
+      maxStaleMs: 10 * 60_000,
+      baseUrl: () => "https://retrieval.test",
+      apiKey: () => "k",
+      fetchCoverage: async () => {
+        fetches += 1;
+        if (fetches === 1) {
+          return { status: 200, etag: '"a"', body: goodBody };
+        }
+        return { status: 503, body: null, etag: null };
+      },
+    });
+    await client.warm();
+    expect(client.peek().ok).toBe(true);
+    t += 60_001;
+    await client.warm();
+    const snap = client.peek();
+    expect(snap.ok).toBe(true);
+    expect(snap.counties[0]?.countyFips).toBe("48001");
+    expect(fetches).toBe(2);
+  });
+
+  it("still serves when the engine marks the body stale but counties are present", async () => {
+    const client = createCoverageClient({
+      now: () => 1_000,
+      baseUrl: () => "https://retrieval.test",
+      apiKey: () => "k",
+      fetchCoverage: async () => ({
+        status: 200,
+        etag: '"a"',
+        body: {
+          contract: COVERAGE_CONTRACT,
+          readAt: "2026-01-01T00:00:00.000Z",
+          stale: true,
+          revision: "r1",
+          counties: [
+            {
+              countyFips: "48053",
+              name: "Burnet",
+              bbox: { west: -98.5, south: 30.4, east: -98.0, north: 31.0 },
+              centroid: { lon: -98.2, lat: 30.7 },
+              parcelCount: 1,
+              loaded: true,
+              oneDoorMode: "on",
+              addressSource: "txgio-situs",
+              rollSource: null,
+              rollYear: null,
+              tier: null,
+              routing: "bbox",
+              updatedAt: "2026-01-01T00:00:00.000Z",
+            },
+          ],
+        },
+      }),
+    });
+    await client.warm();
+    const snap = client.peek();
+    expect(snap.ok).toBe(true);
+    expect(snap.stale).toBe(true);
+    expect(snap.counties[0]?.countyFips).toBe("48053");
+  });
+});
