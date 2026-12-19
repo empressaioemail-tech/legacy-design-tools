@@ -79,6 +79,7 @@ import {
   type RetirementResolution,
 } from "./lib/retirementAccountResolution.js";
 import { COUNTY_NAMES, effectiveBlockedFips, firstRing } from "./lib/nodeFacetTier1Assemble.js";
+import { requireZoningSourceAtStartup } from "./lib/zoningSourceCli.js";
 import {
   fetchParcelRowsByGeoIds,
   fetchParcelRowsByPropIds,
@@ -388,6 +389,7 @@ async function joinParcelRowsByCrosswalk(
 }
 
 async function main() {
+  await requireZoningSourceAtStartup("node-facet-bake-t1-conformant");
   const { county, dryRun, propIds, pageSize } = parseArgs(process.argv.slice(2));
   const mcpUrl = process.env.HAUSKA_MCP_DATABASE_URL;
   const neondbUrl = process.env.DATABASE_URL ?? process.env.DEPLOYMENT_DATABASE_URL;

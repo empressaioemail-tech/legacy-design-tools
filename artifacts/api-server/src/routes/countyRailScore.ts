@@ -38,6 +38,10 @@ import { db, pool, withClusterSweepLock } from "@workspace/db";
 
 import { requireServiceToken } from "../middlewares/serviceAuth";
 import {
+  refuseIfZoningSourceUnavailable,
+  requireZoningSource,
+} from "../lib/zoningSourceRefusal";
+import {
   runRailScore,
   scoreableRailKeys,
   unspecifiedRails,
@@ -135,6 +139,10 @@ countyRailScoreRouter.get("/score/registry", (_req: Request, res: Response) => {
 countyRailScoreRouter.post(
   "/score",
   requireServiceToken,
+  // City-boundary stamp cells count wired zoning layers; with the registry
+  // empty that would read as "no zoning layer registered" (a claim about
+  // Texas). Refuse instead of scoring or writing the ledger.
+  requireZoningSource,
   async (req: Request, res: Response) => {
     const startedAt = Date.now();
     const dryRun = isTruthyFlag(firstQueryValue(req, "dryRun"));
@@ -230,6 +238,7 @@ countyRailScoreRouter.post(
           "county_facet_coverage is now current for the rails listed above. The SERVED grid still reads county_ledger_snapshot: POST /api/county-ledger/recompute to materialize it.",
       });
     } catch (err) {
+      if (refuseIfZoningSourceUnavailable(err, req, res)) return;
       res.status(500).json({
         error: "rail_score_failed",
         message: err instanceof Error ? err.message : String(err),

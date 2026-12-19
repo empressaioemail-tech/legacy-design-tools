@@ -12,6 +12,7 @@ import { validateSheetContentEnvAtBoot } from "./lib/sheetContentLlmClient";
 import { validateClassificationEnvAtBoot } from "@workspace/submission-classifier";
 import { reconcileOrphanedAutopilotRuns } from "./lib/qa/autopilot";
 import { ensureBrokerageFederalDataFromGcs } from "./lib/brokerageFederalDataBootstrap";
+import { bootZoningSourceForServer } from "./lib/zoningSourceBoot";
 
 // Process-level diagnosability safety net. Before this, an unhandled
 // rejection vanished silently and an uncaught exception (e.g. an unhandled
@@ -197,6 +198,8 @@ bootstrapAtomRegistry(logger);
 // non-fatal — the API surface should still come up so an operator can
 // debug from the UI.
 async function bootAndListen(): Promise<void> {
+  await bootZoningSourceForServer({ logger });
+
   try {
     const reconciled = await reconcileOrphanedAutopilotRuns();
     if (reconciled > 0) {

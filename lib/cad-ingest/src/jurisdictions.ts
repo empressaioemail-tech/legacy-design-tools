@@ -13,7 +13,7 @@
  *                                                  ingest (pacs|orion).
  *   3. `sources.ts`             CAD_BULK_SOURCES — per-CAD free bulk-roll
  *                                                  acquisition posture.
- *   4. `txgio/zoning-layers.ts` ZONING_LAYERS    — per-CITY ArcGIS zoning
+ *   4. factory `zoning_source` (approved rows) — per-CITY ArcGIS zoning
  *                                                  layers (many per county).
  *   5. `@workspace/adapters/setbacks`
  *                               SETBACK_TABLES   — per-jurisdiction setback
@@ -49,8 +49,8 @@
  *                                    (`counties.ts`) with its format.
  *   - free bulk-roll source (opt.) : add an entry to CAD_BULK_SOURCES
  *                                    (`sources.ts`).
- *   - city zoning layers (optional): add entries to ZONING_LAYERS
- *                                    (`txgio/zoning-layers.ts`), one per city.
+ *   - city zoning layers (optional): add approved rows to factory
+ *                                    `zoning_source` (one per city/county entry).
  *   - setback tables (optional)    : drop `<key>.json` + register in
  *                                    SETBACK_TABLES (`@workspace/adapters`).
  *

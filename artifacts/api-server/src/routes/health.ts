@@ -2,13 +2,21 @@ import { Router, type IRouter, type RequestHandler } from "express";
 import { sql } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { HealthCheckResponse } from "@workspace/api-zod";
+import { getZoningSourceState } from "@workspace/cad-ingest/zoning-layers";
+import { zoningSourceBootStrict } from "../lib/zoningSourceBoot";
 
 const router: IRouter = Router();
 const FUNCTIONAL_HEALTH_TIMEOUT_MS = 5_000;
 
+// zoningSource is countable by a monitor: {state, count, reason}. The HTTP
+// status stays 200 (liveness) unless ZONING_SOURCE_BOOT_STRICT=1 and the
+// source is unavailable.
 const healthHandler: RequestHandler = (_req, res) => {
   const data = HealthCheckResponse.parse({ status: "ok" });
-  res.json(data);
+  const zoningSource = getZoningSourceState();
+  const strictDown =
+    zoningSourceBootStrict() && zoningSource.state === "unavailable";
+  res.status(strictDown ? 503 : 200).json({ ...data, zoningSource });
 };
 
 type ComponentStatus = {
@@ -105,6 +113,7 @@ const readinessHandler: RequestHandler = async (_req, res) => {
     status: healthy ? "ok" : "error",
     service: "cortex-api",
     components,
+    zoningSource: getZoningSourceState(),
     checkedAt,
   });
 };
