@@ -155,3 +155,17 @@ describe("cross-path determinism: live == self-hosted store", () => {
     expect(live.properties.parcel_node_id).toBe("48021:47822");
   });
 });
+
+describe("normalizeCadPropId: numeric-column '.00000000' suffix (12-19, Montgomery)", () => {
+  it("strips an all-zero fraction from a purely numeric id, as the factory mints it", () => {
+    expect(normalizeCadPropId("66064.00000000")).toBe("66064");
+    expect(parcelNodeId("48339", "66064.00000000")).toBe("48339:66064");
+    expect(normalizeCadPropId("0001234.0")).toBe("1234");
+  });
+  it("leaves every other id alone", () => {
+    expect(normalizeCadPropId("12.5")).toBe("12.5");
+    expect(normalizeCadPropId("R609663")).toBe("R609663");
+    expect(normalizeCadPropId("ABC.000")).toBe("ABC.000");
+    expect(normalizeCadPropId("0034137")).toBe("34137");
+  });
+});

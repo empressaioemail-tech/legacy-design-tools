@@ -63,7 +63,7 @@ import {
   pointInGeometry,
   type GeoJsonGeometry,
 } from "@workspace/cad-ingest/txgio-geo";
-import { parcelNodeId, parseParcelNodeId } from "./parcelNodeId";
+import { parcelNodeId, parseParcelNodeId, storedPropIdForms } from "./parcelNodeId";
 import { isPunctuationOnlySitus } from "./situsCompose";
 import {
   COUNTY_UNCONFIRMED_DISPLAY,
@@ -612,15 +612,32 @@ export async function lookupSitusByParcelNodeId(input: {
  * id. Absent row is null. A store error propagates so the caller refuses;
  * it is never read as an absence. Never fabricates a situs string.
  *
- * `prop_id` is stored RAW (leading zeros intact, cad-ingest txgio parse)
- * while the node-id suffix is the normalized form (`parcelNodeId.ts` strips
- * leading zeros from an all-digit id). The predicate therefore matches the
- * raw id or its zero-stripped form, and the post-filter requires the
- * canonical node id rebuilt from the raw row to equal the wanted id. The
- * ltrim arm is not served by `txgio_parcel_prop_idx` (county_fips, prop_id)
- * and reads the county's index entries. leave_behind: an expression index
- * on (county_fips, ltrim(prop_id, '0')) or a normalized column (migration).
+ * `prop_id` is stored RAW (leading zeros intact, cad-ingest txgio parse;
+ * a ".00000000" suffix in the numeric-column counties) while the node-id
+ * suffix is the normalized form (`parcelNodeId.ts`). The predicate asks for
+ * every stored spelling as an exact list ({@link screenLookupPropIdForms}),
+ * all served by `txgio_parcel_prop_idx` (county_fips, prop_id), and the
+ * post-filter requires the canonical node id rebuilt from the raw row to
+ * equal the wanted id.
  */
+/** Widest zero-padded prop id the screen lookup asks for (Harris pads to 13, Dallas 48113 to 17). */
+export const SCREEN_LOOKUP_MAX_PADDED_WIDTH = 24;
+
+/**
+ * Every stored spelling of a node-id suffix, as an exact list: the stored forms (`storedPropIdForms`:
+ * the id and its ".00000000" twin) plus, for an all-digit id, each zero-padded spelling up to
+ * {@link SCREEN_LOOKUP_MAX_PADDED_WIDTH} digits. Non-numeric ids are asked for as given.
+ */
+export function screenLookupPropIdForms(propId: string): string[] {
+  const forms = new Set(storedPropIdForms(propId));
+  const t = propId.trim();
+  if (/^\d+$/.test(t)) {
+    const bare = t.replace(/^0+(?=\d)/, "");
+    for (let w = bare.length; w <= SCREEN_LOOKUP_MAX_PADDED_WIDTH; w++) forms.add(bare.padStart(w, "0"));
+  }
+  return [...forms];
+}
+
 export async function lookupParcelNodeForScreen(input: {
   parcelNodeId: string;
   database?: TxgioAddressResolveDb;
@@ -629,25 +646,22 @@ export async function lookupParcelNodeForScreen(input: {
   if (!parsed) return null;
 
   const database = input.database ?? defaultDb;
+  type ScreenRow = { propId: string | null; situsAddress: string | null };
+  // Exact, index-served (txgio_parcel_prop_idx) forms only: the id, its ".00000000" twin, and its
+  // zero-padded spellings (Harris stores 13 digits, 48113 17). This replaces the old
+  // `ltrim(prop_id, '0') = id` arm, which read the county's whole index: 12-19 prod, a Harris stub
+  // brief miss ran past the 30 s client abort. The post-filter below still requires the canonical id
+  // rebuilt from the raw row to equal the wanted id.
   const rows = (await database
-    .select({
-      propId: txgioParcel.propId,
-      situsAddress: txgioParcel.situsAddress,
-    })
+    .select({ propId: txgioParcel.propId, situsAddress: txgioParcel.situsAddress })
     .from(txgioParcel)
     .where(
       and(
         eq(txgioParcel.countyFips, parsed.countyFips),
-        or(
-          eq(txgioParcel.propId, parsed.propId),
-          sql`ltrim(${txgioParcel.propId}, '0') = ${parsed.propId}`,
-        ),
+        inArray(txgioParcel.propId, screenLookupPropIdForms(parsed.propId)),
       ),
     )
-    .limit(8)) as {
-    propId: string | null;
-    situsAddress: string | null;
-  }[];
+    .limit(8)) as ScreenRow[];
 
   const wanted = input.parcelNodeId.trim();
   for (const r of rows) {

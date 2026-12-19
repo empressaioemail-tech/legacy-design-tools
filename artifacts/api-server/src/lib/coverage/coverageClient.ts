@@ -67,6 +67,9 @@ export type CoverageFetcher = (input: {
   etag: string | null;
 }) => Promise<{ status: number; body: unknown; etag: string | null }>;
 
+/** Abort for one /coverage fetch; a timeout is a fetch failure (the snapshot fails closed or stays stale). */
+export const COVERAGE_FETCH_TIMEOUT_MS = 3_000;
+
 async function defaultFetcher(input: {
   baseUrl: string;
   apiKey: string;
@@ -77,7 +80,12 @@ async function defaultFetcher(input: {
     Accept: "application/json",
   };
   if (input.etag) headers["If-None-Match"] = input.etag;
-  const res = await fetch(`${input.baseUrl}/coverage`, { method: "GET", headers });
+  // Bounded: a hung /coverage must not hold every warm() caller (they share the in-flight promise).
+  const res = await fetch(`${input.baseUrl}/coverage`, {
+    method: "GET",
+    headers,
+    signal: AbortSignal.timeout(COVERAGE_FETCH_TIMEOUT_MS),
+  });
   const etag = res.headers.get("etag");
   if (res.status === 304) {
     return { status: 304, body: null, etag };
