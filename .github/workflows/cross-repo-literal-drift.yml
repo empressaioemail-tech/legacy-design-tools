@@ -51,13 +51,47 @@ jobs:
             exit 1
           fi
           echo "Sibling-read credential present (value never printed)."
-      - name: checkout hauska-map main (the sibling copy)
+      - name: resolve the sibling ref (main, or the PR's declared pair branch)
+        id: pair
+        env:
+          EVENT: ${{ github.event_name }}
+          SIBLING: empressaioemail-tech/hauska-map
+          PROBE_TOKEN: ${{ secrets.SIBLING_REPO_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          # PAIR REF (cross-repo PR pairs). Two PRs that change the shared script and the
+          # literals it compares each see the OTHER repo's main, so neither can go green
+          # first. On pull_request events ONLY, a committed `.github/drift-pair-ref` whose
+          # single line names a sibling branch makes the sibling checkout use that branch,
+          # when that branch exists. Push to main, schedule and workflow_dispatch ALWAYS
+          # use main and ignore the file. Delete the file after both PRs merge; it is
+          # harmless once the branch is gone (falls back to main).
+          ref=main
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "sibling ref: main (event '$EVENT' always uses main; .github/drift-pair-ref ignored)"
+          elif [ ! -f .github/drift-pair-ref ]; then
+            echo "sibling ref: main (no .github/drift-pair-ref in this PR)"
+          else
+            want="$(head -n1 .github/drift-pair-ref | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+            if ! printf '%s' "$want" | grep -Eq '^[A-Za-z0-9._/-]+$' || [ "$want" = "main" ]; then
+              echo "sibling ref: main (.github/drift-pair-ref line is empty, 'main' or not a plain branch name: '$want')"
+            elif git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PROBE_TOKEN" | base64 -w0)" \
+                ls-remote --exit-code --heads "https://github.com/$SIBLING.git" "refs/heads/$want" >/dev/null 2>&1; then
+              ref="$want"
+              echo "sibling ref: $want (declared in .github/drift-pair-ref; branch exists in $SIBLING)"
+            else
+              echo "sibling ref: main (.github/drift-pair-ref names '$want' but no such branch in $SIBLING; or it could not be probed)"
+            fi
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "::notice title=drift sibling ref::$SIBLING @ $ref"
+      - name: checkout hauska-map (the sibling copy, at the resolved ref)
         uses: actions/checkout@v4
         with:
           repository: empressaioemail-tech/hauska-map
           token: ${{ secrets.SIBLING_REPO_READ_TOKEN }}
           persist-credentials: false
-          ref: main
+          ref: ${{ steps.pair.outputs.ref }}
           path: map-main
           sparse-checkout: |
             apps/property-explorer/api/_lib/planned-development-district.ts
@@ -79,5 +113,5 @@ jobs:
           node-version: "20"
       - name: selftest (the control must be observed failing, not only passing)
         run: node scripts/check-cross-repo-literal-drift.mjs --selftest
-      - name: drift against hauska-map main
+      - name: drift against hauska-map (resolved ref)
         run: node scripts/check-cross-repo-literal-drift.mjs --side ldt --map-root map-main
