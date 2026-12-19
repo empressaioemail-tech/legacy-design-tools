@@ -75,12 +75,13 @@ jobs:
             want="$(head -n1 .github/drift-pair-ref | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
             if ! printf '%s' "$want" | grep -Eq '^[A-Za-z0-9._/-]+$' || [ "$want" = "main" ]; then
               echo "sibling ref: main (.github/drift-pair-ref line is empty, 'main' or not a plain branch name: '$want')"
-            elif git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$PROBE_TOKEN" | base64 -w0)" \
-                ls-remote --exit-code --heads "https://github.com/$SIBLING.git" "refs/heads/$want" >/dev/null 2>&1; then
+            elif code="$(curl -sS -o /dev/null -w '%{http_code}' \
+                -H "Authorization: Bearer $PROBE_TOKEN" -H "Accept: application/vnd.github+json" \
+                "https://api.github.com/repos/$SIBLING/branches/$want" || true)"; [ "$code" = "200" ]; then
               ref="$want"
-              echo "sibling ref: $want (declared in .github/drift-pair-ref; branch exists in $SIBLING)"
+              echo "sibling ref: $want (declared in .github/drift-pair-ref; branch exists in $SIBLING, probe HTTP $code)"
             else
-              echo "sibling ref: main (.github/drift-pair-ref names '$want' but no such branch in $SIBLING; or it could not be probed)"
+              echo "sibling ref: main (.github/drift-pair-ref names '$want' but the branch probe answered HTTP ${code:-none} for $SIBLING; using main)"
             fi
           fi
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
