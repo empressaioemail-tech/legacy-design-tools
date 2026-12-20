@@ -9,12 +9,16 @@
  * counties (404 parcel-source-absent-in-county, constraint_county_out_of_scope).
  */
 import { beforeEach } from "vitest";
-import { seedCoverageRegistryForTests } from "../lib/coverage/coverageClient";
+import {
+  resetCoverageRegistryForTests,
+  seedCoverageRegistryForTests,
+} from "../lib/coverage/coverageClient";
 import {
   centralTexasLegacyRows,
   snapshotFromRows,
 } from "../lib/coverage/testCoverageFixtures";
 
 beforeEach(() => {
+  resetCoverageRegistryForTests();
   seedCoverageRegistryForTests(snapshotFromRows(centralTexasLegacyRows()));
 });

@@ -81,7 +81,7 @@ describe("searchPlaceByPrefix locality filter (B1)", () => {
     });
     expect(hits.hits).toHaveLength(1);
     expect(hits.hits[0]?.parcelNodeId).toBe("48021:34137");
-    expect(hits.hits[0]?.situsAddress).toContain("BASTROP");
+    expect(hits.hits[0]?.situsAddress).toContain("Bastrop");
     expect(hits.missClass).toBeUndefined();
   });
 
@@ -103,7 +103,7 @@ describe("searchPlaceByPrefix locality filter (B1)", () => {
     });
     expect(hits.hits).toHaveLength(1);
     expect(hits.hits[0]?.parcelNodeId).toBe("48021:34137");
-    expect(hits.hits[0]?.situsAddress).toBe("908 PINE , BASTROP, TX 78602");
+    expect(hits.hits[0]?.situsAddress).toBe("908 PINE, Bastrop, TX 78602");
   });
 
   it("returns Bastrop 908 Pine when CAD situs omits street-type suffix", async () => {
@@ -138,7 +138,7 @@ describe("searchPlaceByPrefix locality filter (B1)", () => {
     });
     expect(hits.hits).toHaveLength(1);
     expect(hits.hits[0]?.parcelNodeId).toBe("48021:34137");
-    expect(hits.hits[0]?.situsAddress).toContain("BASTROP");
+    expect(hits.hits[0]?.situsAddress).toContain("Bastrop");
   });
 
   it("fail-closes (no unfiltered fallback) when locality matches nothing", async () => {
