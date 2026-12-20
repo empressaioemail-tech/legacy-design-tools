@@ -501,10 +501,22 @@ function factsForQuestion(host: Record<string, unknown>): InlineFact[] {
 }
 
 function addressOf(host: Record<string, unknown>): string {
+  const fromLabel = cleanAddress(str(host.label));
   const draw = asRecord(host.draw);
   const fromDraw = cleanAddress(str(draw?.label));
+  const hitList = Array.isArray(host.findParcelHits)
+    ? host.findParcelHits
+    : Array.isArray(host.hits)
+      ? host.hits
+      : [];
+  const fromHit = cleanAddress(str(asRecord(hitList[0])?.situsAddress));
+  // Stub / free lookup: `label` carries the full composed situs; `draw.label`
+  // historically short-circuited before city/ZIP (P-270).
+  if (fromLabel && (isFlatStubHost(host) || !fromDraw || fromLabel.length >= fromDraw.length)) {
+    return fromLabel;
+  }
   if (fromDraw) return fromDraw;
-  const fromLabel = cleanAddress(str(host.label));
+  if (fromHit) return fromHit;
   if (fromLabel) return fromLabel;
   const id = str(host.parcelNodeId);
   if (id) return `Parcel ${id}`;

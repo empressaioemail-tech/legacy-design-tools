@@ -69,7 +69,12 @@ import {
   parseParcelNodeId,
   storedPropIdForms,
 } from "./parcelNodeId";
-import { isPunctuationOnlySitus } from "./situsCompose";
+import {
+  composeDisplaySitusLine,
+  formatTxgioDisplaySitus,
+  isPunctuationOnlySitus,
+  titleCaseCityName,
+} from "./situsCompose";
 import {
   COUNTY_UNCONFIRMED_DISPLAY,
   guardVerdictCounty,
@@ -565,6 +570,24 @@ export interface SitusSearchHit {
   countyFips: string;
 }
 
+function displaySitusFromStoredRow(row: {
+  situsAddress: string | null;
+  situsCity?: string | null;
+  situsState?: string | null;
+  situsZip?: string | null;
+}): string {
+  const raw = row.situsAddress?.trim();
+  if (!raw) return "";
+  return (
+    formatTxgioDisplaySitus({
+      situsAddress: raw,
+      situsCity: row.situsCity,
+      situsState: row.situsState,
+      situsZip: row.situsZip,
+    }) ?? raw
+  );
+}
+
 /**
  * Resolve situs label for a typed parcel node id (`48021:34137`). Returns a
  * prefix-search hit shape when the store row carries a non-empty situs;
@@ -583,6 +606,9 @@ export async function lookupSitusByParcelNodeId(input: {
     .select({
       propId: txgioParcel.propId,
       situsAddress: txgioParcel.situsAddress,
+      situsCity: txgioParcel.situsCity,
+      situsState: txgioParcel.situsState,
+      situsZip: txgioParcel.situsZip,
     })
     .from(txgioParcel)
     .where(
@@ -594,11 +620,14 @@ export async function lookupSitusByParcelNodeId(input: {
     .limit(8)) as {
     propId: string | null;
     situsAddress: string | null;
+    situsCity: string | null;
+    situsState: string | null;
+    situsZip: string | null;
   }[];
 
   for (const r of rows) {
     const rawPropId = r.propId?.trim();
-    const situs = r.situsAddress?.trim();
+    const situs = displaySitusFromStoredRow(r);
     if (!rawPropId || !situs) continue;
     const nodeId = parcelNodeId(parsed.countyFips, rawPropId);
     if (nodeId !== input.parcelNodeId.trim()) continue;
@@ -1038,9 +1067,10 @@ export async function searchSitusByStreetKeys(input: {
     const nodeId = parcelNodeId(fips, propId);
     if (!nodeId) continue;
     if (!byParcel.has(nodeId)) {
+      const display = displaySitusFromStoredRow(r);
       byParcel.set(nodeId, {
         parcelNodeId: nodeId,
-        situsAddress: situs,
+        situsAddress: display,
         countyFips: fips,
         locality: localityFromStoredRow({
           situsAddress: situs,
@@ -1161,6 +1191,9 @@ export async function searchSitusByPrefix(input: {
       countyFips: txgioParcel.countyFips,
       propId: txgioParcel.propId,
       situsAddress: txgioParcel.situsAddress,
+      situsCity: txgioParcel.situsCity,
+      situsState: txgioParcel.situsState,
+      situsZip: txgioParcel.situsZip,
     })
     .from(txgioParcel)
     .where(
@@ -1173,13 +1206,16 @@ export async function searchSitusByPrefix(input: {
     countyFips: string | null;
     propId: string | null;
     situsAddress: string | null;
+    situsCity: string | null;
+    situsState: string | null;
+    situsZip: string | null;
   }[];
 
   const byParcel = new Map<string, SitusSearchHit>();
   for (const r of rows) {
     const fips = r.countyFips?.trim();
     const propId = r.propId?.trim();
-    const situs = r.situsAddress?.trim();
+    const situs = displaySitusFromStoredRow(r);
     if (!fips || !propId || !situs) continue;
     const nodeId = parcelNodeId(fips, propId);
     if (!nodeId) continue;
@@ -1225,6 +1261,9 @@ async function searchSitusByPrefixWithLocality(input: {
       countyFips: txgioParcel.countyFips,
       propId: txgioParcel.propId,
       situsAddress: txgioParcel.situsAddress,
+      situsCity: txgioParcel.situsCity,
+      situsState: txgioParcel.situsState,
+      situsZip: txgioParcel.situsZip,
     })
     .from(txgioParcel)
     .where(
@@ -1238,17 +1277,20 @@ async function searchSitusByPrefixWithLocality(input: {
     countyFips: string | null;
     propId: string | null;
     situsAddress: string | null;
+    situsCity: string | null;
+    situsState: string | null;
+    situsZip: string | null;
   }[];
 
   const byParcel = new Map<string, SitusSearchHit>();
   for (const r of rows) {
     const fips = r.countyFips?.trim();
     const propId = r.propId?.trim();
-    const situs = r.situsAddress?.trim();
-    if (!fips || !propId || !situs) continue;
+    const rawSitus = r.situsAddress?.trim();
+    if (!fips || !propId || !rawSitus) continue;
     if (
       !placeSearchLocalityMatches(
-        localityFromStoredAddress(situs),
+        localityFromStoredAddress(rawSitus),
         input.locality,
       )
     ) {
@@ -1261,7 +1303,7 @@ async function searchSitusByPrefixWithLocality(input: {
     if (!byParcel.has(nodeId)) {
       byParcel.set(nodeId, {
         parcelNodeId: nodeId,
-        situsAddress: situs,
+        situsAddress: displaySitusFromStoredRow(r),
         countyFips: fips,
       });
     }
@@ -1366,11 +1408,17 @@ function formatAddressPointLabel(row: {
 }): string {
   const street = row.fullAddr?.trim() ?? "";
   if (!street) return "";
-  const locality = [row.postComm, row.state ?? "TX", row.postCode]
-    .map((p) => (p ?? "").trim())
-    .filter(Boolean)
-    .join(", ");
-  return locality ? `${street}, ${locality}` : street;
+  const city = row.postComm?.trim() ? titleCaseCityName(row.postComm.trim()) : null;
+  const state = row.state?.trim() || "TX";
+  const zip = row.postCode?.trim() || null;
+  return (
+    composeDisplaySitusLine({
+      situsAddress: street,
+      situsCity: city,
+      situsState: state,
+      situsZip: zip,
+    }) ?? street
+  );
 }
 
 /**
