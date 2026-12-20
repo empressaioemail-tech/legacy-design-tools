@@ -10,6 +10,7 @@ import {
   servedGateProdRows,
   snapshotFromRows,
 } from "../coverage/testCoverageFixtures";
+import type { CoverageSource, CoverageVerdict } from "../placeCoverageSource";
 import {
   placeSearchLocalityMatches,
   localityFromStoredAddress,
@@ -56,9 +57,9 @@ function emptyDb() {
   };
 }
 
-function hangingCoverageSource() {
+function hangingCoverageSource(): CoverageSource {
   return {
-    checkCoverage: () => new Promise(() => {}),
+    checkCoverage: () => new Promise<CoverageVerdict>(() => {}),
   };
 }
 
