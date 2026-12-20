@@ -16,6 +16,7 @@ import {
   localityFromStoredAddress,
   placeSearchLocalityMatches,
   hasPlaceSearchLocality,
+  streetLineForAddressPointPrefix,
   situsSearchPrefixVariants,
   situsSearchStreetKeys,
   isOutOfCoverageStateCode,
@@ -235,6 +236,19 @@ describe("normalizeStreetLineCandidates (F4f comma-less query key)", () => {
     expect(
       normalizeStreetLineCandidates("1600 Congress Ave Austin"),
     ).toContain("1600 CONGRESS AVE");
+  });
+});
+
+describe("streetLineForAddressPointPrefix", () => {
+  it("drops a comma-less city/state tail so address-point prefix matches full_addr", () => {
+    expect(streetLineForAddressPointPrefix("220 S Pierce St Burnet TX")).toBe(
+      "220 S Pierce St",
+    );
+    expect(
+      normalizeSitusSearchPrefix(
+        streetLineForAddressPointPrefix("220 S Pierce St Burnet TX"),
+      ),
+    ).toBe("220 S PIERCE ST");
   });
 });
 

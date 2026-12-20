@@ -48,6 +48,17 @@ export function normalizeCadPropId(propId: string): string {
 }
 
 /**
+ * Whether a TxGIO `prop_id` names a real parcel key for containment bind
+ * (mirrors `pe_pci_prop_id_chk`: blank and normalized `"0"` are not parcels).
+ */
+export function isStoreParcelPropId(propId: string | null | undefined): boolean {
+  const raw = (propId ?? "").trim();
+  if (!raw) return false;
+  const normalized = normalizeCadPropId(raw);
+  return normalized.length > 0 && normalized !== "0";
+}
+
+/**
  * Build the canonical `parcel_node_id` from a county FIPS and a RAW prop
  * id (each emit path passes the raw id it already has; normalization is
  * applied here so both paths produce identical ids for the same parcel).

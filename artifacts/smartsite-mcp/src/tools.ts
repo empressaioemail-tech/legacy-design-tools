@@ -377,6 +377,18 @@ export function splitFindParcelHits(bodyText: string): string {
   return JSON.stringify(out);
 }
 
+/** Carries the user's query into map wiring so address vs id miss copy is correct. */
+function findParcelBodyWithLookupContext(bodyText: string, lookupQuery: string): string {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(bodyText);
+  } catch {
+    return bodyText;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return bodyText;
+  return JSON.stringify({ ...(parsed as Record<string, unknown>), lookupQuery });
+}
+
 function hostKeyFromAuth(): McpRenderHostKey {
   const auth = requireAuthContext();
   return hostKeyFromSession(
@@ -1554,7 +1566,7 @@ export function registerTools(server: McpServer): void {
               );
               const body = await res.text();
               if (!res.ok) return upstreamErrorResult(res.status, body);
-              const split = splitFindParcelHits(body);
+              const split = findParcelBodyWithLookupContext(splitFindParcelHits(body), query);
               const host = hostKeyFromAuth();
               const canSeeOwner = canSeePaidLookup(entitlement);
               const wired = await wireFindParcelForMap(config, auth.userId, split, canSeeOwner);
