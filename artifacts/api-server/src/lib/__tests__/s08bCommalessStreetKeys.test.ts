@@ -99,15 +99,9 @@ describe("S08b comma-less street keys", () => {
     const db = situsDb(SAN_MARCOS_ROWS) as never;
     const comma = await searchPlaceByPrefix({ query: COMMA, database: db, limit: 10 });
     const commaless = await searchPlaceByPrefix({ query: COMMALESS, database: db, limit: 10 });
-    const ids = (h: { parcelNodeId: string }[]) =>
-      h.map((x) => x.parcelNodeId).sort();
-    expect(ids(comma.hits)).toEqual([
-      "48209:13066",
-      "48209:27244",
-      "48209:27248",
-      "48209:70144",
-    ]);
-    expect(ids(commaless.hits)).toEqual(ids(comma.hits));
+    const expected = ["48209:13066", "48209:27244", "48209:27248", "48209:70144"].sort();
+    expect(comma.hits.map((h) => h.parcelNodeId).sort()).toEqual(expected);
+    expect(commaless.hits.map((h) => h.parcelNodeId).sort()).toEqual(expected);
   });
 
   it("comma-less street keeps a trailing word that looks like a city but is not (Horseshoe Bay)", () => {
