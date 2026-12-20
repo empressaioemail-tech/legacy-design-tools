@@ -80,7 +80,7 @@ describe("generalized address context: legacy counties unchanged", () => {
     const r = await searchPlaceByPrefix({
       query: "1302 Oak St Bastrop TX",
       database: db,
-      coverageSource: COVERED,
+      resolveCityCounties: async () => ["48021"],
     });
     expect(r.hits).toEqual([]);
     expect(r.missClass).toBe("no-hit");

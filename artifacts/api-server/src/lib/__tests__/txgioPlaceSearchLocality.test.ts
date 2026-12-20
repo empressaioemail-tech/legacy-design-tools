@@ -151,7 +151,7 @@ describe("searchPlaceByPrefix locality filter (B1)", () => {
           situsAddress: "908 PINE ST, GEORGETOWN, TX 78626",
         },
       ]) as never,
-      coverageSource: COVERED,
+      resolveZipCounties: async () => ["48021"],
     });
     expect(hits).toEqual({ hits: [], missClass: "no-hit" });
   });
@@ -255,7 +255,7 @@ describe("searchPlaceByPrefix locality filter (B1)", () => {
             situsCity: "GEORGETOWN",
           },
         ]) as never,
-        coverageSource: COVERED,
+        resolveZipCounties: async () => ["48021"],
       });
       expect(hits).toEqual({ hits: [], missClass: "no-hit" });
     });

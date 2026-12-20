@@ -232,9 +232,9 @@ describe("address-context (searchPlaceByPrefix)", () => {
   it("CONTROL: readable registry with confirmed coverage and no match is the honest no-hit", async () => {
     seedCoverageRegistryForTests(snapshotFromRows(centralTexasLegacyRows()));
     const result = await searchPlaceByPrefix({
-      query: "100 Main St, Palestine, TX 75801",
+      query: "908 Pine St, Bastrop, TX 78602",
       database: emptyDb,
-      coverageSource: covered,
+      resolveZipCounties: async () => ["48021"],
     });
     expect(result.missClass).toBe("no-hit");
   });
