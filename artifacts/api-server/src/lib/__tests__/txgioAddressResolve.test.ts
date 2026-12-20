@@ -239,6 +239,64 @@ describe("normalizeStreetLineCandidates (F4f comma-less query key)", () => {
   });
 });
 
+describe("highway alias normalization (S04)", () => {
+  const sanMarcosInterstate = "3939 S Interstate 35, San Marcos, TX 78666";
+  const sanMarcosCanonical = "3939 S IH 35, San Marcos, TX 78666";
+
+  it("San Marcos: S Interstate 35 also keys S IH 35 (roll spelling) without dropping INTERSTATE", () => {
+    expect(normalizeStreetLine(sanMarcosInterstate)).toBe("3939 S INTERSTATE 35");
+    expect(normalizeStreetLine("3939 South Interstate 35, San Marcos, TX 78666")).toBe(
+      "3939 S INTERSTATE 35",
+    );
+    expect(normalizeStreetLine(sanMarcosCanonical)).toBe("3939 S IH 35");
+    expect(normalizeStreetLineCandidates(sanMarcosInterstate)).toContain("3939 S INTERSTATE 35");
+    expect(normalizeStreetLineCandidates(sanMarcosInterstate)).toContain("3939 S IH 35");
+    expect(normalizeStreetLineCandidates(sanMarcosCanonical)).toContain("3939 S IH 35");
+  });
+
+  it("keeps Travis roll spellings on the primary key when typed as written", () => {
+    expect(normalizeStreetLine("100 N Interstate 35, Austin, TX 78753")).toBe(
+      "100 N INTERSTATE 35",
+    );
+    expect(normalizeStreetLineCandidates("100 N Interstate 35, Austin, TX 78753")).toContain(
+      "100 N INTERSTATE 35",
+    );
+    expect(normalizeStreetLine("500 W US Highway 183, Austin, TX 78701")).toBe(
+      "500 W US HWY 183",
+    );
+    expect(normalizeStreetLineCandidates("500 W US Highway 183, Austin, TX 78701")).toContain(
+      "500 W US HWY 183",
+    );
+  });
+
+  it("adds alias keys for alternate roll highway spellings", () => {
+    expect(normalizeStreetLineCandidates("100 N Interstate 35, Austin, TX 78753")).toContain(
+      "100 N IH 35",
+    );
+    expect(normalizeStreetLineCandidates("500 W US Highway 183, Austin, TX 78701")).toContain(
+      "500 W US 183",
+    );
+    expect(normalizeStreetLine("100 W Farm To Market 487, Jarrell, TX 76537")).toBe(
+      "100 W FARM TO MARKET 487",
+    );
+    expect(normalizeStreetLineCandidates("100 W Farm To Market 487, Jarrell, TX 76537")).toContain(
+      "100 W FM 487",
+    );
+  });
+
+  it("leaves bare HWY n unchanged and does not treat Interstate Dr or unit I as a highway", () => {
+    expect(normalizeStreetLine("200 E HWY 29, Burnet, TX 78611")).toBe("200 E HWY 29");
+    const hwy29Keys = normalizeStreetLineCandidates("200 E HWY 29, Burnet, TX 78611");
+    expect(hwy29Keys[0]).toBe("200 E HWY 29");
+    expect(hwy29Keys).toContain("200 E HWY 29");
+    expect(hwy29Keys.every((k) => !/\bSH 29\b/.test(k) && !/\bUS 29\b/.test(k))).toBe(true);
+    expect(normalizeStreetLine("1200 N Interstate Dr, Austin, TX 78753")).toBe(
+      "1200 N INTERSTATE DR",
+    );
+    expect(normalizeStreetLine("6026 Marsh Ln Apt I, Buda, TX")).toBe("6026 MARSH LN");
+  });
+});
+
 describe("streetLineForAddressPointPrefix", () => {
   it("drops a comma-less city/state tail so address-point prefix matches full_addr", () => {
     expect(streetLineForAddressPointPrefix("220 S Pierce St Burnet TX")).toBe(

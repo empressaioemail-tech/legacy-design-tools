@@ -116,6 +116,180 @@ const UNIT_DESIGNATORS = new Set([
 ]);
 
 /**
+ * Measured `upper(situs_address)` spellings on `txgio_parcel` (read-only
+ * store counts). Queries keep the typed/stored spelling as the primary key
+ * and add alias keys only — {@link buildNormalizedStreetSql} unchanged (no
+ * reindex). Bare `HWY <n>` is left alone (especially Burnet).
+ */
+export const MEASURED_ROLL_HIGHWAY_FORMS = {
+  hays: {
+    INTERSTATE: 9,
+    "IH n": 669,
+    "I-n": 0,
+    "US HIGHWAY": 0,
+    "US HWY": 7,
+    "US n": 529,
+    "STATE HWY": 1,
+    "SH n": 210,
+    "HWY n": 152,
+  },
+  travis: {
+    INTERSTATE: 782,
+    "IH n": 124,
+    "I-n": 7,
+    "US HIGHWAY": 102,
+    "US HWY": 40,
+    "US n": 28,
+    "STATE HWY": 21,
+    "SH n": 14,
+    "HWY n": 167,
+  },
+  burnet: {
+    INTERSTATE: 0,
+    "IH n": 0,
+    "I-n": 0,
+    "US HIGHWAY": 0,
+    "US HWY": 7,
+    "US n": 32,
+    "STATE HWY": 2,
+    "SH n": 56,
+    "HWY n": 1425,
+  },
+} as const;
+
+function isHighwayRouteNumber(token: string): boolean {
+  // Cap at four digits so a trailing state+ZIP (`TX 78610`) is never a route.
+  return /^\d{1,4}[A-Z]?$/.test(token);
+}
+
+function isStreetSuffixToken(token: string): boolean {
+  const canonical = STREET_TYPE_ABBR[token] ?? token;
+  return STREET_TYPE_SUFFIXES.has(canonical);
+}
+
+/**
+ * Extra QUERY alias keys only — never applied to the primary street line
+ * (stored situs keeps its own spelling). Preserves "Interstate Dr".
+ */
+export function canonicalizeHighwayTokens(tokens: string[]): string[] {
+  if (tokens.length === 0) return tokens;
+  const out: string[] = [tokens[0]!];
+  let i = 1;
+  while (i < tokens.length) {
+    const t = tokens[i]!;
+    const n1 = tokens[i + 1];
+    const n2 = tokens[i + 2];
+    const n3 = tokens[i + 3];
+
+    if (t === "INTERSTATE") {
+      if (n1 && isStreetSuffixToken(n1) && !isHighwayRouteNumber(n1)) {
+        out.push(t);
+        i += 1;
+        continue;
+      }
+      let j = i + 1;
+      if (n1 === "HWY" || n1 === "HIGHWAY") j = i + 2;
+      const num = tokens[j];
+      if (num && isHighwayRouteNumber(num)) {
+        out.push("IH", num);
+        i = j + 1;
+        continue;
+      }
+      out.push(t);
+      i += 1;
+      continue;
+    }
+
+    if (t === "FARM" && n1 === "TO" && n2 === "MARKET" && n3 && isHighwayRouteNumber(n3)) {
+      out.push("FM", n3);
+      i += 4;
+      continue;
+    }
+    if (t === "RANCH" && n1 === "ROAD" && n2 && isHighwayRouteNumber(n2)) {
+      out.push("RR", n2);
+      i += 3;
+      continue;
+    }
+    if (t === "RANCH" && n1 === "TO" && n2 === "MARKET" && n3 && isHighwayRouteNumber(n3)) {
+      out.push("RM", n3);
+      i += 4;
+      continue;
+    }
+    if (t === "U" && n1 === "S" && (n2 === "HWY" || n2 === "HIGHWAY") && n3 && isHighwayRouteNumber(n3)) {
+      out.push("US", n3);
+      i += 4;
+      continue;
+    }
+    if (t === "US" && (n1 === "HWY" || n1 === "HIGHWAY") && n2 && isHighwayRouteNumber(n2)) {
+      out.push("US", n2);
+      i += 3;
+      continue;
+    }
+    if (t === "HWY" && n1 === "US" && n2 && isHighwayRouteNumber(n2)) {
+      out.push("US", n2);
+      i += 3;
+      continue;
+    }
+    // Bare `HWY <n>` rolls (Burnet-heavy) — do not fold into SH/US/IH.
+    if (t === "HWY" && n1 && isHighwayRouteNumber(n1)) {
+      out.push(t, n1);
+      i += 2;
+      continue;
+    }
+    if (t === "STATE" && (n1 === "HWY" || n1 === "HIGHWAY") && n2 && isHighwayRouteNumber(n2)) {
+      out.push("SH", n2);
+      i += 3;
+      continue;
+    }
+    if (t === "SH" && n1 && isHighwayRouteNumber(n1)) {
+      out.push("SH", n1);
+      i += 2;
+      continue;
+    }
+    if (t === "TX" && n1 && isHighwayRouteNumber(n1)) {
+      out.push("SH", n1);
+      i += 2;
+      continue;
+    }
+    if (
+      (t === "FM" || t === "RR" || t === "RM" || t === "LOOP" || t === "SPUR" || t === "BUS") &&
+      n1 &&
+      isHighwayRouteNumber(n1)
+    ) {
+      out.push(t, n1);
+      i += 2;
+      continue;
+    }
+
+    const fused = t.match(/^(IH|I|US|SH|FM|RR|RM|LOOP|SPUR|BUS|TX)-?(\d{1,4}[A-Z]?)$/);
+    if (fused) {
+      const prefix = fused[1]!;
+      const num = fused[2]!;
+      if (prefix === "I" || prefix === "IH") out.push("IH", num);
+      else if (prefix === "US") out.push("US", num);
+      else if (prefix === "SH" || prefix === "TX") out.push("SH", num);
+      else out.push(prefix, num);
+      i += 1;
+      continue;
+    }
+    if (t === "I" && n1 && isHighwayRouteNumber(n1)) {
+      out.push("IH", n1);
+      i += 2;
+      continue;
+    }
+    if (t === "IH" && n1 && isHighwayRouteNumber(n1)) {
+      out.push("IH", n1);
+      i += 2;
+      continue;
+    }
+
+    out.push(t);
+    i += 1;
+  }
+  return out;
+}
+
+/**
  * Fold the FIRST comma-delimited segment of a typed address into the
  * canonical token stream a stored situs/full_addr street line reduces to:
  * uppercase, punctuation-stripped, whitespace-collapsed, unit-truncated,
@@ -160,13 +334,24 @@ function tokenizeSegment(segment: string): string[] {
   const out: string[] = [];
   for (let i = 0; i < tokens.length; i++) {
     const t = tokens[i]!;
-    // Stop at a secondary-unit designator (and its value): the store's
-    // street label does not carry the unit inline.
     if (UNIT_DESIGNATORS.has(t) || t.startsWith("#")) break;
-    const canonical = DIRECTIONAL_ABBR[t] ?? STREET_TYPE_ABBR[t] ?? t;
-    out.push(canonical);
+    out.push(DIRECTIONAL_ABBR[t] ?? STREET_TYPE_ABBR[t] ?? t);
   }
   return out;
+}
+
+/** Adds alias keys beside the spellings already in `candidates`. */
+function emitHighwayAliasCandidates(
+  candidates: string[],
+  push: (toks: string[]) => void,
+): void {
+  for (const key of [...candidates]) {
+    const tokens = key.split(" ").filter(Boolean);
+    if (tokens.length < 2) continue;
+    const aliased = canonicalizeHighwayTokens(tokens);
+    const canon = aliased.map((t) => DIRECTIONAL_ABBR[t] ?? STREET_TYPE_ABBR[t] ?? t);
+    push(canon);
+  }
 }
 
 /** A 5-digit or ZIP+4 zip token. */
@@ -751,6 +936,8 @@ export function normalizeStreetLineCandidates(raw: string): string[] {
 
   const beforeSuffix = [...candidates];
   emitImpliedStreetSuffixCandidates(raw, beforeSuffix, push);
+
+  emitHighwayAliasCandidates(candidates, push);
 
   return candidates;
 }
