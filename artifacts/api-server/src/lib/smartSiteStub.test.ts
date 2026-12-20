@@ -264,7 +264,7 @@ describe("composeSmartSiteStub", () => {
         stub[rail],
       );
     }
-    expect(stub.label).toBe("908 PINE, BASTROP, TX 78602");
+    expect(stub.label).toBe("908 PINE, Bastrop, TX 78602");
     expect(stub.url).toBe("https://smartsite.cloud/p/48021:34137");
     expect(stub.situs).toBe("present");
     expect(stub.zoning).toBe("present");

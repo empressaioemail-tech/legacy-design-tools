@@ -69,11 +69,14 @@ import {
   parseParcelNodeId,
   storedPropIdForms,
 } from "./parcelNodeId";
-import { isPunctuationOnlySitus } from "./situsCompose";
+import {
+  composeDisplaySitusLine,
+  formatTxgioDisplaySitus,
+  isPunctuationOnlySitus,
+  titleCaseCityName,
+} from "./situsCompose";
 import {
   COUNTY_UNCONFIRMED_DISPLAY,
-  guardVerdictCounty,
-  retrievalApiCoverageSource,
   type CoverageSource,
 } from "./placeCoverageSource";
 import {
@@ -97,7 +100,7 @@ import {
 } from "./txgioAddressNormalize";
 import { allStoreCounties } from "./brokerageTxParcels";
 import { warmAllTxParcelCountyModes } from "./txParcelCountyExposure";
-import { partitionHitsToServed } from "./servedLookupGate";
+import { partitionHitsToServed, servedVerdictForFips } from "./servedLookupGate";
 import {
   addressSearchContextFipsFromSnapshot,
   coverageUnavailable,
@@ -230,7 +233,7 @@ function storedSitusLocalitySql(locality: PlaceSearchLocality) {
   if (locality.zip) {
     filters.push(sql`${txgioParcel.situsAddress} ~ ${`\\m${locality.zip}\\M`}`);
   }
-  if (locality.city) {
+  if (locality.city && !locality.zip) {
     filters.push(
       sql`strpos(upper(${txgioParcel.situsAddress}), ${locality.city}) > 0`,
     );
@@ -565,6 +568,24 @@ export interface SitusSearchHit {
   countyFips: string;
 }
 
+function displaySitusFromStoredRow(row: {
+  situsAddress: string | null;
+  situsCity?: string | null;
+  situsState?: string | null;
+  situsZip?: string | null;
+}): string {
+  const raw = row.situsAddress?.trim();
+  if (!raw) return "";
+  return (
+    formatTxgioDisplaySitus({
+      situsAddress: raw,
+      situsCity: row.situsCity,
+      situsState: row.situsState,
+      situsZip: row.situsZip,
+    }) ?? raw
+  );
+}
+
 /**
  * Resolve situs label for a typed parcel node id (`48021:34137`). Returns a
  * prefix-search hit shape when the store row carries a non-empty situs;
@@ -583,6 +604,9 @@ export async function lookupSitusByParcelNodeId(input: {
     .select({
       propId: txgioParcel.propId,
       situsAddress: txgioParcel.situsAddress,
+      situsCity: txgioParcel.situsCity,
+      situsState: txgioParcel.situsState,
+      situsZip: txgioParcel.situsZip,
     })
     .from(txgioParcel)
     .where(
@@ -594,11 +618,14 @@ export async function lookupSitusByParcelNodeId(input: {
     .limit(8)) as {
     propId: string | null;
     situsAddress: string | null;
+    situsCity: string | null;
+    situsState: string | null;
+    situsZip: string | null;
   }[];
 
   for (const r of rows) {
     const rawPropId = r.propId?.trim();
-    const situs = r.situsAddress?.trim();
+    const situs = displaySitusFromStoredRow(r);
     if (!rawPropId || !situs) continue;
     const nodeId = parcelNodeId(parsed.countyFips, rawPropId);
     if (nodeId !== input.parcelNodeId.trim()) continue;
@@ -1038,9 +1065,10 @@ export async function searchSitusByStreetKeys(input: {
     const nodeId = parcelNodeId(fips, propId);
     if (!nodeId) continue;
     if (!byParcel.has(nodeId)) {
+      const display = displaySitusFromStoredRow(r);
       byParcel.set(nodeId, {
         parcelNodeId: nodeId,
-        situsAddress: situs,
+        situsAddress: display,
         countyFips: fips,
         locality: localityFromStoredRow({
           situsAddress: situs,
@@ -1161,6 +1189,9 @@ export async function searchSitusByPrefix(input: {
       countyFips: txgioParcel.countyFips,
       propId: txgioParcel.propId,
       situsAddress: txgioParcel.situsAddress,
+      situsCity: txgioParcel.situsCity,
+      situsState: txgioParcel.situsState,
+      situsZip: txgioParcel.situsZip,
     })
     .from(txgioParcel)
     .where(
@@ -1173,13 +1204,16 @@ export async function searchSitusByPrefix(input: {
     countyFips: string | null;
     propId: string | null;
     situsAddress: string | null;
+    situsCity: string | null;
+    situsState: string | null;
+    situsZip: string | null;
   }[];
 
   const byParcel = new Map<string, SitusSearchHit>();
   for (const r of rows) {
     const fips = r.countyFips?.trim();
     const propId = r.propId?.trim();
-    const situs = r.situsAddress?.trim();
+    const situs = displaySitusFromStoredRow(r);
     if (!fips || !propId || !situs) continue;
     const nodeId = parcelNodeId(fips, propId);
     if (!nodeId) continue;
@@ -1225,6 +1259,9 @@ async function searchSitusByPrefixWithLocality(input: {
       countyFips: txgioParcel.countyFips,
       propId: txgioParcel.propId,
       situsAddress: txgioParcel.situsAddress,
+      situsCity: txgioParcel.situsCity,
+      situsState: txgioParcel.situsState,
+      situsZip: txgioParcel.situsZip,
     })
     .from(txgioParcel)
     .where(
@@ -1238,17 +1275,20 @@ async function searchSitusByPrefixWithLocality(input: {
     countyFips: string | null;
     propId: string | null;
     situsAddress: string | null;
+    situsCity: string | null;
+    situsState: string | null;
+    situsZip: string | null;
   }[];
 
   const byParcel = new Map<string, SitusSearchHit>();
   for (const r of rows) {
     const fips = r.countyFips?.trim();
     const propId = r.propId?.trim();
-    const situs = r.situsAddress?.trim();
-    if (!fips || !propId || !situs) continue;
+    const rawSitus = r.situsAddress?.trim();
+    if (!fips || !propId || !rawSitus) continue;
     if (
       !placeSearchLocalityMatches(
-        localityFromStoredAddress(situs),
+        localityFromStoredAddress(rawSitus),
         input.locality,
       )
     ) {
@@ -1261,7 +1301,7 @@ async function searchSitusByPrefixWithLocality(input: {
     if (!byParcel.has(nodeId)) {
       byParcel.set(nodeId, {
         parcelNodeId: nodeId,
-        situsAddress: situs,
+        situsAddress: displaySitusFromStoredRow(r),
         countyFips: fips,
       });
     }
@@ -1366,11 +1406,17 @@ function formatAddressPointLabel(row: {
 }): string {
   const street = row.fullAddr?.trim() ?? "";
   if (!street) return "";
-  const locality = [row.postComm, row.state ?? "TX", row.postCode]
-    .map((p) => (p ?? "").trim())
-    .filter(Boolean)
-    .join(", ");
-  return locality ? `${street}, ${locality}` : street;
+  const city = row.postComm?.trim() ? titleCaseCityName(row.postComm.trim()) : null;
+  const state = row.state?.trim() || "TX";
+  const zip = row.postCode?.trim() || null;
+  return (
+    composeDisplaySitusLine({
+      situsAddress: street,
+      situsCity: city,
+      situsState: state,
+      situsZip: zip,
+    }) ?? street
+  );
 }
 
 /**
@@ -1561,6 +1607,93 @@ async function countiesForZipRel(database: unknown, zip: string): Promise<string
   }
 }
 
+/** Counties a normalised city falls in (`city_county_counts`, Factory daily). */
+async function countiesForCityRel(database: unknown, city: string): Promise<string[]> {
+  try {
+    const exec = (database as { execute?: (q: unknown) => Promise<unknown> }).execute;
+    if (typeof exec !== "function") return [];
+    const res = (await exec.call(
+      database,
+      sql`select county_fips from city_county_counts where city_normalised = ${city} order by parcel_count desc limit 3`,
+    )) as { rows?: { county_fips: string }[] };
+    return (res.rows ?? []).map((r) => r.county_fips).filter((f) => /^\d{5}$/.test(f));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * S08 miss path: decide no-hit / out-of-coverage / county-unconfirmed from the
+ * warmed served-county registry plus local ZIP (`census_zcta_county_rel`) or
+ * city (`city_county_counts`) — never a remote geo coverage check.
+ */
+async function resolveLocalCoverageMiss(input: {
+  locality: PlaceSearchLocality;
+  database?: TxgioAddressResolveDb;
+  resolveZipCounties?: (zip: string) => Promise<string[]>;
+  resolveCityCounties?: (city: string) => Promise<string[]>;
+}): Promise<PlaceSearchResult> {
+  const snap = peekCoverageRegistry();
+  const registryGate = servedVerdictForFips("", snap);
+  if (registryGate.kind === "unavailable") {
+    return {
+      hits: [],
+      missClass: "coverage_check_unavailable",
+      coverageCheckUnavailableReason: registryGate.reason,
+      refusalCode: registryGate.refusalCode,
+    };
+  }
+
+  const database = input.database ?? defaultDb;
+  let countyCandidates: string[] = [];
+  if (input.locality.zip) {
+    countyCandidates = await (
+      input.resolveZipCounties ?? ((z) => countiesForZipRel(database, z))
+    )(input.locality.zip);
+  }
+  if (countyCandidates.length === 0 && input.locality.city) {
+    countyCandidates = await (
+      input.resolveCityCounties ?? ((c) => countiesForCityRel(database, c))
+    )(input.locality.city);
+  }
+
+  const unique = [...new Set(countyCandidates)];
+  if (unique.length === 0) {
+    return {
+      hits: [],
+      missClass: "county_unconfirmed",
+      missClassDisplayText: COUNTY_UNCONFIRMED_DISPLAY,
+    };
+  }
+
+  const verdicts = unique.map((fips) => servedVerdictForFips(fips, snap));
+  const served = verdicts.filter((v) => v.kind === "served");
+  const unserved = verdicts.filter((v) => v.kind === "unserved");
+
+  if (served.length === unique.length) {
+    return { hits: [], missClass: "no-hit" };
+  }
+
+  if (unserved.length === unique.length && unique.length === 1) {
+    const lone = unserved[0]!;
+    return {
+      hits: [],
+      missClass: "county_out_of_coverage",
+      outOfCoverageCounty: {
+        countyFips: lone.countyFips,
+        countyName: lone.countyName,
+        state: input.locality.state ?? "TX",
+      },
+    };
+  }
+
+  return {
+    hits: [],
+    missClass: "county_unconfirmed",
+    missClassDisplayText: COUNTY_UNCONFIRMED_DISPLAY,
+  };
+}
+
 /**
  * Merge parcel-situs prefix hits with authoritative address-point hits for PE
  * typeahead. Parcel situs wins ordering; address points fill gaps (Travis Simsbrook).
@@ -1589,6 +1722,8 @@ export async function searchPlaceByPrefix(input: {
   coverageSource?: CoverageSource;
   /** Test seam: counties a ZIP touches. Defaults to `census_zcta_county_rel`. */
   resolveZipCounties?: (zip: string) => Promise<string[]>;
+  /** Test seam: counties a city falls in. Defaults to `city_county_counts`. */
+  resolveCityCounties?: (city: string) => Promise<string[]>;
 }): Promise<PlaceSearchResult> {
   const limit = Math.min(
     Math.max(Math.floor(input.limit ?? SITUS_SEARCH_MAX_LIMIT), 1),
@@ -1615,73 +1750,20 @@ export async function searchPlaceByPrefix(input: {
     budgetExhausted = true;
   };
 
-  const coverageSource = input.coverageSource ?? retrievalApiCoverageSource;
-
   /**
-   * P-205 / P-210. Reached only when the ordinary search found nothing and
-   * the budget was not the reason. `no-hit` is a POSITIVE claim ("looked,
-   * in coverage, found nothing") — this lane may not make that claim
-   * without a real coverage answer backing it, per the operator's
-   * fail-closed ruling (2026-09-14). The three verdict branches below are
-   * exhaustive and each maps to exactly one outcome; there is no default
-   * case that falls through to `no-hit`.
+   * S08 / P-205. Reached only when the ordinary search found nothing and
+   * the budget was not the reason. The served-county registry (L07) plus local
+   * ZIP/city→county tables decide the outcome; the remote geo coverage check is
+   * not called on this path (slow remote calls must not masquerade as outages for
+   * genuine no-matches).
    */
-  const resolveCoverageMiss = async (): Promise<PlaceSearchResult> => {
-    let verdict: Awaited<ReturnType<CoverageSource["checkCoverage"]>>;
-    try {
-      const zipCountyFips = locality.zip
-        ? await (input.resolveZipCounties ?? ((z) => countiesForZipRel(input.database ?? defaultDb, z)))(
-            locality.zip,
-          )
-        : [];
-      verdict = guardVerdictCounty(
-        await coverageSource.checkCoverage({
-          city: locality.city,
-          state: locality.state,
-          zip: locality.zip,
-          rawQuery: query,
-          zipCountyFips,
-        }),
-        zipCountyFips,
-      );
-    } catch (err) {
-      // Defense in depth: the default source never throws (it fails closed
-      // internally), but a misbehaving injected source must not be able to
-      // crash the request — that would be a WORSE failure mode than the
-      // decline this whole mechanism exists to produce.
-      return {
-        hits: [],
-        missClass: "coverage_check_unavailable",
-        coverageCheckUnavailableReason: `coverage source threw: ${err instanceof Error ? err.message : String(err)}`,
-      };
-    }
-    if (verdict.status === "covered") {
-      return { hits: [], missClass: "no-hit" };
-    }
-    if (verdict.status === "not-covered") {
-      return {
-        hits: [],
-        missClass: "county_out_of_coverage",
-        outOfCoverageCounty: {
-          countyFips: verdict.countyFips,
-          countyName: verdict.countyName,
-          state: verdict.state,
-        },
-      };
-    }
-    if (verdict.status === "county-unconfirmed") {
-      return {
-        hits: [],
-        missClass: "county_unconfirmed",
-        missClassDisplayText: COUNTY_UNCONFIRMED_DISPLAY,
-      };
-    }
-    return {
-      hits: [],
-      missClass: "coverage_check_unavailable",
-      coverageCheckUnavailableReason: verdict.reason,
-    };
-  };
+  const resolveCoverageMiss = async (): Promise<PlaceSearchResult> =>
+    resolveLocalCoverageMiss({
+      locality,
+      database: input.database,
+      resolveZipCounties: input.resolveZipCounties,
+      resolveCityCounties: input.resolveCityCounties,
+    });
 
   const finish = (rawHits: PlaceSearchHit[]): Promise<PlaceSearchResult> => {
     // Served-county gate (owner ruling 2026-12-19): a hit outside registry-`on` + the legacy set is

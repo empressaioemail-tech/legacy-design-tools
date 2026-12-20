@@ -127,7 +127,11 @@ describe("Fix 1: a blank stored city matches a query city when the county is con
 
   it("the county is NOT confirmed (no BURNET row in it) -> the blank-city row stays out; no statewide fallback", async () => {
     const { db } = planDb([[BURNET_OAK, BANDERA_OAK], []]);
-    const r = await searchPlaceByPrefix({ query: "1302 Oak St Burnet TX", database: db, coverageSource: COVERED });
+    const r = await searchPlaceByPrefix({
+      query: "1302 Oak St Burnet TX",
+      database: db,
+      resolveCityCounties: async () => ["48053"],
+    });
     expect(r.hits).toEqual([]);
     expect(r.missClass).toBe("no-hit");
   });
@@ -229,7 +233,11 @@ describe("other counties answer exactly as before (Bastrop and Travis)", () => {
     const blank: Row = { countyFips: "48021", propId: "1", situsAddress: "1302 OAK ST , , TX" };
     const other: Row = { countyFips: "48019", propId: "2", situsAddress: "1302 OAK ST , , TX" };
     const { db, calls } = planDb([[blank, other]]);
-    const r = await searchPlaceByPrefix({ query: "1302 Oak St Bastrop TX", database: db, coverageSource: COVERED });
+    const r = await searchPlaceByPrefix({
+      query: "1302 Oak St Bastrop TX",
+      database: db,
+      resolveCityCounties: async () => ["48021"],
+    });
     expect(r.hits).toEqual([]);
     expect(r.missClass).toBe("no-hit");
     expect(calls.some((c) => c.fields.length === 1 && c.fields[0] === "countyFips")).toBe(false);

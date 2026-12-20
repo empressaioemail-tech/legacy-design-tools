@@ -26,7 +26,7 @@ import {
   cadRollAttrsFromOnRecord,
   serializeTwinOnRecord,
 } from "./twinOnRecordSerialize";
-import { firstPresentSitusLabel } from "./situsCompose";
+import { composeDisplaySitusLine, firstPresentSitusLabel } from "./situsCompose";
 import {
   oneDoorRingInDrawFrame,
   type OneDoorParcelGeometry,
@@ -42,15 +42,26 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+function rollCityString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
 function situsLabel(parcelNodeId: string, facets: unknown): string {
   const root = asRecord(facets);
   const base = asRecord(root?.baseFacts);
-  return firstPresentSitusLabel(parcelNodeId, [
-    typeof root?.situsAddress === "string" ? root.situsAddress : null,
-    typeof root?.address === "string" ? root.address : null,
-    typeof base?.situsAddress === "string" ? base.situsAddress : null,
-    typeof base?.address === "string" ? base.address : null,
-  ]).label;
+  const situsAddress =
+    (typeof root?.situsAddress === "string" ? root.situsAddress : null) ??
+    (typeof base?.situsAddress === "string" ? base.situsAddress : null) ??
+    (typeof root?.address === "string" ? root.address : null) ??
+    (typeof base?.address === "string" ? base.address : null);
+  const display = composeDisplaySitusLine({
+    situsAddress,
+    situsCity: rollCityString(base?.situsCity),
+    situsState: rollCityString(base?.situsState),
+    situsZip: rollCityString(base?.situsZip),
+  });
+  if (display) return display;
+  return firstPresentSitusLabel(parcelNodeId, [situsAddress]).label;
 }
 
 function yearBuiltFromStructural(

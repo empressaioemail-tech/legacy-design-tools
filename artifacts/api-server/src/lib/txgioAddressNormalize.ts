@@ -807,7 +807,11 @@ export function placeSearchLocalityMatches(
     if (!stored.state || stored.state !== qState) return false;
   }
   if (qCity) {
-    if (!stored.city) return false;
+    if (!stored.city) {
+      // Travis roll rows often omit city; a matching ZIP is enough (Manor / 78653 shape).
+      if (qZip && stored.zip && stored.zip === qZip) return true;
+      return false;
+    }
     if (stored.city !== qCity) return false;
   }
   return true;
