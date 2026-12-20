@@ -103,18 +103,40 @@ describe("S08 local miss path (falsifier: main invokes remote coverage)", () => 
     });
   });
 
-  it("ZIP spanning two counties → county_unconfirmed", async () => {
+  it("ZIP spanning two served counties → no-hit", async () => {
     const result = await searchPlaceByPrefix({
       query: "1 Main St, Leander, TX 78641",
       database: emptyDb() as never,
       coverageSource: hangingCoverageSource(),
       resolveZipCounties: async () => ["48491", "48453"],
     });
+    expect(result).toEqual({ hits: [], missClass: "no-hit" });
+  });
+
+  it("ZIP spanning served and unserved counties → county_unconfirmed", async () => {
+    seedCoverageRegistryForTests(snapshotFromRows(servedGateProdRows()));
+    const result = await searchPlaceByPrefix({
+      query: "1 Main St, Leander, TX 78641",
+      database: emptyDb() as never,
+      coverageSource: hangingCoverageSource(),
+      resolveZipCounties: async () => ["48453", "48027"],
+    });
     expect(result).toMatchObject({
       hits: [],
       missClass: "county_unconfirmed",
     });
-    expect(result.missClass).not.toBe("coverage_check_unavailable");
+  });
+
+  it("Bexar ZIP with no situs match → no-hit (legacy served), not county_out_of_coverage", async () => {
+    seedCoverageRegistryForTests(snapshotFromRows(servedGateProdRows()));
+    const result = await searchPlaceByPrefix({
+      query: "1 Fake Address, San Antonio, TX 78205",
+      database: emptyDb() as never,
+      coverageSource: hangingCoverageSource(),
+      resolveZipCounties: async () => ["48029"],
+    });
+    expect(result).toEqual({ hits: [], missClass: "no-hit" });
+    expect(result.missClass).not.toBe("county_out_of_coverage");
   });
 
   it("unreadable registry → coverage_check_unavailable", async () => {

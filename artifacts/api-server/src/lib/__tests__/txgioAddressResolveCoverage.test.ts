@@ -240,15 +240,26 @@ describe("S08: local miss-path coverage (replaces P-205 remote decline)", () => 
     expect(result.missClass).toBe("county_out_of_coverage");
   });
 
-  it("county-unconfirmed is its own miss, never the outage class", async () => {
+  it("two served counties in the ZIP → no-hit on empty search", async () => {
     const result = await searchPlaceByPrefix({
       query: "1 Main St, Georgetown, TX 78633",
       database: emptyDb() as never,
       coverageSource: unreachableCoverageSource(),
       resolveZipCounties: async () => ["48453", "48491"],
     });
-    expect(result.missClass).toBe("county_unconfirmed");
+    expect(result.missClass).toBe("no-hit");
     expect(result.missClass).not.toBe("coverage_check_unavailable");
+  });
+
+  it("mixed served and unserved ZIP counties → county_unconfirmed", async () => {
+    seedCoverageRegistryForTests(snapshotFromRows(servedGateProdRows()));
+    const result = await searchPlaceByPrefix({
+      query: "1 Main St, Georgetown, TX 78633",
+      database: emptyDb() as never,
+      coverageSource: unreachableCoverageSource(),
+      resolveZipCounties: async () => ["48453", "48027"],
+    });
+    expect(result.missClass).toBe("county_unconfirmed");
     expect(result.missClass).not.toBe("no-hit");
   });
 
@@ -315,10 +326,11 @@ describe("local ZIP evidence gates county naming (Wichita Falls shape)", () => {
       resolveZipCounties: async () => zipCounties,
     });
 
-  it("single ZIP county not in registry → county_unconfirmed", async () => {
+  it("single unserved ZIP county names that county", async () => {
+    seedCoverageRegistryForTests(snapshotFromRows(servedGateProdRows()));
     const result = await run(["48485"]);
-    expect(result.missClass).toBe("county_unconfirmed");
-    expect(result.outOfCoverageCounty).toBeUndefined();
+    expect(result.missClass).toBe("county_out_of_coverage");
+    expect(result.outOfCoverageCounty?.countyFips).toBe("48485");
   });
 
   it("a split ZIP is never decided from the ZIP alone", async () => {

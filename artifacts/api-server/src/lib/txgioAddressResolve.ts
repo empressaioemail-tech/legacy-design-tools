@@ -95,7 +95,7 @@ import {
 } from "./txgioAddressNormalize";
 import { allStoreCounties } from "./brokerageTxParcels";
 import { warmAllTxParcelCountyModes } from "./txParcelCountyExposure";
-import { partitionHitsToServed } from "./servedLookupGate";
+import { partitionHitsToServed, servedVerdictForFips } from "./servedLookupGate";
 import {
   addressSearchContextFipsFromSnapshot,
   coverageUnavailable,
@@ -1586,13 +1586,13 @@ async function resolveLocalCoverageMiss(input: {
   resolveCityCounties?: (city: string) => Promise<string[]>;
 }): Promise<PlaceSearchResult> {
   const snap = peekCoverageRegistry();
-  if (coverageUnavailable(snap)) {
+  const registryGate = servedVerdictForFips("", snap);
+  if (registryGate.kind === "unavailable") {
     return {
       hits: [],
       missClass: "coverage_check_unavailable",
-      coverageCheckUnavailableReason:
-        snap.refusalReason ?? "county registry unreadable or empty",
-      refusalCode: snap.refusalCode,
+      coverageCheckUnavailableReason: registryGate.reason,
+      refusalCode: registryGate.refusalCode,
     };
   }
 
@@ -1610,7 +1610,7 @@ async function resolveLocalCoverageMiss(input: {
   }
 
   const unique = [...new Set(countyCandidates)];
-  if (unique.length !== 1) {
+  if (unique.length === 0) {
     return {
       hits: [],
       missClass: "county_unconfirmed",
@@ -1618,28 +1618,31 @@ async function resolveLocalCoverageMiss(input: {
     };
   }
 
-  const countyFips = unique[0]!;
-  const registryRow = snap.counties.find((c) => c.countyFips === countyFips);
-  if (!registryRow) {
-    return {
-      hits: [],
-      missClass: "county_unconfirmed",
-      missClassDisplayText: COUNTY_UNCONFIRMED_DISPLAY,
-    };
-  }
+  const verdicts = unique.map((fips) => servedVerdictForFips(fips, snap));
+  const served = verdicts.filter((v) => v.kind === "served");
+  const unserved = verdicts.filter((v) => v.kind === "unserved");
 
-  if (registryRow.oneDoorMode === "on") {
+  if (served.length === unique.length) {
     return { hits: [], missClass: "no-hit" };
+  }
+
+  if (unserved.length === unique.length && unique.length === 1) {
+    const lone = unserved[0]!;
+    return {
+      hits: [],
+      missClass: "county_out_of_coverage",
+      outOfCoverageCounty: {
+        countyFips: lone.countyFips,
+        countyName: lone.countyName,
+        state: input.locality.state ?? "TX",
+      },
+    };
   }
 
   return {
     hits: [],
-    missClass: "county_out_of_coverage",
-    outOfCoverageCounty: {
-      countyFips,
-      countyName: registryRow.name,
-      state: input.locality.state ?? "TX",
-    },
+    missClass: "county_unconfirmed",
+    missClassDisplayText: COUNTY_UNCONFIRMED_DISPLAY,
   };
 }
 
