@@ -147,11 +147,17 @@ export function createCoverageClient(options: CoverageClientOptions = {}): Cover
     );
   }
 
+  /** Past the fresh TTL but still within the last-good serve window. */
+  function servingLastGoodStale(): boolean {
+    return readAtMs !== null && withinServeMaxAge() && now() - readAtMs > ttl;
+  }
+
   function snapshot(ok: boolean): CoverageSnapshot {
     const serving = withinServeMaxAge();
+    const servingStale = Boolean(ok && serving && (stale || servingLastGoodStale()));
     return {
       ok,
-      stale: serving ? stale : true,
+      stale: serving ? servingStale : true,
       readAt: readAtMs === null ? null : new Date(readAtMs).toISOString(),
       revision,
       refusalCode: ok ? null : lastRefusal.refusalCode,
@@ -160,10 +166,17 @@ export function createCoverageClient(options: CoverageClientOptions = {}): Cover
     };
   }
 
+  function logStaleServed(): void {
+    if (readAtMs === null) return;
+    console.warn("coverage_snapshot_stale_served", { ageMs: now() - readAtMs });
+  }
+
   function noteRefreshFailure(
     refusal: Pick<CoverageSnapshot, "refusalCode" | "refusalReason">,
   ): void {
-    if (!withinServeMaxAge()) {
+    if (withinServeMaxAge()) {
+      if (servingLastGoodStale()) logStaleServed();
+    } else {
       stale = true;
       lastRefusal = refusal;
     }
@@ -285,6 +298,13 @@ export function createCoverageClient(options: CoverageClientOptions = {}): Cover
 
 let defaultClient: CoverageClient | null = null;
 let testSeedSnapshot: CoverageSnapshot | null = null;
+
+/** Clears test seed and the default client's in-memory cache between suites. */
+export function resetCoverageRegistryForTests(): void {
+  testSeedSnapshot = null;
+  defaultClient?.resetForTests();
+  defaultClient = null;
+}
 
 export function seedCoverageRegistryForTests(snapshot: CoverageSnapshot | null): void {
   testSeedSnapshot = snapshot;

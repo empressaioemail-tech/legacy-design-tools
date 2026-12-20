@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   COVERAGE_FETCH_TIMEOUT_MS,
+  COVERAGE_MAX_STALE_MS,
   COVERAGE_TTL_MS,
   createCoverageClient,
+  setCoverageClientForTests,
   type CoverageSnapshot,
 } from "./coverageClient";
+import { readServedLookupSnapshot } from "../servedLookupGate";
 import { COVERAGE_CONTRACT } from "./wire";
 
 describe("coverageClient", () => {
@@ -172,8 +175,143 @@ describe("coverageClient", () => {
     await client.warm();
     const snap = client.peek();
     expect(snap.ok).toBe(true);
+    expect(snap.stale).toBe(true);
     expect(snap.counties[0]?.countyFips).toBe("48001");
     expect(fetches).toBe(2);
+  });
+
+  it("FALSIFIER: a hung refresh after one good fetch still serves the prior snapshot (revert → refuse)", async () => {
+    let t = 5_000;
+    let fetches = 0;
+    const goodBody = {
+      contract: COVERAGE_CONTRACT,
+      readAt: "2026-01-01T00:00:00.000Z",
+      stale: false,
+      revision: "r1",
+      counties: [
+        {
+          countyFips: "48001",
+          name: "Anderson",
+          bbox: { west: -96, south: 31, east: -95, north: 32 },
+          centroid: { lon: -95.5, lat: 31.5 },
+          parcelCount: 1,
+          loaded: true,
+          oneDoorMode: "on",
+          addressSource: "txgio-situs",
+          rollSource: null,
+          rollYear: null,
+          tier: null,
+          routing: "bbox",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const client = createCoverageClient({
+      now: () => t,
+      ttlMs: COVERAGE_TTL_MS,
+      maxStaleMs: COVERAGE_MAX_STALE_MS,
+      failureRetryMs: 15_000,
+      baseUrl: () => "https://retrieval.test",
+      apiKey: () => "k",
+      fetchCoverage: async () => {
+        fetches += 1;
+        if (fetches === 1) {
+          return { status: 200, etag: '"a"', body: goodBody };
+        }
+        throw new Error("coverage fetch failed: The operation was aborted due to timeout");
+      },
+    });
+    setCoverageClientForTests(client);
+    await client.warm();
+    expect(client.peek().ok).toBe(true);
+    t += COVERAGE_TTL_MS + 1;
+    await client.warm();
+    const snap = await readServedLookupSnapshot();
+    expect(snap.ok).toBe(true);
+    expect(snap.counties[0]?.countyFips).toBe("48001");
+    expect(snap.stale).toBe(true);
+    expect(warn).toHaveBeenCalledWith(
+      "coverage_snapshot_stale_served",
+      expect.objectContaining({ ageMs: expect.any(Number) }),
+    );
+    warn.mockRestore();
+    setCoverageClientForTests(null);
+  });
+
+  it("a slow failed refresh with no prior good snapshot refuses (fail closed)", async () => {
+    const client = createCoverageClient({
+      now: () => 0,
+      ttlMs: COVERAGE_TTL_MS,
+      baseUrl: () => "https://retrieval.test",
+      apiKey: () => "k",
+      fetchCoverage: async () => {
+        throw new Error("coverage fetch failed: The operation was aborted due to timeout");
+      },
+    });
+    await client.warm();
+    expect(client.peek().ok).toBe(false);
+    expect(client.peek().refusalCode).toBe("coverage-fetch-failed");
+    expect(client.peek().counties).toEqual([]);
+  });
+
+  it("an empty-registry refresh does not replace a good snapshot", async () => {
+    let t = 1_000;
+    let fetches = 0;
+    const goodBody = {
+      contract: COVERAGE_CONTRACT,
+      readAt: "2026-01-01T00:00:00.000Z",
+      stale: false,
+      revision: "r1",
+      counties: [
+        {
+          countyFips: "48001",
+          name: "Anderson",
+          bbox: { west: -96, south: 31, east: -95, north: 32 },
+          centroid: { lon: -95.5, lat: 31.5 },
+          parcelCount: 1,
+          loaded: true,
+          oneDoorMode: "on",
+          addressSource: "txgio-situs",
+          rollSource: null,
+          rollYear: null,
+          tier: null,
+          routing: "bbox",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    };
+    const client = createCoverageClient({
+      now: () => t,
+      ttlMs: COVERAGE_TTL_MS,
+      maxStaleMs: COVERAGE_MAX_STALE_MS,
+      baseUrl: () => "https://retrieval.test",
+      apiKey: () => "k",
+      fetchCoverage: async () => {
+        fetches += 1;
+        if (fetches === 1) {
+          return { status: 200, etag: '"a"', body: goodBody };
+        }
+        return {
+          status: 200,
+          etag: '"b"',
+          body: {
+            contract: COVERAGE_CONTRACT,
+            readAt: "2026-01-02T00:00:00.000Z",
+            stale: false,
+            revision: "r-empty",
+            counties: [],
+          },
+        };
+      },
+    });
+    await client.warm();
+    t += COVERAGE_TTL_MS + 1;
+    await client.warm();
+    const snap = client.peek();
+    expect(snap.ok).toBe(true);
+    expect(snap.counties[0]?.countyFips).toBe("48001");
+    expect(snap.refusalCode).toBeNull();
   });
 
   it("still serves when the engine marks the body stale but counties are present", async () => {
