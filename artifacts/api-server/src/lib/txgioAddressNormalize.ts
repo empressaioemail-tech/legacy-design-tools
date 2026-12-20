@@ -157,6 +157,9 @@ export const MEASURED_ROLL_HIGHWAY_FORMS = {
   },
 } as const;
 
+/** Travis situs also uses `INTERSTATE HY n` and `INTERSTATE HWY n` (S04b). */
+export const TRAVIS_INTERSTATE_ROLL_VARIANTS = ["INTERSTATE HY n", "INTERSTATE HWY n"] as const;
+
 function isHighwayRouteNumber(token: string): boolean {
   // Cap at four digits so a trailing state+ZIP (`TX 78610`) is never a route.
   return /^\d{1,4}[A-Z]?$/.test(token);
@@ -289,6 +292,36 @@ export function canonicalizeHighwayTokens(tokens: string[]): string[] {
   return out;
 }
 
+function interstateRouteAfter(
+  tokens: string[],
+  interstateIdx: number,
+): { num: string; endIdx: number } | null {
+  const n1 = tokens[interstateIdx + 1];
+  const n2 = tokens[interstateIdx + 2];
+  if (!n1) return null;
+  if (isStreetSuffixToken(n1) && !isHighwayRouteNumber(n1)) return null;
+  if (n1 === "HY" && n2 && isHighwayRouteNumber(n2)) return null;
+  if ((n1 === "HWY" || n1 === "HIGHWAY") && n2 && isHighwayRouteNumber(n2)) return null;
+  if (isHighwayRouteNumber(n1)) return { num: n1, endIdx: interstateIdx + 1 };
+  return null;
+}
+
+/** Travis roll `INTERSTATE HY n` / `INTERSTATE HWY n` — extra keys only. */
+function emitInterstateHyHwyAliasCandidates(
+  tokens: string[],
+  push: (toks: string[]) => void,
+): void {
+  for (let i = 1; i < tokens.length; i++) {
+    if (tokens[i] !== "INTERSTATE") continue;
+    const route = interstateRouteAfter(tokens, i);
+    if (!route) continue;
+    const prefix = tokens.slice(0, i + 1);
+    const tail = tokens.slice(route.endIdx + 1);
+    push([...prefix, "HY", route.num, ...tail]);
+    push([...prefix, "HWY", route.num, ...tail]);
+  }
+}
+
 /**
  * Fold the FIRST comma-delimited segment of a typed address into the
  * canonical token stream a stored situs/full_addr street line reduces to:
@@ -348,6 +381,7 @@ function emitHighwayAliasCandidates(
   for (const key of [...candidates]) {
     const tokens = key.split(" ").filter(Boolean);
     if (tokens.length < 2) continue;
+    emitInterstateHyHwyAliasCandidates(tokens, push);
     const aliased = canonicalizeHighwayTokens(tokens);
     const canon = aliased.map((t) => DIRECTIONAL_ABBR[t] ?? STREET_TYPE_ABBR[t] ?? t);
     push(canon);
@@ -777,7 +811,11 @@ export function placeSearchLocalityMatches(
     if (!stored.state || stored.state !== qState) return false;
   }
   if (qCity) {
-    if (!stored.city) return false;
+    if (!stored.city) {
+      // Travis roll rows often omit city; a matching ZIP is enough (Manor / 78653 shape).
+      if (qZip && stored.zip && stored.zip === qZip) return true;
+      return false;
+    }
     if (stored.city !== qCity) return false;
   }
   return true;

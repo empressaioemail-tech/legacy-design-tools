@@ -164,7 +164,11 @@ describe("situs-search miss budget (P-91 O7)", () => {
       budgetMs: HTTP_BUDGET_STAND_IN_MS,
       coverageSource: { checkCoverage: async () => ({ status: "covered" as const }) },
     });
-    expect(result).toEqual({ hits: [], missClass: "no-hit" });
+    expect(result).toEqual({
+      hits: [],
+      missClass: "county_unconfirmed",
+      missClassDisplayText: "We can't confirm the county for this ZIP; add the full address",
+    });
   });
 
   it("withSitusSearchBudget fail-closes to empty when work never settles", async () => {
