@@ -106,7 +106,7 @@ describe("composeSitusLabel — P-270 address half", () => {
         composed: "21404 GRAND NATIONAL AVE, PFLUGERVILLE, TX",
         components: { city: "Pflugerville", state: "TX", zip: "78660" },
       }).label,
-    ).toBe("21404 GRAND NATIONAL AVE, PFLUGERVILLE, TX 78660");
+    ).toBe("21404 GRAND NATIONAL AVE, Pflugerville, TX 78660");
   });
 
   it("does not read a street name as a state: '1 TX AVE' still gets its state and ZIP", () => {

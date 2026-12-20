@@ -24,6 +24,7 @@ import {
   texasCountyFipsList,
   type PlaceSearchLocality,
 } from "./txgioAddressNormalize";
+import { formatTxgioDisplaySitus } from "./situsCompose";
 
 export const STREET_SEARCH_CAP = 50;
 
@@ -287,7 +288,14 @@ export async function searchParcelsByBareStreet(input: {
       ]
     : [];
 
-  type ScanRow = { countyFips: string | null; propId: string | null; situsAddress: string | null };
+  type ScanRow = {
+    countyFips: string | null;
+    propId: string | null;
+    situsAddress: string | null;
+    situsCity: string | null;
+    situsState: string | null;
+    situsZip: string | null;
+  };
   const timedOut = Symbol("timeout");
   const startedAt = Date.now();
   const budgetLeft = () => STREET_SEARCH_BUDGET_MS - (Date.now() - startedAt);
@@ -308,6 +316,9 @@ export async function searchParcelsByBareStreet(input: {
           countyFips: txgioParcel.countyFips,
           propId: txgioParcel.propId,
           situsAddress: txgioParcel.situsAddress,
+          situsCity: txgioParcel.situsCity,
+          situsState: txgioParcel.situsState,
+          situsZip: txgioParcel.situsZip,
         })
         .from(txgioParcel)
         .where(
@@ -358,14 +369,21 @@ export async function searchParcelsByBareStreet(input: {
     for (const r of ranked) {
       const fips = r.countyFips?.trim();
       const propId = r.propId?.trim();
-      const situs = r.situsAddress?.trim();
-      if (!fips || !propId || !situs) continue;
+      const rawSitus = r.situsAddress?.trim();
+      if (!fips || !propId || !rawSitus) continue;
       if (
         (locality.city || locality.zip) &&
-        !placeSearchLocalityMatches(localityFromStoredAddress(situs), locality)
+        !placeSearchLocalityMatches(localityFromStoredAddress(rawSitus), locality)
       ) {
         continue;
       }
+      const situs =
+        formatTxgioDisplaySitus({
+          situsAddress: rawSitus,
+          situsCity: r.situsCity,
+          situsState: r.situsState,
+          situsZip: r.situsZip,
+        }) ?? rawSitus;
       const nodeId = parcelNodeId(fips, propId);
       if (!nodeId) continue;
       if (!byParcel.has(nodeId)) {

@@ -4,7 +4,7 @@
  * become a label. Fallback is the node id plus situs unknown.
  */
 
-import { situsCarriesStreetComponent } from "./serveGuards";
+import { classifyRawSitusAddress, situsCarriesStreetComponent } from "./serveGuards";
 
 const PUNCTUATION_ONLY_RE = /^[\s,.\-;:'"`]+$/;
 
@@ -229,6 +229,134 @@ function tokenFromPart(part: string | null | undefined): string | null {
   return trimmed;
 }
 
+const ZIP_TAIL_RE = /^([A-Z]{2})\s+(\d{5}(?:-\d{4})?)$/i;
+const STATE_ONLY_RE = /^[A-Z]{2}$/;
+
+/** Display-only title case for a city name ("Marble falls" → "Marble Falls"). */
+export function titleCaseCityName(city: string): string {
+  return city
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .join(" ");
+}
+
+/** Collapse a stray space before a comma (P-481 / hauska-map `normalizeSitusCommas`). */
+export function normalizeSitusCommas(line: string): string {
+  return line.replace(/([A-Za-z0-9])\s+,/g, "$1,").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Read city / state / ZIP out of a comma-shaped situs string, dropping empty
+ * slots ("800 3RD ST , , TX" → street + state only).
+ */
+export function parseEmbeddedSitusLocality(situsAddress: string): {
+  street: string;
+  city: string | null;
+  state: string | null;
+  zip: string | null;
+} {
+  const segments = situsAddress
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && !PUNCTUATION_ONLY_RE.test(s));
+  if (segments.length === 0) {
+    return { street: "", city: null, state: null, zip: null };
+  }
+  const street = segments[0]!;
+  let city: string | null = null;
+  let state: string | null = null;
+  let zip: string | null = null;
+  const tail = segments.slice(1);
+  if (tail.length === 0) return { street, city, state, zip };
+
+  const last = tail[tail.length - 1]!;
+  const zipTail = ZIP_TAIL_RE.exec(last);
+  if (zipTail) {
+    state = zipTail[1]!.toUpperCase();
+    zip = zipTail[2]!;
+    const mid = tail.slice(0, -1);
+    if (mid.length === 1) city = mid[0]!;
+    else if (mid.length > 1) city = mid.join(", ");
+    return { street, city, state, zip };
+  }
+  if (STATE_ONLY_RE.test(last)) {
+    state = last.toUpperCase();
+    if (tail.length === 2) city = tail[0]!;
+    else if (tail.length > 2) city = tail.slice(0, -1).join(", ");
+    return { street, city, state, zip };
+  }
+  if (tail.length === 1) city = tail[0]!;
+  else city = tail.join(", ");
+  return { street, city, state, zip };
+}
+
+export type DisplaySitusParts = {
+  situsAddress?: string | null;
+  situsCity?: string | null;
+  situsState?: string | null;
+  situsZip?: string | null;
+  /** When false, never append city/state/ZIP the record did not carry in the situs line. */
+  allowBackfill?: boolean;
+};
+
+/**
+ * S07 / card title: customer-facing situs line — raw street ordinals preserved,
+ * city/ZIP back-filled from columns when the composed line dropped them, city
+ * title-cased, no empty ", ," slots. Unusable / withheld rolls are not
+ * back-filled.
+ */
+export function composeDisplaySitusLine(parts: DisplaySitusParts): string | null {
+  const stored = parts.situsAddress;
+  if (stored == null || String(stored).trim() === "") return null;
+  const rollClass = classifyRawSitusAddress(stored);
+  if (rollClass.kind === "unusable") {
+    return normalizeSitusCommas(String(stored).trim());
+  }
+  const raw = tokenFromPart(stored);
+  if (!raw) return null;
+
+  const allowBackfill = parts.allowBackfill !== false;
+  const embedded = parseEmbeddedSitusLocality(raw);
+  const street = embedded.street;
+  if (!street) return null;
+
+  if (!allowBackfill) {
+    return normalizeSitusCommas(street);
+  }
+
+  const columnCity = tokenFromPart(parts.situsCity);
+  const cityRaw = columnCity ?? embedded.city;
+  const cityOut = cityRaw ? titleCaseCityName(cityRaw) : null;
+  const state = tokenFromPart(parts.situsState) ?? embedded.state;
+  const zip = tokenFromPart(parts.situsZip) ?? embedded.zip;
+
+  const line = appendMissingSitusComponents(street, {
+    city: cityOut,
+    state,
+    zip,
+  });
+  return normalizeSitusCommas(line);
+}
+
+/** TxGIO parcel row → find_parcel / card display situs. */
+export function formatTxgioDisplaySitus(row: {
+  situsAddress: string | null;
+  situsCity?: string | null;
+  situsState?: string | null;
+  situsZip?: string | null;
+}): string | null {
+  const raw = row.situsAddress?.trim();
+  if (!raw) return null;
+  return composeDisplaySitusLine({
+    situsAddress: raw,
+    situsCity: row.situsCity,
+    situsState: row.situsState,
+    situsZip: row.situsZip,
+  });
+}
+
 /**
  * Join situs components. Empty or separator-only parts are dropped.
  * If nothing remains, label is the node id and situs is unknown.
@@ -252,10 +380,16 @@ export function composeSitusLabel(input: {
   const parcelNodeId = input.parcelNodeId.trim();
   const fromComposed = tokenFromPart(input.composed);
   if (fromComposed) {
+    const display =
+      input.components &&
+      composeDisplaySitusLine({
+        situsAddress: fromComposed,
+        situsCity: input.components.city,
+        situsState: input.components.state,
+        situsZip: input.components.zip,
+      });
     return {
-      label: input.components
-        ? appendMissingSitusComponents(fromComposed, input.components)
-        : fromComposed,
+      label: display ?? fromComposed,
       situs: "present",
     };
   }

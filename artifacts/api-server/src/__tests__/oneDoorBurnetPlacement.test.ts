@@ -282,7 +282,7 @@ describe("Burnet `on`: stub depth from the reader", () => {
     const { draw, ...flat } = res.body;
     expect(flat).toEqual({
       parcelNodeId: BURNET_PARCEL,
-      label: "100 SYNTHETIC ST, MARBLE FALLS, TX",
+      label: "100 SYNTHETIC ST, Marble Falls, TX",
       url: `https://smartsite.cloud/p/${BURNET_PARCEL}`,
       situs: "present",
       zoning: "present",
