@@ -269,9 +269,22 @@ describe("highway alias normalization (S04)", () => {
     );
   });
 
+  it("Travis: typed Interstate 35 without HY keys INTERSTATE HY/HWY 35 (48453:459882 shape)", () => {
+    const q = "4904 N Interstate 35 Austin TX 78751";
+    const keys = normalizeStreetLineCandidates(q);
+    expect(keys).toContain("4904 N INTERSTATE 35");
+    expect(keys).toContain("4904 N INTERSTATE HY 35");
+    expect(keys).toContain("4904 N INTERSTATE HWY 35");
+    expect(keys).toContain("4904 N IH 35");
+    expect(keys).not.toContain("4904 N HY 35");
+  });
+
   it("adds alias keys for alternate roll highway spellings", () => {
     expect(normalizeStreetLineCandidates("100 N Interstate 35, Austin, TX 78753")).toContain(
       "100 N IH 35",
+    );
+    expect(normalizeStreetLineCandidates("100 N Interstate 35, Austin, TX 78753")).toContain(
+      "100 N INTERSTATE HY 35",
     );
     expect(normalizeStreetLineCandidates("500 W US Highway 183, Austin, TX 78701")).toContain(
       "500 W US 183",
