@@ -39,7 +39,9 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
-import type { CoverageSource, CoverageVerdict } from "../placeCoverageSource";
+import { seedCoverageRegistryForTests } from "../coverage/coverageClient";
+import { servedGateProdRows, snapshotFromRows } from "../coverage/testCoverageFixtures";
+import type { CoverageSource } from "../placeCoverageSource";
 
 vi.mock("@workspace/db", () => ({
   db: {},
@@ -106,11 +108,6 @@ function unreachableCoverageSource(): CoverageSource {
   };
 }
 
-/** A coverage source that always resolves the given fixed verdict, ignoring its input. */
-function fixedCoverageSource(verdict: CoverageVerdict): CoverageSource {
-  return { checkCoverage: async () => verdict };
-}
-
 describe("searchPlaceByPrefix out-of-coverage vs in-coverage no-match (P-107 / OPS-16 A-072)", () => {
   it("an out-of-coverage address (Phoenix, AZ) returns out_of_coverage without touching the store or the coverage source", async () => {
     const result = await searchPlaceByPrefix({
@@ -141,30 +138,33 @@ describe("searchPlaceByPrefix out-of-coverage vs in-coverage no-match (P-107 / O
     });
   });
 
-  it("a genuine in-coverage no-match still returns plain no-hit when a coverage source CONFIRMS coverage — no regression", async () => {
+  it("a genuine in-coverage no-match still returns plain no-hit (local registry + city county)", async () => {
     const result = await searchPlaceByPrefix({
       query: "147 Kahana Ln, Bastrop, TX",
       database: emptyDb() as never,
-      coverageSource: fixedCoverageSource({ status: "covered" }),
+      coverageSource: unreachableCoverageSource(),
+      resolveCityCounties: async () => ["48021"],
     });
     expect(result).toEqual({ hits: [], missClass: "no-hit" });
   });
 
-  it("an in-coverage query naming TX explicitly is not treated as out of coverage, when coverage is confirmed", async () => {
+  it("an in-coverage query naming TX explicitly is not treated as out of coverage", async () => {
     const result = await searchPlaceByPrefix({
       query: "908 Pine St, Bastrop, TX 78602",
       database: emptyDb() as never,
-      coverageSource: fixedCoverageSource({ status: "covered" }),
+      coverageSource: unreachableCoverageSource(),
+      resolveZipCounties: async () => ["48021"],
     });
     expect(result.missClass).toBe("no-hit");
     expect(result).not.toHaveProperty("outOfCoverageState");
   });
 
-  it("a query with no parsed state at all still runs the ordinary search (no false positive), when coverage is confirmed", async () => {
+  it("a query with no parsed state at all still runs the ordinary search (no false positive)", async () => {
     const result = await searchPlaceByPrefix({
       query: "147 Kahana Ln, Bastrop",
       database: emptyDb() as never,
-      coverageSource: fixedCoverageSource({ status: "covered" }),
+      coverageSource: unreachableCoverageSource(),
+      resolveCityCounties: async () => ["48021"],
     });
     expect(result).toEqual({ hits: [], missClass: "no-hit" });
   });
@@ -196,51 +196,36 @@ describe("searchPlaceByPrefix out-of-coverage vs in-coverage no-match (P-107 / O
 });
 
 /**
- * P-205 / P-210 (2026-09-14). The fail-closed contract itself: absent a
- * coverage source that can positively confirm or deny coverage,
- * `searchPlaceByPrefix` must decline rather than claim `no-hit` (a false
- * "looked, in coverage, found nothing") or silently proceed as if covered.
- * Falsifiers named in the P-205 dispatch, each proven here in both
- * directions: (1) the decline must never fire when coverage IS confirmed
- * (tested above — still plain no-hit); (2) it must fire whenever coverage
- * cannot be determined, for ANY reason a real source can fail — no
- * configuration, an explicit ambiguous/indeterminate verdict, or the
- * source itself misbehaving.
+ * S08: miss path uses local ZIP/city + served registry. Remote coverage is not
+ * invoked; registry unreadable remains the only `coverage_check_unavailable` on
+ * this path. See `s08MissPathLocalCoverage.test.ts` for the lane falsifier.
  */
-describe("P-205 / P-210: fail-closed coverage decline (operator ruling, 2026-09-14)", () => {
-  it("no coverage source injected — today's real production default before the follow-on hauska-engine endpoint exists — declines rather than claims no-hit", async () => {
+describe("S08: local miss-path coverage (replaces P-205 remote decline)", () => {
+  it("served county ZIP returns no-hit without calling the coverage source", async () => {
     const result = await searchPlaceByPrefix({
-      query: "301 W Avenue B, Killeen, TX 76541",
+      query: "908 Pine St, Bastrop, TX 78602",
       database: emptyDb() as never,
-      // No coverageSource passed: falls back to the real
-      // retrievalApiCoverageSource, which has no key configured in this
-      // test environment and resolves indeterminate WITHOUT a network call
-      // (see placeCoverageSource.test.ts for that guarantee tested
-      // directly).
+      coverageSource: unreachableCoverageSource(),
+      resolveZipCounties: async () => ["48021"],
     });
     expect(result.hits).toEqual([]);
-    expect(result.missClass).toBe("coverage_check_unavailable");
-    expect(result.missClass).not.toBe("no-hit");
-    expect(typeof result.coverageCheckUnavailableReason).toBe("string");
+    expect(result.missClass).toBe("no-hit");
+    expect(result.missClass).not.toBe("coverage_check_unavailable");
   });
 
-  it("an explicit indeterminate verdict (e.g. a real source that cannot resolve an ambiguous locality) declines, never no-hit, never covered", async () => {
+  it("ambiguous ZIP maps to county_unconfirmed, not outage", async () => {
     const result = await searchPlaceByPrefix({
       query: "1 Main St, 75001",
       database: emptyDb() as never,
-      coverageSource: fixedCoverageSource({
-        status: "indeterminate",
-        reason: "ZIP 75001 spans two counties",
-      }),
+      coverageSource: unreachableCoverageSource(),
+      resolveZipCounties: async () => ["48085", "48113"],
     });
-    expect(result).toEqual({
-      hits: [],
-      missClass: "coverage_check_unavailable",
-      coverageCheckUnavailableReason: "ZIP 75001 spans two counties",
-    });
+    expect(result.missClass).toBe("county_unconfirmed");
+    expect(result.missClass).not.toBe("coverage_check_unavailable");
   });
 
-  it("a coverage source that throws also fails closed rather than crashing the request or defaulting to no-hit", async () => {
+  it("a throwing coverage source is never invoked on the miss path", async () => {
+    seedCoverageRegistryForTests(snapshotFromRows(servedGateProdRows()));
     const throwingSource: CoverageSource = {
       checkCoverage: async () => {
         throw new Error("simulated coverage source outage");
@@ -250,41 +235,30 @@ describe("P-205 / P-210: fail-closed coverage decline (operator ruling, 2026-09-
       query: "301 W Avenue B, Killeen, TX 76541",
       database: emptyDb() as never,
       coverageSource: throwingSource,
+      resolveZipCounties: async () => ["48027"],
     });
-    expect(result.hits).toEqual([]);
-    expect(result.missClass).toBe("coverage_check_unavailable");
-    expect(result.coverageCheckUnavailableReason).toMatch(/simulated coverage source outage/);
+    expect(result.missClass).toBe("county_out_of_coverage");
   });
 
   it("county-unconfirmed is its own miss, never the outage class", async () => {
     const result = await searchPlaceByPrefix({
       query: "1 Main St, Georgetown, TX 78633",
       database: emptyDb() as never,
-      coverageSource: fixedCoverageSource({
-        status: "county-unconfirmed",
-        reason: "we can't confirm the county for this ZIP; add the full address",
-      }),
+      coverageSource: unreachableCoverageSource(),
+      resolveZipCounties: async () => ["48453", "48491"],
     });
-    expect(result).toEqual({
-      hits: [],
-      missClass: "county_unconfirmed",
-      missClassDisplayText: "We can't confirm the county for this ZIP; add the full address",
-    });
+    expect(result.missClass).toBe("county_unconfirmed");
     expect(result.missClass).not.toBe("coverage_check_unavailable");
     expect(result.missClass).not.toBe("no-hit");
-    expect(JSON.stringify(result)).not.toMatch(/couldn't check coverage/i);
   });
 
-  it("a real, confirmed NOT-COVERED verdict names the county — the fix this lane cannot ship yet, proven ready for the day a real source exists", async () => {
+  it("unserved county in registry names the county", async () => {
+    seedCoverageRegistryForTests(snapshotFromRows(servedGateProdRows()));
     const result = await searchPlaceByPrefix({
       query: "301 W Avenue B, Killeen, TX 76541",
       database: emptyDb() as never,
-      coverageSource: fixedCoverageSource({
-        status: "not-covered",
-        countyFips: "48027",
-        countyName: "Bell",
-        state: "TX",
-      }),
+      coverageSource: unreachableCoverageSource(),
+      resolveZipCounties: async () => ["48027"],
     });
     expect(result).toEqual({
       hits: [],
@@ -314,20 +288,14 @@ describe("P-205 / P-210: fail-closed coverage decline (operator ruling, 2026-09-
   });
 });
 
-describe("city-first query reaches the coverage check with its locality (QA 2026-12-11)", () => {
-  it("passes city, state and ZIP parsed from 'Jarrell TX 76537 Williamson County 100 W FM 487'", async () => {
-    const seen: { city: string | null; state: string | null; zip: string | null }[] = [];
+describe("city-first query local miss path (QA 2026-12-11)", () => {
+  it("Jarrell city-first no-match resolves via local city_county_counts seam", async () => {
     const result = await searchPlaceByPrefix({
       query: "Jarrell TX 76537 Williamson County 100 W FM 487",
       database: emptyDb() as never,
-      coverageSource: {
-        checkCoverage: async (input) => {
-          seen.push({ city: input.city, state: input.state, zip: input.zip });
-          return { status: "covered" };
-        },
-      },
+      coverageSource: unreachableCoverageSource(),
+      resolveCityCounties: async () => ["48491"],
     });
-    expect(seen).toEqual([{ city: "JARRELL", state: "TX", zip: "76537" }]);
     expect(result.missClass).toBe("no-hit");
     expect(result.coverageCheckUnavailableReason).toBeUndefined();
   });
@@ -338,46 +306,28 @@ describe("city-first query reaches the coverage check with its locality (QA 2026
  * answered "Clay County (48077) is not covered" because the county came from the city name.
  * The ZIP's Census county set must veto a named county that it does not contain.
  */
-describe("county verdict is never decided from city/ZIP alone (Wichita Falls)", () => {
-  const clayVerdict: CoverageVerdict = {
-    status: "not-covered",
-    countyFips: "48077",
-    countyName: "Clay",
-    state: "TX",
-  };
-  const wichitaVerdict: CoverageVerdict = {
-    status: "not-covered",
-    countyFips: "48485",
-    countyName: "Wichita",
-    state: "TX",
-  };
-  const run = (verdict: CoverageVerdict, zipCounties: string[]) =>
+describe("local ZIP evidence gates county naming (Wichita Falls shape)", () => {
+  const run = (zipCounties: string[]) =>
     searchPlaceByPrefix({
       query: "3302 Seymour Hwy, Wichita Falls, TX 76309",
       database: emptyDb() as never,
-      coverageSource: fixedCoverageSource(verdict),
+      coverageSource: unreachableCoverageSource(),
       resolveZipCounties: async () => zipCounties,
     });
 
-  it("a Clay verdict for a ZIP inside Wichita County is never returned as Clay", async () => {
-    const result = await run(clayVerdict, ["48485"]);
+  it("single ZIP county not in registry → county_unconfirmed", async () => {
+    const result = await run(["48485"]);
     expect(result.missClass).toBe("county_unconfirmed");
     expect(result.outOfCoverageCounty).toBeUndefined();
   });
 
-  it("a Wichita verdict for a ZIP inside Wichita County names 48485", async () => {
-    const result = await run(wichitaVerdict, ["48485"]);
-    expect(result.missClass).toBe("county_out_of_coverage");
-    expect(result.outOfCoverageCounty?.countyFips).toBe("48485");
-  });
-
   it("a split ZIP is never decided from the ZIP alone", async () => {
-    const result = await run(wichitaVerdict, ["48485", "48077"]);
+    const result = await run(["48485", "48077"]);
     expect(result.missClass).toBe("county_unconfirmed");
   });
 
-  it("no ZIP evidence leaves the verdict untouched", async () => {
-    const result = await run(wichitaVerdict, []);
-    expect(result.missClass).toBe("county_out_of_coverage");
+  it("no ZIP evidence → county_unconfirmed (city fallback not injected here)", async () => {
+    const result = await run([]);
+    expect(result.missClass).toBe("county_unconfirmed");
   });
 });
