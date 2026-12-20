@@ -55,9 +55,8 @@ export const CARD_ALIASES: Record<string, string> = {
   "--ss-line-06": "--ss-line",
   "--ss-line-14": "--ss-line",
   "--bg": "--ss-panel",
-  /* The accent is blue; the card's old gold/teal status colours map to the app's warn/ok. Gold is the logo only. */
+  /* The accent is blue; leftover status aliases map to the app's warn/ok. Gold is the logo only. */
   "--ss-blue": "--ss-accent-ink",
-  "--ss-gold": "--ss-warn",
   "--ss-amber": "--ss-warn",
   "--ss-atom": "--ss-ok",
   "--ss-record": "--ss-ok",
