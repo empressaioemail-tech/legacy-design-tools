@@ -232,13 +232,21 @@ function tokenFromPart(part: string | null | undefined): string | null {
 const ZIP_TAIL_RE = /^([A-Z]{2})\s+(\d{5}(?:-\d{4})?)$/i;
 const STATE_ONLY_RE = /^[A-Z]{2}$/;
 
+function titleCaseCityWord(word: string): string {
+  if (word.length === 0) return word;
+  const allLower = word === word.toLowerCase();
+  const allUpper = word === word.toUpperCase();
+  if (!allLower && !allUpper) return word;
+  return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+}
+
 /** Display-only title case for a city name ("Marble falls" → "Marble Falls"). */
 export function titleCaseCityName(city: string): string {
   return city
     .trim()
     .split(/\s+/)
     .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    .map(titleCaseCityWord)
     .join(" ");
 }
 

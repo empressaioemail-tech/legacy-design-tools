@@ -3,6 +3,7 @@ import { composeSmartSiteStub } from "./smartSiteStub";
 import {
   composeDisplaySitusLine,
   formatTxgioDisplaySitus,
+  titleCaseCityName,
 } from "./situsCompose";
 
 /**
@@ -11,6 +12,16 @@ import {
  * and never back-fill a withheld unreadable situs.
  */
 describe("S07 card title / display situs (lane acceptance)", () => {
+  it("titleCaseCityName: odd-case and internal caps", () => {
+    expect(titleCaseCityName("Marble falls")).toBe("Marble Falls");
+    expect(titleCaseCityName("McKinney")).toBe("McKinney");
+    expect(titleCaseCityName("DeSoto")).toBe("DeSoto");
+    expect(titleCaseCityName("AUSTIN")).toBe("Austin");
+    expect(titleCaseCityName("McAllen")).toBe("McAllen");
+    expect(titleCaseCityName("LaGrange")).toBe("LaGrange");
+    expect(titleCaseCityName("McGregor")).toBe("McGregor");
+  });
+
   it("Austin 48453:192779-shaped row: full line with 2ND, Austin, TX 78701", () => {
     expect(
       formatTxgioDisplaySitus({
