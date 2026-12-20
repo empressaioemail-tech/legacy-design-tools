@@ -87,6 +87,25 @@ describe("generalized address context: legacy counties unchanged", () => {
     expect(calls.some((c) => c.fields.length === 1 && c.fields[0] === "countyFips")).toBe(false);
   });
 
+  it("Travis S04b: 4904 N Interstate 35 Austin TX 78751 matches INTERSTATE HY 35 situs 48453:459882", async () => {
+    const { db } = planDb([
+      [
+        {
+          countyFips: "48453",
+          propId: "459882",
+          situsAddress: "4904 N INTERSTATE HY 35 , AUSTIN, TX 78751",
+          situsCity: "AUSTIN",
+        },
+      ],
+    ]);
+    const r = await searchPlaceByPrefix({
+      query: "4904 N Interstate 35 Austin TX 78751",
+      database: db,
+      coverageSource: COVERED,
+    });
+    expect(r.hits.map((h) => h.parcelNodeId)).toEqual(["48453:459882"]);
+  });
+
   it("Travis: homonym with blank-city row is not rescued", async () => {
     const { db, calls } = planDb([
       [
