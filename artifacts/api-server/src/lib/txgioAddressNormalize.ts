@@ -430,11 +430,15 @@ export function situsSearchPrefixVariants(raw: string): string[] {
  * matches a CAD situs whose first-comma segment is "908 PINE".
  */
 export function situsSearchStreetKeys(raw: string): string[] {
+  const trimmed = raw.trim();
+  const streetInput = trimmed.includes(",")
+    ? raw
+    : streetLineForAddressPointPrefix(trimmed);
   const keys: string[] = [];
-  for (const key of normalizeStreetLineCandidates(raw)) {
+  for (const key of normalizeStreetLineCandidates(streetInput)) {
     if (key && !keys.includes(key)) keys.push(key);
   }
-  for (const key of situsSearchPrefixVariants(raw)) {
+  for (const key of situsSearchPrefixVariants(streetInput)) {
     if (key && !keys.includes(key)) keys.push(key);
   }
   // The CAD situs often omits the street type ("908 PINE , BASTROP"). A key
@@ -816,6 +820,44 @@ export function hasPlaceSearchLocality(query: PlaceSearchLocality): boolean {
 }
 
 /**
+ * "3939 S IH 35 San Marcos TX" (comma-less, no ZIP): locality parse often
+ * fails when the city follows a highway route number. Peel the trailing state,
+ * then drop a 2–3 word city tail after the last route number on the street line.
+ * Does not run when {@link parsePlaceSearchLocality} already found a city.
+ */
+function commaLessHighwayCityStateStrip(trimmed: string): string {
+  const tokens = trimmed
+    .toUpperCase()
+    .replace(/[.]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean);
+  if (tokens.length < 5 || !US_STATE_CODES.has(tokens[tokens.length - 1]!)) {
+    return trimmed;
+  }
+  const state = tokens[tokens.length - 1]!;
+  const withoutState = trimmed
+    .replace(new RegExp(`\\s+${state}\\s*$`, "i"), "")
+    .trim();
+  const streetTokens = baseStreetTokens(withoutState);
+  for (let i = streetTokens.length - 2; i >= 1; i--) {
+    if (!isHighwayRouteNumber(streetTokens[i]!)) continue;
+    const cityTokens = streetTokens.slice(i + 1);
+    if (cityTokens.length < 2 || cityTokens.length > 3) continue;
+    if (
+      cityTokens.some(
+        (t) => isHighwayRouteNumber(t) || STREET_TYPE_SUFFIXES.has(STREET_TYPE_ABBR[t] ?? t),
+      )
+    ) {
+      continue;
+    }
+    return streetTokens.slice(0, i + 1).join(" ");
+  }
+  return trimmed;
+}
+
+/**
  * First street line for `txgio_address` ILIKE prefix search. Comma form already
  * uses segment 0; comma-less queries must drop the parsed city/state/ZIP tail
  * or the prefix never matches `full_addr` (Burnet: "220 S Pierce St Burnet TX").
@@ -828,7 +870,10 @@ export function streetLineForAddressPointPrefix(rawQuery: string): string {
     return head && head.length > 0 ? head : trimmed;
   }
   const loc = parsePlaceSearchLocality(trimmed);
-  if (!hasPlaceSearchLocality(loc)) return trimmed;
+  if (!hasPlaceSearchLocality(loc)) {
+    const highway = commaLessHighwayCityStateStrip(trimmed);
+    return highway !== trimmed ? highway : trimmed;
+  }
   let t = trimmed;
   if (loc.zip && loc.state) {
     t = t.replace(new RegExp(`\\s+${loc.state}\\s+${loc.zip}\\s*$`, "i"), "").trim();
