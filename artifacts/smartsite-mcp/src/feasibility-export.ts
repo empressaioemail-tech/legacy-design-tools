@@ -230,8 +230,8 @@ function engineThrewDeclaredResult(err: unknown): ToolResult {
 }
 
 /**
- * AbortController + setTimeout, matching hauska-client.ts's own
- * `probeHauskaMcpHealth` pattern exactly — this package's tsconfig carries
+ * AbortController + setTimeout, matching engine-client.ts's own
+ * `probeEngineApiHealth` pattern exactly — this package's tsconfig carries
  * no DOM lib, so `AbortSignal.timeout` (a lib.dom.d.ts-only static in some
  * TS/Node type combinations) is avoided in favor of the already-proven
  * pattern already shipping in this same package.

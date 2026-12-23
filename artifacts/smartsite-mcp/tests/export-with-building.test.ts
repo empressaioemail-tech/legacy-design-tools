@@ -5,6 +5,7 @@ import { executeFloodDrainageExport } from "../src/flood-drainage-export.js";
 import { mintFileLink, verifyFileLink } from "../src/file-links.js";
 import { checkProposedBuilding, proposedBuildingHash } from "../src/proposed-building-input.js";
 import { refuseUnusableBuilding } from "../src/tools.js";
+import { engineRig } from "./export-engine-rig.js";
 
 // the REAL credits module (the shared setup stubs it for the tool tests)
 const { beginToolCharge, REPORT_RUN_WINDOW_MS } = await vi.importActual<typeof import("../src/credits.js")>("../src/credits.js");
@@ -49,24 +50,7 @@ describe("site plan with a building", () => {
   const PID = "48021:99001";
   const env = (data: Record<string, unknown>) => ({ data, atoms: [], readContract: {}, meta: {} });
   const T0 = Date.parse("2026-12-13T19:00:00Z");
-  function rig(answers: Record<string, Array<{ data: unknown; isError?: boolean }>>) {
-    const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
-    let t = T0;
-    const deps = {
-      loadConfig: () => ({ baseUrl: "https://hauska-mcp.test", serviceKey: "k" }),
-      probeHealth: async () => ({ state: "ok" as const, latency_ms: 1, detail: "ok" }),
-      callTool: async (_c: unknown, name: string, args: Record<string, unknown>) => {
-        calls.push({ name, args });
-        const q = answers[name];
-        if (!q || q.length === 0) throw new Error(`unexpected call ${name}`);
-        const next = q.length > 1 ? q.shift()! : q[0]!;
-        return { data: next.data as Record<string, unknown>, isError: next.isError === true };
-      },
-      sleep: async (ms: number) => { t += ms; },
-      now: () => t,
-    };
-    return { deps, calls, names: () => calls.map((c) => c.name) };
-  }
+  const rig = (answers: Parameters<typeof engineRig>[0]) => engineRig(answers, T0);
   const file = { data: env({ download: { format: "pdf-site-plan", contentType: "application/pdf", base64: Buffer.from("%PDF x").toString("base64") } }) };
   const readyRecent = { data: env({ state: "ready", completedAt: new Date(T0 - 1000).toISOString() }) };
 
@@ -76,7 +60,7 @@ describe("site plan with a building", () => {
       refresh_parcel_site_plan_export: [{ data: env({ state: "queued", footprintKey: KEY, pollAfterMs: 2000 }) }],
       download_parcel_site_plan_export: [file],
     });
-    const res = await executeExportInstrument({ parcelNodeId: PID, kind: "siteplan", proposedBuilding: HOUSE }, r.deps);
+    const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "siteplan", proposedBuilding: HOUSE }, r.deps);
     expect(res.isError).toBe(false);
     expect(r.names()[0]).toBe("refresh_parcel_site_plan_export");
     expect(r.calls[0]!.args).toEqual({ parcel_node_id: PID, proposed_footprint: { ring: RING, label: "Your building" } });
@@ -92,7 +76,7 @@ describe("site plan with a building", () => {
       refresh_parcel_site_plan_export: [{ data: env({ state: "ready", footprintKey: KEY }) }],
       download_parcel_site_plan_export: [file],
     });
-    const res = await executeExportInstrument({ parcelNodeId: PID, kind: "siteplan", proposedBuilding: HOUSE }, r.deps);
+    const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "siteplan", proposedBuilding: HOUSE }, r.deps);
     const url: string = JSON.parse(res.content[0]!.text).download.url;
     const token = url.split("/").pop()!;
     expect(verifyFileLink("siteplan-pdf", token)).toEqual({ parcelNodeId: PID, variant: KEY });
@@ -100,7 +84,7 @@ describe("site plan with a building", () => {
 
   it("a refresh reply with no footprintKey is refused, never served as the plain plan", async () => {
     const r = rig({ refresh_parcel_site_plan_export: [{ data: env({ state: "queued" }) }] });
-    const res = await executeExportInstrument({ parcelNodeId: PID, kind: "siteplan", proposedBuilding: HOUSE }, r.deps);
+    const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "siteplan", proposedBuilding: HOUSE }, r.deps);
     expect(res.isError).toBe(true);
     expect(r.names()).toEqual(["refresh_parcel_site_plan_export"]);
   });
@@ -110,7 +94,7 @@ describe("site plan with a building", () => {
       check_parcel_site_plan_export_status: [readyRecent],
       download_parcel_site_plan_export: [file],
     });
-    await executeExportInstrument({ parcelNodeId: PID, kind: "siteplan" }, r.deps);
+    await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "siteplan" }, r.deps);
     expect(r.names()).toEqual(["check_parcel_site_plan_export_status", "download_parcel_site_plan_export"]);
     for (const c of r.calls) expect(JSON.stringify(c.args)).not.toMatch(/footprint/);
   });

@@ -1772,15 +1772,9 @@ export function registerTools(server: McpServer): void {
               };
             });
           }
-          // P-110: re-armed. The three rulings P-109 left open are closed
-          // (A-096): there is no upstream "brief" export kind, so it is
-          // refused before any config load or network call, never proxied;
-          // the upstream shape is two-hop refresh-then-download, per format,
-          // now spoken as real MCP JSON-RPC (POST /mcp) instead of the
-          // never-existent POST /tools/export_instrument REST route; and the
-          // upstream tools' SDK metering is absorbed on Legacy Group ATX's
-          // side via this server's own HAUSKA_MCP_SERVICE_KEY (operator
-          // ruling, not a new billing mechanism ΓÇö see export-instrument.ts).
+          // export_instrument: site plan and terrain call engine-api directly, the
+          // same way flood and feasibility do (export-instrument.ts). There is no
+          // hauska-mcp-server hop. There is no "brief" export kind.
           //
           // Reports (dossier, site plan, terrain) clear on this report's own credit
           // charge, which also opens that parcel's lookup. No plan tier or
@@ -1863,6 +1857,7 @@ export function registerTools(server: McpServer): void {
                 await executeExportInstrument({
                   parcelNodeId,
                   kind,
+                  callerTier: "public-paid",
                   format: (args as { format?: string }).format,
                   proposedBuilding: buildingArg(args),
                 }),
