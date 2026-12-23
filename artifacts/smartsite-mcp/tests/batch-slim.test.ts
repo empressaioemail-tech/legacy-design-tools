@@ -34,4 +34,27 @@ describe("multi-parcel read slimming (F13)", () => {
     const single = JSON.stringify({ parcelNodeId: "48021:1", boundaryEdgeFact: {} });
     expect(slimBatchResponseText(single)).toBe(single);
   });
+
+  it("trims the climate monthly table to month and mean temperature on a batch; the facts map is otherwise kept", () => {
+    const withClimate = {
+      ...parcel,
+      facts: {
+        soil: { state: "value", value: { bulkDensitySurfaceGPerCm3: 1.35 } },
+        climate: {
+          state: "value",
+          value: {
+            station: { name: "AUSTIN", distanceKm: 31.2 },
+            annual: { heatingDegreeDaysBase65F: 1650 },
+            monthly: [{ month: 1, meanTempF: 49.5, maxTempF: 61, heatingDegreeDaysBase65F: 480 }],
+          },
+        },
+      },
+    };
+    const out = JSON.parse(slimBatchResponseText(JSON.stringify({ parcels: [withClimate] })));
+    const f = out.parcels[0].facts;
+    expect(f.climate.value.monthly).toEqual([{ month: 1, meanTempF: 49.5 }]);
+    expect(f.climate.value.station).toEqual({ name: "AUSTIN", distanceKm: 31.2 });
+    expect(f.climate.value.annual.heatingDegreeDaysBase65F).toBe(1650);
+    expect(f.soil.value.bulkDensitySurfaceGPerCm3).toBe(1.35);
+  });
 });
