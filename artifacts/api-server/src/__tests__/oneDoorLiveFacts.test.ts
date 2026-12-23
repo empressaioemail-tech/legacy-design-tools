@@ -240,3 +240,46 @@ describe("readOneDoorLiveFacts / mergeLiveFacts", () => {
     expect(mergeLiveFacts({ facts: { a: 1 } }, { kind: "skip" })).toEqual({ facts: { a: 1 } });
   });
 });
+
+describe("batch: concurrent live-facts calls are capped", () => {
+  it("25 parcels in one node batch never have more than the cap in flight, and all get their facts", async () => {
+    process.env.ONE_DOOR_LIVE_FACTS_CONCURRENCY = "4";
+    try {
+      let active = 0;
+      let peak = 0;
+      let calls = 0;
+      setOneDoorLiveFetcherForTests(async () => {
+        calls += 1;
+        active += 1;
+        peak = Math.max(peak, active);
+        await new Promise((r) => setTimeout(r, 5));
+        active -= 1;
+        return { kind: "ok", status: 200, body: { facts: { soil: SOIL_VALUE, climate: CLIMATE_VALUE } } };
+      });
+      const results = await Promise.all(
+        Array.from({ length: 25 }, (_, i) => readOneDoorLiveFacts({ latitude: 30 + i / 100, longitude: -97 })),
+      );
+      expect(calls).toBe(25);
+      expect(peak).toBeLessThanOrEqual(4);
+      expect(peak).toBeGreaterThan(1);
+      expect(results.every((r) => r.kind === "facts" && r.facts.soil?.state === "value")).toBe(true);
+    } finally {
+      delete process.env.ONE_DOOR_LIVE_FACTS_CONCURRENCY;
+    }
+  });
+
+  it("a failure or throw releases its slot (no leak)", async () => {
+    process.env.ONE_DOOR_LIVE_FACTS_CONCURRENCY = "1";
+    try {
+      setOneDoorLiveFetcherForTests(async () => {
+        throw new Error("boom");
+      });
+      await Promise.all([1, 2, 3].map(() => readOneDoorLiveFacts({ latitude: 30, longitude: -97 })));
+      live(200, { facts: { soil: SOIL_VALUE, climate: CLIMATE_VALUE } });
+      const r = await readOneDoorLiveFacts({ latitude: 30, longitude: -97 });
+      expect(r.kind).toBe("facts");
+    } finally {
+      delete process.env.ONE_DOOR_LIVE_FACTS_CONCURRENCY;
+    }
+  });
+});

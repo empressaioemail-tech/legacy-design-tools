@@ -76,6 +76,30 @@ export function oneDoorLiveFactsTimeoutMs(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : 10000;
 }
 
+/**
+ * Concurrency cap on /live-facts calls (default 4, `ONE_DOOR_LIVE_FACTS_CONCURRENCY`). A 25-parcel node batch
+ * assembles its briefs with Promise.all; without a cap that is 25 live USDA/NOAA lookups at once and SDA resets
+ * TLS under load. Process-wide, so it also bounds concurrent batches. A lone read finds a free slot and waits
+ * for nothing; the fetch timeout starts after the slot is taken.
+ */
+export function oneDoorLiveFactsConcurrency(): number {
+  const raw = Math.floor(Number(process.env.ONE_DOOR_LIVE_FACTS_CONCURRENCY));
+  return Number.isFinite(raw) && raw > 0 ? raw : 4;
+}
+let inFlight = 0;
+const waiters: Array<() => void> = [];
+async function withLiveSlot<T>(run: () => Promise<T>): Promise<T> {
+  if (inFlight >= oneDoorLiveFactsConcurrency()) await new Promise<void>((resolve) => waiters.push(resolve));
+  else inFlight += 1;
+  try {
+    return await run();
+  } finally {
+    const next = waiters.shift();
+    if (next) next(); // hand the slot straight to the next waiter
+    else inFlight -= 1;
+  }
+}
+
 function failedFact(): JsonRecord {
   return {
     state: "failed",
@@ -99,7 +123,7 @@ function isFact(v: unknown): v is JsonRecord {
 export async function readOneDoorLiveFacts(point: { latitude: number; longitude: number }): Promise<OneDoorLiveFactsResult> {
   let result: Awaited<ReturnType<OneDoorLiveFetcher>>;
   try {
-    result = await fetcher({ ...point, timeoutMs: oneDoorLiveFactsTimeoutMs() });
+    result = await withLiveSlot(() => fetcher({ ...point, timeoutMs: oneDoorLiveFactsTimeoutMs() }));
   } catch {
     result = { kind: "network" };
   }
