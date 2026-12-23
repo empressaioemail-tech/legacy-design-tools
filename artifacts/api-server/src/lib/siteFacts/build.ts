@@ -63,6 +63,7 @@ function whyNot(f: OneDoorFact | undefined, rail: string): string {
 function asRec(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
+const r2 = (n: number): number => Math.round(n * 100) / 100;
 const numOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const strOrNull = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 
@@ -125,6 +126,20 @@ function sideSetback(f: OneDoorFact | undefined, rail: string, dim: string): Sid
   const n = numberOf(f);
   if (f && n !== null) return { ...onRecord(f, n), conditional: false };
   return { ...notOn<number>(f && f.state === "value" ? `The ${rail} value is not a number.` : whyNot(f, rail)), conditional: false };
+}
+
+/** A ring of [lon, lat] numbers, open (a repeated closing point dropped), or null. */
+function ringOfLonLat(raw: unknown): LonLat[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: LonLat[] = [];
+  for (const p of raw) {
+    if (!Array.isArray(p) || typeof p[0] !== "number" || typeof p[1] !== "number" || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return null;
+    out.push([p[0], p[1]]);
+  }
+  const f = out[0];
+  const l = out[out.length - 1];
+  if (out.length > 1 && f && l && f[0] === l[0] && f[1] === l[1]) out.pop();
+  return out.length >= 3 ? out : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -266,7 +281,6 @@ export const SITE_FACTS_FOLLOW_UPS = [
   "NOAA Atlas 14 rainfall intensity at 5 minutes and 1 hour.",
   "Ground temperature.",
   "A State Plane CRS and the grid-to-true-north convergence for it (needs a county to Texas State Plane zone table on the door).",
-  "Envelope polygon and dimensions when setbacks ARE on record (the door serves no inset polygon).",
 ] as const;
 
 export type SiteFactsDocument = {
@@ -297,6 +311,15 @@ export const SITE_FACTS_UNITS = {
   frontEdgeBearingDeg: "true bearing, degrees clockwise from north, from the start of the first front seg to the end of the last",
   edgeLabels: "front | rear | side | street_side; street_side is the record's side_corner",
 } as const;
+
+/** The field leaves a gap can sit on: the four sides, the street-tied lot dimensions inside lotDimensions, or the field itself. */
+function gapLeaves(name: string, f: unknown): Array<[string, Field<unknown>]> {
+  if (name === "setbacksPerSideFt") return Object.entries(f as Record<string, Field<unknown>>).map(([k, v]) => [`${name}.${k}`, v]);
+  const leaves: Array<[string, Field<unknown>]> = [[name, f as Field<unknown>]];
+  const tied = name === "lotDimensions" ? asRec((f as Field<unknown>).value)?.streetTied : null;
+  if (tied && typeof tied === "object") leaves.push([`${name}.streetTied`, tied as Field<unknown>]);
+  return leaves;
+}
 
 /** What the one door's service said when asked for soil and climate. `undefined` means it was not asked. */
 export type SiteFactsLive = OneDoorLiveFactsResult | undefined;
@@ -433,7 +456,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
             longSideFt: Math.round(mar.longSideFt * 100) / 100,
             rectangularity: Math.round(mar.rectangularity * 1000) / 1000,
             irregular: mar.rectangularity < 0.75,
-            meaning: "sides of the smallest rectangle (any rotation) holding the parcel shape; not a surveyed frontage and not tied to the street",
+            meaning: "sides of the smallest rectangle (any rotation) holding the parcel shape; not a surveyed frontage and not tied to the street. The street-tied frontage and depth, when a single front edge is named, are in streetTied",
           },
           `smallest-area bounding rectangle of parcelPolygonLocalFt (rotating hull edges, unrounded vertices), in the ${LOCAL_FRAME_METHOD}; irregular when rectangularity is under 0.75`,
         )
@@ -575,24 +598,99 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
     facts.buildableAreaSqFt = wholeLot ? derived(buildable, bav, "whole lot: equals the lot area because no setbacks are on record") : onRecord(buildable, bav);
   } else facts.buildableAreaSqFt = notOn(whyNot(buildable, "buildableAreaSqFt"));
 
+  // The front frame: exactly one front edge tied to the outline gives a chord (from the start of its first seg to the end of its last).
+  // Shared by envelopeDimensions and lotDimensions.streetTied, so both refuse in the same words.
+  let frontRef: { from: XY; to: XY; edge: EdgeRecord } | { reason: string };
+  if (frontIdx.length !== 1) {
+    frontRef = { reason: frontIdx.length === 0 ? "No front edge, so no front frame: width and depth are not stated." : "More than one front edge: width and depth are not stated for an ambiguous front." };
+  } else {
+    const fe = edges[frontIdx[0]!]!;
+    frontRef =
+      fe.startVertex && fe.endVertex && exactRing
+        ? { from: exactRing[fe.startVertex.index]!, to: exactRing[fe.endVertex.index]!, edge: fe }
+        : { reason: fe.reason ?? "The front edge is not tied to the parcel outline, so no front frame." };
+  }
+  const BEARING_MEANING = "true bearing, degrees clockwise from north, from the start of the first front seg to the end of the last";
+
+  // The polygon the envelope is, and the exact local vertices its dimensions are measured on.
+  let envelopeLocalExact: XY[] | null = null;
+  let envelopeKind: "whole_lot" | "setback_inset" | null = null;
+  const insetWouldComeFrom = "hauska-engine #693: facts.envelopeInset on the one-door record (the setback inset polygon; not yet deployed, or not computable for this parcel).";
   if (wholeLot && ring && localRing && geomFact) {
+    envelopeLocalExact = exactRing;
+    envelopeKind = "whole_lot";
     facts.envelopePolygon = derived(
       geomFact,
       { crs: "EPSG:4326", ring, winding: "ccw", closed: false, localFt: localRing, localFrame: "the same frame, vertices and vertex order as parcelPolygonLocalFt, so seg indexes line up", sameAs: "parcelPolygon" },
       `whole lot: the envelope is the parcel outline; localFt is parcelPolygonLocalFt (${LOCAL_FRAME_METHOD})`,
     );
+  } else if (wholeLot) {
+    facts.envelopePolygon = notOn("No parcel outline on the record.");
+  } else if (ebVal !== ENVELOPE_BASIS_SETBACKS) {
+    facts.envelopePolygon = notOn("The record carries no envelopeBasis, so it is not known whether the envelope is the whole lot or a setback inset; no polygon is stated.", "hauska-engine one-door facts.envelopeBasis (#690).");
   } else {
-    facts.envelopePolygon = notOn(
-      wholeLot ? "No parcel outline on the record." : "The record serves no inset (setback) polygon; only the buildable area figure.",
-      "The setback inset polygon is computed in the full read (get_smart_site draw.envelopeDimensions), not served by the door.",
-    );
+    const ins = F.envelopeInset;
+    const insV = ins && ins.state === "value" ? asRec(ins.value) : null;
+    const insRing = insV ? ringOfLonLat(insV.ring) : null;
+    if (!ins) {
+      facts.envelopePolygon = notOn("Setbacks are on record, but the record carries no envelopeInset fact: the door serves the buildable area figure and not the inset polygon.", insetWouldComeFrom);
+    } else if (ins.state !== "value" || !insV) {
+      const why = strOrNull(ins.detail?.reason) ?? strOrNull(ins.words) ?? ins.state;
+      facts.envelopePolygon = notOn(`The setback inset polygon is not served: ${why}${strOrNull(ins.detail?.code) ? ` (${strOrNull(ins.detail?.code)})` : ""}`, insetWouldComeFrom);
+    } else if (!insRing || !ring || !origin || !exactRing || !geomFact) {
+      facts.envelopePolygon = notOn(!ring || !origin ? "No parcel outline on the record to state the inset polygon against." : "The record's envelopeInset ring is not a polygon of [longitude, latitude] points, so it is not served.", insetWouldComeFrom);
+    } else {
+      const exactInset = toLocalFtExact(insRing, origin);
+      const area = ringAreaSqFt(exactInset);
+      const doorArea = numOrNull(insV.areaSqFt);
+      // The door's own side numbers must be the numbers this document states for each side: two read paths may not disagree.
+      const doorSides = asRec(insV.sideSetbacksFt) ?? {};
+      const clash = (["front", "rear", "side", "streetSide"] as const).find((k) => {
+        const used = numOrNull(doorSides[k]);
+        return used !== null && perSide[k]?.value !== used;
+      });
+      if (doorArea === null || Math.abs(doorArea - area) > 1) {
+        facts.envelopePolygon = notOn("The record's envelopeInset area does not match its own ring in the document's frame, so the polygon is not served.", insetWouldComeFrom);
+      } else if (clash) {
+        facts.envelopePolygon = notOn(`The record's envelopeInset used a ${clash} setback of ${numOrNull(doorSides[clash])} ft, but setbacksPerSideFt.${clash} states ${perSide[clash]?.value ?? "no number"}; the two do not agree, so the polygon is not served.`, insetWouldComeFrom);
+      } else {
+        envelopeLocalExact = exactInset;
+        envelopeKind = "setback_inset";
+        const flat = Array.isArray(insV.flattenedConditionalSides) ? (insV.flattenedConditionalSides as unknown[]).filter((x): x is string => typeof x === "string") : [];
+        facts.envelopePolygon = derived(
+          ins,
+          {
+            crs: "EPSG:4326",
+            ring: insRing,
+            winding: "ccw",
+            closed: false,
+            localFt: exactInset.map(([x, y]) => [r2(x), r2(y)] as XY),
+            localFrame: "the same east/north feet about referencePoint as parcelPolygonLocalFt. These are the inset polygon's OWN vertices, not the parcel's, so seg indexes do not apply to them",
+            sameAs: null,
+            areaSqFt: Math.round(area * 100) / 100,
+            parcelSegInsetFt: Array.isArray(insV.perSegmentInsetFt) ? insV.perSegmentInsetFt : null,
+            parcelSegLabels: Array.isArray(insV.segmentLabels) ? insV.segmentLabels : null,
+            sideSetbacksFt: { front: numOrNull(doorSides.front), rear: numOrNull(doorSides.rear), side: numOrNull(doorSides.side), streetSide: numOrNull(doorSides.streetSide) },
+            conditionalSidesFlattened: flat,
+            meaning: "The parcel outline moved inward, segment by segment, by that segment's own setback. Not an inscribed rectangle and not a footprint.",
+          },
+          `inset of the parcel outline, each segment by its side's setback (front, rear, side, streetSide by edge label); a conditional side uses the served largest-branch value (${CONDITIONAL_FLATTEN_METHOD})${flat.length ? `, here: ${flat.join(", ")}` : ", none here"}; computed by the one door (facts.envelopeInset) in the WGS84 ellipsoid frame; areaSqFt and localFt are measured on the door's lon/lat ring in the ${LOCAL_FRAME_METHOD}. The buildableAreaSqFt figure is the door's own and is measured in the engine's spherical frame, so the two can differ by a few tenths of a percent`,
+        );
+      }
+    }
   }
   let dims: Field<unknown>;
-  if (!wholeLot) dims = notOn("Envelope dimensions need the envelope polygon, which the record does not serve when setbacks are on record.", "get_smart_site draw.envelopeDimensions (not the door).");
-  else if (frontIdx.length !== 1) dims = notOn(frontIdx.length === 0 ? "No front edge, so no front frame: width and depth are not stated." : "More than one front edge: width and depth are not stated for an ambiguous front.");
-  else {
-    const fe = edges[frontIdx[0]!]!;
-    const fr = fe.startVertex && fe.endVertex && exactRing ? frontFrame(exactRing, exactRing[fe.startVertex.index]!, exactRing[fe.endVertex.index]!) : null;
+  if (!envelopeKind || !envelopeLocalExact) {
+    dims = wholeLot
+      ? "reason" in frontRef
+        ? notOn(frontRef.reason)
+        : notOn("No parcel outline on the record, so no front frame.")
+      : notOn(`Envelope dimensions need the envelope polygon, which is not stated: ${(facts.envelopePolygon as Field<unknown>).reason ?? "no polygon"}`, insetWouldComeFrom);
+  } else if ("reason" in frontRef) {
+    dims = notOn(frontRef.reason);
+  } else {
+    const fr = frontFrame(envelopeLocalExact, frontRef.from, frontRef.to);
+    const what = envelopeKind === "whole_lot" ? "the whole-lot polygon" : "the setback inset polygon";
     dims = fr
       ? derived(
           geomFact,
@@ -600,17 +698,55 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
             widthAlongFrontFt: fr.widthAlongFrontFt,
             depthFromFrontFt: fr.depthFromFrontFt,
             frontEdgeBearingDeg: fr.frontEdgeBearingDeg,
-            frontEdgeBearingMeaning: "true bearing, degrees clockwise from north, from the start of the first front seg to the end of the last",
+            frontEdgeBearingMeaning: BEARING_MEANING,
             fillRatio: fr.fillRatio,
             polygonFrontFrameFt: fr.polygonFt,
             meaning:
               "Bounding extents of the envelope polygon: width along the front edge (its chord from the first to the last front segment), depth square to it into the lot. Not an inscribed rectangle: for an odd shape they overstate what fits, and fillRatio (polygon area over width times depth) says by how much. No eaves or projections are applied.",
           },
-          `bounding extents of the whole-lot polygon in the front frame (+x along the front chord, +y into the lot), from unrounded vertices of the ${LOCAL_FRAME_METHOD}; frontEdgeBearingDeg is a TRUE bearing, degrees clockwise from north, pointing from the start of the first front seg to the end of the last`,
+          `bounding extents of ${what} in the front frame (+x along the front chord, +y into the lot), from unrounded vertices of the ${LOCAL_FRAME_METHOD}; frontEdgeBearingDeg is a TRUE bearing, degrees clockwise from north, pointing from the start of the first front seg to the end of the last`,
         )
-      : notOn(fe.reason ?? "The front edge is not tied to the parcel outline, so no front frame.");
+      : notOn(frontRef.edge.reason ?? "The front edge is not tied to the parcel outline, so no front frame.");
   }
   facts.envelopeDimensions = dims;
+
+  // ---- lot dimensions tied to the street ------------------------------------
+  // Added inside lotDimensions.value (no new top-level key): the frontage along the one front edge and the depth square to it.
+  {
+    const ldField = facts.lotDimensions as Field<Record<string, unknown>>;
+    if (ldField.value && ldField.status !== "not_on_record") {
+      let tied: Field<unknown>;
+      if (!exactRing || !geomFact) tied = notOn("No parcel outline on the record, so the lot cannot be measured against a front edge.");
+      else if ("reason" in frontRef) tied = notOn(frontRef.reason);
+      else {
+        const fr = frontFrame(exactRing, frontRef.from, frontRef.to);
+        const fe = frontRef.edge;
+        const basis = edgeRead.state === "present" ? (edgeRead.edges.find((e) => e.role === "front")?.frontBasis ?? null) : null;
+        tied = fr
+          ? derived(
+              geomFact,
+              {
+                frontageWidthFt: r2(Math.hypot(frontRef.to[0] - frontRef.from[0], frontRef.to[1] - frontRef.from[1])),
+                depthSquareToFrontFt: fr.depthFromFrontFt,
+                frontEdgeBearingDeg: fr.frontEdgeBearingDeg,
+                frontEdgeBearingMeaning: BEARING_MEANING,
+                frontEdge: fe.edge,
+                frontEdgeLengthAlongEdgeFt: fe.lengthFt,
+                streetName: fe.streetName.value,
+                roadNodeId: fe.roadNodeId,
+                frontBasis: basis,
+                lotExtentAlongFrontFt: fr.widthAlongFrontFt,
+                fillRatio: fr.fillRatio,
+                meaning:
+                  "Street-tied lot dimensions. frontageWidthFt is the length of the front edge along the front (the chord from the start of its first seg to the end of its last). depthSquareToFrontFt is the extent of the whole lot square to the front edge's bearing. lotExtentAlongFrontFt is the lot's widest extent along the front direction, which can exceed the frontage on a flag lot or a widening lot. No eaves or projections are applied.",
+              },
+              `frontage = chord of the single front edge; depth = extent of parcelPolygonLocalFt square to that chord (unrounded vertices of the ${LOCAL_FRAME_METHOD}); defined only for exactly one front edge tied to the outline`,
+            )
+          : notOn(fe.reason ?? "The front edge is not tied to the parcel outline, so no front frame.");
+      }
+      ldField.value = { ...ldField.value, streetTied: tied };
+    }
+  }
 
   // ---- jurisdiction, zoning ----------------------------------------------
   const city = F.cityLimits;
@@ -795,8 +931,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   const gaps: SiteFactsDocument["gaps"] = [];
   for (const name of SITE_FACTS_FIELD_NAMES) {
     const f = ordered[name];
-    const leaves: Array<[string, Field<unknown>]> =
-      name === "setbacksPerSideFt" ? Object.entries(f as Record<string, Field<unknown>>).map(([k, v]) => [`${name}.${k}`, v]) : [[name, f as Field<unknown>]];
+    const leaves = gapLeaves(name, f);
     for (const [path, leaf] of leaves) if (leaf.status === "not_on_record") gaps.push({ field: path, reason: leaf.reason ?? "not on record", wouldComeFrom: leaf.wouldComeFrom ?? null });
   }
 
@@ -817,8 +952,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   gaps.length = 0;
   for (const name of SITE_FACTS_FIELD_NAMES) {
     const f = ordered[name];
-    const leaves: Array<[string, Field<unknown>]> =
-      name === "setbacksPerSideFt" ? Object.entries(f as Record<string, Field<unknown>>).map(([k, v]) => [`${name}.${k}`, v]) : [[name, f as Field<unknown>]];
+    const leaves = gapLeaves(name, f);
     for (const [path, leaf] of leaves) if (leaf.status === "not_on_record") gaps.push({ field: path, reason: leaf.reason ?? "not on record", wouldComeFrom: leaf.wouldComeFrom ?? null });
   }
 
