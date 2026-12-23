@@ -131,9 +131,22 @@ describe("envelopePolygon and envelopeDimensions with setbacks on record", () =>
     expect(env.method).toMatch(/ellipsoid/);
   });
 
-  it("the basis is 'setbacks' and the buildable area stays the door's own figure", () => {
+  it("the basis is 'setbacks' and the buildable area IS the polygon's area (one area), not the door's spherical-frame 14000", () => {
     expect(F(doc, "envelopeBasis").value).toMatchObject({ basis: "setbacks" });
-    expect(F(doc, "buildableAreaSqFt")).toMatchObject({ value: 14000, status: "on_record" });
+    const b = F(doc, "buildableAreaSqFt");
+    expect(b.status).toBe("derived");
+    expect(b.value).toBe(env.value.areaSqFt);
+    expect(Math.abs(b.value - 14025)).toBeLessThan(0.1);
+    expect(b.method).toMatch(/envelopePolygon/);
+    expect(b.method).toMatch(/14000/);
+  });
+
+  it("without a polygon the door's buildable area is served and the method says why", () => {
+    const d = build(record(RECT));
+    const b = F(d, "buildableAreaSqFt");
+    expect(b).toMatchObject({ value: 14000, status: "on_record" });
+    expect(b.method).toMatch(/spherical frame/);
+    expect(b.method).toMatch(/no setback inset polygon/);
   });
 
   it("states width along the front and depth square to it for the inset polygon: 85 x 165, bearing 90", () => {

@@ -595,7 +595,9 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   const bav = numberOf(buildable);
   const wholeLot = ebVal === ENVELOPE_BASIS_WHOLE_LOT;
   if (buildable && bav !== null) {
-    facts.buildableAreaSqFt = wholeLot ? derived(buildable, bav, "whole lot: equals the lot area because no setbacks are on record") : onRecord(buildable, bav);
+    facts.buildableAreaSqFt = wholeLot
+      ? derived(buildable, bav, "whole lot: equals the lot area because no setbacks are on record")
+      : onRecord(buildable, bav, ebVal === ENVELOPE_BASIS_SETBACKS ? { method: "the door's own figure, measured in the engine's spherical frame (R = 6378137 m), which can differ from the ellipsoid frame by a few tenths of a percent; used because no setback inset polygon is stated to measure instead" } : {});
   } else facts.buildableAreaSqFt = notOn(whyNot(buildable, "buildableAreaSqFt"));
 
   // The front frame: exactly one front edge tied to the outline gives a chord (from the start of its first seg to the end of its last).
@@ -656,6 +658,8 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
       } else {
         envelopeLocalExact = exactInset;
         envelopeKind = "setback_inset";
+        // One document, one area: the buildable area is the inset polygon's area in the document's ellipsoid frame, as lotAreaSqFt is the outline's.
+        facts.buildableAreaSqFt = derived(ins, Math.round(area * 100) / 100, `area of envelopePolygon.localFt (shoelace, unrounded vertices), in the ${LOCAL_FRAME_METHOD}; replaces the door's buildableAreaSqFt${bav !== null ? ` (${bav}, measured in the engine's spherical frame)` : ""} so the document carries one area for the envelope`);
         const flat = Array.isArray(insV.flattenedConditionalSides) ? (insV.flattenedConditionalSides as unknown[]).filter((x): x is string => typeof x === "string") : [];
         facts.envelopePolygon = derived(
           ins,
@@ -674,7 +678,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
             conditionalSidesFlattened: flat,
             meaning: "The parcel outline moved inward, segment by segment, by that segment's own setback. Not an inscribed rectangle and not a footprint.",
           },
-          `inset of the parcel outline, each segment by its side's setback (front, rear, side, streetSide by edge label); a conditional side uses the served largest-branch value (${CONDITIONAL_FLATTEN_METHOD})${flat.length ? `, here: ${flat.join(", ")}` : ", none here"}; computed by the one door (facts.envelopeInset) in the WGS84 ellipsoid frame; areaSqFt and localFt are measured on the door's lon/lat ring in the ${LOCAL_FRAME_METHOD}. The buildableAreaSqFt figure is the door's own and is measured in the engine's spherical frame, so the two can differ by a few tenths of a percent`,
+          `inset of the parcel outline, each segment by its side's setback (front, rear, side, streetSide by edge label); a conditional side uses the served largest-branch value (${CONDITIONAL_FLATTEN_METHOD})${flat.length ? `, here: ${flat.join(", ")}` : ", none here"}; computed by the one door (facts.envelopeInset) in the WGS84 ellipsoid frame; areaSqFt and localFt are measured on the door's lon/lat ring in the ${LOCAL_FRAME_METHOD}; buildableAreaSqFt is this polygon's area`,
         );
       }
     }
