@@ -327,9 +327,9 @@ export async function tryComposeEnvelopeModelForDraw(args: {
  * depth need a front edge read from a street centreline; without one the outline and area still serve and the box
  * stays unstated. Never throws; null means the ring was unusable.
  */
-async function wholeLotForDraw(
+export async function wholeLotForDraw(
   rawRing: [number, number][],
-  point: { latitude: number; longitude: number },
+  point: { latitude: number; longitude: number } | null,
   situsAddress: string | null | undefined,
   parcelNodeId: string | null,
 ): Promise<{ model: ReturnType<typeof wholeLotModel> & object } | null> {
@@ -337,11 +337,16 @@ async function wholeLotForDraw(
   let labeling: EdgeLabelingResult | null = null;
   let disagree = false;
   try {
-    const roads = namedRoadsToCandidates(await fetchNearbyRoads({ lat: point.latitude, lng: point.longitude }));
+    // No point (an identity-only route call): the ring's own mean stands in for the road search and the labeler's reference.
+    const here = point ?? {
+      latitude: cleaned.reduce((a, p) => a + p[1], 0) / Math.max(1, cleaned.length),
+      longitude: cleaned.reduce((a, p) => a + p[0], 0) / Math.max(1, cleaned.length),
+    };
+    const roads = namedRoadsToCandidates(await fetchNearbyRoads({ lat: here.latitude, lng: here.longitude }));
     const labeled = labelEdges({
       ring: cleaned,
       roads,
-      refPoint: { lng: point.longitude, lat: point.latitude },
+      refPoint: { lng: here.longitude, lat: here.latitude },
       situsAddress: situsAddress ?? null,
     });
     if (labeled) {
