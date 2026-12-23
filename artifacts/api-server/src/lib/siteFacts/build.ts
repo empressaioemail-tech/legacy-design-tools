@@ -429,12 +429,12 @@ function groundElevationField(ground: SiteFactsGround, wholeLot: boolean, doorMo
       nativePixelSize: numOrNull(v.nativePixelSize),
       meaning: wholeLot
         ? "The envelope is the whole lot (no setbacks on record), so these are the ground elevations over the lot outline."
-        : "The record serves no envelope polygon when setbacks are on record, so these are the ground elevations over the whole lot; the envelope lies inside the lot, so its own minimum and maximum are within these.",
+        : "Setbacks are on record. The envelope polygon is served separately (envelopePolygon); these ground elevations are over the whole lot outline, not over that polygon. The envelope lies inside the lot, so its own minimum and maximum are within these.",
     },
     status: "derived",
     source: GROUND_ELEVATION_SOURCE,
     asOf: strOrNull(src?.asOf),
-    method: strOrNull(v.method) ?? "mean, min and max of the USGS 3DEP DEM cells inside the polygon",
+    method: `${strOrNull(v.method) ?? "mean, min and max of the USGS 3DEP DEM cells inside the polygon"}${wholeLot ? "; the envelope is the whole lot, so the polygon is the lot outline" : "; computed over the whole lot outline, not over the separately served envelopePolygon"}`,
   };
 }
 

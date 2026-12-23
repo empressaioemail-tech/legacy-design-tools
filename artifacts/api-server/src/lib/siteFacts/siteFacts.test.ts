@@ -683,7 +683,7 @@ describe("groundElevationAtEnvelopeFt from the reader's live ground-elevation fa
     expect(f.source).toMatch(/3DEP/);
     expect(f.method).toMatch(/DEM cells/);
   });
-  it("setbacks on record: the numbers are the lot's, labelled so, and no envelope polygon is claimed", () => {
+  it("setbacks on record: the numbers are the lot's, labelled so, the method says the envelope polygon is served separately", () => {
     const r = record({ envelopeBasis: V("setbacks_applied"), boundaryEdges: V(EDGES(10)) });
     const f = F(withGround(r, gfact()), "groundElevationAtEnvelopeFt");
     expect(f.status).toBe("derived");
