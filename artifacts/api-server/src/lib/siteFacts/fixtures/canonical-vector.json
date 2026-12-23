@@ -1,0 +1,23 @@
+{
+  "schema": "site-facts/1",
+  "parcelId": "48999:00001",
+  "sha256": "ignored: removed before hashing",
+  "facts": {
+    "numbers": {
+      "integralFloat": 5.0,
+      "negativeZero": -0.0,
+      "tiny": 1e-7,
+      "huge": 1e21,
+      "justBelowHuge": 123456789012345680000,
+      "smallFixed": 0.000001,
+      "ordinary": 12.5,
+      "negative": -3.25,
+      "integer": 42,
+      "list": [0.1, 2.50, 1e2]
+    },
+    "streetName": { "value": "Rue de l'Église Ñandú 大道 \"Quote\" \\ \u0001", "status": "on_record" },
+    "keyOrder": { "z": 1, "é": 2, "\uffee": 3, "😀": 4, "a": 5, "B": 6 },
+    "nothing": null,
+    "yes": true
+  }
+}

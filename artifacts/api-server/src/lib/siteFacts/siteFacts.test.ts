@@ -15,7 +15,13 @@ const R = 6_378_137;
 const LON0 = -98.2;
 const LAT0 = 30.5;
 const M = 0.3048;
-const lonlat = (xm: number, ym: number): LonLat => [LON0 + ((xm / (R * Math.cos((LAT0 * Math.PI) / 180))) * 180) / Math.PI, LAT0 + ((ym / R) * 180) / Math.PI];
+// WGS84 ellipsoid: a 100 x 200 ft fixture is 100 x 200 ft on the ellipsoid (the builder's frame), not on a sphere.
+const E2 = 0.006694379990141316;
+const sinL = Math.sin((LAT0 * Math.PI) / 180);
+const W = 1 - E2 * sinL * sinL;
+const RADIUS_M = (R * (1 - E2)) / Math.pow(W, 1.5);
+const RADIUS_N = R / Math.sqrt(W);
+const lonlat = (xm: number, ym: number): LonLat => [LON0 + ((xm / (RADIUS_N * Math.cos((LAT0 * Math.PI) / 180))) * 180) / Math.PI, LAT0 + ((ym / RADIUS_M) * 180) / Math.PI];
 
 const SRC = { adapter: "fixture", vintage: "2026", asOf: "2026-12-01T00:00:00Z" };
 const fact = (state: OneDoorFact["state"], value?: unknown, extra: Partial<OneDoorFact> = {}): OneDoorFact => ({
@@ -349,8 +355,9 @@ describe("setbacks: per side, per edge, conditional", () => {
     const atoms = EDGES().map((a, i) => (i === 2 ? { ...a, role: "front", frontBasis: "street-centreline", facingRoad: { roadNodeId: "road:2", classification: "local", provenance: "x", osmHighwayTag: null } } : a));
     const d = build(record({ boundaryEdges: V(atoms) }));
     const fe = F(d, "frontEdge");
-    expect(fe.value.edges).toHaveLength(2);
-    expect(fe.value.note).toMatch(/through or corner lot/);
+    expect(Array.isArray(fe.value)).toBe(true);
+    expect(fe.value).toHaveLength(2);
+    expect(fe.value[0].note).toMatch(/through or corner lot/);
     expect(F(d, "envelopeDimensions").status).toBe("not_on_record");
   });
 
@@ -390,7 +397,7 @@ describe("outline, units and frame", () => {
     const d = build(record());
     expect(d.units.length).toMatch(/international_foot/);
     expect(F(d, "gridConvergenceDeg")).toMatchObject({ value: 0, status: "derived" });
-    expect(F(d, "gridConvergenceDeg").method).toMatch(/true-north-aligned/);
+    expect(F(d, "gridConvergenceDeg").method).toBe("the local frame is true-north aligned; the State Plane convergence is under statePlaneCrs");
     expect(F(d, "statePlaneCrs")).toMatchObject({ value: null, status: "not_on_record" });
   });
 });
@@ -533,7 +540,7 @@ const liveClimateFact = (): OneDoorFact => ({
     normalsPeriod: "1991-2020",
     station: { id: "TEST0001", name: "EXAMPLE FIELD, TX US", latitude: 30.4, longitude: -98.1, elevationMeters: 140, distanceKm: 12.5, distanceMiles: 7.8 },
     annual: { heatingDegreeDaysBase65F: 1650, coolingDegreeDaysBase65F: 3000, precipitationInches: 34.5, meanTempF: 68.1 },
-    monthly: [{ month: 1, meanTempF: 49.5 }],
+    monthly: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, meanTempF: 40 + i, maxTempF: 50 + i, minTempF: 30 + i, precipitationInches: 2 + i / 10, heatingDegreeDaysBase65F: 500 - i * 40, coolingDegreeDaysBase65F: i * 40 })),
   },
 });
 const liveFacts = (soil?: OneDoorFact, climate?: OneDoorFact): OneDoorLiveFactsResult => ({ kind: "facts", facts: { ...(soil ? { soil } : {}), ...(climate ? { climate } : {}) } as never });
@@ -564,7 +571,11 @@ describe("soil and climate from the one door's live-facts route", () => {
     const c = F(d, "noaaClimateNormals");
     expect(c).toMatchObject({ status: "on_record", source: "NOAA NCEI climate normals 1991-2020 (nearest station)" });
     expect(c.value.station).toMatchObject({ id: "TEST0001", name: "EXAMPLE FIELD, TX US", distanceKm: 12.5, distanceMiles: 7.8 });
-    expect(c.value.annual.heatingDegreeDaysBase65F).toBe(1650);
+    expect(c.value.annual).toEqual({ hdd65F: 1650, cdd65F: 3000, precipIn: 34.5, meanTempF: 68.1 });
+    expect(c.value.monthly).toHaveLength(12);
+    expect(c.value.monthly[0]).toEqual({ month: 1, meanTempF: 40, maxTempF: 50, minTempF: 30, precipIn: 2, hdd65F: 500, cdd65F: 0 });
+    expect(c.value.monthlyMeanTempF).toEqual(Array.from({ length: 12 }, (_, i) => 40 + i));
+    expect(c.value.station).toMatchObject({ elevationM: 140, latitudeDeg: 30.4, longitudeDeg: -98.1 });
     for (const k of SITE_FACTS_ALWAYS_NOT_ON_RECORD) expect(F(d, k).status, k).toBe("not_on_record");
   });
 
@@ -737,5 +748,223 @@ describe("IECC climate zone and State Plane from the record (#691)", () => {
     }
     expect(d.units.statePlane).toMatch(/not on record/);
     expect(d.gaps.map((g) => g.field)).toEqual(expect.arrayContaining(["ieccClimateZone", "statePlaneCrs"]));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Hauska review 12-23: ellipsoid local feet, per-side conditionals with tests, list-shaped front edge, canonical vector
+// ---------------------------------------------------------------------------
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { branchTestFromCondition } from "./branchTest";
+import { compareCodePoints } from "./canonical";
+
+/** Meridian arc length between two latitudes by Simpson's rule over M(phi): shares no code with the builder. */
+function meridianArcM(latA: number, latB: number): number {
+  const a = 6378137;
+  const e2 = 0.006694379990141316;
+  const Mf = (deg: number) => {
+    const s = Math.sin((deg * Math.PI) / 180);
+    return (a * (1 - e2)) / Math.pow(1 - e2 * s * s, 1.5);
+  };
+  const n = 200;
+  const h = (latB - latA) / n;
+  let sum = Mf(latA) + Mf(latB);
+  for (let i = 1; i < n; i++) sum += Mf(latA + i * h) * (i % 2 ? 4 : 2);
+  return ((sum * h) / 3) * (Math.PI / 180);
+}
+/** The latitude `metres` north of `lat0` along the meridian, by bisection on the Simpson arc. */
+function latNorthOf(lat0: number, metres: number): number {
+  let lo = lat0;
+  let hi = lat0 + 0.01;
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2;
+    if (meridianArcM(lat0, mid) < metres) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+describe("local feet are on the WGS84 ellipsoid", () => {
+  it("a 150 ft north-south edge near 30 N is 150 ft within 0.01 ft (the sphere would say 150.65)", () => {
+    const lat0 = 30.0;
+    const lon0 = -98.2;
+    const nsM = 150 * 0.3048;
+    const ewM = 100 * 0.3048;
+    const latN = latNorthOf(lat0, nsM);
+    // parallels are exact: east-west metres per degree of longitude = N cos(lat)
+    const s = Math.sin((lat0 * Math.PI) / 180);
+    const Np = 6378137 / Math.sqrt(1 - 0.006694379990141316 * s * s);
+    const dLon = ((ewM / (Np * Math.cos((lat0 * Math.PI) / 180))) * 180) / Math.PI;
+    const ring: LonLat[] = [[lon0, lat0], [lon0 + dLon, lat0], [lon0 + dLon, latN], [lon0, latN]];
+    const atoms = [0, 1, 2, 3].map((i) => {
+      const m: Array<[number, number]> = [[0, 0], [ewM, 0], [ewM, nsM], [0, nsM]];
+      const a = m[i]!;
+      const b = m[(i + 1) % 4]!;
+      return { ...edgeAtom(i, i === 0 ? "front" : i === 2 ? "rear" : "side", i === 0 ? "road:1" : null, null), interior: { ringCcw: true, centroidInside: true, inwardNormal: null, edgeEndpoints: [a, b] } };
+    });
+    const d = build(record({ parcelGeometry: V({ geometry: { type: "Polygon", coordinates: [[...ring, ring[0]!]] }, placementPoint: { lng: lon0, lat: lat0 }, partCount: 1 }), boundaryEdges: V(atoms) }));
+    const edges = F(d, "setbacksPerEdge").value as any[];
+    expect(Math.abs(edges[1].lengthFt - 150)).toBeLessThanOrEqual(0.01);
+    expect(Math.abs(edges[3].lengthFt - 150)).toBeLessThanOrEqual(0.01);
+    expect(Math.abs(edges[0].lengthFt - 100)).toBeLessThanOrEqual(0.01);
+    const dims = F(d, "lotDimensions").value;
+    expect(Math.abs(dims.longSideFt - 150)).toBeLessThanOrEqual(0.01);
+    expect(Math.abs(dims.shortSideFt - 100)).toBeLessThanOrEqual(0.01);
+    expect(Math.abs(F(d, "lotAreaSqFt").value - 15000)).toBeLessThanOrEqual(2);
+    const local = F(d, "parcelPolygonLocalFt").value.ring as number[][];
+    expect(Math.abs(local[3]![1] - local[0]![1] - 150)).toBeLessThanOrEqual(0.01);
+    for (const k of ["parcelPolygonLocalFt", "lotAreaSqFt", "lotDimensions"]) expect(F(d, k).method, k).toMatch(/WGS84 ellipsoid/);
+    // the old sphere (R = 6378137 m for both axes) would put the same edge at about 150.65 ft
+    const sphereFt = ((latN - lat0) * Math.PI / 180) * 6378137 / 0.3048;
+    expect(Math.abs(sphereFt - 150)).toBeGreaterThan(0.5);
+  });
+});
+
+describe("conditional setbacks sit on EACH side, with an optional numeric test", () => {
+  const cond = (dim: string) =>
+    V({
+      kind: "conditional",
+      branches: [
+        { condition: "2 stories or fewer", label: "Low", citation: "Sec. 1", [dim]: { value: 25, text: "25 ft" } },
+        { condition: "Corner lot", label: "Corner", citation: "Sec. 2", [dim]: { value: 15, text: "15 ft" } },
+        { condition: "height over 35 ft", label: "Tall", citation: "Sec. 3", [dim]: { value: 40 } },
+      ],
+    });
+  it("front, rear, side and streetSide each carry conditional, basis and branches; the others say conditional false", () => {
+    const d = build(record({ setbackFrontFt: cond("front"), setbackSideFt: cond("side"), setbackRearFt: V(10), setbackCornerFt: V(15) }));
+    const s = F(d, "setbacksPerSideFt") as any;
+    expect(Object.keys(s).sort()).toEqual(["front", "rear", "side", "streetSide"]);
+    expect(s.conditional).toBeUndefined();
+    for (const k of ["front", "side"]) {
+      expect(s[k]).toMatchObject({ conditional: true, status: "derived", value: 40 });
+      expect(s[k].basis).toMatch(/Conditional ordinance/);
+      expect(s[k].branches).toHaveLength(3);
+    }
+    for (const k of ["rear", "streetSide"]) expect(s[k]).toMatchObject({ conditional: false, status: "on_record" });
+    expect(s.rear.branches).toBeUndefined();
+  });
+  it("a test is added only when the condition states a number; never for a label, a number word or two numbers", () => {
+    const d = build(record({ setbackFrontFt: cond("front") }));
+    const b = (F(d, "setbacksPerSideFt") as any).front.branches;
+    expect(b[0].test).toEqual({ on: "stories", op: "<=", value: 2 });
+    expect(b[1]).not.toHaveProperty("test");
+    expect(b[2].test).toEqual({ on: "heightFt", op: ">", value: 35 });
+    const t = branchTestFromCondition;
+    expect(t("lot width >= 50 ft")).toEqual({ on: "lotWidthFt", op: ">=", value: 50 });
+    expect(t("at least 60 feet of lot frontage")).toEqual({ on: "lotWidthFt", op: ">=", value: 60 });
+    expect(t("fewer than 3 stories")).toEqual({ on: "stories", op: "<", value: 3 });
+    expect(t("1 story")).toEqual({ on: "stories", op: "==", value: 1 });
+    expect(t("one story")).toBeNull();
+    expect(t("2 stories and 35 ft height")).toBeNull();
+    expect(t("height over 35")).toBeNull();
+    expect(t("corner lot")).toBeNull();
+    expect(t("up to 2 stories, over 3 stories")).toBeNull();
+    expect(t(null)).toBeNull();
+  });
+  it("a well-formed test the door itself carries is passed through, a malformed one is dropped", () => {
+    const f = V({ kind: "conditional", branches: [{ condition: "Special", test: { on: "stories", op: "<=", value: 1 }, front: { value: 20 } }, { condition: "Other", test: { on: "stories", op: "~", value: 1 }, front: { value: 30 } }] });
+    const b = (F(build(record({ setbackFrontFt: f })), "setbacksPerSideFt") as any).front.branches;
+    expect(b[0].test).toEqual({ on: "stories", op: "<=", value: 1 });
+    expect(b[1]).not.toHaveProperty("test");
+  });
+});
+
+describe("envelopePolygon and edges share one frame", () => {
+  it("whole lot: envelopePolygon.localFt is parcelPolygonLocalFt, vertex for vertex, so seg indexes line up", () => {
+    const d = build(record());
+    expect(F(d, "envelopePolygon").value.localFt).toEqual(F(d, "parcelPolygonLocalFt").value.ring);
+    expect(F(d, "envelopePolygon").value.ring).toEqual(F(d, "parcelPolygon").value.ring);
+    expect(F(d, "envelopePolygon").method).toMatch(/WGS84 ellipsoid/);
+  });
+  it("segs is a plain list of ints; startVertex is the start of the first seg and endVertex the end of the last", () => {
+    const e = F(build(record()), "setbacksPerEdge").value as any[];
+    const n = (F(build(record()), "parcelPolygon").value.ring as unknown[]).length;
+    for (const edge of e) {
+      expect(edge.segs.every((k: unknown) => Number.isInteger(k))).toBe(true);
+      expect(edge.startVertex.index).toBe(edge.segs[0]);
+      expect(edge.endVertex.index).toBe((edge.segs[edge.segs.length - 1] + 1) % n);
+    }
+  });
+  it("frontEdge.value is ALWAYS a list: one entry for one front, two for a through or corner lot", () => {
+    const one = F(build(record()), "frontEdge").value;
+    expect(Array.isArray(one)).toBe(true);
+    expect(one).toHaveLength(1);
+    expect(one[0]).toMatchObject({ edge: 0, segs: [0], basis: "street-centreline" });
+    expect(one[0].startVertex.index).toBe(0);
+    const atoms = EDGES().map((a, i) => (i === 2 ? { ...a, role: "front", frontBasis: "street-centreline", facingRoad: { roadNodeId: "road:2", classification: "local", provenance: "x", osmHighwayTag: null } } : a));
+    expect(F(build(record({ boundaryEdges: V(atoms) })), "frontEdge").value).toHaveLength(2);
+  });
+  it("frontEdgeBearingDeg is a TRUE bearing, clockwise from north, start of the first front seg to the end of the last: a west-to-east front reads 90", () => {
+    const dims = F(build(record()), "envelopeDimensions").value;
+    expect(dims.frontEdgeBearingDeg).toBe(90);
+    expect(dims.frontEdgeBearingMeaning).toMatch(/true bearing, degrees clockwise from north/);
+  });
+});
+
+describe("small confirmations", () => {
+  it("no statePlaneConvergenceDeg key is in the document: the convergence is under statePlaneCrs", () => {
+    const d = build(record({ statePlaneCrs: spFact(), statePlaneConvergenceDeg: convFact() }));
+    expect(Object.keys(d.facts)).not.toContain("statePlaneConvergenceDeg");
+    expect(JSON.stringify(d)).not.toMatch(/"statePlaneConvergenceDeg"/);
+    expect(F(d, "statePlaneCrs").value.gridConvergenceDeg.value).toBe(1.334123);
+  });
+  it.each(["off", "shadow"] as const)("doorMode %s: the full fixed key list, every field not_on_record with a reason (only the parcel id is echoed)", (mode) => {
+    const r = { ...record({ statePlaneCrs: spFact(), soil: V({ bulkDensitySurfaceGPerCm3: 1.2 }) }), mode };
+    const d = build(r);
+    expect(d.doorMode).toBe(mode);
+    expect(Object.keys(d.facts).sort()).toEqual([...SITE_FACTS_FIELD_NAMES].sort());
+    expect(validateSiteFacts(d)).toEqual({ ok: true });
+    for (const k of SITE_FACTS_FIELD_NAMES) {
+      if (k === "parcelId") {
+        expect(F(d, k).status).toBe("on_record");
+        continue;
+      }
+      if (k === "setbacksPerSideFt") {
+        for (const side of Object.values(F(d, k) as Record<string, any>)) expect(side).toMatchObject({ value: null, status: "not_on_record", conditional: false });
+        continue;
+      }
+      expect(F(d, k), k).toMatchObject({ value: null, status: "not_on_record" });
+      expect(F(d, k).reason, k).toMatch(new RegExp(`mode ${mode}`));
+    }
+    expect(d.gaps.length).toBeGreaterThan(30);
+  });
+});
+
+describe("canonical JSON: the fixed test vector", () => {
+  const dir = new URL("./fixtures/", import.meta.url);
+  const doc = JSON.parse(readFileSync(new URL("canonical-vector.json", dir), "utf8"));
+  const expected = JSON.parse(readFileSync(new URL("canonical-vector.expected.json", dir), "utf8")) as { canonical: string; sha256: string };
+  it("canonicalizes to the expected text and hashes to the expected sha256", () => {
+    const { sha256: _omit, ...body } = doc;
+    void _omit;
+    expect(canonicalJson(body)).toBe(expected.canonical);
+    expect(siteFactsSha256(doc)).toBe(expected.sha256);
+    expect(expected.sha256).toBe("ef15386b6a6d07844be32a2878160edb0cac6419c1792605d93af9bdac9238bf");
+  });
+  it("number rule: integral float 5, negative zero 0, 1e-7, 1e21 and a big integral value, ECMAScript Number::toString", () => {
+    const c = canonicalJson({ a: 5.0, b: -0, c: 1e-7, d: 1e21, e: 123456789012345680000, f: 0.000001, g: 1.5e300, h: -1e-7 });
+    expect(c).toBe('{"a":5,"b":0,"c":1e-7,"d":1e+21,"e":123456789012345680000,"f":0.000001,"g":1.5e+300,"h":-1e-7}');
+  });
+  it("keys sort by code point, not UTF-16 code unit: U+FFEE comes before U+1F600", () => {
+    expect(["😀", "\uffee"].sort()).toEqual(["😀", "\uffee"]); // the JS default (code units) puts the astral key first
+    expect(["😀", "\uffee"].sort(compareCodePoints)).toEqual(["\uffee", "😀"]);
+    expect(canonicalJson({ "😀": 1, "\uffee": 2 })).toBe('{"\uffee":2,"😀":1}');
+  });
+  it("a non-finite number is an error", () => {
+    expect(() => canonicalJson({ a: Number.NaN })).toThrow();
+    expect(() => canonicalJson({ a: Infinity })).toThrow();
+  });
+  it("the independent Python check (scripts/site-facts-canonical-check.py) agrees byte for byte", () => {
+    const script = fileURLToPath(new URL("../../../../../scripts/site-facts-canonical-check.py", import.meta.url));
+    for (const exe of ["python3", "python", "py"]) {
+      const r = spawnSync(exe, [script], { encoding: "utf8" });
+      if (r.error) continue;
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toContain(expected.sha256);
+      return;
+    }
+    // No Python on this machine: the JS half above still pins the bytes. CI images carry python3.
   });
 });

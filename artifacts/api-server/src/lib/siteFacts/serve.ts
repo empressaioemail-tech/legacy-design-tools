@@ -23,7 +23,7 @@ export async function readSiteFacts(parcelNodeId: string, opts: { now?: () => Da
   const soil = read.record.facts.soil;
   const geom = read.record.facts.parcelGeometry;
   const place = geom && geom.state === "value" && geom.value && typeof geom.value === "object" ? (geom.value as { placementPoint?: { lat?: unknown; lng?: unknown } }).placementPoint : undefined;
-  if (!(soil && soil.state === "value") && place && typeof place.lat === "number" && typeof place.lng === "number") {
+  if (read.record.mode === "on" && !(soil && soil.state === "value") && place && typeof place.lat === "number" && typeof place.lng === "number") {
     live = await readOneDoorLiveFacts({ latitude: place.lat, longitude: place.lng });
   }
   return { kind: "document", document: buildSiteFacts(read.record, { ...opts, live }) };

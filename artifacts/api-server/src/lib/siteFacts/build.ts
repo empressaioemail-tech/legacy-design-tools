@@ -12,7 +12,8 @@ import type { OneDoorFact, OneDoorRecord } from "../oneDoor/oneDoorReaderClient"
 import type { OneDoorLiveFactsResult } from "../oneDoor/oneDoorLiveFacts";
 import { SITE_FACTS_CANONICALIZATION, siteFactsSha256 } from "./canonical";
 import { SITE_FACTS_FIELD_NAMES, SITE_FACTS_SCHEMA, type SiteFactsFieldName } from "./fieldList";
-import { frontFrame, matchEdgesToRing, outerRingOf, toLocalFt, type EdgeEndpoints, type EdgeSegs, type LonLat, type XY } from "./geometry";
+import { branchTestFromCondition, validBranchTest, type BranchTest } from "./branchTest";
+import { frontFrame, LOCAL_FRAME_METHOD, matchEdgesToRing, minAreaRectangle, outerRingOf, ringAreaSqFt, segLengthFt, toLocalFt, toLocalFtExact, type EdgeEndpoints, type EdgeSegs, type LonLat, type XY } from "./geometry";
 
 export const ENVELOPE_BASIS_WHOLE_LOT = "whole_lot_no_setbacks_on_record" as const;
 export const ENVELOPE_BASIS_SETBACKS = "setbacks" as const;
@@ -84,7 +85,7 @@ function scalar<T extends number | string>(f: OneDoorFact | undefined, rail: str
 // Setbacks
 // ---------------------------------------------------------------------------
 
-export type Branch = { condition: string | null; label: string | null; citation: string | null; valueFt: number | null; text: string | null };
+export type Branch = { condition: string | null; label: string | null; citation: string | null; valueFt: number | null; text: string | null; test?: BranchTest };
 export type SideSetback = Field<number> & { conditional: boolean; basis?: string; branches?: Branch[] };
 
 const SIDE_RAILS = [
@@ -102,12 +103,16 @@ function sideSetback(f: OneDoorFact | undefined, rail: string, dim: string): Sid
     const branches: Branch[] = rec.branches.map((b) => {
       const br = asRec(b) ?? {};
       const d = asRec(br[dim]) ?? {};
+      const condition = strOrNull(br.condition);
+      // Only a condition the rule text states as a number gets a machine-readable test; never invented.
+      const test = validBranchTest(br.test) ?? branchTestFromCondition(condition);
       return {
-        condition: strOrNull(br.condition),
+        condition,
         label: strOrNull(br.label),
         citation: strOrNull(br.citation),
         valueFt: numOrNull(d.value),
         text: strOrNull(d.text),
+        ...(test ? { test } : {}),
       };
     });
     const nums = branches.map((b) => b.valueFt).filter((n): n is number => n !== null);
@@ -273,9 +278,10 @@ export const SITE_FACTS_UNITS = {
   polygonCrs: "EPSG:4326, coordinates [longitude, latitude] in degrees",
   ringWinding: "counter-clockwise, interior on the left",
   ringClosed: "false: the first point is not repeated at the end",
-  localFrame: "east/north feet about referencePoint, +y true north, equirectangular (derived)",
+  localFrame: "east/north feet about referencePoint on the WGS84 ellipsoid (M north-south, N*cos(lat) east-west at the reference latitude), +y true north (derived)",
   segmentIndex: "seg i is the segment from ring point i to ring point i+1; the last seg closes to point 0",
   setbackSides: "front, rear, side, streetSide; streetSide is the corner (street-side) setback",
+  frontEdgeBearingDeg: "true bearing, degrees clockwise from north, from the start of the first front seg to the end of the last",
   edgeLabels: "front | rear | side | street_side; street_side is the record's side_corner",
 } as const;
 
@@ -332,9 +338,12 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   const origin: LonLat | null = lon0 !== null && lat0 !== null ? [lon0, lat0] : null;
   let ring: LonLat[] | null = null;
   let localRing: XY[] | null = null;
+  /** The same vertices, unrounded: every length, area and dimension below is computed from these. */
+  let exactRing: XY[] | null = null;
   if (outer && origin && geomFact) {
     ring = outer.ring;
     localRing = toLocalFt(ring, origin);
+    exactRing = toLocalFtExact(ring, origin);
     facts.parcelPolygon = onRecord(geomFact, {
       crs: "EPSG:4326",
       ring,
@@ -344,9 +353,9 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
       note: outer.partCount > 1 ? "A multi-part parcel: this is the largest part." : null,
       sourceWinding: outer.sourceWinding,
     });
-    facts.parcelPolygonLocalFt = derived(geomFact, { crs: "local east/north feet about referencePoint", ring: localRing, winding: "ccw", closed: false }, "equirectangular projection about the record's placement point, R = 6378137 m, metres to international feet");
+    facts.parcelPolygonLocalFt = derived(geomFact, { crs: "local east/north feet about referencePoint", ring: localRing, winding: "ccw", closed: false }, LOCAL_FRAME_METHOD);
     facts.referencePoint = onRecord(geomFact, { lon: origin[0], lat: origin[1], crs: "EPSG:4326", meaning: "the record's placement point; origin of parcelPolygonLocalFt" });
-    facts.gridConvergenceDeg = derived(geomFact, 0, "parcelPolygonLocalFt is a true-north-aligned tangent frame, so its grid-to-true-north convergence is 0 by construction; no State Plane grid is used");
+    facts.gridConvergenceDeg = derived(geomFact, 0, "the local frame is true-north aligned; the State Plane convergence is under statePlaneCrs");
   } else {
     const why = whyNot(geomFact, "parcelGeometry");
     facts.parcelPolygon = notOn(why);
@@ -394,11 +403,28 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   const la = F.lotArea;
   const laV = la && la.state === "value" ? asRec(la.value) : null;
   const sqft = numOrNull(laV?.sqft);
-  facts.lotAreaSqFt = la && laV && sqft !== null ? derived(la, sqft, `door-derived lot area, method ${strOrNull(laV.method) ?? "unstated"} (shape area; not the deeded roll acreage)`) : notOn(whyNot(la, "lotArea"));
+  if (exactRing && geomFact) {
+    facts.lotAreaSqFt = derived(geomFact, Math.round(ringAreaSqFt(exactRing)), `area of parcelPolygonLocalFt (shoelace, unrounded vertices), in the ${LOCAL_FRAME_METHOD}; the parcel shape, not the deeded roll acreage`);
+  } else {
+    facts.lotAreaSqFt = la && laV && sqft !== null ? derived(la, sqft, `door-derived lot area, method ${strOrNull(laV.method) ?? "unstated"} (shape area; not the deeded roll acreage; no outline on the record to recompute it from)`) : notOn(whyNot(la, "lotArea"));
+  }
   const ld = F.lotDimensions;
   const ldV = ld && ld.state === "value" ? asRec(ld.value) : null;
+  const mar = exactRing ? minAreaRectangle(exactRing) : null;
   facts.lotDimensions =
-    ld && ldV
+    exactRing && geomFact && mar
+      ? derived(
+          geomFact,
+          {
+            shortSideFt: Math.round(mar.shortSideFt * 100) / 100,
+            longSideFt: Math.round(mar.longSideFt * 100) / 100,
+            rectangularity: Math.round(mar.rectangularity * 1000) / 1000,
+            irregular: mar.rectangularity < 0.75,
+            meaning: "sides of the smallest rectangle (any rotation) holding the parcel shape; not a surveyed frontage and not tied to the street",
+          },
+          `smallest-area bounding rectangle of parcelPolygonLocalFt (rotating hull edges, unrounded vertices), in the ${LOCAL_FRAME_METHOD}; irregular when rectangularity is under 0.75`,
+        )
+      : ld && ldV
       ? derived(
           ld,
           {
@@ -450,9 +476,9 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
         reason = bad?.reason ?? "Edge not tied to the parcel outline.";
       }
       let len: number | null = null;
-      if (segs && localRing) {
-        const lr = localRing;
-        len = Math.round(segs.reduce((s, k) => s + Math.hypot(lr[(k + 1) % lr.length]![0] - lr[k]![0], lr[(k + 1) % lr.length]![1] - lr[k]![1]), 0) * 100) / 100;
+      if (segs && exactRing) {
+        const er = exactRing;
+        len = Math.round(segs.reduce((s, k) => s + segLengthFt(er, k), 0) * 100) / 100;
       }
       const road = g.items[0]!.facingRoad?.roadNodeId ?? null;
       return {
@@ -485,11 +511,19 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   } else if (edgeRead.state === "present" && edgeFact) {
     const fronts = frontIdx.map((i) => edges[i]!);
     const basis = edgeRead.edges.find((e) => e.role === "front")?.frontBasis ?? null;
-    facts.frontEdge = onRecord(edgeFact, {
-      edges: fronts.map((e) => ({ edge: e.edge, segs: e.segs, startVertex: e.startVertex, endVertex: e.endVertex })),
-      basis,
-      note: fronts.length > 1 ? "More than one separate front edge (a through or corner lot); each is listed and none is chosen." : null,
-    });
+    // ALWAYS a list: one entry, or two (or more) for a through or corner lot, none chosen. Each entry is the same edge record
+    // that setbacksPerEdge carries (segs a plain list of ints; startVertex the start of the first seg, endVertex the end of the last).
+    facts.frontEdge = onRecord(
+      edgeFact,
+      fronts.map((e) => ({
+        edge: e.edge,
+        segs: e.segs,
+        startVertex: e.startVertex,
+        endVertex: e.endVertex,
+        basis,
+        note: fronts.length > 1 ? "More than one separate front edge (a through or corner lot); each is listed and none is chosen." : null,
+      })),
+    );
   }
 
   // ---- parcel street name: the front edge's name, or nothing --------------
@@ -529,7 +563,11 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   } else facts.buildableAreaSqFt = notOn(whyNot(buildable, "buildableAreaSqFt"));
 
   if (wholeLot && ring && localRing && geomFact) {
-    facts.envelopePolygon = derived(geomFact, { crs: "EPSG:4326", ring, winding: "ccw", closed: false, localFt: localRing, sameAs: "parcelPolygon" }, "whole lot: the envelope is the parcel outline");
+    facts.envelopePolygon = derived(
+      geomFact,
+      { crs: "EPSG:4326", ring, winding: "ccw", closed: false, localFt: localRing, localFrame: "the same frame, vertices and vertex order as parcelPolygonLocalFt, so seg indexes line up", sameAs: "parcelPolygon" },
+      `whole lot: the envelope is the parcel outline; localFt is parcelPolygonLocalFt (${LOCAL_FRAME_METHOD})`,
+    );
   } else {
     facts.envelopePolygon = notOn(
       wholeLot ? "No parcel outline on the record." : "The record serves no inset (setback) polygon; only the buildable area figure.",
@@ -541,7 +579,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   else if (frontIdx.length !== 1) dims = notOn(frontIdx.length === 0 ? "No front edge, so no front frame: width and depth are not stated." : "More than one front edge: width and depth are not stated for an ambiguous front.");
   else {
     const fe = edges[frontIdx[0]!]!;
-    const fr = fe.startVertex && fe.endVertex && localRing ? frontFrame(localRing, fe.startVertex.localFt, fe.endVertex.localFt) : null;
+    const fr = fe.startVertex && fe.endVertex && exactRing ? frontFrame(exactRing, exactRing[fe.startVertex.index]!, exactRing[fe.endVertex.index]!) : null;
     dims = fr
       ? derived(
           geomFact,
@@ -549,12 +587,13 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
             widthAlongFrontFt: fr.widthAlongFrontFt,
             depthFromFrontFt: fr.depthFromFrontFt,
             frontEdgeBearingDeg: fr.frontEdgeBearingDeg,
+            frontEdgeBearingMeaning: "true bearing, degrees clockwise from north, from the start of the first front seg to the end of the last",
             fillRatio: fr.fillRatio,
             polygonFrontFrameFt: fr.polygonFt,
             meaning:
               "Bounding extents of the envelope polygon: width along the front edge (its chord from the first to the last front segment), depth square to it into the lot. Not an inscribed rectangle: for an odd shape they overstate what fits, and fillRatio (polygon area over width times depth) says by how much. No eaves or projections are applied.",
           },
-          "bounding extents of the whole-lot polygon in the front frame (+x along the front chord, +y into the lot)",
+          `bounding extents of the whole-lot polygon in the front frame (+x along the front chord, +y into the lot), from unrounded vertices of the ${LOCAL_FRAME_METHOD}; frontEdgeBearingDeg is a TRUE bearing, degrees clockwise from north, pointing from the start of the first front seg to the end of the last`,
         )
       : notOn(fe.reason ?? "The front edge is not tied to the parcel outline, so no front frame.");
   }
@@ -680,8 +719,43 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   const cv = liveClimate && liveClimate.state === "value" ? asRec(liveClimate.value) : null;
   const station = asRec(cv?.station);
   if (cv && station && numOrNull(station.distanceKm) !== null) {
+    const annualIn = asRec(cv.annual);
+    const monthlyIn = Array.isArray(cv.monthly) ? cv.monthly.map((m) => asRec(m)) : [];
+    const monthly = monthlyIn.length === 12 && monthlyIn.every((m) => m !== null)
+      ? monthlyIn.map((m, i) => ({
+          month: numOrNull(m!.month) ?? i + 1,
+          meanTempF: numOrNull(m!.meanTempF),
+          maxTempF: numOrNull(m!.maxTempF),
+          minTempF: numOrNull(m!.minTempF),
+          precipIn: numOrNull(m!.precipitationInches),
+          hdd65F: numOrNull(m!.heatingDegreeDaysBase65F),
+          cdd65F: numOrNull(m!.coolingDegreeDaysBase65F),
+        }))
+      : null;
     facts.noaaClimateNormals = {
-      value: { normalsPeriod: strOrNull(cv.normalsPeriod), station, annual: asRec(cv.annual), monthly: Array.isArray(cv.monthly) ? cv.monthly : null, meaning: "the nearest NOAA station's normals, not interpolated to the site; the station and its distance are stated" },
+      value: {
+        normalsPeriod: strOrNull(cv.normalsPeriod),
+        station: {
+          id: strOrNull(station.id),
+          name: strOrNull(station.name),
+          latitudeDeg: numOrNull(station.latitude),
+          longitudeDeg: numOrNull(station.longitude),
+          elevationM: numOrNull(station.elevationMeters),
+          distanceKm: numOrNull(station.distanceKm),
+          distanceMiles: numOrNull(station.distanceMiles),
+        },
+        // Annual normals, unit suffixes in the names: heating and cooling degree days base 65 F, precipitation in inches, mean temperature in F.
+        annual: {
+          hdd65F: numOrNull(annualIn?.heatingDegreeDaysBase65F),
+          cdd65F: numOrNull(annualIn?.coolingDegreeDaysBase65F),
+          precipIn: numOrNull(annualIn?.precipitationInches),
+          meanTempF: numOrNull(annualIn?.meanTempF),
+        },
+        // 12 entries, January first; a normals set that is not 12 months is not served as monthly.
+        monthly,
+        monthlyMeanTempF: monthly ? monthly.map((m) => m.meanTempF) : null,
+        meaning: "the nearest NOAA station's normals, not interpolated to the site; the station and its distance are stated",
+      },
       status: "on_record",
       source: CLIMATE_SOURCE,
       asOf: strOrNull(asRec(liveClimate?.source)?.asOf),
@@ -706,6 +780,28 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   for (const name of SITE_FACTS_FIELD_NAMES) ordered[name] = facts[name] ?? notOn(NOT_SERVED_BY_RECORD);
 
   const gaps: SiteFactsDocument["gaps"] = [];
+  for (const name of SITE_FACTS_FIELD_NAMES) {
+    const f = ordered[name];
+    const leaves: Array<[string, Field<unknown>]> =
+      name === "setbacksPerSideFt" ? Object.entries(f as Record<string, Field<unknown>>).map(([k, v]) => [`${name}.${k}`, v]) : [[name, f as Field<unknown>]];
+    for (const [path, leaf] of leaves) if (leaf.status === "not_on_record") gaps.push({ field: path, reason: leaf.reason ?? "not on record", wouldComeFrom: leaf.wouldComeFrom ?? null });
+  }
+
+  // A county the one door does not serve (mode off or shadow): the record's facts are not the authority, so every field is
+  // not_on_record with that reason and the document keeps its full fixed key list. Only the parcel id (the key asked for) is echoed.
+  if (record.mode !== "on") {
+    const why = `The one door does not serve this county yet (mode ${record.mode}), so its record is not read for site facts.`;
+    const from = "The county switched on at the one door (mode on).";
+    for (const name of SITE_FACTS_FIELD_NAMES) {
+      if (name === "parcelId") continue;
+      ordered[name] =
+        name === "setbacksPerSideFt"
+          ? Object.fromEntries(["front", "rear", "side", "streetSide"].map((k) => [k, { ...notOn<number>(why, from), conditional: false }]))
+          : notOn(why, from);
+    }
+  }
+  // (gaps are read from the fields as they now stand)
+  gaps.length = 0;
   for (const name of SITE_FACTS_FIELD_NAMES) {
     const f = ordered[name];
     const leaves: Array<[string, Field<unknown>]> =
