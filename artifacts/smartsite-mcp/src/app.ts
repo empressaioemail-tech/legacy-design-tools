@@ -9,6 +9,7 @@ import { FEASIBILITY_PACKAGE_ID } from "./feasibility-export.js";
 import { buildFloodZonesGeoJson, FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_CSV_FORMAT, FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID, readFloodStudy } from "./flood-drainage-export.js";
 import { engineStreamRoutes } from "./export-link-routes.js";
 import { verifyFileLink } from "./file-links.js";
+import { mountHauskaKeys, type HauskaKeysOptions } from "./hauska-keys/index.js";
 import { registerTileProxy } from "./tile-proxy.js";
 import { SMARTSITE_INSTRUCTIONS } from "./voice.js";
 
@@ -202,6 +203,8 @@ function textJsonBody(limit: string): express.RequestHandler[] {
 
 export type CreateSmartsiteMcpAppOptions = {
   authConfig?: AuthConfig;
+  /** Test seam for the retired hauska-mcp-server key routes. */
+  hauskaKeys?: HauskaKeysOptions;
 };
 
 export function createSmartsiteMcpApp(
@@ -330,6 +333,11 @@ export function createSmartsiteMcpApp(
     res.setHeader("Content-Disposition", `attachment; filename="flood-and-drainage-zones-${verified.parcelNodeId.replace(/[^0-9A-Za-z_-]/g, "_")}.geojson"`);
     res.send(JSON.stringify(buildFloodZonesGeoJson(read.study)));
   });
+
+  // hauska-mcp-server retirement: /auth/whoami (tenant-key resolution for smartcity-dashboards)
+  // and /admin/keys (key mint). Same api_keys table and hash; dormant (503) until
+  // HAUSKA_MCP_DATABASE_URL / HAUSKA_ADMIN_BOOTSTRAP_KEY are set.
+  mountHauskaKeys(app, options.hauskaKeys);
 
   // Round 3: aerial tiles from our own origin (the token stays on the server).
   registerTileProxy(app);
