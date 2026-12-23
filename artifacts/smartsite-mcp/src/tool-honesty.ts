@@ -450,6 +450,10 @@ function presentCitationDishonest(rail: Record<string, unknown>): boolean {
  * collide on one overlay in practice, but the attachment is independent
  * either way (each keyed off its own raw field, additive only).
  */
+/** Nick 12-23: the envelope overlay basis for a parcel with no setbacks on record, and the words it carries. */
+export const WHOLE_LOT_ENVELOPE_BASIS = "whole_lot_no_setbacks_on_record";
+export const WHOLE_LOT_ENVELOPE_SENTENCE = "No setbacks are on record for this parcel; the envelope is the whole lot.";
+
 function honestOverlay(overlay: Record<string, unknown>): Record<string, unknown> {
   const reason = typeof overlay.reason === "string" ? overlay.reason : undefined;
   const withReason: Record<string, unknown> =
@@ -459,7 +463,11 @@ function honestOverlay(overlay: Record<string, unknown>): Record<string, unknown
   const basis = typeof overlay.basis === "string" ? overlay.basis : undefined;
   const withBasis: Record<string, unknown> =
     basis !== undefined
-      ? { ...withReason, basisDisplayText: envelopeBasisHuman(basis) ?? basis }
+      ? {
+          ...withReason,
+          basisDisplayText:
+            basis === WHOLE_LOT_ENVELOPE_BASIS ? WHOLE_LOT_ENVELOPE_SENTENCE : (envelopeBasisHuman(basis) ?? basis),
+        }
       : withReason;
   if (withBasis.state === "unknown") {
     return { ...withBasis, finding: null };
@@ -503,7 +511,9 @@ function validEnvelopeDimensions(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const d = raw as Record<string, unknown>;
   if (!finiteNum(d.maxWidthFt) || !finiteNum(d.maxDepthFt) || d.maxWidthFt <= 0 || d.maxDepthFt <= 0) return null;
-  if (d.basis !== "modelled from setbacks" || d.status !== "modelled") return null;
+  const wholeLot = d.envelopeBasis === WHOLE_LOT_ENVELOPE_BASIS;
+  if (d.status !== "modelled") return null;
+  if (wholeLot ? d.basis !== "whole lot, no setbacks on record" : d.basis !== "modelled from setbacks") return null;
   const out: Record<string, unknown> = { maxWidthFt: d.maxWidthFt, maxDepthFt: d.maxDepthFt };
   if (finiteNum(d.frontEdgeBearingDeg)) out.frontEdgeBearingDeg = d.frontEdgeBearingDeg;
   if (finiteNum(d.frontFacingBearingDeg)) out.frontFacingBearingDeg = d.frontFacingBearingDeg;
@@ -515,8 +525,35 @@ function validEnvelopeDimensions(raw: unknown): Record<string, unknown> | null {
     out.fitRectFt = { x0: f.x0, y0: f.y0, x1: f.x1, y1: f.y1 };
   }
   out.basis = d.basis;
+  out.envelopeBasis = wholeLot ? WHOLE_LOT_ENVELOPE_BASIS : "setbacks";
+  if (wholeLot) out.note = WHOLE_LOT_ENVELOPE_SENTENCE;
   out.status = d.status;
   return out;
+}
+
+/**
+ * Nick 12-23: with no setbacks on record the envelope is the whole lot, so its buildable area is the lot area, a
+ * record fact, and it may be stated, labelled whole lot. The setbacks basis still never carries an area.
+ */
+export const DERIVED_FIGURES_POLICY_WITH_WHOLE_LOT_AREA = {
+  ...DERIVED_FIGURES_POLICY,
+  denies: DERIVED_FIGURES_POLICY.denies.filter((d: string) => d !== "buildable_area"),
+  allows: [...MODELLED_ENVELOPE_ALLOWED_FIELDS, "envelope.buildableAreaSqFt"],
+  allowsReason:
+    "Only these named fields may be stated. Width and depth are modelled, not a survey. With no setbacks on record the buildable area is the whole lot, so it equals the lot area.",
+} as const;
+
+/** The draw's `envelope` summary rebuilt from a whitelist. Area passes only for the whole-lot basis. */
+function validEnvelopeSummary(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const e = raw as Record<string, unknown>;
+  if (e.envelopeBasis === WHOLE_LOT_ENVELOPE_BASIS) {
+    const out: Record<string, unknown> = { envelopeBasis: WHOLE_LOT_ENVELOPE_BASIS, note: WHOLE_LOT_ENVELOPE_SENTENCE };
+    if (finiteNum(e.buildableAreaSqFt) && e.buildableAreaSqFt > 0) out.buildableAreaSqFt = e.buildableAreaSqFt;
+    return out;
+  }
+  if (e.envelopeBasis === "setbacks") return { envelopeBasis: "setbacks" };
+  return null;
 }
 
 export function sanitizeExternalDraw(
@@ -577,12 +614,19 @@ export function sanitizeExternalDraw(
     : undefined;
   // Ruling 4: a publicly owned parcel is never buildable, so it carries no envelope figures at all.
   const dimensions = opts.publicOwner ? null : validEnvelopeDimensions(draw.envelopeDimensions);
-  const { envelopeDimensions: _dropped, ...drawRest } = draw;
+  const envelopeSummary = opts.publicOwner ? null : validEnvelopeSummary(draw.envelope);
+  const { envelopeDimensions: _dropped, envelope: _droppedEnvelope, ...drawRest } = draw;
   return {
     ...drawRest,
     ...(dimensions ? { envelopeDimensions: dimensions } : {}),
+    ...(envelopeSummary ? { envelope: envelopeSummary } : {}),
     ...(honestOverlays ? { overlays: honestOverlays } : {}),
-    derivedFigures: dimensions ? DERIVED_FIGURES_POLICY_WITH_MODELLED_ENVELOPE : DERIVED_FIGURES_POLICY,
+    derivedFigures:
+      envelopeSummary && typeof envelopeSummary.buildableAreaSqFt === "number"
+        ? DERIVED_FIGURES_POLICY_WITH_WHOLE_LOT_AREA
+        : dimensions
+          ? DERIVED_FIGURES_POLICY_WITH_MODELLED_ENVELOPE
+          : DERIVED_FIGURES_POLICY,
   };
 }
 

@@ -103,6 +103,7 @@ describe("smartsite-mcp constants", () => {
     expect(getSmartSite?.description).toContain("not available");
     expect(getSmartSite?.description).not.toMatch(/does not carry at any depth/);
     expect(getSmartSite?.description).toContain("area figure is not available yet");
+    expect(getSmartSite?.description).toContain("whole_lot_no_setbacks_on_record");
     const findParcel = SMARTSITE_MCP_TOOLS.find((t) => t.name === "find_parcel");
     expect(findParcel?.description).toContain("missClass");
     expect(findParcel?.description).toMatch(/not that the parcel does not exist/);

@@ -853,13 +853,18 @@ function composeSetbacksFromEnvelopeOutcome(
   bakedAt: string | null,
 ): BriefSectionParts {
   if (outcome.state === "modelled") {
+    const sb = outcome.model.setbacks;
+    // Nick 12-23: no setbacks on record. The envelope is the whole lot; every setback stays null, never a default.
     const data = {
-      frontFt: outcome.model.setbacks.front_ft,
-      sideFt: outcome.model.setbacks.side_ft,
-      rearFt: outcome.model.setbacks.rear_ft,
-      cornerFt: outcome.model.setbacks.side_corner_ft ?? null,
-      district: outcome.model.setbacks.district,
+      frontFt: sb ? sb.front_ft : null,
+      sideFt: sb ? sb.side_ft : null,
+      rearFt: sb ? sb.rear_ft : null,
+      cornerFt: sb ? (sb.side_corner_ft ?? null) : null,
+      district: sb ? sb.district : null,
       disclosure: outcome.model.disclosure,
+      envelopeBasis: outcome.model.envelopeBasis ?? "setbacks",
+      ...(outcome.model.envelopeNote ? { envelopeNote: outcome.model.envelopeNote } : {}),
+      ...(typeof outcome.model.buildableAreaSqFt === "number" ? { buildableAreaSqFt: outcome.model.buildableAreaSqFt } : {}),
     };
     return withCitationPosture({
       data,

@@ -41,6 +41,10 @@ export type DrawOverlay = {
    * implies the overlay was refused.
    */
   basis?: string;
+  /** Nick 12-23: envelope overlay only. How the envelope was made: `setbacks` or `whole_lot_no_setbacks_on_record`. */
+  envelopeBasis?: "setbacks" | "whole_lot_no_setbacks_on_record";
+  /** Envelope overlay only, whole-lot basis: the plain sentence that no setbacks are on record. */
+  note?: string;
   provenance?: string;
   vintage?: string;
   citations?: string[];
@@ -134,6 +138,15 @@ export type ParcelDrawStub = {
    * modelled, not a survey. Area is never carried.
    */
   envelopeDimensions?: EnvelopeDimensions;
+  /**
+   * Nick 12-23: how the envelope was made, present only when an envelope is drawn. With no setbacks on record the
+   * envelope is the whole lot and `buildableAreaSqFt` equals the lot area; the setbacks basis never carries an area.
+   */
+  envelope?: {
+    envelopeBasis: "setbacks" | "whole_lot_no_setbacks_on_record";
+    note?: string;
+    buildableAreaSqFt?: number;
+  };
   confidence: "seed";
 };
 
@@ -236,7 +249,12 @@ export type AssembleParcelDrawInput = {
       rear_ft: number;
       side_corner_ft?: number;
       district: string;
-    };
+    } | null;
+    /** Nick 12-23: absent means `setbacks`. `whole_lot_no_setbacks_on_record`: the envelope is the parcel outline. */
+    envelopeBasis?: "setbacks" | "whole_lot_no_setbacks_on_record";
+    envelopeNote?: string;
+    /** Whole-lot basis only: equals the lot area, sq ft. */
+    buildableAreaSqFt?: number;
     disclosure: string;
     /** Modelled width and depth (see `buildableEnvelope/envelopeDimensions.ts`). */
     dimensions?: EnvelopeDimensions;
@@ -696,6 +714,18 @@ function envelopeOverlay(
   anchor: DrawFrameAnchor | null,
 ): DrawOverlay {
   if (envelopeModelled && anchor && envelopeModelled.ringLngLat.length >= 3) {
+    if (envelopeModelled.envelopeBasis === "whole_lot_no_setbacks_on_record") {
+      return {
+        id: "envelope",
+        label: "Buildable envelope (whole lot, no setbacks on record)",
+        geom: envelopeRingToLocalFeet(envelopeModelled.ringLngLat, anchor),
+        draw: "inset-fill",
+        state: "present",
+        basis: "whole_lot_no_setbacks_on_record",
+        envelopeBasis: "whole_lot_no_setbacks_on_record",
+        note: envelopeModelled.envelopeNote ?? "No setbacks are on record for this parcel; the envelope is the whole lot.",
+      };
+    }
     return {
       id: "envelope",
       label: "Buildable envelope (modelled from setbacks)",
@@ -703,6 +733,7 @@ function envelopeOverlay(
       draw: "inset-fill",
       state: "present",
       basis: "modelled-figure-withheld",
+      envelopeBasis: "setbacks",
     };
   }
   return {
@@ -992,6 +1023,20 @@ export function assembleParcelDraw(
     },
     attrs,
     overlays,
+    ...(input.envelopeModelled && input.anchor && input.envelopeModelled.ringLngLat.length >= 3
+      ? {
+          envelope:
+            input.envelopeModelled.envelopeBasis === "whole_lot_no_setbacks_on_record"
+              ? {
+                  envelopeBasis: "whole_lot_no_setbacks_on_record" as const,
+                  note: input.envelopeModelled.envelopeNote ?? "No setbacks are on record for this parcel; the envelope is the whole lot.",
+                  ...(typeof input.envelopeModelled.buildableAreaSqFt === "number"
+                    ? { buildableAreaSqFt: input.envelopeModelled.buildableAreaSqFt }
+                    : {}),
+                }
+              : { envelopeBasis: "setbacks" as const },
+        }
+      : {}),
     ...(input.envelopeModelled?.dimensions &&
     input.anchor &&
     input.envelopeModelled.ringLngLat.length >= 3

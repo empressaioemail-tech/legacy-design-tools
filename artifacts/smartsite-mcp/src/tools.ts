@@ -1059,6 +1059,10 @@ function briefSectionValue(section: BriefSection): string {
     case "zoning":
       return mono(d.district ?? "?");
     case "setbacks-envelope":
+      /* Nick 12-23: no setbacks on record. Say so plainly; never print empty dashes as if a table existed. */
+      if (d.envelopeBasis === "whole_lot_no_setbacks_on_record") {
+        return typeof d.envelopeNote === "string" && d.envelopeNote ? d.envelopeNote : "No setbacks are on record for this parcel; the envelope is the whole lot.";
+      }
       return mono(`${d.frontFt ?? "-"}/${d.sideFt ?? "-"}/${d.rearFt ?? "-"}/${d.cornerFt ?? "-"} ft (F/S/R/C)`);
     case "flood":
       return mono(`${d.floodZone ?? "?"}${d.floodway ? " (floodway)" : ""}`);

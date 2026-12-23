@@ -57,6 +57,12 @@ export type LedgerEnvelopeDecline = {
    * beside a reason that says it is on file. Never derived; only the cell's value.
    */
   ledgerDistrict: string | null;
+  /**
+   * What the cell said, so a caller can tell "no setbacks on record" from "setbacks exist but are held".
+   * `absent`: the cell is absent (verified-absent or not-applicable); there are no setbacks on record, so the
+   * envelope is the whole lot (Nick 12-23). `refused`, `partial` (one axis unreadable) and `unserved` keep the decline.
+   */
+  recordState: "absent" | "refused" | "partial" | "unserved";
 };
 
 export type LedgerEnvelopeDecision = LedgerEnvelopeValues | LedgerEnvelopeDecline;
@@ -86,7 +92,7 @@ function decline(
   ledgerDistrict: string | null,
 ): LedgerEnvelopeDecline {
   if (!read) {
-    return { state: "declined", ledgerReason: UNSERVED, ledgerCode: "unserved", rail, ledgerDistrict };
+    return { state: "declined", ledgerReason: UNSERVED, ledgerCode: "unserved", rail, ledgerDistrict, recordState: "unserved" };
   }
   if (read.state === "present") {
     return {
@@ -95,10 +101,17 @@ function decline(
       ledgerCode: "unserved",
       rail,
       ledgerDistrict,
+      recordState: "unserved",
     };
   }
   const named = reasonOf(read);
-  return { state: "declined", ...named, rail, ledgerDistrict };
+  return {
+    state: "declined",
+    ...named,
+    rail,
+    ledgerDistrict,
+    recordState: read.state === "absent" ? "absent" : read.state === "refused" ? "refused" : "unserved",
+  };
 }
 
 /**
@@ -129,6 +142,7 @@ export async function decideEnvelopeFromLedger(
       ledgerCode: "no-parcel-identity",
       rail: "zoningDistrict",
       ledgerDistrict: null,
+      recordState: "unserved",
     };
   }
 
@@ -171,6 +185,7 @@ export async function decideEnvelopeFromLedger(
       ledgerCode: "parcel-record-malformed-cell",
       rail: "setbackSideFt",
       ledgerDistrict: zoning.district,
+      recordState: "partial",
     };
   }
   if (setbacks.rearFt == null) {
@@ -180,6 +195,7 @@ export async function decideEnvelopeFromLedger(
       ledgerCode: "parcel-record-malformed-cell",
       rail: "setbackRearFt",
       ledgerDistrict: zoning.district,
+      recordState: "partial",
     };
   }
 
@@ -191,6 +207,7 @@ export async function decideEnvelopeFromLedger(
       ledgerCode: "parcel-record-malformed-cell",
       rail: "setbackFrontFt",
       ledgerDistrict: zoning.district,
+      recordState: "partial",
     };
   }
   const cornerFt = setbacks.cornerFt;

@@ -16,6 +16,7 @@ const DIMS = {
   polygonFt: [[0, 0], [80, 0], [80, 140], [0, 140]] as [number, number][],
   fitRectFt: { x0: 0, y0: 0, x1: 80, y1: 140 },
   basis: "modelled from setbacks" as const,
+  envelopeBasis: "setbacks" as const,
   status: "modelled" as const,
 };
 const outcome = (): EnvelopeDrawOutcome => ({

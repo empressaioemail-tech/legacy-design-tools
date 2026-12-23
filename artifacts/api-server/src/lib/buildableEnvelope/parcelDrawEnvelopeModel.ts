@@ -49,7 +49,13 @@
 
 import { queryGisLayerGeoJson } from "../brokerageGisLayers";
 import { deriveEnvelopeDraw } from "./envelopeDrawDerivation";
-import { computeEnvelopeDimensions } from "./envelopeDimensions";
+import { computeEnvelopeDimensions, ENVELOPE_BASIS_SETBACKS } from "./envelopeDimensions";
+import { wholeLotModel } from "./wholeLotEnvelope";
+import { cleanParcelRing, COLLINEAR_MERGE_MAX_FT } from "./geometry";
+import { labelEdges, type EdgeLabelingResult } from "./edgeLabeling";
+import { fetchNearbyRoads, namedRoadsToCandidates } from "./roads";
+import { loadBoundaryEdgeFactAtom } from "../boundaryEdgeFactRead";
+import { labelingDisagreesWithBoundaryEdges, promoteCornerFromBoundaryEdges, type CornerAtomEdge } from "./boundaryEdgeCorner";
 import type {
   EnvelopeDrawChain,
   EnvelopeDrawOutcome,
@@ -202,12 +208,28 @@ export async function tryComposeEnvelopeModelForDraw(args: {
       // reached: a throw from a later stage reported as a missing ring would be
       // the same defect as `atom_path_pending` beside a chain, one layer down.
       return unreached(outcome.step);
-    case "ledger-declined":
+    case "ledger-declined": {
       chain = outcome.chain;
+      // Nick 12-23: no setbacks on record (the cell is ABSENT) means the envelope is the whole lot, not "no envelope".
+      // A setback that exists but is held, conditional or unreadable on one axis keeps its decline below.
+      if (outcome.recordState === "absent") {
+        const whole = await wholeLotForDraw(outcome.parcel.ring, point, outcome.parcel.situsAddress, outcome.parcelNodeId);
+        if (whole) {
+          return {
+            state: "modelled",
+            chain,
+            model: {
+              ...whole.model,
+              ...(outerRingLngLat(parcelGeo.geojson) ? { parcelRingLngLat: outerRingLngLat(parcelGeo.geojson)! } : {}),
+            },
+          };
+        }
+      }
       return declined(
         outcome.rail === "zoningDistrict" ? "no-zoning-code" : "setbacks-unresolved",
         outcome.ledgerReason,
       );
+    }
     case "no-zoning-stamp":
       // The route's own terminal answer (`status: "declined"`,
       // `declineReason: "no-zoning-stamp"`). It read the chain and resolved
@@ -280,6 +302,7 @@ export async function tryComposeEnvelopeModelForDraw(args: {
           ...(dimensions ? { dimensions } : {}),
           ringLngLat: coordinates as [number, number][],
           ...(outerRingLngLat(parcelGeo.geojson) ? { parcelRingLngLat: outerRingLngLat(parcelGeo.geojson)! } : {}),
+          envelopeBasis: ENVELOPE_BASIS_SETBACKS,
           setbacks: {
             front_ft: outcome.resolved.scalars.front_ft,
             side_ft: outcome.resolved.scalars.side_ft,
@@ -297,6 +320,50 @@ export async function tryComposeEnvelopeModelForDraw(args: {
       };
     }
   }
+}
+
+/**
+ * The whole-lot model for a parcel with no setbacks on record: the parcel outline is the envelope. The width and
+ * depth need a front edge read from a street centreline; without one the outline and area still serve and the box
+ * stays unstated. Never throws; null means the ring was unusable.
+ */
+async function wholeLotForDraw(
+  rawRing: [number, number][],
+  point: { latitude: number; longitude: number },
+  situsAddress: string | null | undefined,
+  parcelNodeId: string | null,
+): Promise<{ model: ReturnType<typeof wholeLotModel> & object } | null> {
+  const cleaned = cleanParcelRing(rawRing, COLLINEAR_MERGE_MAX_FT);
+  let labeling: EdgeLabelingResult | null = null;
+  let disagree = false;
+  try {
+    const roads = namedRoadsToCandidates(await fetchNearbyRoads({ lat: point.latitude, lng: point.longitude }));
+    const labeled = labelEdges({
+      ring: cleaned,
+      roads,
+      refPoint: { lng: point.longitude, lat: point.latitude },
+      situsAddress: situsAddress ?? null,
+    });
+    if (labeled) {
+      let boundaryEdges: CornerAtomEdge[] = [];
+      if (parcelNodeId) {
+        try {
+          const read = await loadBoundaryEdgeFactAtom(parcelNodeId);
+          if (read.state === "present") {
+            boundaryEdges = read.edges.map((e) => ({ role: e.role, edgeEndpoints: e.interior?.edgeEndpoints ?? null }));
+          }
+        } catch {
+          boundaryEdges = [];
+        }
+      }
+      labeling = promoteCornerFromBoundaryEdges(labeled, cleaned, boundaryEdges);
+      disagree = labeling ? labelingDisagreesWithBoundaryEdges(labeling, cleaned, boundaryEdges) : false;
+    }
+  } catch {
+    labeling = null;
+  }
+  const model = wholeLotModel({ parcelRing: rawRing, cleanedRing: cleaned, labeling: disagree ? null : labeling });
+  return model ? { model } : null;
 }
 
 /** The first polygon's outer ring from a Polygon/MultiPolygon or a Feature/FeatureCollection holding one. */
