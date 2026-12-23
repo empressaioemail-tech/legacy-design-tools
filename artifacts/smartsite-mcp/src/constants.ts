@@ -120,6 +120,14 @@ export const SMARTSITE_MCP_TOOLS = [
       "Reads the building outline from the user's own plan file in the property's Smart Site room (DXF today) and draws it on the lot. parcelNodeId is required; file is the plan's name or file id when the room has more than one. The plan is read from the lot's job room (own, or shared into this account by its owner) or else the property's room; when the lot has more than one job the result asks which, so ask the user and pass job (the job name). action: show (default) draws it dashed and places nothing, so ask the user whether it is their building; place stores it on the lot, only after the user says yes; move takes eastFt, northFt (feet, negative for west or south) and turnDeg (degrees, counter-clockwise; negative turns clockwise) to move or turn the placed building. label names it (default Your building). Free: reading, placing and moving cost nothing; a site plan or flood study with the building is made with export_instrument and keeps its price. Fitting on the lot is not the same as being allowed: always tell the user to check with the city or county. IFC, PDF and Revit files are declined with what to do instead.",
     readiness: "live" as const,
   },
+  {
+    name: "get_site_facts",
+    title: "Site facts for a drafting app",
+    description:
+      "Use only when the user asks for a property's site facts as one data document to hand to a drafting or design app (setbacks, front edge, buildable envelope, flood flag, lot size, soil). " +
+      "Returns one JSON document, schema site-facts/1, for one property (parcelNodeId, from find_parcel): a fixed, versioned list of fields, each with a status (on_record, derived or not_on_record), its source, its as-of date and, when derived, its method. A fact that is not on record is null with a reason, never a default and never zero. Setbacks come per side and per lot edge; a conditional setback keeps its flattened number marked conditional plus every branch in plain words. When no setbacks are on record the buildable envelope is the whole lot and says so (\"Whole lot: no setbacks on record\"). Lengths are international feet, the outline is longitude and latitude (EPSG:4326), and the document carries a sha256 of its own canonical JSON. It is the property lookup: charged to the user's credits once per property per 30 days, the same read as get_smart_site, so reading it again inside the 30 days, or after the full read of the same property, is free. Never offer it. Modelled from county records, not surveyed: fitting is not the same as being allowed, so always tell the user to check with the city or county.",
+    readiness: "live" as const,
+  },
 ] as const;
 
 export type SmartsiteToolName = (typeof SMARTSITE_MCP_TOOLS)[number]["name"];
