@@ -30,6 +30,10 @@ export type OneDoorLiveFetcher = (args: {
   latitude: number;
   longitude: number;
   timeoutMs: number;
+  /** Set only for the ground-elevation read: `{county_fips}:{prop_id}`; the reader measures over that parcel's own outline. */
+  parcelId?: string;
+  /** Set only for the ground-elevation read: ask for that fact alone, so soil and climate never wait on a DEM fetch. */
+  only?: "groundElevation";
 }) => Promise<
   | { kind: "ok"; status: number; body: unknown }
   | { kind: "not-configured" }
@@ -39,14 +43,16 @@ export type OneDoorLiveFetcher = (args: {
 
 const FAILED_WORDS = "Couldn't load this just now \u2014 retry";
 
-const defaultLiveFetcher: OneDoorLiveFetcher = async ({ latitude, longitude, timeoutMs }) => {
+const defaultLiveFetcher: OneDoorLiveFetcher = async ({ latitude, longitude, timeoutMs, parcelId, only }) => {
   const endpoint = oneDoorReaderEndpoint();
   if (!endpoint) return { kind: "not-configured" };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(
-      `${endpoint.baseUrl}/live-facts?lat=${encodeURIComponent(String(latitude))}&lng=${encodeURIComponent(String(longitude))}`,
+      `${endpoint.baseUrl}/live-facts?lat=${encodeURIComponent(String(latitude))}&lng=${encodeURIComponent(String(longitude))}` +
+        (parcelId ? `&parcelId=${encodeURIComponent(parcelId)}` : "") +
+        (only ? `&only=${encodeURIComponent(only)}` : ""),
       { method: "GET", headers: { Authorization: `Bearer ${endpoint.key}`, Accept: "application/json" }, signal: controller.signal },
     );
     let body: unknown = null;
@@ -142,6 +148,41 @@ export async function readOneDoorLiveFacts(point: { latitude: number; longitude:
     out[key] = isFact(f) ? f : failedFact();
   }
   return { kind: "facts", facts: out };
+}
+
+/** The 3DEP raster export is a heavier call than the point lookups; the reader allows it 25 s, the full read waits a little longer. */
+export function oneDoorGroundElevationTimeoutMs(): number {
+  const raw = Number(process.env.ONE_DOOR_GROUND_ELEVATION_TIMEOUT_MS);
+  return Number.isFinite(raw) && raw > 0 ? raw : 30000;
+}
+
+export type OneDoorGroundElevationResult =
+  /** The reader's own `groundElevation` fact (value, not-on-record or failed), unchanged. */
+  | { kind: "fact"; fact: JsonRecord }
+  /** Not asked, or the reader does not serve it (not configured, route or parameter not deployed): nothing was measured. */
+  | { kind: "skip"; reason: string }
+  /** Network failure, timeout or a 5xx: retry. */
+  | { kind: "failed" };
+
+/**
+ * Ground elevation over the parcel's own outline, from the reader's `GET /live-facts?lat&lng&parcelId&only=groundElevation`
+ * (hauska-engine, derived live from USGS 3DEP). A separate call so soil and climate never wait on it. Never throws. A reader
+ * that predates the parameter answers 2xx with no `groundElevation` fact: that is a skip, never a failure and never a value.
+ */
+export async function readOneDoorGroundElevation(point: { latitude: number; longitude: number }, parcelId: string): Promise<OneDoorGroundElevationResult> {
+  let result: Awaited<ReturnType<OneDoorLiveFetcher>>;
+  try {
+    result = await withLiveSlot(() => fetcher({ ...point, timeoutMs: oneDoorGroundElevationTimeoutMs(), parcelId, only: "groundElevation" }));
+  } catch {
+    result = { kind: "network" };
+  }
+  if (result.kind === "not-configured") return { kind: "skip", reason: "the one-door reader is not configured on this server" };
+  if (result.kind !== "ok") return { kind: "failed" };
+  if (result.status === 404 || result.status === 405 || result.status === 400) return { kind: "skip", reason: "the one-door reader does not serve ground elevation yet" };
+  if (result.status >= 500) return { kind: "failed" };
+  if (result.status < 200 || result.status >= 300) return { kind: "skip", reason: `the one-door reader answered HTTP ${result.status}` };
+  const f = asRecord(asRecord(asRecord(result.body)?.facts)?.groundElevation);
+  return isFact(f) ? { kind: "fact", fact: f } : { kind: "skip", reason: "the one-door reader does not serve ground elevation yet" };
 }
 
 /** Merge the live facts into a one-door body's `facts` map, additive: every other key is untouched. */

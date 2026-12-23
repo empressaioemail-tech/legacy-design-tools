@@ -9,7 +9,7 @@ import { boundaryEdgeFactFromRecord, type BoundaryEdgeItem } from "../boundaryEd
 import { resolveInSfha } from "../floodHazardFactFromParcelRecord";
 import type { ParcelRecordFloodZoneRow } from "../parcelRecordFactRead";
 import type { OneDoorFact, OneDoorRecord } from "../oneDoor/oneDoorReaderClient";
-import type { OneDoorLiveFactsResult } from "../oneDoor/oneDoorLiveFacts";
+import type { OneDoorGroundElevationResult, OneDoorLiveFactsResult } from "../oneDoor/oneDoorLiveFacts";
 import { SITE_FACTS_CANONICALIZATION, siteFactsSha256 } from "./canonical";
 import { SITE_FACTS_FIELD_NAMES, SITE_FACTS_SCHEMA, type SiteFactsFieldName } from "./fieldList";
 import { branchTestFromCondition, validBranchTest, type BranchTest } from "./branchTest";
@@ -336,7 +336,109 @@ function statePlaneUnitWords(f: Field<Record<string, unknown>>): string {
   return `${v.crs} (${v.datum ?? "NAD83"} ${v.zone ?? "Texas State Plane"}), unit ${v.unit}${m}; used only by statePlaneCrs, no length in this document is in this unit`;
 }
 
-export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; live?: SiteFactsLive } = {}): SiteFactsDocument {
+/** What the reader said when asked for ground elevation over this parcel's outline. `undefined` means it was not asked. */
+export type SiteFactsGround = OneDoorGroundElevationResult | undefined;
+
+export const GROUND_ELEVATION_SOURCE = "USGS 3DEP bare-earth DEM, derived live by the one-door reader over the parcel outline";
+const GROUND_ROUTE = "retrieval-api GET /live-facts?lat&lng&parcelId&only=groundElevation (hauska-engine), derived from the USGS 3DEP DEM";
+export const BFE_DATUM_NOT_CARRIED_REASON = "datum not carried in the stored flood rows; re-ingest needed";
+
+/**
+ * The vertical datum of the BFE this document states as bfeFt (the highest BFE across the parcel's zones).
+ *   - The datum is the one FEMA states on the NFHL row that carries that BFE (V_DATUM, carried by the factory as `verticalDatum`).
+ *   - Every BFE-bearing row agrees (case and spacing aside): on_record. They differ: DERIVED, the datum of the row that carries
+ *     the highest BFE, and the method names the others (the figure bfeFt is that row's own).
+ *   - No BFE-bearing row has the key at all: the stored rows predate the datum. not_on_record with the factory re-ingest reason.
+ *   - The key is present and null on the row that carries the highest BFE: FEMA states none for it. not_on_record, and it says so.
+ *   - A length unit stated and not feet makes bfeFt unusable as feet; both are then not_on_record (never converted by guess).
+ * NAVD88 is never assumed, whatever the county.
+ */
+function bfeDatumField(flood: OneDoorFact, payloads: readonly unknown[]): { datum: Field<string>; unitNotFeet: string | null } {
+  const bfeRows = payloads
+    .map((p) => asRec(p))
+    .filter((r): r is Record<string, unknown> => !!r && r.isSfha !== false && numOrNull(r.bfe) !== null);
+  const wouldComeFrom = "hauska-factory flood-ingest (verticalDatum / lenUnit from FEMA NFHL V_DATUM / LEN_UNIT), after nfhl-flood-zone-sub is rebuilt and flood-ingest is re-run for this county";
+  if (bfeRows.length === 0) return { datum: notOn("No base flood elevation on the record for this parcel's flood zones, so there is no BFE datum to state."), unitNotFeet: null };
+  const carried = bfeRows.filter((r) => "verticalDatum" in r);
+  if (carried.length === 0) return { datum: notOn(BFE_DATUM_NOT_CARRIED_REASON, wouldComeFrom), unitNotFeet: null };
+  const top = Math.max(...bfeRows.map((r) => r.bfe as number));
+  const topRows = bfeRows.filter((r) => r.bfe === top);
+  const unit = [...bfeRows].map((r) => strOrNull(r.lenUnit)).find((u) => u !== null && !/^(feet|foot|ft)$/i.test(u)) ?? null;
+  if (unit) return { datum: notOn(`The flood rows state the BFE's length unit as "${unit}", not feet; bfeFt is not a figure in feet and no datum is served for it.`), unitNotFeet: unit };
+  const topDatum = topRows.map((r) => strOrNull(r.verticalDatum)).find((d) => d !== null) ?? null;
+  if (!topDatum) {
+    const others = [...new Set(carried.map((r) => strOrNull(r.verticalDatum)).filter((d): d is string => d !== null))];
+    return {
+      datum: notOn(`FEMA states no vertical datum (V_DATUM is blank) on the flood row that carries the highest BFE${others.length ? `; other BFE rows state ${others.join(", ")}, which is not borrowed for it` : ""}.`),
+      unitNotFeet: null,
+    };
+  }
+  const key = (d: string) => d.toUpperCase().replace(/[\s_-]+/g, "");
+  const datums = [...new Map(carried.map((r) => strOrNull(r.verticalDatum)).filter((d): d is string => d !== null).map((d) => [key(d), d] as const)).values()];
+  const missing = bfeRows.length - carried.filter((r) => strOrNull(r.verticalDatum) !== null).length;
+  if (datums.length === 1 && missing === 0) return { datum: onRecord(flood, topDatum), unitNotFeet: null };
+  const others = datums.filter((d) => key(d) !== key(topDatum));
+  return {
+    datum: derived(flood, topDatum, `the datum FEMA states on the flood row that carries the highest BFE (bfeFt)${others.length ? `; other BFE rows state ${others.join(", ")}` : ""}${missing ? `; ${missing} BFE row(s) state none` : ""}`),
+    unitNotFeet: null,
+  };
+}
+
+/**
+ * Ground elevation at the envelope. DERIVED live by the reader from the USGS 3DEP DEM over the parcel's own outline; the datum
+ * is the one the 3DEP source raster states (read from the service's catalog, never assumed). `scope` says what the numbers cover:
+ *   envelope: the envelope IS the whole lot (no setbacks on record), so the lot's numbers are the envelope's.
+ *   lot: the door serves no envelope polygon when setbacks are on record, so these are the whole lot's numbers; the envelope
+ *        lies inside the lot, so its min and max sit within them.
+ * A nodata or zero-fill cell is never an elevation: the reader drops them, and a lot it cannot measure is not_on_record.
+ */
+function groundElevationField(ground: SiteFactsGround, wholeLot: boolean, doorMode: string): Field<Record<string, unknown>> {
+  if (ground === undefined) {
+    return notOn(doorMode === "on" ? "Ground elevation was not asked: the record carries no placement point to ask the reader about." : "The one door does not serve this county (mode off or shadow).", GROUND_ROUTE);
+  }
+  if (ground.kind === "skip") return notOn(`No ground elevation: ${ground.reason}.`, GROUND_ROUTE);
+  if (ground.kind === "failed") return notOn("The live ground-elevation lookup failed just now; retry.", GROUND_ROUTE);
+  const f = ground.fact;
+  const v = f.state === "value" ? asRec(f.value) : null;
+  if (f.state !== "value" || !v) {
+    return notOn(f.state === "failed" ? "The live ground-elevation lookup failed just now; retry." : `Ground elevation is not on record for this parcel: ${strOrNull(f.words) ?? f.state}.`, GROUND_ROUTE);
+  }
+  const lot = asRec(v.lot);
+  const datum = strOrNull(v.verticalDatum);
+  const [min, max, mean] = [numOrNull(lot?.minFt), numOrNull(lot?.maxFt), numOrNull(lot?.meanFt)];
+  if (!lot || !datum || min === null || max === null || mean === null) {
+    return notOn("The reader's ground-elevation fact is not complete (no min, max, mean or datum); nothing is served from it.", GROUND_ROUTE);
+  }
+  const src = asRec(f.source);
+  const scope = wholeLot ? "envelope" : "lot";
+  return {
+    value: {
+      scope,
+      minFt: min,
+      maxFt: max,
+      meanFt: mean,
+      verticalDatum: datum,
+      verticalDatumText: strOrNull(v.verticalDatumText),
+      unit: "international foot",
+      lot,
+      envelope: wholeLot ? lot : null,
+      envelopeIsWholeLot: wholeLot,
+      sourceProject: strOrNull(v.sourceProject),
+      acquisitionDate: strOrNull(v.acquisitionDate),
+      resolutionMetersFetched: numOrNull(v.resolutionMetersFetched),
+      nativePixelSize: numOrNull(v.nativePixelSize),
+      meaning: wholeLot
+        ? "The envelope is the whole lot (no setbacks on record), so these are the ground elevations over the lot outline."
+        : "The record serves no envelope polygon when setbacks are on record, so these are the ground elevations over the whole lot; the envelope lies inside the lot, so its own minimum and maximum are within these.",
+    },
+    status: "derived",
+    source: GROUND_ELEVATION_SOURCE,
+    asOf: strOrNull(src?.asOf),
+    method: strOrNull(v.method) ?? "mean, min and max of the USGS 3DEP DEM cells inside the polygon",
+  };
+}
+
+export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; live?: SiteFactsLive; ground?: SiteFactsGround } = {}): SiteFactsDocument {
   const F = record.facts;
   const parcelId = record.parcelNodeId;
   const facts = {} as Record<SiteFactsFieldName, unknown>;
@@ -795,9 +897,11 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
       rows.map((r) => ({ zone: r.zone, subtype: r.subtype, isSfha: r.isSfha, floodway: r.floodway, bfeFt: r.baseFloodElevation, areaShare: r.areaShare, overlap: r.overlap })),
     );
     const bfes = rows.filter((r) => r.isSfha !== false).map((r) => r.baseFloodElevation).filter((n): n is number => n !== null);
-    const datum = (flood.value as unknown[]).map((p) => strOrNull(asRec(p)?.verticalDatum) ?? strOrNull(asRec(p)?.datum)).find((d) => d !== null) ?? null;
-    facts.bfeFt = bfes.length ? derived(flood, Math.max(...bfes), "the highest base flood elevation among the parcel's flood zones (zone rows carry no separate parcel-level BFE)") : notOn("No base flood elevation on the record for this parcel's flood zones.");
-    facts.bfeDatum = datum ? onRecord(flood, datum) : notOn("The flood rows state no vertical datum. NAVD88 is the FEMA convention but the record does not say so, so it is not asserted.", "A datum field on the flood rows (FEMA NFHL), not carried by the door today.");
+    const { datum, unitNotFeet } = bfeDatumField(flood, flood.value as unknown[]);
+    facts.bfeFt = unitNotFeet
+      ? notOn(`The flood rows state the BFE's length unit as "${unitNotFeet}", not feet; it is not served as a figure in feet.`)
+      : bfes.length ? derived(flood, Math.max(...bfes), "the highest base flood elevation among the parcel's flood zones (zone rows carry no separate parcel-level BFE)") : notOn("No base flood elevation on the record for this parcel's flood zones.");
+    facts.bfeDatum = datum;
   } else {
     const why = flood && flood.state === "not-on-record" ? `Flood checked and no flood zone on record (${flood.words})` : whyNot(flood, "flood");
     facts.floodZone = notOn(why);
@@ -806,7 +910,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
     facts.bfeFt = notOn(why);
     facts.bfeDatum = notOn(why);
   }
-  facts.groundElevationAtEnvelopeFt = notOn("The record serves no terrain for this parcel (the terrain rail is not served).", "The terrain rail on the door (USGS 3DEP), unslated today.");
+  facts.groundElevationAtEnvelopeFt = groundElevationField(opts.ground, ebVal === ENVELOPE_BASIS_WHOLE_LOT, record.mode);
 
   // ---- soil ---------------------------------------------------------------
   const soil = F.soil;

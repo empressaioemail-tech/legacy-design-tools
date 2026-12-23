@@ -6,7 +6,7 @@ import { canonicalJson, siteFactsSha256 } from "./canonical";
 import { SITE_FACTS_ALWAYS_NOT_ON_RECORD, SITE_FACTS_FIELD_NAMES, validateSiteFacts } from "./fieldList";
 import { matchEdgesToRing, type LonLat } from "./geometry";
 import { readSiteFacts } from "./serve";
-import { setOneDoorLiveFetcherForTests, type OneDoorLiveFactsResult } from "../oneDoor/oneDoorLiveFacts";
+import { setOneDoorLiveFetcherForTests, type OneDoorGroundElevationResult, type OneDoorLiveFactsResult } from "../oneDoor/oneDoorLiveFacts";
 
 // ---------------------------------------------------------------------------
 // Fixtures: a synthetic 100 ft x 200 ft lot. No real owner, address or parcel.
@@ -409,7 +409,7 @@ describe("flood: sfha is explicit and respects the sliver rule", () => {
     expect(F(d, "sfha").value).toEqual({ sfha: true, touchesSfhaEdge: false });
     expect(F(d, "bfeFt")).toMatchObject({ value: 512.3, status: "derived" });
     expect(F(d, "bfeDatum").status).toBe("not_on_record");
-    expect(F(d, "bfeDatum").reason).toMatch(/NAVD88/);
+    expect(F(d, "bfeDatum").reason).toBe("datum not carried in the stored flood rows; re-ingest needed");
   });
   it("a sliver-only touch is NOT in the SFHA, and says it touches the edge", () => {
     const d = build(record({ flood: rows([{ zone: "AE", isSfha: true, floodway: false, bfe: 512.3, areaShare: 0.01, overlap: "sliver" }, { zone: "X", isSfha: false, floodway: false, bfe: null, areaShare: 0.99, overlap: "partial" }]) }));
@@ -422,6 +422,42 @@ describe("flood: sfha is explicit and respects the sliver rule", () => {
   it("a datum on the flood rows is carried when the record states one", () => {
     const d = build(record({ flood: rows([{ zone: "AE", isSfha: true, bfe: 500, areaShare: 1, overlap: "single", verticalDatum: "NAVD88" }]) }));
     expect(F(d, "bfeDatum")).toMatchObject({ value: "NAVD88", status: "on_record" });
+  });
+  const AE = (extra: Record<string, unknown>) => ({ zone: "AE", isSfha: true, floodway: false, areaShare: 0.5, overlap: "partial", ...extra });
+  it("NGVD29 is carried as stated, never replaced by NAVD88", () => {
+    const d = build(record({ flood: rows([AE({ bfe: 480, verticalDatum: "NGVD29", lenUnit: "Feet" })]) }));
+    expect(F(d, "bfeDatum")).toMatchObject({ value: "NGVD29", status: "on_record" });
+    expect(F(d, "bfeFt")).toMatchObject({ value: 480, status: "derived" });
+  });
+  it("two BFE rows that agree on the datum (spelling aside) are on_record", () => {
+    const d = build(record({ flood: rows([AE({ bfe: 480, verticalDatum: "NAVD88" }), AE({ bfe: 482, verticalDatum: "NAVD 88" })]) }));
+    expect(F(d, "bfeDatum")).toMatchObject({ value: "NAVD 88", status: "on_record" }); // as the highest-BFE row states it
+  });
+  it("BFE rows on different datums: derived from the row that carries the highest BFE, and the method names the other", () => {
+    const d = build(record({ flood: rows([AE({ bfe: 480, verticalDatum: "NGVD29" }), AE({ bfe: 482, verticalDatum: "NAVD88" })]) }));
+    const f = F(d, "bfeDatum");
+    expect(f).toMatchObject({ value: "NAVD88", status: "derived" });
+    expect(f.method).toMatch(/highest BFE/);
+    expect(f.method).toMatch(/NGVD29/);
+  });
+  it("a datum on a zone with no BFE is not the BFE's datum", () => {
+    const d = build(record({ flood: rows([AE({ bfe: 480, verticalDatum: "NAVD88" }), { zone: "X", isSfha: false, floodway: false, bfe: null, areaShare: 0.5, overlap: "partial", verticalDatum: "NGVD29" }]) }));
+    expect(F(d, "bfeDatum")).toMatchObject({ value: "NAVD88", status: "on_record" });
+  });
+  it("the key present and null (FEMA stated none) is not_on_record and says FEMA states none, and borrows nothing", () => {
+    const d = build(record({ flood: rows([AE({ bfe: 480, verticalDatum: null }), AE({ bfe: 470, verticalDatum: "NAVD88" })]) }));
+    const f = F(d, "bfeDatum");
+    expect(f).toMatchObject({ value: null, status: "not_on_record" });
+    expect(f.reason).toMatch(/FEMA states no vertical datum/);
+  });
+  it("no BFE on the record means no BFE datum, even with a datum on the row", () => {
+    const d = build(record({ flood: rows([{ zone: "AE", isSfha: true, bfe: null, areaShare: 1, overlap: "single", verticalDatum: "NAVD88" }]) }));
+    expect(F(d, "bfeDatum")).toMatchObject({ value: null, status: "not_on_record" });
+  });
+  it("a BFE stated in a length unit that is not feet is not served as feet", () => {
+    const d = build(record({ flood: rows([AE({ bfe: 150, verticalDatum: "NAVD88", lenUnit: "Meters" })]) }));
+    expect(F(d, "bfeDatum").status).toBe("not_on_record");
+    expect(F(d, "bfeFt")).toMatchObject({ value: null, status: "not_on_record" });
   });
   it("no flood fact means no flag", () => {
     const d = build(record({ flood: undefined }));
@@ -611,7 +647,7 @@ describe("soil and climate from the one door's live-facts route", () => {
       return { kind: "ok", status: 200, body: { facts: { soil: liveSoilFact(), climate: liveClimateFact() } } };
     }) as never);
     const r = await readSiteFacts("48021:90001", { now: NOW });
-    expect(seenPoints).toEqual([[LAT0, LON0]]);
+    expect(seenPoints).toEqual([[LAT0, LON0], [LAT0, LON0]]); // soil/climate read, then the ground-elevation read
     if (r.kind !== "document") throw new Error("expected a document");
     expect(F(r.document, "bulkDensitySurfaceGPerCm3")).toMatchObject({ value: 1.35, status: "on_record" });
     expect(F(r.document, "noaaClimateNormals").status).toBe("on_record");
@@ -621,6 +657,77 @@ describe("soil and climate from the one door's live-facts route", () => {
     if (dead.kind !== "document") throw new Error("expected a document");
     expect(F(dead.document, "bulkDensitySurfaceGPerCm3")).toMatchObject({ value: null, status: "not_on_record" });
     expect(dead.document.gaps.map((g) => g.field)).toContain("noaaClimateNormals");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ground elevation at the envelope (engine /live-facts?...&only=groundElevation)
+// ---------------------------------------------------------------------------
+describe("groundElevationAtEnvelopeFt from the reader's live ground-elevation fact", () => {
+  const lotStats = { minFt: 367.54, maxFt: 375.53, meanFt: 370.54, sampleCount: 10201 };
+  const gfact = (over: Record<string, unknown> = {}): OneDoorGroundElevationResult => ({
+    kind: "fact",
+    fact: fact("value", {
+      lot: lotStats, envelope: null, verticalDatum: "NAVD88", verticalDatumText: "North American Vertical Datum of 1988 (NAVD 88)",
+      unit: "international foot", sourceProject: "FIXTURE_B1_2017", acquisitionDate: "2017-03-22", resolutionMetersFetched: 1, nativePixelSize: 1,
+      method: "mean, min and max of the 3DEP DEM cells whose centres fall inside the polygon", ...over,
+    }, { source: { adapter: "usgs:3dep-dem", vintage: "FIXTURE_B1_2017 2017-03-22", asOf: "2026-12-23T11:59:00Z" } }),
+  });
+  const withGround = (r: OneDoorRecord, ground: OneDoorGroundElevationResult | undefined) => buildSiteFacts(r, { now: NOW, ground });
+
+  it("whole-lot envelope: scope envelope, derived, datum and source named", () => {
+    const f = F(withGround(record(), gfact()), "groundElevationAtEnvelopeFt");
+    expect(f).toMatchObject({ status: "derived", asOf: "2026-12-23T11:59:00Z" });
+    expect(f.value).toMatchObject({ scope: "envelope", minFt: 367.54, maxFt: 375.53, meanFt: 370.54, verticalDatum: "NAVD88", unit: "international foot", sourceProject: "FIXTURE_B1_2017", envelopeIsWholeLot: true });
+    expect(f.value.envelope).toEqual(f.value.lot);
+    expect(f.source).toMatch(/3DEP/);
+    expect(f.method).toMatch(/DEM cells/);
+  });
+  it("setbacks on record: the numbers are the lot's, labelled so, and no envelope polygon is claimed", () => {
+    const r = record({ envelopeBasis: V("setbacks_applied"), boundaryEdges: V(EDGES(10)) });
+    const f = F(withGround(r, gfact()), "groundElevationAtEnvelopeFt");
+    expect(f.status).toBe("derived");
+    expect(f.value).toMatchObject({ scope: "lot", envelope: null, envelopeIsWholeLot: false });
+    expect(f.value.meaning).toMatch(/whole lot/);
+  });
+  it("not asked, skipped, failed and not-on-record all stay not_on_record with words, never a number", () => {
+    const cases: Array<[OneDoorGroundElevationResult | undefined, RegExp]> = [
+      [undefined, /not asked/],
+      [{ kind: "skip", reason: "the one-door reader does not serve ground elevation yet" }, /does not serve ground elevation yet/],
+      [{ kind: "failed" }, /failed just now/],
+      [{ kind: "fact", fact: fact("not-on-record", undefined, { words: "the DEM has no usable cells over this lot" }) }, /no usable cells/],
+    ];
+    for (const [g, re] of cases) {
+      const f = F(withGround(record(), g), "groundElevationAtEnvelopeFt");
+      expect(f, String(re)).toMatchObject({ value: null, status: "not_on_record" });
+      expect(f.reason).toMatch(re);
+    }
+  });
+  it("a fact with a missing statistic or datum is not served", () => {
+    expect(F(withGround(record(), gfact({ verticalDatum: null })), "groundElevationAtEnvelopeFt").status).toBe("not_on_record");
+    expect(F(withGround(record(), gfact({ lot: { minFt: 1, maxFt: 2 } })), "groundElevationAtEnvelopeFt").status).toBe("not_on_record");
+  });
+  it("readSiteFacts asks with parcelId and only=groundElevation, and serves the answer", async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const recordBody = { contract: "one-door-v1", mode: "on", parcelNodeId: "48021:90001", countyFips: "48021", facts: { parcelGeometry: geometryFact(), soil: fact("not-loaded"), envelopeBasis: V("whole_lot_no_setbacks_on_record") } };
+    setOneDoorFetcherForTests((async () => ({ kind: "ok", status: 200, body: recordBody })) as never);
+    setOneDoorLiveFetcherForTests((async (a: Record<string, unknown>) => {
+      seen.push(a);
+      return a.only === "groundElevation"
+        ? { kind: "ok", status: 200, body: { facts: { groundElevation: (gfact() as unknown as { fact: OneDoorFact }).fact } } }
+        : { kind: "ok", status: 200, body: { facts: {} } };
+    }) as never);
+    const r = await readSiteFacts("48021:90001", { now: NOW });
+    if (r.kind !== "document") throw new Error("expected a document");
+    expect(seen.find((a) => a.only === "groundElevation")).toMatchObject({ parcelId: "48021:90001", only: "groundElevation" });
+    expect(seen.find((a) => a.only === undefined)?.parcelId).toBeUndefined();
+    expect(F(r.document, "groundElevationAtEnvelopeFt")).toMatchObject({ status: "derived" });
+    // an old reader (404) leaves it absent with the reader-does-not-serve reason
+    setOneDoorLiveFetcherForTests((async () => ({ kind: "ok", status: 404, body: {} })) as never);
+    const old = await readSiteFacts("48021:90001", { now: NOW });
+    if (old.kind !== "document") throw new Error("expected a document");
+    expect(F(old.document, "groundElevationAtEnvelopeFt")).toMatchObject({ value: null, status: "not_on_record" });
+    expect(old.document.gaps.map((g) => g.field)).toContain("groundElevationAtEnvelopeFt");
   });
 });
 
