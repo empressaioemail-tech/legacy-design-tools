@@ -108,6 +108,10 @@ export type BoundaryFacingRoad = {
   classification: string | null;
   provenance: string | null;
   osmHighwayTag: string | null;
+  /** Factory #720: the road's own name, with where it came from and when. Absent until #720 is re-run for the county. */
+  streetName?: string | null;
+  streetNameSource?: string | null;
+  streetNameAsOf?: string | null;
 };
 
 export type BoundaryInterior = {
@@ -229,6 +233,10 @@ function asFacingRoad(value: unknown): BoundaryFacingRoad | null {
     classification: asNullableString(rec.classification),
     provenance: asNullableString(rec.provenance),
     osmHighwayTag: asNullableString(rec.osmHighwayTag),
+    // Additive: a key the door did not send is not added, so a pre-#720 body reads byte-identical to before.
+    ...("streetName" in rec ? { streetName: asNullableString(rec.streetName) } : {}),
+    ...("streetNameSource" in rec ? { streetNameSource: asNullableString(rec.streetNameSource) } : {}),
+    ...("streetNameAsOf" in rec ? { streetNameAsOf: asNullableString(rec.streetNameAsOf) } : {}),
   };
 }
 

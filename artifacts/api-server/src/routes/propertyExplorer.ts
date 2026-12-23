@@ -77,6 +77,7 @@ import {
   oneDoorSitusLabel,
   ONE_DOOR_SURFACE_RAILS,
 } from "../lib/oneDoor/oneDoorSurfaces";
+import { mergeLiveFacts, readOneDoorLiveFacts } from "../lib/oneDoor/oneDoorLiveFacts";
 import { loadFloodHazardFactForServe } from "../lib/floodHazardFactServeCutover";
 import { loadParcelRecordFloodFact } from "../lib/parcelRecordFactRead";
 import { loadZoningFactForServe } from "../lib/zoningFactServeCutover";
@@ -563,15 +564,21 @@ async function assembleNodeBriefOneDoor(
       boundary,
       readerGeometry,
     });
+    const composed = composeOneDoorBriefBody({
+      runId: buildR1RunId(parcelNodeId, record.readAt),
+      parcelNodeId,
+      record,
+      draw: (draw as Record<string, unknown> | undefined) ?? null,
+    });
+    // Soil and climate are live-only on the record; the full read fills them from the reader's
+    // separate /live-facts (USDA representative / NOAA nearest-station), keyed by the placement
+    // point. Additive and isolated: a failure here changes only those two facts.
+    const livePoint = placement.queryPoint;
+    const live = livePoint ? await readOneDoorLiveFacts(livePoint) : ({ kind: "skip" } as const);
     return {
       kind: "body",
-      body: composeOneDoorBriefBody({
-        runId: buildR1RunId(parcelNodeId, record.readAt),
-        parcelNodeId,
-        record,
-        draw: (draw as Record<string, unknown> | undefined) ?? null,
-      }),
-      noStore: recordHasFailedFact(record),
+      body: mergeLiveFacts(composed, live),
+      noStore: recordHasFailedFact(record) || (live.kind === "facts" && Object.values(live.facts).some((f) => f?.state === "failed")),
     };
   }
   // The legacy /record reads run as the END USER too (#525 withholds the

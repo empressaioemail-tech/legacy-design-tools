@@ -1,0 +1,4 @@
+{
+  "canonical": "{\"facts\":{\"keyOrder\":{\"B\":6,\"a\":5,\"z\":1,\"é\":2,\"￮\":3,\"😀\":4},\"nothing\":null,\"numbers\":{\"huge\":1e+21,\"integer\":42,\"integralFloat\":5,\"justBelowHuge\":123456789012345680000,\"list\":[0.1,2.5,100],\"negative\":-3.25,\"negativeZero\":0,\"ordinary\":12.5,\"smallFixed\":0.000001,\"tiny\":1e-7},\"streetName\":{\"status\":\"on_record\",\"value\":\"Rue de l'Église Ñandú 大道 \\\"Quote\\\" \\\\ \\u0001\"},\"yes\":true},\"parcelId\":\"48999:00001\",\"schema\":\"site-facts/1\"}",
+  "sha256": "ef15386b6a6d07844be32a2878160edb0cac6419c1792605d93af9bdac9238bf"
+}

@@ -5,13 +5,26 @@
  * LENGTH UNIT of the whole document: INTERNATIONAL FOOT (1 ft = 0.3048 m exactly), the door's own unit for
  * `lotArea` and `lotDimensions`. The LDT `draw` block uses US survey feet; the two differ by 2 parts per million.
  *
- * LOCAL FRAME (derived): equirectangular east/north about the record's own `placementPoint`,
- *   x = R * cos(lat0) * (lon - lon0)  (radians),  y = R * (lat - lat0),  R = 6378137 m,  then metres -> feet.
- * +x east, +y TRUE north, so grid-to-true-north convergence is 0 by construction. Error at parcel scale is far
- * below the outline's own "gis-approximate" quality. It is NOT a State Plane grid.
+ * LOCAL FRAME (derived): east/north about the record's own `placementPoint` on the WGS84 ELLIPSOID,
+ *   x = N(lat0) * cos(lat0) * (lon - lon0)  (radians),  y = M(lat0) * (lat - lat0),  then metres -> feet,
+ * with M = a(1-e2)/(1-e2 sin2 lat0)^1.5 (north-south radius of curvature) and N = a/sqrt(1-e2 sin2 lat0) (prime vertical),
+ * both at the REFERENCE latitude. +x east, +y TRUE north, so grid-to-true-north convergence is 0 by construction.
+ * (The sphere R = 6378137 m overstated north-south lengths by about 0.4 percent at 30 N.) It is NOT a State Plane grid.
  */
 
-export const EARTH_RADIUS_M = 6_378_137;
+export const WGS84_A_M = 6_378_137;
+export const WGS84_E2 = 0.006_694_379_990_141_316;
+/** Kept for callers that named the old sphere; the frame no longer uses it. */
+export const EARTH_RADIUS_M = WGS84_A_M;
+export const LOCAL_FRAME_METHOD =
+  "WGS84 ellipsoid local frame about the reference point: x = N*cos(lat0)*dLon and y = M*dLat with the radii of curvature M and N at the reference latitude, +y true north, metres to international feet";
+
+/** WGS84 radii of curvature at a latitude: M (meridian, north-south) and N (prime vertical), metres. */
+export function wgs84Radii(latDeg: number): { m: number; n: number } {
+  const s = Math.sin((latDeg * Math.PI) / 180);
+  const w = 1 - WGS84_E2 * s * s;
+  return { m: (WGS84_A_M * (1 - WGS84_E2)) / Math.pow(w, 1.5), n: WGS84_A_M / Math.sqrt(w) };
+}
 export const FT_PER_M = 1 / 0.3048;
 
 export type LonLat = [number, number];
@@ -64,19 +77,86 @@ export function outerRingOf(geometry: unknown): OuterRing | null {
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 
-/** Metres east/north of `origin` (equirectangular). */
+/** Metres east/north of `origin` on the WGS84 ellipsoid (radii of curvature at the origin's latitude). */
 export function projectM(p: LonLat, origin: LonLat): XY {
+  const { m, n } = wgs84Radii(origin[1]);
   const lat0 = (origin[1] * Math.PI) / 180;
-  const x = EARTH_RADIUS_M * Math.cos(lat0) * (((p[0] - origin[0]) * Math.PI) / 180);
-  const y = EARTH_RADIUS_M * (((p[1] - origin[1]) * Math.PI) / 180);
+  const x = n * Math.cos(lat0) * (((p[0] - origin[0]) * Math.PI) / 180);
+  const y = m * (((p[1] - origin[1]) * Math.PI) / 180);
   return [x, y];
 }
 
-export function toLocalFt(ring: readonly LonLat[], origin: LonLat): XY[] {
+/** East/north feet about `origin`, NOT rounded: lengths, areas and dimensions are computed from these. */
+export function toLocalFtExact(ring: readonly LonLat[], origin: LonLat): XY[] {
   return ring.map((p) => {
     const [x, y] = projectM(p, origin);
-    return [r2(x * FT_PER_M), r2(y * FT_PER_M)] as XY;
+    return [x * FT_PER_M, y * FT_PER_M] as XY;
   });
+}
+
+/** The served vertices: the exact feet rounded to 0.01 ft. */
+export function toLocalFt(ring: readonly LonLat[], origin: LonLat): XY[] {
+  return toLocalFtExact(ring, origin).map(([x, y]) => [r2(x), r2(y)] as XY);
+}
+
+/** Length of the segment from ring point k to k+1 (the last closes to 0), feet. */
+export function segLengthFt(local: readonly XY[], k: number): number {
+  const a = local[k]!;
+  const b = local[(k + 1) % local.length]!;
+  return Math.hypot(b[0] - a[0], b[1] - a[1]);
+}
+
+function convexHull(points: readonly XY[]): XY[] {
+  const pts = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (pts.length < 3) return pts;
+  const cross = (o: XY, a: XY, b: XY) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower: XY[] = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper: XY[] = [];
+  for (const p of [...pts].reverse()) {
+    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+}
+
+/**
+ * The smallest-area rectangle (any rotation) holding the polygon: one side lies along a convex-hull edge. Sides in feet, with
+ * `rectangularity` = polygon area over rectangle area (1 for a rectangle).
+ */
+export function minAreaRectangle(local: readonly XY[]): { shortSideFt: number; longSideFt: number; rectangularity: number } | null {
+  const hull = convexHull(local);
+  if (hull.length < 3) return null;
+  let best: { w: number; h: number } | null = null;
+  for (let i = 0; i < hull.length; i++) {
+    const a = hull[i]!;
+    const b = hull[(i + 1) % hull.length]!;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len === 0) continue;
+    const ux = (b[0] - a[0]) / len;
+    const uy = (b[1] - a[1]) / len;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of hull) {
+      const x = (p[0] - a[0]) * ux + (p[1] - a[1]) * uy;
+      const y = -(p[0] - a[0]) * uy + (p[1] - a[1]) * ux;
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    }
+    const w = maxX - minX;
+    const h = maxY - minY;
+    if (!best || w * h < best.w * best.h) best = { w, h };
+  }
+  if (!best || !(best.w > 0) || !(best.h > 0)) return null;
+  const area = ringAreaSqFt(local);
+  return { shortSideFt: Math.min(best.w, best.h), longSideFt: Math.max(best.w, best.h), rectangularity: area / (best.w * best.h) };
 }
 
 export function ringAreaSqFt(localFt: readonly XY[]): number {
