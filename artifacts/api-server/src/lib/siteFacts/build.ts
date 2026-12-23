@@ -286,6 +286,14 @@ export const SOIL_SOURCE = "USDA SSURGO via Soil Data Access";
 export const CLIMATE_SOURCE = "NOAA NCEI climate normals 1991-2020 (nearest station)";
 const LIVE_ROUTE = "retrieval-api GET /live-facts (hauska-engine #686), the one door's soil and climate service";
 
+/** The State Plane CRS and unit this response states, from the statePlaneCrs fact. Every other length stays in international feet. */
+function statePlaneUnitWords(f: Field<Record<string, unknown>>): string {
+  const v = f.value;
+  if (f.status === "not_on_record" || !v) return "not on record: no State Plane CRS is stated for this parcel";
+  const m = typeof v.unitInMeters === "number" ? `, 1 ft = ${v.unitInMeters} m` : "";
+  return `${v.crs} (${v.datum ?? "NAD83"} ${v.zone ?? "Texas State Plane"}), unit ${v.unit}${m}; used only by statePlaneCrs, no length in this document is in this unit`;
+}
+
 export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; live?: SiteFactsLive } = {}): SiteFactsDocument {
   const F = record.facts;
   const parcelId = record.parcelNodeId;
@@ -346,7 +354,41 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
     facts.referencePoint = notOn(why);
     facts.gridConvergenceDeg = notOn("No outline, so no frame to state a convergence for.");
   }
-  facts.statePlaneCrs = notOn("The county to Texas State Plane zone table is not on the door, so no State Plane CRS is named.", "A county to State Plane zone table (NAD83 Texas zones), not served by the door.");
+  // State Plane CRS and its grid convergence (hauska-engine #691): derived on the door from the county and the outline.
+  const spFact = F.statePlaneCrs;
+  const spv = spFact && spFact.state === "value" ? asRec(spFact.value) : null;
+  const spCode = numOrNull(spv?.epsgUsFt);
+  const spWould = "hauska-engine #691: facts.statePlaneCrs and facts.statePlaneConvergenceDeg on the one-door record (not yet deployed or not served for this county).";
+  if (spFact && spv && spCode !== null && strOrNull(spv.crs) && strOrNull(spv.unit)) {
+    const convFact = F.statePlaneConvergenceDeg;
+    const convDeg = convFact && convFact.state === "value" ? numOrNull(convFact.value) : null;
+    const sign = strOrNull(convFact?.detail?.signConvention);
+    const conv: Field<number> & { unit: "degrees"; signConvention: string | null } =
+      convFact && convDeg !== null && sign
+        ? { ...derived(convFact, convDeg, strOrNull(convFact.detail?.method) ?? "Lambert Conformal Conic convergence at the parcel centroid"), unit: "degrees", signConvention: sign }
+        : { ...notOn<number>(convFact ? (convDeg === null ? "The record's State Plane convergence is not a number." : "The record's State Plane convergence carries no sign convention, so it is not served.") : `The record carries no State Plane convergence${!ring ? " (no outline on the record to take a centroid from)" : ""}.`, spWould), unit: "degrees" as const, signConvention: null };
+    facts.statePlaneCrs = derived(
+      spFact,
+      {
+        crs: strOrNull(spv.crs),
+        epsg: spCode,
+        unit: strOrNull(spv.unit),
+        unitInMeters: numOrNull(spv.unitInMeters),
+        zone: strOrNull(spv.zone),
+        zoneCode: strOrNull(spv.zoneCode),
+        datum: strOrNull(spv.datum),
+        projection: strOrNull(spv.projection),
+        epsgMeters: numOrNull(spv.epsgMeters),
+        centralMeridianDeg: numOrNull(spv.centralMeridianDeg),
+        // The grid-to-true-north angle for THIS zone at the parcel centroid. The top-level gridConvergenceDeg is the local frame's own (0).
+        gridConvergenceDeg: conv,
+        meaning: "NAD83 Texas State Plane zone for the county. Its unit is the US survey foot, which differs from the international foot every length in this document uses.",
+      },
+      strOrNull(spFact.detail?.method) ?? "county to Texas State Plane zone table",
+    );
+  } else {
+    facts.statePlaneCrs = notOn(spFact ? whyNot(spFact, "statePlaneCrs") : "The record carries no State Plane CRS (hauska-engine #691 is not deployed, or the county is outside the table).", spWould);
+  }
 
   // ---- lot ----------------------------------------------------------------
   const la = F.lotArea;
@@ -532,7 +574,17 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   } else if (city && city.state === "not-on-record" && etjRaw !== "unresolved" && etjRaw !== "conflicting") {
     facts.jurisdiction = onRecord(city, { status: "unincorporated", city: null, county: countyNameOut() }, { reason: "city limits checked and none on record" });
   } else facts.jurisdiction = notOn(whyNot(city, "cityLimits"));
-  facts.ieccClimateZone = notOn("The record carries no IECC climate zone, and the county table that gives it is not on the door.", "The IECC county climate-zone table (IECC 2021 Table R301.1), not served by the door.");
+  const iz = F.ieccClimateZone;
+  const izv = iz && iz.state === "value" ? asRec(iz.value) : null;
+  if (iz && izv && strOrNull(izv.zone)) {
+    facts.ieccClimateZone = derived(
+      iz,
+      { zone: strOrNull(izv.zone), zoneNumber: numOrNull(izv.zoneNumber), moisture: strOrNull(izv.moisture), countyFips: strOrNull(izv.countyFips), edition: strOrNull(iz.detail?.edition) ?? "IECC 2021" },
+      `county table: ${strOrNull(iz.detail?.table) ?? "IECC 2021 county climate zones (DOE/PNNL-33270)"}`,
+    );
+  } else {
+    facts.ieccClimateZone = notOn(iz ? whyNot(iz, "ieccClimateZone") : "The record carries no IECC climate zone (hauska-engine #691 is not deployed, or the county is outside the table).", "hauska-engine #691: facts.ieccClimateZone, the IECC 2021 county table (DOE/PNNL-33270).");
+  }
   facts.zoningDistrict = scalar(F.zoningDistrict, "zoningDistrict", (f) => strOrNull(f.value) ?? strOrNull(asRec(f.value)?.district));
 
   // ---- flood --------------------------------------------------------------
@@ -668,7 +720,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
     retrievedAt: now.toISOString(),
     sha256: "",
     canonicalization: SITE_FACTS_CANONICALIZATION,
-    units: { ...SITE_FACTS_UNITS },
+    units: { ...SITE_FACTS_UNITS, statePlane: statePlaneUnitWords(ordered.statePlaneCrs as Field<Record<string, unknown>>) },
     doorMode: record.mode,
     facts: ordered,
     gaps,

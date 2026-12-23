@@ -667,3 +667,75 @@ describe("street names from the boundary edges' facingRoad", () => {
     expect(F(d, "streetName").status).toBe("not_on_record");
   });
 });
+
+// ---------------------------------------------------------------------------
+// IECC climate zone and State Plane (hauska-engine #691: derived facts on the one-door record)
+// ---------------------------------------------------------------------------
+const SIGN = "Positive east of the zone central meridian: grid north is east (clockwise) of true north. true azimuth = grid azimuth + convergence.";
+const ieccFact = (): OneDoorFact => ({
+  state: "value",
+  words: "",
+  source: { adapter: "reference-table:iecc-2021-county-climate-zones", vintage: "IECC 2021", asOf: "2022-09" },
+  value: { zone: "2A", zoneNumber: 2, moisture: "A", countyFips: "48021" },
+  detail: { derived: true, method: "county table", table: "IECC 2021 county climate zones (DOE/PNNL-33270)", edition: "IECC 2021" },
+});
+const spFact = (): OneDoorFact => ({
+  state: "value",
+  words: "",
+  source: { adapter: "reference-table:texas-state-plane-zones", vintage: "NAD83 SPCS83", asOf: null },
+  value: { zone: "Texas Central", zoneCode: "4203", datum: "NAD83", projection: "Lambert Conformal Conic (2SP)", epsgUsFt: 2277, epsgMeters: 32139, crs: "EPSG:2277", unit: "US survey foot", unitInMeters: 0.3048006096012192, centralMeridianDeg: -100.3333333333 },
+  detail: { derived: true, method: "county to Texas State Plane zone table (Tex. Nat. Res. Code sec. 21.074)" },
+});
+const convFact = (over: Partial<OneDoorFact> = {}): OneDoorFact => ({
+  state: "value",
+  words: "",
+  source: SRC,
+  value: 1.334123,
+  detail: { derived: true, method: "Lambert Conformal Conic convergence gamma = n * (lon - lon0), GRS80, at the parcel centroid", unit: "degrees", signConvention: SIGN },
+  ...over,
+});
+
+describe("IECC climate zone and State Plane from the record (#691)", () => {
+  it("ieccClimateZone is derived by county table, naming DOE/PNNL-33270 and IECC 2021", () => {
+    const f = F(build(record({ ieccClimateZone: ieccFact() })), "ieccClimateZone");
+    expect(f).toMatchObject({ status: "derived", source: "reference-table:iecc-2021-county-climate-zones IECC 2021" });
+    expect(f.value).toMatchObject({ zone: "2A", zoneNumber: 2, moisture: "A", edition: "IECC 2021" });
+    expect(f.method).toMatch(/^county table/);
+    expect(f.method).toMatch(/DOE\/PNNL-33270/);
+  });
+
+  it("statePlaneCrs is derived with the EPSG code and the US survey foot, and carries the convergence with the engine's sign convention", () => {
+    const d = build(record({ ieccClimateZone: ieccFact(), statePlaneCrs: spFact(), statePlaneConvergenceDeg: convFact() }));
+    const f = F(d, "statePlaneCrs");
+    expect(f).toMatchObject({ status: "derived", value: { crs: "EPSG:2277", epsg: 2277, unit: "US survey foot", zone: "Texas Central", epsgMeters: 32139 } });
+    expect(f.value.unitInMeters).toBeCloseTo(0.3048006096, 9);
+    expect(f.value.gridConvergenceDeg).toMatchObject({ value: 1.334123, status: "derived", unit: "degrees", signConvention: SIGN });
+    // the local frame's own convergence is still 0, and the document's lengths stay international feet
+    expect(F(d, "gridConvergenceDeg").value).toBe(0);
+    expect(d.units.length).toMatch(/international_foot/);
+    expect(d.units.statePlane).toMatch(/EPSG:2277.*US survey foot.*1200|EPSG:2277.*US survey foot.*0\.3048006/);
+    expect(d.gaps.map((g) => g.field)).not.toContain("statePlaneCrs");
+    expect(d.gaps.map((g) => g.field)).not.toContain("ieccClimateZone");
+    expect(validateSiteFacts(d)).toEqual({ ok: true });
+  });
+
+  it("a CRS without a convergence keeps the CRS and marks the convergence not_on_record with a reason; a convergence with no sign convention is not served", () => {
+    const noConv = F(build(record({ statePlaneCrs: spFact() })), "statePlaneCrs");
+    expect(noConv.status).toBe("derived");
+    expect(noConv.value.gridConvergenceDeg).toMatchObject({ value: null, status: "not_on_record" });
+    expect(noConv.value.gridConvergenceDeg.reason).toMatch(/no State Plane convergence/);
+    const noSign = F(build(record({ statePlaneCrs: spFact(), statePlaneConvergenceDeg: convFact({ detail: { derived: true } }) })), "statePlaneCrs");
+    expect(noSign.value.gridConvergenceDeg).toMatchObject({ value: null, status: "not_on_record" });
+    expect(noSign.value.gridConvergenceDeg.reason).toMatch(/sign convention/);
+  });
+
+  it("before #691 deploys (the record carries neither) both are not_on_record with a reason and the stated unit says so", () => {
+    const d = build(record());
+    for (const k of ["ieccClimateZone", "statePlaneCrs"]) {
+      expect(F(d, k)).toMatchObject({ value: null, status: "not_on_record" });
+      expect(F(d, k).reason).toMatch(/#691/);
+    }
+    expect(d.units.statePlane).toMatch(/not on record/);
+    expect(d.gaps.map((g) => g.field)).toEqual(expect.arrayContaining(["ieccClimateZone", "statePlaneCrs"]));
+  });
+});
