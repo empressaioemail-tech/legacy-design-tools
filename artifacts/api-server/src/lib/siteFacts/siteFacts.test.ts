@@ -6,6 +6,7 @@ import { canonicalJson, siteFactsSha256 } from "./canonical";
 import { SITE_FACTS_ALWAYS_NOT_ON_RECORD, SITE_FACTS_FIELD_NAMES, validateSiteFacts } from "./fieldList";
 import { matchEdgesToRing, type LonLat } from "./geometry";
 import { readSiteFacts } from "./serve";
+import { setOneDoorLiveFetcherForTests, type OneDoorLiveFactsResult } from "../oneDoor/oneDoorLiveFacts";
 
 // ---------------------------------------------------------------------------
 // Fixtures: a synthetic 100 ft x 200 ft lot. No real owner, address or parcel.
@@ -108,6 +109,7 @@ function leaves(node: unknown, path: string, out: Array<[string, Record<string, 
 }
 
 afterEach(() => {
+  setOneDoorLiveFetcherForTests(null);
   setOneDoorFetcherForTests(null);
   resetOneDoorModeMemoryForTests();
 });
@@ -157,7 +159,7 @@ describe("site-facts/1 document shape", () => {
     expect(names).toContain("ieccClimateZone");
     expect(names).toContain("statePlaneCrs");
     expect(names).toContain("setbacksPerSideFt.front");
-    expect(doc.gaps.find((g) => g.field === "streetName")?.wouldComeFrom).toMatch(/street-name source/);
+    expect(doc.gaps.find((g) => g.field === "streetName")?.wouldComeFrom).toMatch(/street names/);
     expect(doc.followUps.join(" ")).toMatch(/File form/);
   });
 });
@@ -500,5 +502,168 @@ describe("readSiteFacts: one door read, no owner entitlements", () => {
   it("an unreachable reader is unavailable", async () => {
     setOneDoorFetcherForTests((async () => ({ kind: "timeout" })) as never);
     expect((await readSiteFacts("48021:90001")).kind).toBe("unavailable");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Live soil and climate (the one door's /live-facts, the client the full read uses)
+// ---------------------------------------------------------------------------
+const LIVE_SRC = { adapter: "usda:ssurgo-soils", vintage: null, asOf: "2026-12-23T11:00:00.000Z" };
+const liveSoilFact = (over: Record<string, unknown> = {}): OneDoorFact => ({
+  state: "value",
+  words: "",
+  source: LIVE_SRC,
+  value: {
+    drainageClass: "Well drained",
+    hydrologicSoilGroup: "B",
+    depthToBedrockMinFeet: null,
+    waterTableDepthMinFeet: 5.5,
+    saturatedHydraulicConductivitySurfaceUmPerS: 9.17,
+    saturatedHydraulicConductivityMinTop150cmUmPerS: 4.2,
+    bulkDensitySurfaceGPerCm3: 1.35,
+    bulkDensityWeightedTop150cmGPerCm3: 1.48,
+    ...over,
+  },
+});
+const liveClimateFact = (): OneDoorFact => ({
+  state: "value",
+  words: "",
+  source: { adapter: "noaa:climate-normals", vintage: "1991-2020", asOf: "2026-12-23T11:00:00.000Z" },
+  value: {
+    normalsPeriod: "1991-2020",
+    station: { id: "TEST0001", name: "EXAMPLE FIELD, TX US", latitude: 30.4, longitude: -98.1, elevationMeters: 140, distanceKm: 12.5, distanceMiles: 7.8 },
+    annual: { heatingDegreeDaysBase65F: 1650, coolingDegreeDaysBase65F: 3000, precipitationInches: 34.5, meanTempF: 68.1 },
+    monthly: [{ month: 1, meanTempF: 49.5 }],
+  },
+});
+const liveFacts = (soil?: OneDoorFact, climate?: OneDoorFact): OneDoorLiveFactsResult => ({ kind: "facts", facts: { ...(soil ? { soil } : {}), ...(climate ? { climate } : {}) } as never });
+const failedLive = (): OneDoorFact => ({ state: "failed", words: "Couldn't load this just now", source: { adapter: null, vintage: null, asOf: null } } as never);
+const buildLive = (r: OneDoorRecord, live: OneDoorLiveFactsResult | undefined) => buildSiteFacts(r, { now: NOW, live });
+
+describe("soil and climate from the one door's live-facts route", () => {
+  it("serves the #683 soil names as on_record, sourced to USDA Soil Data Access, dated by the lookup", () => {
+    const d = buildLive(record({ soil: fact("not-loaded") }), liveFacts(liveSoilFact(), liveClimateFact()));
+    const ksat = F(d, "saturatedHydraulicConductivitySurfaceUmPerS");
+    expect(ksat).toMatchObject({ value: 9.17, status: "on_record", source: "USDA SSURGO via Soil Data Access", asOf: "2026-12-23T11:00:00.000Z" });
+    expect(F(d, "saturatedHydraulicConductivityMinTop150cmUmPerS").value).toBe(4.2);
+    expect(F(d, "bulkDensitySurfaceGPerCm3").value).toBe(1.35);
+    expect(F(d, "bulkDensityWeightedTop150cmGPerCm3").value).toBe(1.48);
+    expect(F(d, "hydrologicSoilGroup").value).toBe("B");
+    expect(F(d, "drainageClass").value).toBe("Well drained");
+    expect(F(d, "waterTableDepthMinFt").value).toBe(5.5);
+    // a null on the map unit stays null with its own reason: never 0, never defaulted
+    expect(F(d, "depthToBedrockMinFt")).toMatchObject({ value: null, status: "not_on_record" });
+    expect(F(d, "depthToBedrockMinFt").reason).toMatch(/map unit/);
+    // c, phi, gamma stay absent whatever the live route says
+    expect(F(d, "soilCohesionC")).toMatchObject({ value: null, status: "not_on_record" });
+    expect(validateSiteFacts(d)).toEqual({ ok: true });
+  });
+
+  it("NOAA normals are served with the station and its distance; the other reserved keys stay absent", () => {
+    const d = buildLive(record(), liveFacts(liveSoilFact(), liveClimateFact()));
+    const c = F(d, "noaaClimateNormals");
+    expect(c).toMatchObject({ status: "on_record", source: "NOAA NCEI climate normals 1991-2020 (nearest station)" });
+    expect(c.value.station).toMatchObject({ id: "TEST0001", name: "EXAMPLE FIELD, TX US", distanceKm: 12.5, distanceMiles: 7.8 });
+    expect(c.value.annual.heatingDegreeDaysBase65F).toBe(1650);
+    for (const k of SITE_FACTS_ALWAYS_NOT_ON_RECORD) expect(F(d, k).status, k).toBe("not_on_record");
+  });
+
+  it("an unreachable or unarmed route leaves soil and climate not_on_record, with a reason, never a default", () => {
+    for (const live of [undefined, { kind: "skip" } as OneDoorLiveFactsResult, liveFacts(failedLive(), failedLive()), liveFacts()]) {
+      const d = buildLive(record({ soil: fact("not-loaded") }), live);
+      for (const k of ["saturatedHydraulicConductivitySurfaceUmPerS", "bulkDensitySurfaceGPerCm3", "hydrologicSoilGroup", "waterTableDepthMinFt", "noaaClimateNormals"]) {
+        expect(F(d, k), k).toMatchObject({ value: null, status: "not_on_record" });
+        expect(F(d, k).reason, k).toMatch(/\S/);
+      }
+    }
+    expect(F(buildLive(record(), { kind: "skip" }), "bulkDensitySurfaceGPerCm3").reason).toMatch(/not reachable or not armed/);
+    expect(F(buildLive(record(), liveFacts(failedLive(), failedLive())), "bulkDensitySurfaceGPerCm3").reason).toMatch(/failed just now/);
+  });
+
+  it("a climate answer with no station distance is not served", () => {
+    const bad = liveClimateFact();
+    (bad.value as any).station = { name: "NO DISTANCE" };
+    expect(F(buildLive(record(), liveFacts(undefined, bad)), "noaaClimateNormals").status).toBe("not_on_record");
+  });
+
+  it("the record's own soil value, when the door serves it, wins over the live route", () => {
+    const d = buildLive(record({ soil: V({ bulkDensitySurfaceGPerCm3: 1.11 }) }), liveFacts(liveSoilFact()));
+    expect(F(d, "bulkDensitySurfaceGPerCm3")).toMatchObject({ value: 1.11, status: "on_record" });
+  });
+
+  it("readSiteFacts asks the live route by the placement point, with no owner entitlements, and a dead route leaves the fields absent", async () => {
+    const seenPoints: Array<[number, number]> = [];
+    const recordBody = { contract: "one-door-v1", mode: "on", parcelNodeId: "48021:90001", countyFips: "48021", facts: { parcelGeometry: geometryFact(), soil: fact("not-loaded") } };
+    setOneDoorFetcherForTests((async () => ({ kind: "ok", status: 200, body: recordBody })) as never);
+    setOneDoorLiveFetcherForTests((async ({ latitude, longitude }: { latitude: number; longitude: number }) => {
+      seenPoints.push([latitude, longitude]);
+      return { kind: "ok", status: 200, body: { facts: { soil: liveSoilFact(), climate: liveClimateFact() } } };
+    }) as never);
+    const r = await readSiteFacts("48021:90001", { now: NOW });
+    expect(seenPoints).toEqual([[LAT0, LON0]]);
+    if (r.kind !== "document") throw new Error("expected a document");
+    expect(F(r.document, "bulkDensitySurfaceGPerCm3")).toMatchObject({ value: 1.35, status: "on_record" });
+    expect(F(r.document, "noaaClimateNormals").status).toBe("on_record");
+
+    setOneDoorLiveFetcherForTests((async () => ({ kind: "network" })) as never);
+    const dead = await readSiteFacts("48021:90001", { now: NOW });
+    if (dead.kind !== "document") throw new Error("expected a document");
+    expect(F(dead.document, "bulkDensitySurfaceGPerCm3")).toMatchObject({ value: null, status: "not_on_record" });
+    expect(dead.document.gaps.map((g) => g.field)).toContain("noaaClimateNormals");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Street names (factory #720: streetName, streetNameSource, streetNameAsOf on facingRoad)
+// ---------------------------------------------------------------------------
+function namedEdges(front: { name: string | null; source?: string; asOf?: string } | null) {
+  const e = EDGES();
+  const road = (name: string | null, source?: string, asOf?: string) => ({
+    roadNodeId: "road:1", classification: "local", provenance: "fixture", osmHighwayTag: null,
+    ...(name !== null ? { streetName: name, streetNameSource: source ?? "fixture-centreline", streetNameAsOf: asOf ?? "2026-12-20" } : {}),
+  });
+  if (front) e[0]!.facingRoad = road(front.name, front.source, front.asOf) as never;
+  return e;
+}
+
+describe("street names from the boundary edges' facingRoad", () => {
+  it("a street edge with a name is on_record with its source and as-of; the parcel streetName is the front edge's", () => {
+    const d = build(record({ boundaryEdges: V(namedEdges({ name: "Testwood Lane", source: "fixture-centreline", asOf: "2026-12-20" })) }));
+    const e = F(d, "setbacksPerEdge").value as any[];
+    expect(e[0].streetName).toEqual({ value: "Testwood Lane", status: "on_record", source: "fixture-centreline", asOf: "2026-12-20" });
+    expect(F(d, "streetName")).toMatchObject({ value: "Testwood Lane", status: "derived", source: "fixture-centreline", asOf: "2026-12-20" });
+    expect(F(d, "streetName").method).toMatch(/front/);
+    expect(d.gaps.map((g) => g.field)).not.toContain("streetName");
+  });
+
+  it("no name on the front edge: the parcel streetName is not_on_record with a reason, and so is the edge", () => {
+    const d = build(record());
+    expect(F(d, "streetName")).toMatchObject({ value: null, status: "not_on_record" });
+    expect(F(d, "streetName").reason).toMatch(/front edge has no streetName/);
+    expect(((F(d, "setbacksPerEdge").value as any[])[0]).streetName.reason).toMatch(/no streetName/);
+  });
+
+  it("no front edge: not_on_record even when a side edge is named (the name is never taken from another edge)", () => {
+    const edges = [edgeAtom(0, "side", "road:1", null), edgeAtom(1, "side", null, null), edgeAtom(2, "rear", null, null), edgeAtom(3, "side", null, null)];
+    (edges[0] as any).facingRoad = { roadNodeId: "road:1", classification: "local", provenance: "f", osmHighwayTag: null, streetName: "Side Street", streetNameSource: "f", streetNameAsOf: "2026-12-20" };
+    const d = build(record({ boundaryEdges: V(edges) }));
+    expect(F(d, "streetName")).toMatchObject({ value: null, status: "not_on_record" });
+    expect(F(d, "streetName").reason).toMatch(/No edge on the record is labelled front/);
+    expect(((F(d, "setbacksPerEdge").value as any[])[0]).streetName).toMatchObject({ value: "Side Street", status: "on_record" });
+  });
+
+  it("two separate fronts that name different streets: none is chosen", () => {
+    const edges = [edgeAtom(0, "front", "road:1", null), edgeAtom(1, "side", null, null), edgeAtom(2, "front", "road:2", null), edgeAtom(3, "side", null, null)];
+    (edges[0] as any).facingRoad = { roadNodeId: "road:1", classification: "local", provenance: "f", osmHighwayTag: null, streetName: "Alpha Road", streetNameSource: "f", streetNameAsOf: "2026-12-20" };
+    (edges[2] as any).facingRoad = { roadNodeId: "road:2", classification: "local", provenance: "f", osmHighwayTag: null, streetName: "Beta Road", streetNameSource: "f", streetNameAsOf: "2026-12-20" };
+    const d = build(record({ boundaryEdges: V(edges) }));
+    expect(F(d, "streetName")).toMatchObject({ value: null, status: "not_on_record" });
+    expect(F(d, "streetName").reason).toMatch(/Alpha Road, Beta Road/);
+  });
+
+  it("an empty or blank streetName is not a name", () => {
+    const e = namedEdges({ name: "   " });
+    const d = build(record({ boundaryEdges: V(e) }));
+    expect(F(d, "streetName").status).toBe("not_on_record");
   });
 });

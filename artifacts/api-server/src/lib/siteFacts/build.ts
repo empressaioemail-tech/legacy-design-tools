@@ -9,6 +9,7 @@ import { boundaryEdgeFactFromRecord, type BoundaryEdgeItem } from "../boundaryEd
 import { resolveInSfha } from "../floodHazardFactFromParcelRecord";
 import type { ParcelRecordFloodZoneRow } from "../parcelRecordFactRead";
 import type { OneDoorFact, OneDoorRecord } from "../oneDoor/oneDoorReaderClient";
+import type { OneDoorLiveFactsResult } from "../oneDoor/oneDoorLiveFacts";
 import { SITE_FACTS_CANONICALIZATION, siteFactsSha256 } from "./canonical";
 import { SITE_FACTS_FIELD_NAMES, SITE_FACTS_SCHEMA, type SiteFactsFieldName } from "./fieldList";
 import { frontFrame, matchEdgesToRing, outerRingOf, toLocalFt, type EdgeEndpoints, type EdgeSegs, type LonLat, type XY } from "./geometry";
@@ -182,6 +183,21 @@ function groupEdges(items: readonly BoundaryEdgeItem[]): Group[] {
   return groups;
 }
 
+/**
+ * A street edge's name, from the boundary-edge atom's `facingRoad` (factory #720; the engine passes it through unchanged).
+ * `on_record` only when the atom states a name. Otherwise not_on_record with the reason: never a guess from the road class.
+ */
+function edgeStreetName(items: readonly BoundaryEdgeItem[], road: string | null, doorSource: string, doorAsOf: string | null): Field<string> {
+  const named = items.map((i) => i.facingRoad).find((r) => r && strOrNull(r.streetName));
+  const name = named ? strOrNull(named.streetName) : null;
+  if (named && name) {
+    return { value: name, status: "on_record", source: strOrNull(named.streetNameSource) ?? `${doorSource} (road name)`, asOf: strOrNull(named.streetNameAsOf) ?? doorAsOf };
+  }
+  const wouldComeFrom = "Factory #720 street names on the boundary-edge facingRoad, once re-run for this county on production.";
+  if (!road) return notOn("The record carries no road for this edge.", wouldComeFrom);
+  return notOn(`The record names the road by node id (${road}) and class only; its facingRoad carries no streetName.`, wouldComeFrom);
+}
+
 function vertexAt(ring: readonly LonLat[], local: readonly XY[], i: number): Vertex {
   return { index: i, lonLat: ring[i]!, localFt: local[i]! };
 }
@@ -227,7 +243,6 @@ function floodRows(f: OneDoorFact | undefined): ParcelRecordFloodZoneRow[] | nul
 
 export const SITE_FACTS_FOLLOW_UPS = [
   "File form: a saved, re-readable file of this document (no clean download-link path exists outside export_instrument).",
-  "NOAA climate normals with station and distance.",
   "ASHRAE design conditions.",
   "ASCE 7 wind speed.",
   "NOAA Atlas 14 rainfall intensity at 5 minutes and 1 hour.",
@@ -264,7 +279,14 @@ export const SITE_FACTS_UNITS = {
   edgeLabels: "front | rear | side | street_side; street_side is the record's side_corner",
 } as const;
 
-export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date } = {}): SiteFactsDocument {
+/** What the one door's service said when asked for soil and climate. `undefined` means it was not asked. */
+export type SiteFactsLive = OneDoorLiveFactsResult | undefined;
+
+export const SOIL_SOURCE = "USDA SSURGO via Soil Data Access";
+export const CLIMATE_SOURCE = "NOAA NCEI climate normals 1991-2020 (nearest station)";
+const LIVE_ROUTE = "retrieval-api GET /live-facts (hauska-engine #686), the one door's soil and climate service";
+
+export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; live?: SiteFactsLive } = {}): SiteFactsDocument {
   const F = record.facts;
   const parcelId = record.parcelNodeId;
   const facts = {} as Record<SiteFactsFieldName, unknown>;
@@ -281,7 +303,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date }
       zip: F.situsZip?.state === "value" ? strOrNull(F.situsZip.value) : null,
     });
   } else facts.address = notOn(whyNot(line, "situsAddress"));
-  facts.streetName = notOn("The record carries no street name; boundary edges carry a road node id and class only.", "A street-name source on the door (road centreline names), not served today.");
+  facts.streetName = notOn("No boundary edges on the record, so no front edge to take a street name from.", "Factory #720 street names on the boundary-edge facingRoad (front edge).");
   const countyName = F.countyName;
   const fips = record.countyFips ?? (F.countyFips?.state === "value" ? strOrNull(F.countyFips.value) : null) ?? (/^\d{5}/.test(parcelId) ? parcelId.slice(0, 5) : null);
   facts.county =
@@ -400,7 +422,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date }
         endVertex: endV,
         lengthFt: len,
         setbackFt: groupSetback(g.items, doorSource, asOf),
-        streetName: notOn<string>(road ? `The record names the road by node id (${road}) and class only, not a street name.` : "The record carries no road for this edge.", "A street-name source on the door, not served today."),
+        streetName: edgeStreetName(g.items, road, doorSource, asOf),
         roadNodeId: road,
         adjacency: g.items[0]!.adjacencyKind,
         status: g.label ? ("on_record" as const) : ("not_on_record" as const),
@@ -426,6 +448,25 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date }
       basis,
       note: fronts.length > 1 ? "More than one separate front edge (a through or corner lot); each is listed and none is chosen." : null,
     });
+  }
+
+  // ---- parcel street name: the front edge's name, or nothing --------------
+  {
+    const wouldComeFrom = "Factory #720 street names on the boundary-edge facingRoad (front edge), once re-run for this county on production.";
+    if (edges.length === 0) facts.streetName = notOn("No boundary edges on the record, so no front edge to take a street name from.", wouldComeFrom);
+    else if (frontIdx.length === 0) facts.streetName = notOn("No edge on the record is labelled front, so the parcel's street name is not taken from any edge.", wouldComeFrom);
+    else {
+      const fronts = frontIdx.map((i) => edges[i]!);
+      const names = [...new Set(fronts.map((e) => e.streetName.value).filter((n): n is string => n !== null))];
+      if (fronts.some((e) => e.streetName.value === null)) {
+        facts.streetName = notOn(`The front edge has no streetName: ${fronts.find((e) => e.streetName.value === null)!.streetName.reason}`, wouldComeFrom);
+      } else if (names.length > 1) {
+        facts.streetName = notOn(`Separate front edges name different streets (${names.join(", ")}); none is chosen.`);
+      } else {
+        const lead = fronts[0]!.streetName;
+        facts.streetName = { value: names[0]!, status: "derived", source: lead.source, asOf: lead.asOf, method: "the street name of the edge the record labels front" };
+      }
+    }
   }
 
   // ---- envelope -----------------------------------------------------------
@@ -526,15 +567,36 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date }
   // ---- soil ---------------------------------------------------------------
   const soil = F.soil;
   const sv = soil && soil.state === "value" ? asRec(soil.value) : null;
-  const soilWhy = `${whyNot(soil, "soil")}. Soil is a live-only fact on the record.`;
-  const soilFrom = "retrieval-api GET /live-facts (hauska-engine #686), a separate route from the record, not read here.";
+  const live = opts.live;
+  const liveSoil = live && live.kind === "facts" ? live.facts.soil : undefined;
+  const liveSv = liveSoil && liveSoil.state === "value" ? asRec(liveSoil.value) : null;
+  const liveSoilAsOf = strOrNull(asRec(liveSoil?.source)?.asOf);
+  // Why there is no soil value, never a number: the record's own word, then what the live route said.
+  let soilWhy = `${whyNot(soil, "soil")}. Soil is a live-only fact on the record.`;
+  if (!sv) {
+    if (live === undefined) soilWhy += " The live soil route was not asked.";
+    else if (live.kind === "skip") soilWhy += ` The live soil route (${LIVE_ROUTE}) is not reachable or not armed on this reader.`;
+    else if (!liveSoil) soilWhy += " The live soil route carried no soil fact.";
+    else if (liveSoil.state === "failed") soilWhy += ` The live soil lookup failed just now (${LIVE_ROUTE}); retry.`;
+    else if (liveSoil.state !== "value") soilWhy += ` The live soil lookup answered: ${strOrNull(liveSoil.words) ?? liveSoil.state}.`;
+    else soilWhy += " The live soil value could not be read.";
+  }
+  const soilFrom = `${LIVE_ROUTE}; the record does not serve it.`;
+  /** A value the door's soil service states: `on_record`, sourced to USDA, dated by the lookup. Map-unit representative values, not a site test. */
+  const liveField = <T extends number | string>(v: T): Field<T> => ({ value: v, status: "on_record", source: SOIL_SOURCE, asOf: liveSoilAsOf });
   const soilNum = (key: string, name: SiteFactsFieldName) => {
     const n = numOrNull(sv?.[key]);
-    facts[name] = sv && soil ? (n !== null ? onRecord(soil, n) : notOn(`The soil fact carries no ${key}.`)) : notOn(soilWhy, soilFrom);
+    const ln = numOrNull(liveSv?.[key]);
+    if (sv && soil) facts[name] = n !== null ? onRecord(soil, n) : notOn(`The soil fact carries no ${key}.`);
+    else if (liveSv) facts[name] = ln !== null ? liveField(ln) : notOn(`The USDA map unit carries no ${key}; it is not on record for this map unit.`);
+    else facts[name] = notOn(soilWhy, soilFrom);
   };
   const soilStr = (key: string, name: SiteFactsFieldName) => {
     const s = strOrNull(sv?.[key]);
-    facts[name] = sv && soil ? (s !== null ? onRecord(soil, s) : notOn(`The soil fact carries no ${key}.`)) : notOn(soilWhy, soilFrom);
+    const ls = strOrNull(liveSv?.[key]);
+    if (sv && soil) facts[name] = s !== null ? onRecord(soil, s) : notOn(`The soil fact carries no ${key}.`);
+    else if (liveSv) facts[name] = ls !== null ? liveField(ls) : notOn(`The USDA map unit carries no ${key}; it is not on record for this map unit.`);
+    else facts[name] = notOn(soilWhy, soilFrom);
   };
   soilNum("saturatedHydraulicConductivitySurfaceUmPerS", "saturatedHydraulicConductivitySurfaceUmPerS");
   soilNum("saturatedHydraulicConductivityMinTop150cmUmPerS", "saturatedHydraulicConductivityMinTop150cmUmPerS");
@@ -562,7 +624,26 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date }
   facts.maxHeightFt = pct("maxHeightFt");
 
   // ---- reserved (not in v1) ----------------------------------------------
-  reserve("noaaClimateNormals", "Not in site-facts/1; reserved for a later version.", "NOAA NCEI 1991-2020 normals (engine #684 adapter), station and distance.");
+  const liveClimate = live && live.kind === "facts" ? live.facts.climate : undefined;
+  const cv = liveClimate && liveClimate.state === "value" ? asRec(liveClimate.value) : null;
+  const station = asRec(cv?.station);
+  if (cv && station && numOrNull(station.distanceKm) !== null) {
+    facts.noaaClimateNormals = {
+      value: { normalsPeriod: strOrNull(cv.normalsPeriod), station, annual: asRec(cv.annual), monthly: Array.isArray(cv.monthly) ? cv.monthly : null, meaning: "the nearest NOAA station's normals, not interpolated to the site; the station and its distance are stated" },
+      status: "on_record",
+      source: CLIMATE_SOURCE,
+      asOf: strOrNull(asRec(liveClimate?.source)?.asOf),
+    };
+  } else {
+    let why = "Climate normals come from the live route (NOAA NCEI, engine #684).";
+    if (live === undefined) why += " The live route was not asked.";
+    else if (live.kind === "skip") why += ` ${LIVE_ROUTE} is not reachable or not armed on this reader.`;
+    else if (!liveClimate) why += " The live route carried no climate fact.";
+    else if (liveClimate.state === "failed") why += " The lookup failed just now; retry.";
+    else if (liveClimate.state !== "value") why += ` It answered: ${strOrNull(liveClimate.words) ?? liveClimate.state}.`;
+    else why += " The value carried no station and distance, so it is not served.";
+    facts.noaaClimateNormals = notOn(why, `NOAA NCEI 1991-2020 normals via ${LIVE_ROUTE}.`);
+  }
   reserve("ashraeDesignConditions", "Not in site-facts/1; reserved for a later version.", "ASHRAE climatic design conditions.");
   reserve("asce7WindSpeed", "Not in site-facts/1; reserved for a later version.", "ASCE 7 Hazard Tool / ATC.");
   reserve("atlas14RainfallIntensity5minAnd1hr", "Not in site-facts/1; reserved for a later version.", "NOAA Atlas 14 point precipitation frequency (5-minute and 1-hour intensity).");
