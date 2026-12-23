@@ -72,6 +72,9 @@ import { coverageUnavailable, peekCoverageRegistry } from "../lib/coverage/count
 import { parcelNodeId, parseParcelNodeId } from "../lib/parcelNodeId";
 import { parcelZoningCodeWire } from "../lib/buildableEnvelope/parcelZoningCodeWire";
 import { NO_ZONING_STAMP_REASON } from "../lib/buildableEnvelope/absentZoningHonesty";
+import { wholeLotForDraw } from "../lib/buildableEnvelope/parcelDrawEnvelopeModel";
+import { ENVELOPE_LABEL_WHOLE_LOT, WHOLE_LOT_NO_SETBACKS_SENTENCE } from "../lib/buildableEnvelope/envelopeDimensions";
+import { WHOLE_LOT_DISCLOSURE } from "../lib/buildableEnvelope/wholeLotEnvelope";
 import { type PropertyAtomChainWire } from "../lib/buildableEnvelope/fetchPropertyAtomChain";
 import { type AuthoritativeSetbackResolution } from "../lib/buildableEnvelope/authoritativeSetbackSource";
 // P-340: the R-1 conflict row the resolver has returned since P-154 and this
@@ -1590,6 +1593,77 @@ async function deriveAndRespond(args: {
   }
 
   const { parcel, parcelNodeId } = outcome;
+
+  // Nick 12-23: no setbacks on record (the cell is ABSENT) means the envelope is the whole lot, on the map, the export and the PDF
+  // as on the card. A setback that exists but is held, conditional or unreadable on one axis keeps its decline below.
+  if (outcome.state === "ledger-declined" && outcome.recordState === "absent") {
+    const whole = await wholeLotForDraw(
+      parcel.ring,
+      hasPoint ? { latitude: ctx.lat, longitude: ctx.lng } : null,
+      parcel.situsAddress,
+      parcelNodeId,
+    );
+    if (whole) {
+      const m = whole.model;
+      res.status(200).json(
+        withPlace(
+          {
+            status: "ok",
+            layer: "buildable-envelope",
+            parcel_node_id: parcelNodeId,
+            envelopeBasis: m.envelopeBasis,
+            envelopeLabel: ENVELOPE_LABEL_WHOLE_LOT,
+            envelopeNote: WHOLE_LOT_NO_SETBACKS_SENTENCE,
+            setbackCheck: "not judged",
+            buildableAreaSqFt: m.buildableAreaSqFt,
+            ...(m.dimensions ? { envelopeDimensions: m.dimensions } : {}),
+            // No setbacks are invented: the key is present and null so a client cannot read a default off it.
+            setbacks: null,
+            ...wrapEngineEnvelope(
+              {
+                geojson: {
+                  type: "FeatureCollection",
+                  features: [
+                    {
+                      type: "Feature",
+                      geometry: { type: "Polygon", coordinates: [m.ringLngLat] },
+                      properties: {
+                        envelopeBasis: m.envelopeBasis,
+                        label: ENVELOPE_LABEL_WHOLE_LOT,
+                        disclosure: WHOLE_LOT_DISCLOSURE,
+                        setbacks: null,
+                      },
+                    },
+                  ],
+                },
+                district: null,
+                approximate: true,
+                empty: false,
+                citationUrl: "",
+                parcel: {
+                  apn: parcel.apn,
+                  situsAddress: parcel.situsAddress,
+                  ...parcelZoningCodeWire(parcel.zoningCode, outcome.ledgerDistrict),
+                  parcel_node_id: parcelNodeId,
+                  provider: parcelGeo.provider ?? null,
+                  notSurveyGrade: true,
+                },
+              },
+              {
+                confidence: { value: 0.5, kind: "asserted" },
+                dataVintage: new Date().toISOString().slice(0, 10),
+                coverage: { degraded: true, reason: WHOLE_LOT_DISCLOSURE },
+                source: { adapter: "brokerage:buildable-envelope:whole-lot", citationIds: [] },
+              },
+            ),
+          },
+          ctx,
+        ),
+      );
+      return;
+    }
+    // An unusable ring falls through to the decline below; it is never invented.
+  }
 
   if (outcome.state === "ledger-declined") {
     res.status(200).json(
