@@ -5,9 +5,9 @@ import { renderLlmsTxt } from "../src/health.js";
 import { SMARTSITE_INSTRUCTIONS } from "../src/voice.js";
 
 describe("smartsite-mcp constants", () => {
-  it("lists exactly fourteen tools, and the listed ones are exactly these thirteen", () => {
-    expect(SMARTSITE_MCP_TOOLS).toHaveLength(14);
-    expect(new Set(SMARTSITE_MCP_TOOLS.map((t) => t.name)).size).toBe(14);
+  it("lists exactly fifteen tools, and the listed ones are exactly these fourteen", () => {
+    expect(SMARTSITE_MCP_TOOLS).toHaveLength(15);
+    expect(new Set(SMARTSITE_MCP_TOOLS.map((t) => t.name)).size).toBe(15);
     expect(LISTED_TOOLS.map((t) => t.name)).toEqual([
       "find_parcel",
       "find_parcels",
@@ -22,6 +22,7 @@ describe("smartsite-mcp constants", () => {
       "save_property",
       "set_property_status",
       "place_my_plan",
+      "get_site_facts",
     ]);
   });
 

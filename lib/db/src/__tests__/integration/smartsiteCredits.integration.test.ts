@@ -559,4 +559,4 @@ describe.skipIf(!HAS_DB)("smartsite credits ledger", () => {
 });
 
 // Pinned. Change the catalog, then update this literal AND hauska-map's copy + its pinned literal.
-const CATALOG_DIGEST = "71b22958a1788e759308fed3c294a682829449a156f75282161077fca4273ca3";
+const CATALOG_DIGEST = "f464390c214e45901b0a46fe2230a935314869ff384e2966e0c8f1857a7d6de0";

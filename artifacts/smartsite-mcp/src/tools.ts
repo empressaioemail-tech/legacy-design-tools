@@ -887,6 +887,8 @@ function inputSchemaFor(name: SmartsiteToolName) {
           turnDeg: z.number().finite().optional(),
         })
         .strict();
+    case "get_site_facts":
+      return z.object({ parcelNodeId: z.string().min(1).max(60) }).strict();
     case "get_smart_site":
       return z.object({
         parcelNodeId: z.union([
@@ -1728,6 +1730,26 @@ export function registerTools(server: McpServer): void {
                 content: [{ type: "text" as const, text: anchored }],
                 isError: false,
               };
+            });
+          }
+          case "get_site_facts": {
+            const { parcelNodeId } = args as { parcelNodeId: string };
+            const id = parcelNodeId.trim();
+            // The lookup for this property was charged (or already paid inside its 30 days) before this ran; the
+            // server-side route charges the same ledger entry, so it never charges twice.
+            return withCortex(async (config) => {
+              const res = await cortexFetch(config, `/api/property-explorer/v1/research/site-facts`, {
+                method: "POST",
+                userId: auth.userId,
+                body: JSON.stringify({ parcelNodeId: id }),
+              });
+              const body = await res.text();
+              if (!res.ok) {
+                const declared = mapGetSmartSiteNonOk(res.status, body, [id]);
+                if (declared === null) return upstreamErrorResult(res.status, body);
+                return { content: [{ type: "text" as const, text: declared }], isError: false };
+              }
+              return { content: [{ type: "text" as const, text: body }], isError: false, skipStandingVocab: true };
             });
           }
           case "list_my_properties": {
