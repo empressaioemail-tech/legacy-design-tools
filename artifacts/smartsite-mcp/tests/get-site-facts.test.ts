@@ -71,7 +71,7 @@ const DOC = {
 };
 
 describe("get_site_facts (site-facts/1)", () => {
-  it("is a listed, read-only tool with a strict one-argument schema and no price label", async () => {
+  it("is a listed, read-only tool with a strict schema (the parcel, and an optional saveToRoom and job) and no price label", async () => {
     const t = LISTED_TOOLS.find((x) => x.name === "get_site_facts");
     expect(t?.readiness).toBe("live");
     expect(t?.description).not.toMatch(/\$\s?\d|\d\s?(¢|cents|credits)|Allow\b/);
@@ -80,7 +80,7 @@ describe("get_site_facts (site-facts/1)", () => {
       const tool = tools.find((x) => x.name === "get_site_facts");
       expect(tool?.annotations?.readOnlyHint).toBe(true);
       const schema = tool?.inputSchema as { properties?: Record<string, unknown>; required?: string[]; additionalProperties?: unknown };
-      expect(Object.keys(schema.properties ?? {})).toEqual(["parcelNodeId"]);
+      expect(Object.keys(schema.properties ?? {})).toEqual(["parcelNodeId", "saveToRoom", "job"]);
       expect(schema.required).toEqual(["parcelNodeId"]);
       expect(schema.additionalProperties).toBe(false);
     });
@@ -128,6 +128,79 @@ describe("get_site_facts (site-facts/1)", () => {
     });
     expect(mockSettleCharge).toHaveBeenCalledTimes(1);
     expect(mockSettleCharge.mock.calls[0]![0].result.isError).toBe(true);
+  });
+});
+
+describe("get_site_facts: the saved-file form (saveToRoom)", () => {
+  const SHA = "ab12cd34".repeat(8);
+  const text = JSON.stringify({ ...DOC, sha256: SHA });
+  const room = { id: "room-1", name: "Example room", role: "owner", archived: false, client_ref: "ss1;p=48021:90001", access: "own" };
+  let calls: Array<{ url: string; method: string; body?: unknown; name?: string }> = [];
+  function stubRooms(opts: { add?: () => Response } = {}) {
+    calls = [];
+    vi.stubEnv("SS_ROOMS_ENABLED", "1");
+    vi.stubEnv("NAEVUS_B1_BASE_URL", "https://b1.test");
+    vi.stubEnv("NAEVUS_B1_APP_KEY", "test-app-key");
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit & { headers: Record<string, string> }) => {
+      const path = url.replace("https://b1.test", "");
+      calls.push({ url: path, method: init.method ?? "GET", body: init.body, name: init.headers["X-Naevus-File-Name"] });
+      if (path === "/v1/end-users") return new Response(JSON.stringify({ id: "eu_1" }), { status: 200 });
+      if (path.startsWith("/v1/rooms?") || path === "/v1/rooms") return new Response(JSON.stringify({ rooms: [room] }), { status: 200 });
+      if (path.endsWith("/files")) return opts.add ? opts.add() : new Response(JSON.stringify({ id: "file-1" }), { status: 200 });
+      return new Response("{}", { status: 404 });
+    }));
+  }
+  const afterEachCleanup = () => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  };
+
+  it("without saveToRoom nothing is filed and the result is the document alone", async () => {
+    stubRooms();
+    mockCortexFetch.mockResolvedValue(new Response(text, { status: 200 }));
+    await withTestClient(async (client) => {
+      const res = await client.callTool({ name: "get_site_facts", arguments: { parcelNodeId: "48021:90001" } });
+      expect((res.content as unknown[]).length).toBe(1);
+    });
+    expect(calls).toEqual([]);
+    afterEachCleanup();
+  });
+
+  it("with saveToRoom the document stays first, byte for byte, and the same bytes are filed in the lot's room", async () => {
+    stubRooms();
+    mockCortexFetch.mockResolvedValue(new Response(text, { status: 200 }));
+    await withTestClient(async (client) => {
+      const res = await client.callTool({ name: "get_site_facts", arguments: { parcelNodeId: "48021:90001", saveToRoom: true } });
+      expect(res.isError).toBeFalsy();
+      const content = res.content as Array<{ text: string }>;
+      expect(content[0]!.text).toBe(text);
+      const file = JSON.parse(content[1]!.text).siteFactsFile;
+      expect(file).toMatchObject({ status: "saved", fileName: "site-facts-48021_90001-ab12cd34.json", sha256: SHA, rereadCostsNothing: true });
+    });
+    const add = calls.find((c) => c.url.endsWith("/files") && c.method === "POST")!;
+    expect(add.name).toBe("site-facts-48021_90001-ab12cd34.json");
+    expect(new TextDecoder().decode(add.body as Uint8Array)).toBe(text);
+    // saving is not a second lookup: one charge request, one read of the property
+    expect(mockBeginCharge).toHaveBeenCalledTimes(1);
+    expect(mockCortexFetch).toHaveBeenCalledTimes(1);
+    afterEachCleanup();
+  });
+
+  it("a save that fails does not fail the read: the document is returned and the answer says it was not saved", async () => {
+    stubRooms({ add: () => new Response(JSON.stringify({ error: "role_too_low" }), { status: 403 }) });
+    mockCortexFetch.mockResolvedValue(new Response(text, { status: 200 }));
+    await withTestClient(async (client) => {
+      const res = await client.callTool({ name: "get_site_facts", arguments: { parcelNodeId: "48021:90001", saveToRoom: true } });
+      expect(res.isError).toBeFalsy();
+      const content = res.content as Array<{ text: string }>;
+      expect(content[0]!.text).toBe(text);
+      expect(JSON.parse(content[1]!.text).siteFactsFile).toMatchObject({ status: "not_saved", reason: "room_role_too_low" });
+    });
+    afterEachCleanup();
+  });
+
+  it("saveToRoom does not change the charge the tool plans (still the one lookup)", () => {
+    expect(credits.planToolCharge("get_site_facts", { parcelNodeId: "48021:90001", saveToRoom: true })).toEqual({ kind: "lookup", parcelNodeIds: ["48021:90001"] });
   });
 });
 
