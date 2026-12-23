@@ -166,6 +166,8 @@ export type EnvelopeDrawDerivation =
       rail: "zoningDistrict" | "setbackFrontFt" | "setbackSideFt" | "setbackRearFt";
       /** The zoningDistrict cell's value when a later (setback) rail declined. */
       ledgerDistrict: string | null;
+      /** `absent` means no setbacks are on record: the whole-lot envelope applies (Nick 12-23). */
+      recordState: "absent" | "refused" | "partial" | "unserved";
     }
   /** A district resolved, but no setback source covers it in this jurisdiction. */
   | {
@@ -279,6 +281,7 @@ export async function deriveEnvelopeDraw(
         ledgerCode: ledger.ledgerCode,
         rail: ledger.rail,
         ledgerDistrict: ledger.ledgerDistrict,
+        recordState: ledger.recordState,
       };
     }
 

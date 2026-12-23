@@ -49,7 +49,7 @@
  * verbatim.
  */
 
-import type { EnvelopeDimensions } from "./envelopeDimensions";
+import type { EnvelopeBasis, EnvelopeDimensions } from "./envelopeDimensions";
 
 /** The buildable-envelope polygon the draw block serves, when the route drew one. */
 export type EnvelopeModelledDraw = {
@@ -57,13 +57,23 @@ export type EnvelopeModelledDraw = {
   ringLngLat: [number, number][];
   /** WGS84 [lng, lat] outer ring of the parcel the envelope was derived from; registers the draw ring to the anchor. */
   parcelRingLngLat?: [number, number][];
+  /**
+   * The setbacks applied. `null` when `envelopeBasis` is `whole_lot_no_setbacks_on_record`: nothing was applied and
+   * nothing is defaulted (Nick 12-23).
+   */
   setbacks: {
     front_ft: number;
     side_ft: number;
     rear_ft: number;
     side_corner_ft?: number;
     district: string;
-  };
+  } | null;
+  /** How the envelope was made. Absent means `setbacks` (older callers). */
+  envelopeBasis?: EnvelopeBasis;
+  /** Whole-lot basis only: the plain sentence that no setbacks are on record. */
+  envelopeNote?: string;
+  /** Whole-lot basis only: the buildable area, equal to the lot area, sq ft. Never set for the setbacks basis (area stays withheld). */
+  buildableAreaSqFt?: number;
   /** Human disclosure string off `deriveBuildableEnvelope`'s own props. */
   disclosure: string;
   /** Modelled width and depth in feet (one computation: `envelopeDimensions.ts`); absent unless the front edge was read from a street centreline. */

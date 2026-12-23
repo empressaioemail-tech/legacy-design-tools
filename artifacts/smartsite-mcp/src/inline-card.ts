@@ -288,6 +288,10 @@ function setbackFact(host: Record<string, unknown>): InlineFact {
     };
   }
   const data = asRecord(sec.data);
+  /* Owner spec 12-23: a whole-lot envelope has no setbacks to check against. The check is "not judged", never a pass. */
+  if (data?.envelopeBasis === "whole_lot_no_setbacks_on_record") {
+    return { label: "Setbacks", value: "Not judged. Whole lot: no setbacks on record", state: "absent" };
+  }
   const front = feet(data?.frontFt);
   const side = feet(data?.sideFt);
   const rear = feet(data?.rearFt);
@@ -456,7 +460,9 @@ function wholeFeetDown(n: number): number {
  */
 export function envelopeDimensionsFact(host: Record<string, unknown>): InlineFact | null {
   const d = asRecord(asRecord(host.draw)?.envelopeDimensions);
-  if (!d || d.basis !== "modelled from setbacks" || d.status !== "modelled") return null;
+  const wholeLot = d?.envelopeBasis === "whole_lot_no_setbacks_on_record";
+  if (!d || d.status !== "modelled") return null;
+  if (wholeLot ? d.basis !== "whole lot, no setbacks on record" : d.basis !== "modelled from setbacks") return null;
   const w = d.maxWidthFt;
   const h = d.maxDepthFt;
   if (typeof w !== "number" || typeof h !== "number" || !Number.isFinite(w) || !Number.isFinite(h)) return null;
@@ -467,7 +473,9 @@ export function envelopeDimensionsFact(host: Record<string, unknown>): InlineFac
     label: BUILDABLE_AREA_LABEL,
     value: `${ww} ft x ${dd} ft (modelled, not a survey)`,
     state: "present",
-    detail: "Modelled from the city's setbacks and the lot outline. Not a survey.",
+    detail: wholeLot
+      ? "Whole lot: no setbacks on record. No setbacks are on record for this parcel; the envelope is the whole lot. Modelled from the lot outline, not a survey."
+      : "Modelled from the city's setbacks and the lot outline. Not a survey.",
   };
 }
 

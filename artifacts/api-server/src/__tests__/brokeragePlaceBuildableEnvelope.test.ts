@@ -1583,7 +1583,7 @@ describe("POST /place/buildable-envelope — P-374: the draw block and the route
 
     // The resolved district the route SERVES, not the raw code that seeded the
     // probe: pre-P-374 the draw block named its own input here.
-    expect(mcp.model.setbacks.district).toBe(res.body.effectiveZoningCode);
+    expect(mcp.model.setbacks?.district).toBe(res.body.effectiveZoningCode);
     const routeSetbacks = res.body.setbacks as Record<string, number>;
     expect(mcp.model.setbacks).toEqual({
       front_ft: routeSetbacks.front_ft,
@@ -1623,7 +1623,7 @@ describe("POST /place/buildable-envelope — P-374: the draw block and the route
     const mcp = await drawBlock({});
     expect(mcp.state).toBe("modelled");
     if (mcp.state !== "modelled") throw new Error("unreachable");
-    expect(mcp.model.setbacks.district).toBe(res.body.effectiveZoningCode);
+    expect(mcp.model.setbacks?.district).toBe(res.body.effectiveZoningCode);
   });
 
   it("THE PARITY CHECK CAN FAIL: seed the draw block with a jurisdiction the route never used and the answers differ", async () => {

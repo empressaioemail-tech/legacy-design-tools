@@ -252,8 +252,8 @@ describe("tryComposeEnvelopeModelForDraw — positive control (48021:34049-shape
     // truth — and the codified Bastrop table still resolves and still draws.
     expect(result.chain).toBe("absent");
     expect(result.model.ringLngLat.length).toBeGreaterThanOrEqual(4);
-    expect(result.model.setbacks.district).toBe("R-MD");
-    expect(result.model.setbacks.front_ft).toBeGreaterThan(0);
+    expect(result.model.setbacks?.district).toBe("R-MD");
+    expect(result.model.setbacks?.front_ft).toBeGreaterThan(0);
     expect(typeof result.model.disclosure).toBe("string");
     expect(result.model.disclosure.length).toBeGreaterThan(0);
     expect(queryGisLayerGeoJsonMock).toHaveBeenCalledTimes(1);
@@ -371,7 +371,7 @@ describe("tryComposeEnvelopeModelForDraw — positive control (48021:34049-shape
     expect(result.state).toBe("modelled");
     if (result.state !== "modelled") throw new Error("unreachable");
     expect(result.model.ringLngLat.length).toBeGreaterThanOrEqual(4);
-    expect(result.model.setbacks.district).toBe("R-MD");
+    expect(result.model.setbacks?.district).toBe("R-MD");
     expect(result.model.dimensions).toBeUndefined();
   });
 
@@ -467,40 +467,106 @@ function ledgerNotApplicable() {
   });
 }
 
-describe("tryComposeEnvelopeModelForDraw — negative control (48453:474034-shaped, no district anywhere)", () => {
-  it("reads the ring and the chain, then words the ledger cell — a decline, not an unreached attempt", async () => {
-    // P-374: this case used to be decided by the caller's own bake facet with
-    // NO I/O at all. It is now the shared derivation's terminal answer, which
-    // means the ring and the chain are read (the spine is read too, and mocked
-    // to null here) before the answer is named. That is the point: the answer
-    // is the route's, not a null handed back for "the caller's facet was
-    // empty".
+function ledgerRefused() {
+  loadZoningFactForServeMock.mockResolvedValue({
+    state: "refused",
+    code: "parcel-record-malformed-cell",
+    source: "zoning-fact-parcel-record",
+    entityId: "48453:474034",
+    reason: LEDGER_UNINC,
+  });
+}
+
+describe("tryComposeEnvelopeModelForDraw: no setbacks on record means the whole lot (Nick 12-23)", () => {
+  it("an ABSENT ledger cell draws the parcel outline as the envelope, labelled whole lot, with no setbacks invented", async () => {
     parcelZoning = null;
     ledgerNotApplicable();
-    // The ring must stamp the SAME node the draw block is for (the identity
-    // guard), which is what the real 48453:474034 case does.
     parcelNodeIdStamped = "48453:474034";
-    // A chain that EXISTS and carries no rule: the shape that must never be
-    // reported as "no chain".
     atomChainResult = { setbackRule: null };
     const result = await tryComposeEnvelopeModelForDraw({
       parcelNodeId: "48453:474034",
-      queryPoint: { latitude: 30.5, longitude: -97.9 },
+      queryPoint: { latitude: BASTROP_LAT, longitude: BASTROP_LNG },
     });
-    expect(result).toMatchObject({
-      state: "declined",
-      refusal: { step: "no-zoning-code", chain: "present" },
-    });
-    expect(queryGisLayerGeoJsonMock).toHaveBeenCalledTimes(1);
-    expect(fetchPropertyAtomChainMock).toHaveBeenCalledTimes(1);
-    // No district means nothing to resolve a table against, so the roads are
-    // never read.
-    expect(fetchNearbyRoadsMock).not.toHaveBeenCalled();
+    expect(result.state).toBe("modelled");
+    if (result.state !== "modelled") throw new Error("unreachable");
+    expect(result.model.envelopeBasis).toBe("whole_lot_no_setbacks_on_record");
+    expect(result.model.setbacks).toBeNull();
+    expect(result.model.envelopeNote).toBe(
+      "No setbacks are on record for this parcel; the envelope is the whole lot.",
+    );
+    // The envelope IS the outline: the 100 x 200 ft fixture lot is 20,000 sq ft, and the buildable area equals it.
+    expect(result.model.buildableAreaSqFt).toBeGreaterThan(19_800);
+    expect(result.model.buildableAreaSqFt).toBeLessThan(20_200);
+    expect(result.model.ringLngLat.length).toBeGreaterThanOrEqual(4);
+    // The street centreline is read, so the box is stated: the whole 100 x 200 lot.
+    expect(result.model.dimensions?.envelopeBasis).toBe("whole_lot_no_setbacks_on_record");
+    expect(result.model.dimensions?.basis).toBe("whole lot, no setbacks on record");
+    const w = result.model.dimensions!.maxWidthFt;
+    const d = result.model.dimensions!.maxDepthFt;
+    expect(Math.min(w, d)).toBeGreaterThan(95);
+    expect(Math.max(w, d)).toBeGreaterThan(195);
   });
 
-  it("falsifier's other half: the overlay names the ledger's sentence, not unruled setbacks", async () => {
+  it("without a street centreline the outline and area still serve, and the box stays unstated", async () => {
     parcelZoning = null;
     ledgerNotApplicable();
+    parcelNodeIdStamped = "48453:474034";
+    fetchNearbyRoadsMock.mockResolvedValueOnce([]);
+    const result = await tryComposeEnvelopeModelForDraw({
+      parcelNodeId: "48453:474034",
+      queryPoint: { latitude: BASTROP_LAT, longitude: BASTROP_LNG },
+    });
+    if (result.state !== "modelled") throw new Error("expected modelled");
+    expect(result.model.envelopeBasis).toBe("whole_lot_no_setbacks_on_record");
+    expect(result.model.buildableAreaSqFt).toBeGreaterThan(19_800);
+    expect(result.model.dimensions).toBeUndefined();
+  });
+
+  it("the draw block serves the whole-lot overlay, the envelope summary with the area, and the plain words", async () => {
+    parcelZoning = null;
+    ledgerNotApplicable();
+    parcelNodeIdStamped = "48453:474034";
+    const result = await tryComposeEnvelopeModelForDraw({
+      parcelNodeId: "48453:474034",
+      queryPoint: { latitude: BASTROP_LAT, longitude: BASTROP_LNG },
+    });
+    if (result.state !== "modelled") throw new Error("expected modelled");
+    const draw = assembleParcelDraw({
+      parcelNodeId: "48453:474034",
+      label: null,
+      bakedAt: "2026-09-11",
+      countyFips: "48453",
+      zoning: null,
+      landUse: null,
+      yearBuilt: null,
+      anchor: { lat: BASTROP_LAT, lng: BASTROP_LNG },
+      boundary: { state: "refused", code: "atom-miss" },
+      flood: { state: "refused" },
+      envelopeRefusalReason: "modelled-figure-withheld",
+      envelopeModelled: result.model,
+      pipeline: { state: "refused" },
+      well: { state: "refused" },
+      specialDistrict: { state: "refused" },
+    });
+    const envelope = draw.overlays.find((o) => o.id === "envelope");
+    expect(envelope).toMatchObject({
+      state: "present",
+      envelopeBasis: "whole_lot_no_setbacks_on_record",
+      basis: "whole_lot_no_setbacks_on_record",
+      note: "No setbacks are on record for this parcel; the envelope is the whole lot.",
+    });
+    expect(draw.envelope).toMatchObject({
+      envelopeBasis: "whole_lot_no_setbacks_on_record",
+      note: "No setbacks are on record for this parcel; the envelope is the whole lot.",
+    });
+    expect(draw.envelope?.buildableAreaSqFt).toBeGreaterThan(19_800);
+    expect(draw.envelope?.label).toBe("Whole lot: no setbacks on record");
+    expect(envelope?.label).toBe("Whole lot: no setbacks on record");
+  });
+
+  it("a REFUSED ledger cell (held, not absent) keeps its decline and names the ledger's sentence", async () => {
+    parcelZoning = null;
+    ledgerRefused();
     parcelNodeIdStamped = "48453:474034";
     atomChainResult = { setbackRule: null };
     const result = await tryComposeEnvelopeModelForDraw({
@@ -544,6 +610,7 @@ describe("tryComposeEnvelopeModelForDraw — negative control (48453:474034-shap
       state: "refused",
       reason: LEDGER_UNINC,
     });
+    expect(draw.envelope).toBeUndefined();
   });
 });
 
@@ -608,8 +675,8 @@ describe("tryComposeEnvelopeModelForDraw — fail-closed edges", () => {
     });
     expect(result.state).toBe("modelled");
     if (result.state !== "modelled") throw new Error("unreachable");
-    expect(result.model.setbacks.front_ft).toBe(30);
-    expect(result.model.setbacks.district).toBe("R-MD");
+    expect(result.model.setbacks?.front_ft).toBe(30);
+    expect(result.model.setbacks?.district).toBe("R-MD");
   });
 });
 
@@ -773,7 +840,7 @@ describe("P-374 — the route's inputs and the draw block's inputs reach ONE ans
     // drops the city seed fails HERE rather than as a district mismatch.
     expect(route.jurisdictionKey).toBe("bastrop-tx");
     // THE PARITY ASSERTION: district, the four axes, and the polygon.
-    expect(drawBlock.model.setbacks.district).toBe(route.effectiveZoningCode);
+    expect(drawBlock.model.setbacks?.district).toBe(route.effectiveZoningCode);
     expect(drawBlock.model.setbacks).toEqual({
       front_ft: route.resolved.scalars.front_ft,
       side_ft: route.resolved.scalars.side_ft,
@@ -807,7 +874,7 @@ describe("P-374 — the route's inputs and the draw block's inputs reach ONE ans
     if (route.state !== "drawn" || drawBlock.state !== "modelled") {
       throw new Error("unreachable");
     }
-    expect(drawBlock.model.setbacks.district).toBe(route.effectiveZoningCode);
-    expect(drawBlock.model.setbacks.front_ft).toBe(route.resolved.scalars.front_ft);
+    expect(drawBlock.model.setbacks?.district).toBe(route.effectiveZoningCode);
+    expect(drawBlock.model.setbacks?.front_ft).toBe(route.resolved.scalars.front_ft);
   });
 });

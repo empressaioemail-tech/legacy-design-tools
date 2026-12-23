@@ -72,6 +72,10 @@ function sectionValue(s: BriefSection): string {
   if (s.id === "flood" && typeof d.floodZone === "string") return `Zone ${String(d.floodZone).toUpperCase()}`;
   if (s.id === "land-use") return landUseCustomerName(d) || displayState(s.paint);
   if (s.id === "setbacks-envelope") {
+    /* Nick 12-23: no setbacks on record. The envelope is the whole lot, and the card says so. */
+    if (d.envelopeBasis === "whole_lot_no_setbacks_on_record") {
+      return "Whole lot: no setbacks on record. Setback check: not judged. " + (typeof d.envelopeNote === "string" && d.envelopeNote ? d.envelopeNote : "No setbacks are on record for this parcel; the envelope is the whole lot.");
+    }
     const part = (k: string, word: string) =>
       typeof d[k] === "number" && Number.isFinite(d[k] as number) ? `${d[k]} ft ${word}` : "";
     const bits = [part("frontFt", "front"), part("sideFt", "side"), part("rearFt", "rear"), part("cornerFt", "corner")].filter(Boolean);
