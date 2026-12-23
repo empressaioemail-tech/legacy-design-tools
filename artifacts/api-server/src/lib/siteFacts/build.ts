@@ -144,7 +144,7 @@ export type EdgeRecord = {
   startVertex: Vertex | null;
   endVertex: Vertex | null;
   lengthFt: number | null;
-  setbackFt: Field<number>;
+  setbackFt: Field<number> & { conditional?: true };
   streetName: Field<string>;
   roadNodeId: string | null;
   adjacency: string | null;
@@ -214,6 +214,19 @@ function groupSetback(items: readonly BoundaryEdgeItem[], doorSource: string, as
   const feet = vals.map((s) => (s.state === "value" ? s.feet : NaN));
   if (feet.some((f) => f !== feet[0])) return notOn("The chorded segments of this edge carry differing setbacks.");
   return { value: feet[0]!, status: "on_record", source: doorSource, asOf };
+}
+
+/**
+ * One edge, one number. On a CONDITIONAL side the per-edge setbackFt is exactly the side's own field (same value, status, source,
+ * asOf and method words; `conditional: true`), not the door's atom figure for the edge, which can be a different branch. The raw
+ * branches stay on setbacksPerSideFt only. A side that is not conditional keeps the edge's own figure.
+ */
+const EDGE_LABEL_SIDE: Record<EdgeLabel, "front" | "rear" | "side" | "streetSide"> = { front: "front", rear: "rear", side: "side", street_side: "streetSide" };
+function edgeSetbackAsSide(label: EdgeLabel | null, own: Field<number>, perSide: Record<string, SideSetback>): Field<number> & { conditional?: true } {
+  const s = label ? perSide[EDGE_LABEL_SIDE[label]] : undefined;
+  if (!s || !s.conditional) return own;
+  const { conditional: _c, basis: _b, branches: _br, ...field } = s;
+  return { ...field, conditional: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -489,7 +502,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
         startVertex: startV,
         endVertex: endV,
         lengthFt: len,
-        setbackFt: groupSetback(g.items, doorSource, asOf),
+        setbackFt: edgeSetbackAsSide(g.label, groupSetback(g.items, doorSource, asOf), perSide),
         streetName: edgeStreetName(g.items, road, doorSource, asOf),
         roadNodeId: road,
         adjacency: g.items[0]!.adjacencyKind,

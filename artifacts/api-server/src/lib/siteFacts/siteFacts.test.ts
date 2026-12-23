@@ -845,6 +845,39 @@ describe("conditional setbacks sit on EACH side, with an optional numeric test",
     for (const k of ["rear", "streetSide"]) expect(s[k]).toMatchObject({ conditional: false, status: "on_record" });
     expect(s.rear.branches).toBeUndefined();
   });
+  it("one edge, one number: on a conditional side every edge with that label serves the side's value, status, method and conditional true", () => {
+    // the door's atoms say 25 on every edge; the sides say front 40 (flattened) and side 40 (flattened), rear 10 on record
+    const d = build(record({ envelopeBasis: V("setbacks"), setbackFrontFt: cond("front"), setbackSideFt: cond("side"), setbackRearFt: V(10), boundaryEdges: V(EDGES(25)) }));
+    const s = F(d, "setbacksPerSideFt") as any;
+    const edges = F(d, "setbacksPerEdge").value as any[];
+    const bySide: Record<string, string> = { front: "front", side: "side", rear: "rear", street_side: "streetSide" };
+    for (const label of ["front", "side"]) {
+      const group = edges.filter((e) => e.label === label);
+      expect(group.length, label).toBeGreaterThan(0);
+      for (const e of group) {
+        const sf = s[bySide[label]!];
+        expect(e.setbackFt.value, label).toBe(sf.value);
+        expect(e.setbackFt.value).toBe(40);
+        expect(e.setbackFt.status).toBe(sf.status);
+        expect(e.setbackFt.status).toBe("derived");
+        expect(e.setbackFt.method).toBe(sf.method);
+        expect(e.setbackFt.method).toBe(CONDITIONAL_FLATTEN_METHOD);
+        expect(e.setbackFt.source).toBe(sf.source);
+        expect(e.setbackFt.conditional).toBe(true);
+        expect(e.setbackFt.branches).toBeUndefined();
+      }
+    }
+    // a side that is not conditional keeps the edge's own figure, with no conditional key
+    const rear = edges.find((e) => e.label === "rear");
+    expect(rear.setbackFt).toMatchObject({ value: 25, status: "on_record" });
+    expect(rear.setbackFt.conditional).toBeUndefined();
+  });
+  it("a conditional side with no single number leaves its edges not_on_record, never the atom's number", () => {
+    const none = V({ kind: "conditional", branches: [{ condition: "x", label: "L", citation: "c", front: { text: "see ordinance" } }] });
+    const d = build(record({ envelopeBasis: V("setbacks"), setbackFrontFt: none, boundaryEdges: V(EDGES(25)) }));
+    const front = (F(d, "setbacksPerEdge").value as any[]).find((e) => e.label === "front");
+    expect(front.setbackFt).toMatchObject({ value: null, status: "not_on_record", conditional: true });
+  });
   it("a test is added only when the condition states a number; never for a label, a number word or two numbers", () => {
     const d = build(record({ setbackFrontFt: cond("front") }));
     const b = (F(d, "setbacksPerSideFt") as any).front.branches;
