@@ -236,7 +236,7 @@ git push origin "backup/pre-migration-sprint-${DATE}"
 
 ## Local dev: live substrate catalog (QA-61)
 
-The Code Library **Hauska Substrate Catalog** panel reads `GET /api/substrate/jurisdictions`, which calls the Hauska MCP `list_jurisdictions` tool when configured for live mode. **Ingest on `hauska-engine` does not change localhost by itself** — you must point local api-server at a deployed MCP server that serves the current catalog.
+The Code Library **Hauska Substrate Catalog** panel reads `GET /api/substrate/jurisdictions`, which calls the Hauska retrieval API `GET /jurisdictions` when configured for live mode. **Ingest on `hauska-engine` does not change localhost by itself** — you must point local api-server at a deployed retrieval API that serves the current catalog.
 
 ### Default (fixture)
 
@@ -247,16 +247,16 @@ If unset, `HAUSKA_SUBSTRATE_MODE` defaults to **`mock`** (five fixture jurisdict
 1. Copy `.env.local.example` → `.env.local` and set:
 
    ```text
-   HAUSKA_SUBSTRATE_MODE=mcp
-   HAUSKA_MCP_URL=https://<mcp-host>/mcp
-   HAUSKA_MCP_KEY=<cortex product key>
+   HAUSKA_SUBSTRATE_MODE=retrieval
+   HAUSKA_RETRIEVAL_API_URL=https://<retrieval-api-host>
+   HAUSKA_RETRIEVAL_API_KEY=<retrieval API key>
    ```
 
-2. Mint the Cortex product key on **hauska-mcp-server** (admin key-issuance) if you do not have one.
+2. Use the retrieval API key you already use for the one-door readers (`HAUSKA_RETRIEVAL_API_KEY`).
 
-3. Confirm **hauska-mcp-server** is deployed against the **current** `hauska-engine` DB (post–Sync 5 metros PRs #38–#47 and any Dallas ingest). If the MCP list is stale, flag cc-agent-M / redeploy MCP before blaming Cortex.
+3. Confirm the retrieval API is deployed against the **current** `hauska-engine` DB (post–Sync 5 metros PRs #38–#47 and any Dallas ingest). If the list is stale, redeploy retrieval before blaming Cortex.
 
-4. Restart local api-server (`pnpm --filter @workspace/api-server run dev:local` or `scripts/dev-local-windows.ps1`). Boot log should include `Hauska substrate client wired in MCP mode`.
+4. Restart local api-server (`pnpm --filter @workspace/api-server run dev:local` or `scripts/dev-local-windows.ps1`). Boot log should include `Hauska substrate client wired in retrieval mode`.
 
 5. Verify:
 
@@ -265,7 +265,7 @@ If unset, `HAUSKA_SUBSTRATE_MODE` defaults to **`mock`** (five fixture jurisdict
    curl -s "http://localhost:8080/api/substrate/jurisdictions?states=TX" | jq '.source, .total, (.jurisdictions | length)'
    ```
 
-   Expect `"source":"mcp"`, `total` well above 5, and TX metros (San Antonio, Crowley, Converse, …) in the payload when filtered to TX.
+   Expect `"source":"retrieval"`, `total` well above 5, and TX metros (San Antonio, Crowley, Converse, …) in the payload when filtered to TX.
 
 6. In the app: Code Library → badge **live** → enable **Show all jurisdictions** to browse the nationwide catalog without practice-state filter.
 
@@ -273,7 +273,7 @@ If unset, `HAUSKA_SUBSTRATE_MODE` defaults to **`mock`** (five fixture jurisdict
 
 | Surface | What it is | How rows appear |
 |--------|------------|-----------------|
-| **Hauska Substrate Catalog** | MCP `list_jurisdictions` | Ingest on hauska-engine + `HAUSKA_SUBSTRATE_MODE=mcp` |
+| **Hauska Substrate Catalog** | retrieval API `GET /jurisdictions` | Ingest on hauska-engine + `HAUSKA_SUBSTRATE_MODE=retrieval` |
 | **Your firm / Warm up cards** | Cortex `code_atoms` + `lib/codes/jurisdictions.ts` | Per-city mapping + **Warm up** in Code Library (cc-agent-C Dallas corpus, etc.) |
 
 Plan review citations require **cortex-local warmup**, not substrate browse alone.
@@ -349,9 +349,7 @@ Manager. `Class = config` → Cloud Run env var.
 | `CONVERTER_SHARED_SECRET` | secret | conditional | `lib/converterClient.ts` | Required when `DXF_CONVERTER_MODE=http`. |
 | `OPENAI_API_KEY` | secret | optional (gates embeddings) | `lib/codes/src/embeddings.ts` | Without it, embedding-dependent code paths skip. |
 | `OPENAI_BASE_URL` | config | optional | `lib/codes/src/embeddings.ts` | Default `https://api.openai.com/v1`. |
-| `HAUSKA_SUBSTRATE_MODE` | config | optional | `lib/hauskaSubstrateClient.ts` | Default `mock`. Set `mcp` for live Code Library substrate catalog; requires `HAUSKA_MCP_URL` + `HAUSKA_MCP_KEY`. Boot fails if `mcp` without both. |
-| `HAUSKA_MCP_URL` | config | conditional | `lib/hauskaSubstrateClient.ts` | MCP JSON-RPC endpoint (e.g. `https://<host>/mcp`). Required when `HAUSKA_SUBSTRATE_MODE=mcp`. |
-| `HAUSKA_MCP_KEY` | secret | conditional | `lib/hauskaSubstrateClient.ts` | Cortex product key for MCP auth. Required when `HAUSKA_SUBSTRATE_MODE=mcp`. |
+| `HAUSKA_SUBSTRATE_MODE` | config | optional | `lib/hauskaSubstrateClient.ts` | Default `mock`. Set `retrieval` for the live Code Library substrate catalog (`GET /jurisdictions` on the retrieval API, using `HAUSKA_RETRIEVAL_API_URL` + `HAUSKA_RETRIEVAL_API_KEY`, the same pair the one-door readers use). `mcp` is a retired alias for `retrieval`. Boot fails if `retrieval` (or `mcp`) is set without both. `HAUSKA_MCP_URL` / `HAUSKA_MCP_KEY` are no longer read; remove them. |
 | `SUBSTRATE_CATALOG_CACHE_TTL_MS` | config | optional | `lib/hauskaSubstrateClient.ts` | Default `600000` (10 min). |
 | `PUBLIC_OBJECT_SEARCH_PATHS` | config | required for object reads | `artifacts/api-server/src/lib/objectStorage.ts` | Comma-separated `/<bucket>/<prefix>` paths. Each prefix must **not** end with `/` (the service joins `${path}/${filePath}`). Canary deploy sets `/legacy-design-tools-prod-objects/public`. |
 | `PRIVATE_OBJECT_DIR` | config | required for object writes | `artifacts/api-server/src/lib/objectStorage.ts` | `/<bucket>/<prefix>`; the API appends `/uploads/<uuid>` itself — use `/legacy-design-tools-prod-objects/.private` so objects live under `.private/uploads/…`, not `…/.private/uploads/uploads/…`. Canary deploy sets that value. |
