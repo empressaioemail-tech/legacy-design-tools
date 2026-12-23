@@ -863,6 +863,7 @@ function composeSetbacksFromEnvelopeOutcome(
       district: sb ? sb.district : null,
       disclosure: outcome.model.disclosure,
       envelopeBasis: outcome.model.envelopeBasis ?? "setbacks",
+      ...(outcome.model.envelopeBasis === "whole_lot_no_setbacks_on_record" ? { envelopeLabel: "Whole lot: no setbacks on record", setbackCheck: "not judged" } : {}),
       ...(outcome.model.envelopeNote ? { envelopeNote: outcome.model.envelopeNote } : {}),
       ...(typeof outcome.model.buildableAreaSqFt === "number" ? { buildableAreaSqFt: outcome.model.buildableAreaSqFt } : {}),
     };

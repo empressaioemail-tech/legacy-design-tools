@@ -560,6 +560,8 @@ describe("tryComposeEnvelopeModelForDraw: no setbacks on record means the whole 
       note: "No setbacks are on record for this parcel; the envelope is the whole lot.",
     });
     expect(draw.envelope?.buildableAreaSqFt).toBeGreaterThan(19_800);
+    expect(draw.envelope?.label).toBe("Whole lot: no setbacks on record");
+    expect(envelope?.label).toBe("Whole lot: no setbacks on record");
   });
 
   it("a REFUSED ledger cell (held, not absent) keeps its decline and names the ledger's sentence", async () => {

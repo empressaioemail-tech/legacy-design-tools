@@ -144,6 +144,7 @@ export type ParcelDrawStub = {
    */
   envelope?: {
     envelopeBasis: "setbacks" | "whole_lot_no_setbacks_on_record";
+    label?: string;
     note?: string;
     buildableAreaSqFt?: number;
   };
@@ -717,7 +718,7 @@ function envelopeOverlay(
     if (envelopeModelled.envelopeBasis === "whole_lot_no_setbacks_on_record") {
       return {
         id: "envelope",
-        label: "Buildable envelope (whole lot, no setbacks on record)",
+        label: "Whole lot: no setbacks on record",
         geom: envelopeRingToLocalFeet(envelopeModelled.ringLngLat, anchor),
         draw: "inset-fill",
         state: "present",
@@ -1029,6 +1030,7 @@ export function assembleParcelDraw(
             input.envelopeModelled.envelopeBasis === "whole_lot_no_setbacks_on_record"
               ? {
                   envelopeBasis: "whole_lot_no_setbacks_on_record" as const,
+                  label: "Whole lot: no setbacks on record",
                   note: input.envelopeModelled.envelopeNote ?? "No setbacks are on record for this parcel; the envelope is the whole lot.",
                   ...(typeof input.envelopeModelled.buildableAreaSqFt === "number"
                     ? { buildableAreaSqFt: input.envelopeModelled.buildableAreaSqFt }

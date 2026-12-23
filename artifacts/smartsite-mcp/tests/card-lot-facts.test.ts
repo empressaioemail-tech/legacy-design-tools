@@ -223,7 +223,7 @@ describe("whole-lot envelope (no setbacks on record)", () => {
   it("the envelope summary serves the lot area only for the whole-lot basis, and a public owner gets none", () => {
     const env = { envelopeBasis: "whole_lot_no_setbacks_on_record", note: "x", buildableAreaSqFt: 20000 };
     const out = sanitizeExternalDraw(draw({ envelope: env })) as Record<string, any>;
-    expect(out.envelope).toEqual({ envelopeBasis: "whole_lot_no_setbacks_on_record", note: SENTENCE, buildableAreaSqFt: 20000 });
+    expect(out.envelope).toEqual({ envelopeBasis: "whole_lot_no_setbacks_on_record", label: "Whole lot: no setbacks on record", note: SENTENCE, buildableAreaSqFt: 20000 });
     expect(out.derivedFigures.allows).toContain("envelope.buildableAreaSqFt");
     const setbacks = sanitizeExternalDraw(draw({ envelope: { envelopeBasis: "setbacks", buildableAreaSqFt: 9999 } })) as Record<string, any>;
     expect(setbacks.envelope).toEqual({ envelopeBasis: "setbacks" });
@@ -242,6 +242,21 @@ describe("whole-lot envelope (no setbacks on record)", () => {
     const out = sanitizeExternalDraw(
       draw({ overlays: [{ id: "envelope", label: "x", draw: "inset-fill", state: "present", basis: "whole_lot_no_setbacks_on_record", geom: [[0, 0], [1, 0], [1, 1], [0, 0]] }] }),
     ) as Record<string, any>;
-    expect(out.overlays[0].basisDisplayText).toBe(SENTENCE);
+    expect(out.overlays[0].basisDisplayText).toBe("Whole lot: no setbacks on record");
+  });
+  it("the draw envelope summary serves the printed label, with the sentence as the note", () => {
+    const out = sanitizeExternalDraw(draw({ envelope: { envelopeBasis: "whole_lot_no_setbacks_on_record", buildableAreaSqFt: 20000 } })) as Record<string, any>;
+    expect(out.envelope.label).toBe("Whole lot: no setbacks on record");
+    expect(out.envelope.note).toBe(SENTENCE);
+  });
+  it("a setback check against a whole-lot envelope reads 'not judged', never a pass", () => {
+    const r = jarrell({ ring: true });
+    const sections = (r.brief.sections as any[]).filter((x) => x.id !== "setbacks-envelope");
+    sections.push({ id: "setbacks-envelope", title: "Setbacks", disposition: "present", data: { frontFt: null, sideFt: null, rearFt: null, cornerFt: null, district: null, envelopeBasis: "whole_lot_no_setbacks_on_record", envelopeNote: SENTENCE }, citations: [] });
+    const withSec = { ...r, brief: { ...r.brief, sections } };
+    const { card } = render(withSec);
+    const fact = row(card, "Setbacks") as { value: string; state?: string } | undefined;
+    expect(fact?.value).toMatch(/^Not judged/);
+    expect(fact?.state).toBe("absent");
   });
 });

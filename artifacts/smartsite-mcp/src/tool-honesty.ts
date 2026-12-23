@@ -452,6 +452,7 @@ function presentCitationDishonest(rail: Record<string, unknown>): boolean {
  */
 /** Nick 12-23: the envelope overlay basis for a parcel with no setbacks on record, and the words it carries. */
 export const WHOLE_LOT_ENVELOPE_BASIS = "whole_lot_no_setbacks_on_record";
+export const WHOLE_LOT_ENVELOPE_LABEL = "Whole lot: no setbacks on record";
 export const WHOLE_LOT_ENVELOPE_SENTENCE = "No setbacks are on record for this parcel; the envelope is the whole lot.";
 
 function honestOverlay(overlay: Record<string, unknown>): Record<string, unknown> {
@@ -466,7 +467,7 @@ function honestOverlay(overlay: Record<string, unknown>): Record<string, unknown
       ? {
           ...withReason,
           basisDisplayText:
-            basis === WHOLE_LOT_ENVELOPE_BASIS ? WHOLE_LOT_ENVELOPE_SENTENCE : (envelopeBasisHuman(basis) ?? basis),
+            basis === WHOLE_LOT_ENVELOPE_BASIS ? WHOLE_LOT_ENVELOPE_LABEL : (envelopeBasisHuman(basis) ?? basis),
         }
       : withReason;
   if (withBasis.state === "unknown") {
@@ -526,7 +527,7 @@ function validEnvelopeDimensions(raw: unknown): Record<string, unknown> | null {
   }
   out.basis = d.basis;
   out.envelopeBasis = wholeLot ? WHOLE_LOT_ENVELOPE_BASIS : "setbacks";
-  if (wholeLot) out.note = WHOLE_LOT_ENVELOPE_SENTENCE;
+  if (wholeLot) { out.label = WHOLE_LOT_ENVELOPE_LABEL; out.note = WHOLE_LOT_ENVELOPE_SENTENCE; }
   out.status = d.status;
   return out;
 }
@@ -548,7 +549,7 @@ function validEnvelopeSummary(raw: unknown): Record<string, unknown> | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const e = raw as Record<string, unknown>;
   if (e.envelopeBasis === WHOLE_LOT_ENVELOPE_BASIS) {
-    const out: Record<string, unknown> = { envelopeBasis: WHOLE_LOT_ENVELOPE_BASIS, note: WHOLE_LOT_ENVELOPE_SENTENCE };
+    const out: Record<string, unknown> = { envelopeBasis: WHOLE_LOT_ENVELOPE_BASIS, label: WHOLE_LOT_ENVELOPE_LABEL, note: WHOLE_LOT_ENVELOPE_SENTENCE };
     if (finiteNum(e.buildableAreaSqFt) && e.buildableAreaSqFt > 0) out.buildableAreaSqFt = e.buildableAreaSqFt;
     return out;
   }

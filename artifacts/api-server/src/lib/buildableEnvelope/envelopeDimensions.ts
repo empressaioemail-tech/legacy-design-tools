@@ -32,6 +32,8 @@ export const ENVELOPE_DIMENSIONS_BASIS_WHOLE_LOT = "whole lot, no setbacks on re
 export const ENVELOPE_BASIS_SETBACKS = "setbacks" as const;
 export const ENVELOPE_BASIS_WHOLE_LOT = "whole_lot_no_setbacks_on_record" as const;
 export type EnvelopeBasis = typeof ENVELOPE_BASIS_SETBACKS | typeof ENVELOPE_BASIS_WHOLE_LOT;
+/** The printed label wherever the whole-lot envelope is shown (owner spec 12-23). */
+export const ENVELOPE_LABEL_WHOLE_LOT = "Whole lot: no setbacks on record" as const;
 /** The plain sentence the card and the full read say when the envelope is the whole lot. */
 export const WHOLE_LOT_NO_SETBACKS_SENTENCE =
   "No setbacks are on record for this parcel; the envelope is the whole lot.";
@@ -50,6 +52,8 @@ export interface EnvelopeDimensions {
   basis: typeof ENVELOPE_DIMENSIONS_BASIS | typeof ENVELOPE_DIMENSIONS_BASIS_WHOLE_LOT;
   /** `setbacks` when computed from setbacks; `whole_lot_no_setbacks_on_record` when the envelope is the parcel outline. */
   envelopeBasis: EnvelopeBasis;
+  /** Whole-lot basis only: the printed label. */
+  label?: typeof ENVELOPE_LABEL_WHOLE_LOT;
   status: "modelled";
 }
 
@@ -275,6 +279,7 @@ export function computeEnvelopeDimensions(args: {
     fitRectFt: { x0: fx0, y0: fy0, x1: roundTenth(fx0 + width), y1: roundTenth(fy0 + depth) },
     basis: envelopeBasis === ENVELOPE_BASIS_WHOLE_LOT ? ENVELOPE_DIMENSIONS_BASIS_WHOLE_LOT : ENVELOPE_DIMENSIONS_BASIS,
     envelopeBasis,
+    ...(envelopeBasis === ENVELOPE_BASIS_WHOLE_LOT ? { label: ENVELOPE_LABEL_WHOLE_LOT } : {}),
     status: "modelled",
   };
 }
