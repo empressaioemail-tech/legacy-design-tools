@@ -749,6 +749,14 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
       : null;
     const dewIn = asRec(cv.dewPoint);
     const dewServed = monthly !== null && monthly.some((m) => m.dewPointF !== null);
+    const dsIn = asRec(cv.dewPointSource);
+    const dsStation = asRec(dsIn?.station);
+    const dsKind = dsIn?.kind === "hourly-normals-1991-2020" || dsIn?.kind === "isd-2015-2024" ? dsIn.kind : null;
+    const dewPointSource =
+      dewServed && dsKind && dsStation && numOrNull(dsStation.distanceMiles) !== null
+        ? { kind: dsKind, period: strOrNull(dsIn?.period), station: { id: strOrNull(dsStation.id), name: strOrNull(dsStation.name), distanceMiles: numOrNull(dsStation.distanceMiles) } }
+        : null;
+    const dewFromIsd = dewPointSource?.kind === "isd-2015-2024";
     const dewPointReason = dewServed
       ? monthly!.some((m) => m.dewPointF === null)
         ? (strOrNull(dewIn?.reason) ?? "Some months of the station's hourly dew point normals were incomplete; those months are null.")
@@ -781,11 +789,19 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
         // 12 values, January first: the mean of the month's hourly dew point normals (F), from the station's HLY-DEWP-NORMAL. Null with dewPointReason when the station lacks it.
         monthlyMeanDewPointF: dewServed ? monthly!.map((m) => m.dewPointF) : null,
         dewPointReason,
+        // Where the dew point came from: the normals station's own hourly normals 1991-2020, or (when it has none) the nearest qualifying NOAA ISD station's 2015-2024 monthly means within 75 miles. Null when neither exists.
+        dewPointSource,
         meaning: "the nearest NOAA station's normals, not interpolated to the site; the station and its distance are stated",
       },
-      status: "on_record",
-      source: CLIMATE_SOURCE,
+      // The normals are on record; a dew point taken from ISD observations is computed by Smart Site, so the field is derived and says which part.
+      status: dewFromIsd ? "derived" : "on_record",
+      source: dewFromIsd ? `${CLIMATE_SOURCE}; dew point: NOAA NCEI Integrated Surface Database hourly observations ${dewPointSource!.period ?? "2015-2024"}` : CLIMATE_SOURCE,
       asOf: strOrNull(asRec(liveClimate?.source)?.asOf),
+      ...(dewFromIsd
+        ? {
+            method: `Every key except dewPointF and monthlyMeanDewPointF is NCEI's 1991-2020 normal for the station. The monthly dew point is the mean of each month's hourly dew point observations ${dewPointSource!.period ?? "2015-2024"} at NOAA ISD station ${dewPointSource!.station.name ?? dewPointSource!.station.id} (${dewPointSource!.station.distanceMiles} miles away), computed by Smart Site because the normals station publishes no hourly normals; a month counts at 85 percent or more of its hours with a dew point. It is not a 1991-2020 normal.`,
+          }
+        : {}),
     };
   } else {
     let why = "Climate normals come from the live route (NOAA NCEI, engine #684).";
@@ -794,7 +810,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
     else if (!liveClimate) why += " The live route carried no climate fact.";
     else if (liveClimate.state === "failed") why += " The lookup failed just now; retry.";
     else if (liveClimate.state !== "value") why += ` It answered: ${strOrNull(liveClimate.words) ?? liveClimate.state}.`;
-    else why += " The value carried no station and distance, so it is not served.";
+    else why += ` The value carried no station and distance, so it is not served.${strOrNull(cv?.normalsReason) ? ` ${strOrNull(cv?.normalsReason)}` : ""}`;
     facts.noaaClimateNormals = notOn(why, `NOAA NCEI 1991-2020 normals via ${LIVE_ROUTE}.`);
   }
   // Design conditions: computed by Smart Site from NOAA ISD hourly observations (engine design-conditions table), carried on the live climate fact.

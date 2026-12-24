@@ -150,6 +150,15 @@
       "reason": null,
       "source": "normals-hourly-1991-2020 HLY-DEWP-NORMAL, mean of the hourly normals in each month"
     },
+    "dewPointSource": {
+      "kind": "hourly-normals-1991-2020",
+      "period": "1991-2020",
+      "station": {
+        "id": "USW00012921",
+        "name": "SAN ANTONIO INTL AP, TX US",
+        "distanceMiles": 0.93
+      }
+    },
     "designConditions": {
       "heatingDb99_6F": 28.9,
       "coolingDb1F": 99,

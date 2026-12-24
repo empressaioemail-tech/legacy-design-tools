@@ -32,7 +32,7 @@
         "precipitationInches": 1.65,
         "heatingDegreeDaysBase65F": 487.5,
         "coolingDegreeDaysBase65F": 4,
-        "dewPointF": null
+        "dewPointF": 35.1
       },
       {
         "month": 2,
@@ -42,7 +42,7 @@
         "precipitationInches": 1.63,
         "heatingDegreeDaysBase65F": 349.1,
         "coolingDegreeDaysBase65F": 10.4,
-        "dewPointF": null
+        "dewPointF": 39.5
       },
       {
         "month": 3,
@@ -52,7 +52,7 @@
         "precipitationInches": 2.66,
         "heatingDegreeDaysBase65F": 192.7,
         "coolingDegreeDaysBase65F": 43.8,
-        "dewPointF": null
+        "dewPointF": 47.3
       },
       {
         "month": 4,
@@ -62,7 +62,7 @@
         "precipitationInches": 2.12,
         "heatingDegreeDaysBase65F": 57.7,
         "coolingDegreeDaysBase65F": 129.7,
-        "dewPointF": null
+        "dewPointF": 53.2
       },
       {
         "month": 5,
@@ -72,7 +72,7 @@
         "precipitationInches": 3.67,
         "heatingDegreeDaysBase65F": 5.6,
         "coolingDegreeDaysBase65F": 301.6,
-        "dewPointF": null
+        "dewPointF": 63
       },
       {
         "month": 6,
@@ -82,7 +82,7 @@
         "precipitationInches": 2.85,
         "heatingDegreeDaysBase65F": 0,
         "coolingDegreeDaysBase65F": 484.4,
-        "dewPointF": null
+        "dewPointF": 67.4
       },
       {
         "month": 7,
@@ -92,7 +92,7 @@
         "precipitationInches": 1.79,
         "heatingDegreeDaysBase65F": 0,
         "coolingDegreeDaysBase65F": 592.1,
-        "dewPointF": null
+        "dewPointF": 67.1
       },
       {
         "month": 8,
@@ -102,7 +102,7 @@
         "precipitationInches": 1.76,
         "heatingDegreeDaysBase65F": 0,
         "coolingDegreeDaysBase65F": 602.8,
-        "dewPointF": null
+        "dewPointF": 66.8
       },
       {
         "month": 9,
@@ -112,7 +112,7 @@
         "precipitationInches": 2.89,
         "heatingDegreeDaysBase65F": 1.8,
         "coolingDegreeDaysBase65F": 403.7,
-        "dewPointF": null
+        "dewPointF": 64.2
       },
       {
         "month": 10,
@@ -122,7 +122,7 @@
         "precipitationInches": 3.18,
         "heatingDegreeDaysBase65F": 52,
         "coolingDegreeDaysBase65F": 175.9,
-        "dewPointF": null
+        "dewPointF": 54.2
       },
       {
         "month": 11,
@@ -132,7 +132,7 @@
         "precipitationInches": 2.25,
         "heatingDegreeDaysBase65F": 241,
         "coolingDegreeDaysBase65F": 32.5,
-        "dewPointF": null
+        "dewPointF": 47.3
       },
       {
         "month": 12,
@@ -142,13 +142,22 @@
         "precipitationInches": 1.93,
         "heatingDegreeDaysBase65F": 457.8,
         "coolingDegreeDaysBase65F": 6.9,
-        "dewPointF": null
+        "dewPointF": 41.1
       }
     ],
     "dewPoint": {
-      "available": false,
-      "reason": "NCEI publishes dew point only in its hourly normals, and this station has none (hourly normals exist for first-order stations only).",
-      "source": "normals-hourly-1991-2020 HLY-DEWP-NORMAL, mean of the hourly normals in each month"
+      "available": true,
+      "reason": null,
+      "source": "NOAA ISD hourly observations 2015-2024, mean dew point of each month at BURNET MUNICIPAL CRADOCK FIELD AIRPORT (normals station has no hourly normals)"
+    },
+    "dewPointSource": {
+      "kind": "isd-2015-2024",
+      "period": "2015-2024",
+      "station": {
+        "id": "72254203999",
+        "name": "BURNET MUNICIPAL CRADOCK FIELD AIRPORT",
+        "distanceMiles": 2.85
+      }
     },
     "designConditions": {
       "heatingDb99_6F": 24.1,

@@ -9,8 +9,10 @@
  * climate fact. The climate fact is a JSON file (the Fact the engine's /live-facts serves for the point):
  *   SAMPLE_LAT0=29.55 SAMPLE_LON0=-98.47 SAMPLE_LIVE=fixtures/climate-live-with-dewpoint.json SAMPLE_NAME=setbacks-conditional-dewpoint.json \
  *     npx tsx src/lib/siteFacts/fixtures/makeSamples.ts <outDir> --climate
- *   SAMPLE_LAT0=30.7 SAMPLE_LON0=-98.23 SAMPLE_LIVE=fixtures/climate-live-no-dewpoint.json SAMPLE_NAME=setbacks-conditional-no-dewpoint.json \
+ *   SAMPLE_LAT0=30.7 SAMPLE_LON0=-98.23 SAMPLE_LIVE=fixtures/climate-live-isd-dewpoint.json SAMPLE_NAME=setbacks-conditional-isd-dewpoint.json \
  *     npx tsx src/lib/siteFacts/fixtures/makeSamples.ts <outDir> --climate
+ *   SAMPLE_LAT0=29.15 SAMPLE_LON0=-103.15 SAMPLE_LIVE=fixtures/climate-live-no-dewpoint.json SAMPLE_NAME=setbacks-conditional-no-dewpoint.json \
+ *     npx tsx src/lib/siteFacts/fixtures/makeSamples.ts <outDir> --climate   (Big Bend: a normals station but no ISD station within 75 miles)
  * Without SAMPLE_LAT0/SAMPLE_LON0 the parcel is at the default point and the four original samples are written as before.
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
