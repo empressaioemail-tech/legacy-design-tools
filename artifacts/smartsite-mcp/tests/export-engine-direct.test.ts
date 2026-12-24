@@ -115,7 +115,16 @@ describe("no hauska-mcp-server dependency is left in smartsite-mcp's source", ()
     const root = join(__dirname, "..", "src");
     const walk = (dir: string): string[] =>
       readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : /\.(ts|tsx)$/.test(e.name) ? [join(dir, e.name)] : []));
-    const offenders = walk(root).filter((f) => /HAUSKA_MCP_|hauska-client|X-Hauska-Key|callHauskaMcpTool/.test(readFileSync(f, "utf8")));
+    // Outbound only: no hauska-mcp host URL or service key, no client, no tool call. The inbound key gate
+    // ported from hauska-mcp-server (src/hauska-keys/, /auth/whoami and /admin/keys) legitimately reads the
+    // api_keys table (HAUSKA_MCP_DATABASE_URL) and the X-Hauska-Key header callers send; that is not a hop.
+    const outbound = /HAUSKA_MCP_BASE_URL|HAUSKA_MCP_SERVICE_KEY|hauska-client|callHauskaMcpTool/;
+    const keyGateDir = join(root, "hauska-keys");
+    const offenders = walk(root).filter((f) => {
+      const text = readFileSync(f, "utf8");
+      if (outbound.test(text)) return true;
+      return !f.startsWith(keyGateDir) && /X-Hauska-Key/.test(text);
+    });
     expect(offenders).toEqual([]);
   });
 });
