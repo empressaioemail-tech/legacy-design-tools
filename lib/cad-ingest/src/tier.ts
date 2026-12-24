@@ -16,12 +16,19 @@ export interface SourceVintageParts {
   tier: CadSourceTier;
   adapter: string;
   drop: string;
+  /**
+   * Set only on rows loaded as a declared prior-vintage back-fill (the tax year of the
+   * older roll, e.g. 2025). Appended AFTER the `tier:...;adapter:...;drop:...` prefix so
+   * `source_vintage LIKE 'tier:cad-export;%'` still grades the row as cad-export.
+   */
+  backfill?: number;
 }
 
 /** Build the structured source_vintage prefix. */
 export function formatSourceVintage(parts: SourceVintageParts): string {
-  const { tier, adapter, drop } = parts;
-  return `tier:${tier};adapter:${adapter};drop:${drop}`;
+  const { tier, adapter, drop, backfill } = parts;
+  const base = `tier:${tier};adapter:${adapter};drop:${drop}`;
+  return backfill === undefined ? base : `${base};backfill:${backfill}`;
 }
 
 /**
@@ -41,6 +48,8 @@ export function parseSourceVintage(vintage: string): Partial<SourceVintageParts>
       out.adapter = val;
     } else if (key === "drop") {
       out.drop = val;
+    } else if (key === "backfill" && /^\d{4}$/.test(val)) {
+      out.backfill = Number(val);
     }
   }
   return out;
