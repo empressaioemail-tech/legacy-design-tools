@@ -107,7 +107,8 @@ export async function executeSiteContextExport(args: SiteContextExportArgs, deps
       part,
       fileName: typeof p.fileName === "string" ? p.fileName : exportFileName(specName, args.parcelNodeId),
       contentType: p.contentType,
-      byteCount: p.byteCount,
+      byteCount: typeof p.byteLength === "number" ? p.byteLength : p.byteCount,
+      byteLength: typeof p.byteLength === "number" ? p.byteLength : p.byteCount,
       sha256: p.sha256,
       ...(link ? { url: link.url, expiresAt: link.expiresAt } : { linkUnavailable: "links are not configured on this server" }),
     };

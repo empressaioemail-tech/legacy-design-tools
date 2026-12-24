@@ -51,7 +51,7 @@ const DOC = {
   schema: "flood-study/1",
   sha256: "d".repeat(64),
   study: { value: { id: `${PARCEL}@2026-12-24T11:00:00.000Z`, kind: "modelled" } },
-  waterSurface: { value: { encoding: "float32le-raw-rowmajor-southfirst", file: { name: "g.f32", byteLength: 8, sha256: GRID_SHA } } },
+  waterSurface: { value: { encoding: "float32le-raw-rowmajor-southfirst", file: { fileName: "g.f32", contentType: "application/octet-stream", byteLength: 8, sha256: GRID_SHA } } },
 };
 
 function floodEngine(doc: unknown = DOC, docStatus = 200) {
@@ -81,7 +81,7 @@ describe("export_instrument flood format flood-study", () => {
     expect(b.floodStudy).toEqual({ id: DOC.study.value.id, kind: "modelled", sha256: DOC.sha256 });
     expect(b.download.url).toMatch(/\/files\/flood-study\//);
     expect(b.download.documentSha256).toBe(DOC.sha256);
-    expect(b.waterSurfaceFile).toMatchObject({ byteCount: 8, sha256: GRID_SHA, encoding: "float32le-raw-rowmajor-southfirst" });
+    expect(b.waterSurfaceFile).toMatchObject({ fileName: "g.f32", byteCount: 8, byteLength: 8, sha256: GRID_SHA, encoding: "float32le-raw-rowmajor-southfirst" });
     expect(b.waterSurfaceFile.url).toMatch(/\/files\/flood-study-grid\//);
     expect(verifyFileLink("flood-study-grid", tokenOf(b.waterSurfaceFile.url))).toEqual({ parcelNodeId: PARCEL });
     // the links are NOT in the hashed document: the document the engine served is unchanged

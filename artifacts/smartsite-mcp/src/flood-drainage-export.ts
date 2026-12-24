@@ -549,13 +549,16 @@ async function deliverFloodStudy(
   const ws = asRecord(doc.waterSurface);
   const file = asRecord(asRecord(ws.value).file);
   let gridDownload: Record<string, unknown> | null = null;
-  if (typeof file.name === "string" && typeof file.sha256 === "string" && typeof file.byteLength === "number") {
+  // site-facts 7.9.3: file references are { fileName, contentType, byteLength, sha256 }; `name` is the pre-7.9.3 key.
+  const gridFileName = typeof file.fileName === "string" ? file.fileName : typeof file.name === "string" ? file.name : undefined;
+  if (gridFileName !== undefined && typeof file.sha256 === "string" && typeof file.byteLength === "number") {
     const gridLink = mintFileLink("flood-study-grid", parcelNodeId, undefined, undefined, { ttlMs: LONG_LINK_TTL_MS });
     gridDownload = {
-      fileName: file.name,
+      fileName: gridFileName,
       contentType: "application/octet-stream",
       encoding: asRecord(ws.value).encoding,
       byteCount: file.byteLength,
+      byteLength: file.byteLength,
       sha256: file.sha256,
       ...(gridLink ? { url: gridLink.url, expiresAt: gridLink.expiresAt } : {}),
     };
