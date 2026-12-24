@@ -1,14 +1,11 @@
 import { createHash } from "node:crypto";
 import type { ToolResult } from "./tools-types.js";
 import {
-  callHauskaMcpTool,
-  isHauskaMcpReachable,
-  loadHauskaMcpConfig,
-  probeHauskaMcpHealth,
-  type HauskaDepHealth,
-  type HauskaMcpConfig,
-  type HauskaMcpToolResult,
-} from "./hauska-client.js";
+  buildEngineGateHeaders,
+  loadEngineApiConfig,
+  type EngineApiConfig,
+  type EngineDepHealth,
+} from "./engine-client.js";
 import { exportFileName, resolveExportFormat, type FormatSpec } from "./export-formats.js";
 import { mintFileLink } from "./file-links.js";
 import { checkProposedBuilding, type ProposedBuildingInput } from "./proposed-building-input.js";
@@ -32,27 +29,44 @@ export function normalizeExportKind(raw: unknown): ExportKind | null {
   return null;
 }
 
-/** Kinds served by the hauska-mcp-server two-hop contract (the rest call the engine directly). */
+/** Kinds this module serves straight from engine-api (flood and feasibility have their own modules). */
 export type UpstreamExportKind = Extract<ExportKind, "siteplan" | "terrain">;
 
-/** Maps a connector `kind` to the upstream tool-name segment (snake_case). */
-const UPSTREAM_EXPORT_KIND_SEGMENT: Record<UpstreamExportKind, string> = {
-  siteplan: "site_plan",
-  terrain: "terrain",
-};
-
 /**
- * Upstream format values come from export-formats.ts (customer word to upstream name). Live-measured 2026-09-04: `download_
- * parcel_site_plan_export` rejects a call with no `format` (MCP error -32602, "Required"), so every download names one; the
- * default per kind matches hauska-map's own BFF (pdf-site-plan, glb). Site plan refresh takes no format: one job builds the
- * pdf, dxf and ifc together. Terrain refresh builds the one format it is given, synchronously.
+ * Site plan and terrain go to engine-api directly, the same way flood and feasibility do. (They used to go through
+ * hauska-mcp-server, which only added its own key, metering and gate-signing layer in front of these same routes.)
+ *   site plan   GET  /v1/property-nodes/{id}/site-plan-export[?footprint=key]    job status
+ *               POST /v1/property-nodes/{id}/site-plan-export/refresh            202, starts one job for pdf, dxf and ifc
+ *               GET  /v1/property-nodes/{id}/site-plan-export/download?format=   the bytes
+ *   terrain     POST /v1/property-nodes/{id}/terrain-export/refresh              synchronous
+ *               GET  /v1/property-nodes/{id}/terrain-export/download?format=     the bytes
+ * Upstream format values come from export-formats.ts (customer word to engine name). Site plan refresh takes no format: one
+ * job builds the pdf, dxf and ifc together. Terrain refresh builds the formats the engine offers; the download names one.
  */
+const ENGINE_SEGMENT: Record<UpstreamExportKind, string> = {
+  siteplan: "site-plan-export",
+  terrain: "terrain-export",
+};
+const PACKAGE_ID: Record<UpstreamExportKind, string> = {
+  siteplan: "site-plan-export",
+  terrain: "terrain-export",
+};
+/** Own credential ids, so gate-front logs tell these calls from the feasibility and flood ones (same ids the download links use). */
+const CREDENTIAL_ID: Record<UpstreamExportKind, string> = {
+  siteplan: "smartsite-mcp-site-plan",
+  terrain: "smartsite-mcp-terrain",
+};
 
 export type ExportInstrumentArgs = {
   parcelNodeId: string;
   kind: UpstreamExportKind;
   /** The customer's word for the format (pdf, dxf, ifc, glb, dxf-contour, dxf-surface; terrain pdf is the contour sheet). Absent means the kind's default. */
   format?: string;
+  /**
+   * Always "public-paid" today: the caller's credit charge has already passed. Threaded to the engine's own gate, never
+   * defaulted here, exactly as flood and feasibility do.
+   */
+  callerTier: "public-free" | "public-paid";
   /**
    * Site plan only: the building the person placed on their lot. When present the job is always refreshed with it (a plain
    * ready job is never reused) and the footprintKey the refresh returns rides on every status and download call.
@@ -61,19 +75,17 @@ export type ExportInstrumentArgs = {
   proposedBuilding?: ProposedBuildingInput;
 };
 
-/** Canonical export-degraded fixture when the export service is down. */
-export type ExportHauskaDegradedPayload = {
+/** Canonical export-degraded fixture when the export service is not available. */
+export type ExportDegradedPayload = {
   status: "degraded";
   tool: "export_instrument";
   reason: "export_unavailable";
   dependency: "export-service";
   message: string;
-  exportService: Pick<HauskaDepHealth, "state">;
+  exportService: Pick<EngineDepHealth, "state">;
 };
 
-export function buildExportHauskaDegradedPayload(
-  hauska: HauskaDepHealth,
-): ExportHauskaDegradedPayload {
+export function buildExportDegradedPayload(health: EngineDepHealth): ExportDegradedPayload {
   return {
     status: "degraded",
     tool: "export_instrument",
@@ -82,38 +94,27 @@ export function buildExportHauskaDegradedPayload(
     message:
       "PDF export is temporarily unavailable. Everything else still works. Try again in a minute.",
     // The probe's detail names internal hosts and env vars, so it stays out of what a model repeats.
-    exportService: { state: hauska.state },
+    exportService: { state: health.state },
   };
 }
 
-export function exportHauskaDegradedResult(hauska: HauskaDepHealth): ToolResult {
+export function exportDegradedResult(health: EngineDepHealth): ToolResult {
   return {
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify(buildExportHauskaDegradedPayload(hauska)),
-      },
-    ],
+    content: [{ type: "text", text: JSON.stringify(buildExportDegradedPayload(health)) }],
     isError: true,
   };
 }
 
 export type ExportInstrumentDeps = {
-  loadConfig?: () => HauskaMcpConfig | null;
-  probeHealth?: (config: HauskaMcpConfig | null) => Promise<HauskaDepHealth>;
-  /** Calls one upstream Hauska MCP tool. Defaults to a real MCP round-trip. */
-  callTool?: (
-    config: HauskaMcpConfig,
-    name: string,
-    args: Record<string, unknown>,
-  ) => Promise<HauskaMcpToolResult>;
+  loadConfig?: () => EngineApiConfig | null;
+  fetchImpl?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 };
 
 /**
- * Whole-call wall time: every poll and sleep is capped at what is left, so the call ends well inside a host's tool
- * timeout and answers "being prepared" when the file is not done (same budget as flood-drainage-export.ts).
+ * Whole-call wall time for the site plan: every poll and sleep is capped at what is left, so the call ends well inside a
+ * host's tool timeout and answers "being prepared" when the file is not done (same budget as flood-drainage-export.ts).
  */
 const TOTAL_BUDGET_MS = 40_000;
 /** Part of the total spent waiting on the site plan job before it answers "being prepared". */
@@ -122,11 +123,22 @@ const POLL_MIN_INTERVAL_MS = 2_000;
 const POLL_MAX_INTERVAL_MS = 6_000;
 /** A ready site plan finished within this window is the one this caller asked for and is served as is (F23). */
 const READY_REUSE_WINDOW_MS = 15 * 60_000;
+/** Budget for a status read or a refresh accept (the engine answers these at once; composition runs after). */
+const ACK_TIMEOUT_MS = 10_000;
+/** Terrain refresh composes synchronously (a cold elevation read can take a while). */
+const TERRAIN_REFRESH_TIMEOUT_MS = 30_000;
+const DOWNLOAD_TIMEOUT_MS = 30_000;
+/** A file up to this size comes back inline; a bigger one is handed over as a link only (same cap as before). */
+const INLINE_MAX_BYTES = 256 * 1024;
+
+function rec(v: unknown): Record<string, unknown> {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+}
 
 /**
- * Every upstream tool answers a read envelope: { data, atoms, readContract, meta }. The fields live under data.
- * (Bug 2026-12-13, parcel 48053:22871: the file was read from the envelope's top level, so a finished site plan came
- * back as status ok with download {} and was charged.)
+ * Some answers still carry the old read envelope { data, atoms, ... } (engine fixtures, older shapes). The fields live under
+ * data when it is present. (Bug 2026-12-13, parcel 48053:22871: the file was read from the envelope's top level, so a
+ * finished site plan came back as status ok with download {} and was charged.)
  */
 export function upstreamData(raw: unknown): Record<string, unknown> {
   const top = rec(raw);
@@ -134,46 +146,126 @@ export function upstreamData(raw: unknown): Record<string, unknown> {
   return Object.keys(inner).length > 0 ? inner : top;
 }
 
-function rec(v: unknown): Record<string, unknown> {
-  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+type EngineReply =
+  | { ok: true; status: number; body: Record<string, unknown> }
+  /** status null: the call never got an answer (unreachable or timed out). `text` is plain failure words, never shown to a customer. */
+  | { ok: false; status: number | null; text: string; body: Record<string, unknown> };
+
+type EngineFile =
+  | { ok: true; bytes: Uint8Array | null; contentType: string; byteCount: number }
+  | { ok: false; status: number | null; text: string; body: Record<string, unknown> };
+
+type Engine = {
+  json: (method: "GET" | "POST", path: string, opts: { body?: unknown; timeoutMs: number }) => Promise<EngineReply>;
+  file: (path: string, timeoutMs: number) => Promise<EngineFile>;
+};
+
+function makeEngine(config: EngineApiConfig, kind: UpstreamExportKind, fetchImpl: typeof fetch): Engine {
+  const headers = (): Record<string, string> => ({
+    Authorization: `Bearer ${config.gateToken}`,
+    ...buildEngineGateHeaders({ packageId: PACKAGE_ID[kind], callerTier: "public-paid", credentialId: CREDENTIAL_ID[kind] }),
+  });
+  const send = async (url: string, init: RequestInit, timeoutMs: number): Promise<Response | { threw: string }> => {
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+    try {
+      return await fetchImpl(url, { ...init, signal: controller.signal });
+    } catch (err) {
+      return {
+        threw: timedOut
+          ? `Engine API call timed out after ${timeoutMs}ms. The engine may be cold-starting.`
+          : `Engine API unreachable: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const parse = (text: string): Record<string, unknown> => {
+    try {
+      return rec(JSON.parse(text));
+    } catch {
+      return {};
+    }
+  };
+  return {
+    async json(method, path, opts) {
+      const res = await send(
+        `${config.baseUrl}${path}`,
+        {
+          method,
+          headers: { ...headers(), Accept: "application/json", ...(method === "POST" ? { "Content-Type": "application/json" } : {}) },
+          ...(method === "POST" ? { body: JSON.stringify(opts.body ?? {}) } : {}),
+        },
+        opts.timeoutMs,
+      );
+      if ("threw" in res) return { ok: false, status: null, text: res.threw, body: {} };
+      const text = await res.text().catch(() => "");
+      const body = parse(text);
+      if (!res.ok) return { ok: false, status: res.status, text: `Engine API rejected the request (${res.status}): ${text.slice(0, 200)}`, body };
+      return { ok: true, status: res.status, body };
+    },
+    async file(path, timeoutMs) {
+      const res = await send(`${config.baseUrl}${path}`, { method: "GET", headers: { ...headers(), Accept: "*/*" } }, timeoutMs);
+      if ("threw" in res) return { ok: false, status: null, text: res.threw, body: {} };
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        return { ok: false, status: res.status, text: `Engine API rejected the download (${res.status}): ${text.slice(0, 200)}`, body: parse(text) };
+      }
+      const contentType = res.headers.get("content-type")?.split(";")[0]?.trim() || "application/octet-stream";
+      const declared = Number(res.headers.get("content-length"));
+      // A file known to be past the inline cap is not read: only a link can carry it, and the link route streams it from the engine.
+      if (Number.isFinite(declared) && declared > INLINE_MAX_BYTES) {
+        await res.body?.cancel().catch(() => undefined);
+        return { ok: true, bytes: null, contentType, byteCount: declared };
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      return { ok: true, bytes: bytes.byteLength <= INLINE_MAX_BYTES ? bytes : null, contentType, byteCount: bytes.byteLength };
+    },
+  };
 }
 
 /**
- * Site plan: refresh only starts a job upstream (P-240), so the file is fetched once check_..._status says ready.
- * A ready, recent job is reused without a new refresh. Terrain: refresh builds it synchronously and, given a format,
- * carries the file inline. Either way the answer is the file, "being prepared" (not an error; asking again in the
- * charge window is free and returns it), or a declared failure (given back by the charge wrapper). Never "ok" without a file.
+ * The download answer in the shape the shaping code reads: the file inline (up to the cap) or, for a bigger one, its
+ * path and size only.
+ */
+function downloadData(spec: FormatSpec, path: string, file: Extract<EngineFile, { ok: true }>): Record<string, unknown> {
+  if (file.bytes) {
+    return {
+      download: {
+        format: spec.upstream,
+        contentType: file.contentType,
+        base64: Buffer.from(file.bytes).toString("base64"),
+        byteCount: file.byteCount,
+      },
+    };
+  }
+  return { download: { format: spec.upstream, contentType: file.contentType, ref: path, byteCount: file.byteCount, downloadPath: path } };
+}
+
+/**
+ * Site plan: refresh only starts a job, so the file is fetched once the status says ready. A ready, recent job is reused
+ * without a new refresh. Terrain: refresh builds it synchronously, then the file is fetched. Either way the answer is the
+ * file, "being prepared" (not an error; asking again in the charge window is free and returns it), or a declared failure
+ * (given back by the charge wrapper). Never "ok" without a file.
  */
 export async function executeExportInstrument(
   args: ExportInstrumentArgs,
   deps: ExportInstrumentDeps = {},
 ): Promise<ToolResult> {
-  const loadConfig = deps.loadConfig ?? loadHauskaMcpConfig;
-  const probeHealth = deps.probeHealth ?? probeHauskaMcpHealth;
-  const callTool = deps.callTool ?? callHauskaMcpTool;
+  const config = (deps.loadConfig ?? loadEngineApiConfig)();
+  if (!config) return exportDegradedResult({ state: "skipped", latency_ms: null });
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const now = deps.now ?? Date.now;
   const started = now();
 
-  const config = loadConfig();
-  const hauskaHealth = await probeHealth(config);
-  if (!isHauskaMcpReachable(hauskaHealth)) {
-    return exportHauskaDegradedResult(hauskaHealth);
-  }
-  if (!config) {
-    return exportHauskaDegradedResult({
-      state: "skipped",
-      latency_ms: null,
-      detail: "HAUSKA_MCP_BASE_URL not configured",
-    });
-  }
-
-  const upstreamKind = UPSTREAM_EXPORT_KIND_SEGMENT[args.kind];
   const resolved = resolveExportFormat(args.kind, args.format);
   // the caller refuses an unknown format before the charge; this keeps direct callers safe too
   if (!resolved.ok) return resolved.result;
   const spec = resolved.spec;
-  const baseArgs: Record<string, unknown> = { parcel_node_id: args.parcelNodeId };
   // Only a site plan draws a building; terrain ignores one. A building that fails the check is refused, never half-sent.
   let building: ProposedBuildingInput | null = null;
   if (args.kind === "siteplan" && args.proposedBuilding !== undefined) {
@@ -181,39 +273,36 @@ export async function executeExportInstrument(
     if (!checked.ok) return exportFailedResult(args.kind, "refresh_refused");
     building = checked.value;
   }
+
+  const engine = makeEngine(config, args.kind, deps.fetchImpl ?? fetch);
+  const base = `/v1/property-nodes/${encodeURIComponent(args.parcelNodeId)}/${ENGINE_SEGMENT[args.kind]}`;
   // set from the refresh reply; every later status and download names it so they read the with-building job
   let footprintKey: string | undefined;
-  const scoped = (a: Record<string, unknown>): Record<string, unknown> => (footprintKey ? { ...a, footprint_key: footprintKey } : a);
-  const call = async (name: string, a: Record<string, unknown>): Promise<HauskaMcpToolResult | "threw"> => {
-    try {
-      return await callTool(config, name, a);
-    } catch {
-      return "threw";
+  const footprintQuery = (lead: "?" | "&") => (footprintKey ? `${lead}footprint=${encodeURIComponent(footprintKey)}` : "");
+  const downloadPath = () => `${base}/download?format=${encodeURIComponent(spec.upstream)}${footprintQuery("&")}`;
+  const left = () => Math.max(1_000, started + TOTAL_BUDGET_MS - now());
+
+  const download = async (timeoutMs: number): Promise<ToolResult> => {
+    const path = downloadPath();
+    const got = await engine.file(path, timeoutMs);
+    if (!got.ok) {
+      // The job is still being drawn: a declared wait, not a failure.
+      if (got.status === 404 && got.body.error === "export_in_progress") return exportInProgress(args.kind, got.body.state, got.body.pollAfterMs);
+      return exportFailedResult(args.kind, "download_failed");
     }
-  };
-  const download = async (): Promise<ToolResult> => {
-    const got = await call(`download_parcel_${upstreamKind}_export`, scoped({ ...baseArgs, format: spec.upstream }));
-    if (got === "threw" || got.isError) return exportFailedResult(args.kind, "download_failed");
-    const d = upstreamData(got.data);
-    if (d.state === "queued" || d.state === "running") return exportInProgress(args.kind, d.state, d.pollAfterMs);
-    return fileOrFailure(args.kind, spec, args.parcelNodeId, d, footprintKey);
+    return fileOrFailure(args.kind, spec, args.parcelNodeId, downloadData(spec, path, got), footprintKey);
   };
 
   if (args.kind === "terrain") {
-    const refreshed = await call(`refresh_parcel_${upstreamKind}_export`, { ...baseArgs, format: spec.upstream });
-    if (refreshed === "threw") return exportFailedResult(args.kind, "service_unreachable");
-    if (refreshed.isError) return exportFailedResult(args.kind, terrainFailureReason(refreshed.data));
-    const d = upstreamData(refreshed.data);
-    // the file (or, past the inline cap, its ref and download path) came with the refresh: no second hop
-    const dl = rec(d.download);
-    if (dl.base64 || dl.url || dl.ref || dl.downloadPath) return fileOrFailure(args.kind, spec, args.parcelNodeId, d);
-    return download();
+    const refreshed = await engine.json("POST", `${base}/refresh`, { body: {}, timeoutMs: TERRAIN_REFRESH_TIMEOUT_MS });
+    if (!refreshed.ok) return exportFailedResult(args.kind, terrainFailureReason(refreshed.text));
+    return download(DOWNLOAD_TIMEOUT_MS);
   }
 
   // ---- site plan: status first, refresh only when there is nothing recent to serve
   const statusOf = async (): Promise<Record<string, unknown> | null> => {
-    const st = await call(`check_parcel_${upstreamKind}_export_status`, scoped(baseArgs));
-    return st === "threw" || st.isError ? null : upstreamData(st.data);
+    const st = await engine.json("GET", `${base}${footprintQuery("?")}`, { timeoutMs: Math.min(ACK_TIMEOUT_MS, left()) });
+    return st.ok ? upstreamData(st.body) : null;
   };
   const freshReady = (st: Record<string, unknown>) => {
     if (st.state !== "ready") return false;
@@ -222,15 +311,14 @@ export async function executeExportInstrument(
   };
   // With a building there is nothing plain to read or reuse: refresh with it first, then follow its footprintKey.
   let st = building ? null : await statusOf();
-  if (st && freshReady(st)) return download();
+  if (st && freshReady(st)) return download(Math.min(DOWNLOAD_TIMEOUT_MS, left()));
   if (building || !st || !(st.state === "queued" || st.state === "running")) {
-    const refreshed = await call(
-      `refresh_parcel_${upstreamKind}_export`,
-      building ? { ...baseArgs, proposed_footprint: { ring: building.ring, label: building.label } } : baseArgs,
-    );
-    if (refreshed === "threw") return exportFailedResult(args.kind, "service_unreachable");
-    if (refreshed.isError) return exportFailedResult(args.kind, "refresh_refused");
-    st = upstreamData(refreshed.data);
+    const refreshed = await engine.json("POST", `${base}/refresh`, {
+      body: building ? { proposedFootprint: { ring: building.ring, label: building.label } } : {},
+      timeoutMs: Math.min(ACK_TIMEOUT_MS, left()),
+    });
+    if (!refreshed.ok) return exportFailedResult(args.kind, refreshed.status === null ? "service_unreachable" : "refresh_refused");
+    st = upstreamData(refreshed.body);
     if (building) {
       const key = st.footprintKey;
       if (typeof key !== "string" || !/^[0-9a-f]{16}$/.test(key)) return exportFailedResult(args.kind, "refresh_refused");
@@ -239,12 +327,12 @@ export async function executeExportInstrument(
   }
   const pollUntil = started + Math.min(POLL_BUDGET_MS, TOTAL_BUDGET_MS);
   for (;;) {
-    if (st && st.state === "ready") return download();
+    if (st && st.state === "ready") return download(Math.min(DOWNLOAD_TIMEOUT_MS, left()));
     if (st && st.state === "failed") return exportFailedResult(args.kind, "drawing_failed");
-    const left = pollUntil - now();
-    if (left <= 0) return exportInProgress(args.kind, st?.state, st?.pollAfterMs);
+    const remaining = pollUntil - now();
+    if (remaining <= 0) return exportInProgress(args.kind, st?.state, st?.pollAfterMs);
     const wait = typeof st?.pollAfterMs === "number" && Number.isFinite(st.pollAfterMs) ? st.pollAfterMs : POLL_MIN_INTERVAL_MS;
-    await sleep(Math.max(0, Math.min(POLL_MAX_INTERVAL_MS, Math.max(POLL_MIN_INTERVAL_MS, wait), left)));
+    await sleep(Math.max(0, Math.min(POLL_MAX_INTERVAL_MS, Math.max(POLL_MIN_INTERVAL_MS, wait), remaining)));
     const next = await statusOf();
     // a status read that fails mid-wait is not the job failing: keep the last known state and try again
     if (next) st = next;
@@ -252,8 +340,7 @@ export async function executeExportInstrument(
 }
 
 /** Terrain refused: say which of a few plain causes, never the upstream text (hosts, keys, status lines). */
-function terrainFailureReason(data: unknown): ExportFailure {
-  const text = typeof rec(data).raw === "string" ? String(rec(data).raw) : JSON.stringify(data ?? "");
+function terrainFailureReason(text: string): ExportFailure {
   if (/timed out|timeout|cold-start/i.test(text)) return "timed_out";
   if (/unreachable/i.test(text)) return "service_unreachable";
   if (/no (elevation|dem)|outside|coverage|3dep/i.test(text)) return "no_elevation_data";

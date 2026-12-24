@@ -1,32 +1,13 @@
 /**
- * Direct hauska-engine-api client (P-119 / OPS-16 A-103, Feasibility Study).
+ * Direct hauska-engine-api client: the one place smartsite-mcp reads its engine-api address and gate credential, and builds
+ * the gate-front headers. Every export kind calls engine-api directly through it: Feasibility Study (P-119 / OPS-16 A-103),
+ * Flood and Drainage, and, since the 2026-12-23 ruling, Site plan and Terrain (export-instrument.ts). There is no
+ * hauska-mcp-server hop; its own key, metering and gate-signing layer is not used. smartsite-mcp's credits are the metering.
  *
- * There is no hauska-mcp-server tool for feasibility export — confirmed
- * live 2026-09-05: `git grep -i feasibility` across the current
- * hauska-mcp-server `main` (`3497f38`) returns zero hits, and P-32 wave 2's
- * own close notes why: "no MCP tool exists for feasibility-export, named
- * out of scope for this repo." hauska-map's own BFF does not go through
- * hauska-mcp-server for this report either — it calls hauska-engine-api
- * DIRECTLY with gate-front headers (the same transport
- * pe-flood-drainage-core.ts uses), because P-32 wave 1 (A-089) built
- * "minimal engine-api refresh/get/download routes" for feasibility that
- * this client mirrors exactly:
- *   POST /v1/property-nodes/{parcelNodeId}/feasibility-export/refresh
- *   GET  /v1/property-nodes/{parcelNodeId}/feasibility-export/download
- * (apps/property-explorer/api/_lib/pe-feasibility-export-handler.ts in
- * hauska-map, read 2026-09-05). Same env var names as hauska-map's BFF
- * (HAUSKA_ENGINE_API_KEY / ENGINE_API_GATE_TOKEN, HAUSKA_ENGINE_API_URL /
- * ENGINE_API_URL) so a credential already provisioned for one BFF clears
- * the other with no new secret to mint — though nothing confirms one is
- * actually configured on smartsite-mcp's own Cloud Run service today; see
- * feasibility-export.ts's not-configured path, mirroring the same honest
- * "starved" shape P-109 found for HAUSKA_MCP_BASE_URL before A-100 fixed it.
- *
- * NOT LIVE-SMOKE-TESTED against production engine-api: this sandboxed
- * session holds no HAUSKA_MCP_KEY-equivalent engine-api credential to
- * repeat A-100's live probe with. The route shapes and header contract
- * above are read directly from hauska-map's already-proven, already-live
- * caller, not guessed.
+ * The route shapes and the header contract are read from hauska-map's BFF, the already-live caller (feasibility:
+ * apps/property-explorer/api/_lib/pe-feasibility-export-handler.ts). Same env var names as that BFF
+ * (HAUSKA_ENGINE_API_KEY / ENGINE_API_GATE_TOKEN, HAUSKA_ENGINE_API_URL / ENGINE_API_URL), so a credential already
+ * provisioned for one BFF clears the other with no new secret to mint.
  */
 
 import { randomUUID } from "node:crypto";
@@ -86,4 +67,53 @@ export function buildEngineGateHeaders(opts: {
     "x-hauska-gate-credential-id": opts.credentialId?.trim() || "smartsite-mcp-feasibility",
     "x-hauska-request-id": requestId,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Engine-api dependency probe (GET /health). Failure domain is tool-scoped:
+// engine health never rolls into GET /health, only into /health/dependencies.
+// ---------------------------------------------------------------------------
+
+const PROBE_TIMEOUT_MS = 2_000;
+
+export type EngineDepState = "ok" | "degraded" | "down" | "skipped";
+
+export type EngineDepHealth = {
+  state: EngineDepState;
+  latency_ms: number | null;
+  detail?: string;
+};
+
+export async function probeEngineApiHealth(
+  config: EngineApiConfig | null = loadEngineApiConfig(),
+  fetchImpl: typeof fetch = fetch,
+): Promise<EngineDepHealth> {
+  if (!config) {
+    return {
+      state: "skipped",
+      latency_ms: null,
+      detail: "HAUSKA_ENGINE_API_URL / HAUSKA_ENGINE_API_KEY not configured",
+    };
+  }
+  const started = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  try {
+    const res = await fetchImpl(`${config.baseUrl}/health`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+    const latency = Date.now() - started;
+    if (res.status >= 500) {
+      return { state: "degraded", latency_ms: latency, detail: `HTTP ${res.status}` };
+    }
+    return { state: "ok", latency_ms: latency, detail: `HTTP ${res.status}` };
+  } catch (err) {
+    const latency = Date.now() - started;
+    const detail = err instanceof Error ? err.message : "probe_failed";
+    return { state: "down", latency_ms: latency, detail };
+  } finally {
+    clearTimeout(timer);
+  }
 }

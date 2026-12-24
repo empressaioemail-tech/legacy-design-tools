@@ -26,7 +26,7 @@ describe("engine-client (P-119 / OPS-16 A-103)", () => {
     }
   });
 
-  it("loadEngineApiConfig returns null when neither base URL nor gate token is configured — the starved shape (mirrors P-109's HAUSKA_MCP_BASE_URL finding)", () => {
+  it("loadEngineApiConfig returns null when neither base URL nor gate token is configured — the starved shape (the same honest not-configured shape P-109 found)", () => {
     expect(loadEngineApiConfig()).toBeNull();
   });
 

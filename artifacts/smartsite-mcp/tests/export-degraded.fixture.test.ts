@@ -1,15 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
-  buildExportHauskaDegradedPayload,
+  buildExportDegradedPayload,
   executeExportInstrument,
-  exportHauskaDegradedResult,
+  exportDegradedResult,
   shapeExportSuccess,
 } from "../src/export-instrument.js";
+import { engineRig } from "./export-engine-rig.js";
 
-/** WDLL P-87 item 17 export-degraded fixture — Hauska down, Smart Site otherwise healthy. */
+/** WDLL P-87 item 17 export-degraded fixture: the export service not available, Smart Site otherwise healthy. */
 export const EXPORT_DEGRADED_FIXTURE = {
-  hauskaHealth: {
+  health: {
     state: "down" as const,
     latency_ms: 12,
     detail: "ECONNREFUSED",
@@ -26,17 +27,13 @@ export const EXPORT_DEGRADED_FIXTURE = {
 };
 
 describe("export-degraded fixture (P-87 item 17)", () => {
-  it("buildExportHauskaDegradedPayload matches the canonical fixture", () => {
-    const payload = buildExportHauskaDegradedPayload(
-      EXPORT_DEGRADED_FIXTURE.hauskaHealth,
-    );
+  it("buildExportDegradedPayload matches the canonical fixture", () => {
+    const payload = buildExportDegradedPayload(EXPORT_DEGRADED_FIXTURE.health);
     expect(payload).toEqual(EXPORT_DEGRADED_FIXTURE.expectedPayload);
   });
 
-  it("exportHauskaDegradedResult is tool-scoped, not server-wide down", () => {
-    const result = exportHauskaDegradedResult(
-      EXPORT_DEGRADED_FIXTURE.hauskaHealth,
-    );
+  it("exportDegradedResult is tool-scoped, not server-wide down", () => {
+    const result = exportDegradedResult(EXPORT_DEGRADED_FIXTURE.health);
     expect(result.isError).toBe(true);
     const parsed = JSON.parse(result.content[0]!.text);
     expect(parsed).toEqual(EXPORT_DEGRADED_FIXTURE.expectedPayload);
@@ -44,51 +41,27 @@ describe("export-degraded fixture (P-87 item 17)", () => {
     expect(parsed.tool).toBe("export_instrument");
   });
 
-  it("executeExportInstrument returns degraded when Hauska probe is down", async () => {
-    const result = await executeExportInstrument(
-      { parcelNodeId: "48021:34137", kind: "siteplan" },
-      {
-        loadConfig: () => ({
-          baseUrl: "https://hauska-mcp.test",
-          serviceKey: "hauska-key",
-        }),
-        probeHealth: async () => EXPORT_DEGRADED_FIXTURE.hauskaHealth,
-        callTool: async () => {
-          throw new Error("callTool must not run when Hauska is down");
-        },
-      },
-    );
-
-    expect(result.isError).toBe(true);
-    const parsed = JSON.parse(result.content[0]!.text);
-    expect(parsed).toEqual(EXPORT_DEGRADED_FIXTURE.expectedPayload);
+  it("executeExportInstrument returns the degraded answer when engine-api is not configured, and makes no call", async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw new Error("no call may be made when the engine is not configured");
+    }) as unknown as typeof fetch;
+    for (const kind of ["siteplan", "terrain"] as const) {
+      const result = await executeExportInstrument({ parcelNodeId: "48021:34137", kind, callerTier: "public-paid" }, { loadConfig: () => null, fetchImpl });
+      expect(result.isError).toBe(true);
+      const parsed = JSON.parse(result.content[0]!.text);
+      expect(parsed).toEqual({ ...EXPORT_DEGRADED_FIXTURE.expectedPayload, exportService: { state: "skipped" } });
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   // ---- Bug 2026-12-13 (parcel 48053:22871): Site plan charged $7, answered status ok with download {}. Two causes: the
   // upstream file sits under the read envelope's data, and refresh only starts a job (P-240), so download ran before the file
-  // existed. Every fixture below is the real hauska-mcp-server shape: { data, atoms, readContract, meta }.
+  // existed. The fixtures below keep the read-envelope shape { data, atoms, readContract, meta }; engine-api answers the bare body and the code reads both.
   const PID = "48053:22871";
   const PDF_B64 = Buffer.from("%PDF-1.7 site plan").toString("base64");
   const env = (data: Record<string, unknown>) => ({ data, atoms: [], readContract: { kind: "catalog" }, meta: {} });
   const T0 = Date.parse("2026-12-13T19:06:15Z");
-  function rig(answers: Record<string, Array<{ data: unknown; isError?: boolean }>>) {
-    const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
-    let t = T0;
-    const deps = {
-      loadConfig: () => ({ baseUrl: "https://hauska-mcp.test", serviceKey: "k" }),
-      probeHealth: async () => ({ state: "ok" as const, latency_ms: 4, detail: "HTTP 200" }),
-      callTool: async (_c: unknown, name: string, args: Record<string, unknown>) => {
-        calls.push({ name, args });
-        const q = answers[name];
-        if (!q || q.length === 0) throw new Error(`unexpected call ${name}`);
-        const next = q.length > 1 ? q.shift()! : q[0]!;
-        return { data: next.data as Record<string, unknown>, isError: next.isError === true };
-      },
-      sleep: async (ms: number) => { t += ms; },
-      now: () => t,
-    };
-    return { deps, calls, names: () => calls.map((c) => c.name) };
-  }
+  const rig = (answers: Parameters<typeof engineRig>[0]) => engineRig(answers, T0);
   const readyDownload = { data: env({ parcelNodeId: PID, download: { format: "pdf-site-plan", contentType: "application/pdf", base64: PDF_B64, byteCount: 18 } }) };
 
   it("site plan: refresh starts the job, status is polled to ready, then the file comes back with size and sha256", async () => {
@@ -101,7 +74,7 @@ describe("export-degraded fixture (P-87 item 17)", () => {
       refresh_parcel_site_plan_export: [{ data: env({ parcelNodeId: PID, state: "queued", jobRef: "j1", pollAfterMs: 3000 }) }],
       download_parcel_site_plan_export: [readyDownload],
     });
-    const res = await executeExportInstrument({ parcelNodeId: PID, kind: "siteplan" }, r.deps);
+    const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "siteplan" }, r.deps);
     expect(res.isError).toBe(false);
     const out = JSON.parse(res.content[0]!.text);
     expect(out.status).toBe("ok");
@@ -124,7 +97,7 @@ describe("export-degraded fixture (P-87 item 17)", () => {
       check_parcel_site_plan_export_status: [{ data: env({ state: "ready", completedAt: new Date(T0 - 60_000).toISOString() }) }],
       download_parcel_site_plan_export: [readyDownload],
     });
-    const res = await executeExportInstrument({ parcelNodeId: PID, kind: "siteplan" }, r.deps);
+    const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "siteplan" }, r.deps);
     expect(JSON.parse(res.content[0]!.text).download.base64).toBe(PDF_B64);
     expect(r.names()).not.toContain("refresh_parcel_site_plan_export");
   });
@@ -133,7 +106,7 @@ describe("export-degraded fixture (P-87 item 17)", () => {
     const r = rig({
       check_parcel_site_plan_export_status: [{ data: env({ state: "running", pollAfterMs: 5000 }) }],
     });
-    const res = await executeExportInstrument({ parcelNodeId: PID, kind: "siteplan" }, r.deps);
+    const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "siteplan" }, r.deps);
     expect(res.isError).toBe(false);
     expect(JSON.parse(res.content[0]!.text)).toMatchObject({ status: "in_progress", kind: "siteplan", state: "running" });
     expect(r.names()).not.toContain("download_parcel_site_plan_export");
@@ -144,7 +117,7 @@ describe("export-degraded fixture (P-87 item 17)", () => {
       check_parcel_site_plan_export_status: [{ data: env({ state: "ready", completedAt: new Date(T0).toISOString() }) }],
       download_parcel_site_plan_export: [{ data: env({ parcelNodeId: PID }) }],
     });
-    const res = await executeExportInstrument({ parcelNodeId: PID, kind: "siteplan" }, r.deps);
+    const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "siteplan" }, r.deps);
     expect(res.isError).toBe(true);
     expect(JSON.parse(res.content[0]!.text)).toMatchObject({ status: "error", reason: "export_failed", cause: "no_file" });
     expect(res.content[0]!.text).toContain("Nothing was charged");
@@ -160,7 +133,7 @@ describe("export-degraded fixture (P-87 item 17)", () => {
       check_parcel_site_plan_export_status: [{ data: env({ state: "failed", errorClass: "EngineError" }) }],
       refresh_parcel_site_plan_export: [{ data: env({ state: "queued" }) }],
     });
-    const res = await executeExportInstrument({ parcelNodeId: PID, kind: "siteplan" }, r.deps);
+    const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "siteplan" }, r.deps);
     expect(res.isError).toBe(true);
     // the old failed job is not reused: a new one was started, and it failed too
     expect(r.names()[1]).toBe("refresh_parcel_site_plan_export");
@@ -168,41 +141,43 @@ describe("export-degraded fixture (P-87 item 17)", () => {
     expect(res.content[0]!.text).not.toMatch(/EngineError/);
   });
 
-  it("terrain: the file inline on the refresh is returned with no second hop", async () => {
+  it("terrain: refresh then download, the file comes back", async () => {
     const GLB = Buffer.from("glTF....").toString("base64");
     const r = rig({
-      refresh_parcel_terrain_export: [{ data: env({ parcelNodeId: PID, atom: {}, artifacts: {}, download: { format: "glb", contentType: "model/gltf-binary", base64: GLB, byteCount: 8 } }) }],
+      refresh_parcel_terrain_export: [{ data: env({ parcelNodeId: PID, atom: {}, artifacts: {} }) }], download_parcel_terrain_export: [{ data: env({ download: { format: "glb", contentType: "model/gltf-binary", base64: GLB, byteCount: 8 } }) }],
     });
-    const res = await executeExportInstrument({ parcelNodeId: PID, kind: "terrain" }, r.deps);
+    const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "terrain" }, r.deps);
     expect(JSON.parse(res.content[0]!.text).download).toMatchObject({ base64: GLB, fileName: "terrain-48053_22871.glb" });
-    expect(r.names()).toEqual(["refresh_parcel_terrain_export"]);
-    expect(r.calls[0]!.args).toEqual({ parcel_node_id: PID, format: "glb" });
+    expect(r.names()).toEqual(["refresh_parcel_terrain_export", "download_parcel_terrain_export"]);
+    expect(r.calls[1]!.args).toEqual({ parcel_node_id: PID, format: "glb" });
   });
 
   it("terrain: a refusal says why in plain words, never the upstream text", async () => {
     const r = rig({
       refresh_parcel_terrain_export: [{ data: { raw: "Engine API request timed out after 30000ms. The engine may be cold-starting" }, isError: true }],
     });
-    const res = await executeExportInstrument({ parcelNodeId: PID, kind: "terrain" }, r.deps);
+    const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "terrain" }, r.deps);
     expect(res.isError).toBe(true);
     expect(JSON.parse(res.content[0]!.text)).toMatchObject({ cause: "timed_out", reason: "export_failed" });
     expect(res.content[0]!.text).toContain("took too long");
     expect(res.content[0]!.text).not.toMatch(/Engine API|30000|cold/);
   });
 
-  it("a thrown transport error is the plain declared failure, no hosts or status lines", async () => {
-    const result = await executeExportInstrument(
-      { parcelNodeId: PID, kind: "terrain" },
-      {
-        loadConfig: () => ({ baseUrl: "https://hauska-mcp.test", serviceKey: "k" }),
-        probeHealth: async () => ({ state: "ok", latency_ms: 4, detail: "HTTP 200" }),
-        callTool: async () => {
-          throw new Error("Hauska MCP HTTP 503: cold start");
+  it("an unreachable engine is the plain declared failure, no hosts or status lines", async () => {
+    for (const kind of ["terrain", "siteplan"] as const) {
+      const result = await executeExportInstrument(
+        { parcelNodeId: PID, kind, callerTier: "public-paid" },
+        {
+          loadConfig: () => ({ baseUrl: "https://engine.test", gateToken: "g" }),
+          fetchImpl: (async () => {
+            throw new Error("connect ECONNREFUSED 10.0.0.9:443 engine.test");
+          }) as unknown as typeof fetch,
+          sleep: async () => {},
         },
-      },
-    );
-    expect(result.isError).toBe(true);
-    expect(JSON.parse(result.content[0]!.text)).toMatchObject({ status: "error", reason: "export_failed", kind: "terrain" });
-    expect(result.content[0]!.text).not.toMatch(/Hauska|503|cold start|hauska-mcp.test/i);
+      );
+      expect(result.isError).toBe(true);
+      expect(JSON.parse(result.content[0]!.text)).toMatchObject({ status: "error", reason: "export_failed", kind });
+      expect(result.content[0]!.text).not.toMatch(/ECONNREFUSED|10\.0\.0\.9|engine\.test|Engine API/i);
+    }
   });
 });
