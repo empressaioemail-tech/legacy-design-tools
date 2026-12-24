@@ -90,6 +90,57 @@ export const DECLARED_CAD_VINTAGES: Readonly<
   "48491": { taxYear: 2026, tier: "cad-export" },
 });
 
+/**
+ * Declared second-vintage BACK-FILL (ruled: Nick 2026-12-24, "yes to the 2025 Dallas roll").
+ *
+ * A county listed here keeps its single declared vintage in {@link DECLARED_CAD_VINTAGES} (the
+ * year its readers serve; never widened to "latest year"). The back-fill year is a SECOND,
+ * named, prior roll whose rows are loaded ONLY for accounts that are absent from the declared
+ * roll. Every back-filled row carries its own tax_year (the in-row year of the older export) and a
+ * `backfill:<year>` source_vintage segment; it is never relabelled to the declared year, and a
+ * declared-year row always wins for the same account (the loader never writes a back-fill row for
+ * an account the declared roll holds).
+ *
+ * Mirrored (tier-agnostic copy) in hauska-factory `src/config/cad-declared-backfill.mjs`.
+ */
+export interface DeclaredCadBackfill {
+  countyFips: string;
+  /** The older roll's tax year, as the export itself states it in-row. */
+  taxYear: number;
+  /** The county's declared (served) tax year the back-fill sits behind. */
+  declaredTaxYear: number;
+  ruling: string;
+}
+
+export const DECLARED_CAD_BACKFILL: Readonly<
+  Record<string, Readonly<{ taxYear: number; ruling: string }>>
+> = Object.freeze({
+  // 48113 Dallas: the 2025 DCAD certified roll back-fills accounts missing from the 2026 roll.
+  "48113": { taxYear: 2025, ruling: "Nick 2026-12-24" },
+});
+
+/** Soft resolve: null when the county has no declared back-fill (every county but Dallas). */
+export function tryResolveDeclaredCadBackfill(
+  countyFips: string,
+): DeclaredCadBackfill | null {
+  const fips = normalizeCountyFips(countyFips);
+  const row = DECLARED_CAD_BACKFILL[fips];
+  if (!row) return null;
+  const declared = DECLARED_CAD_VINTAGES[fips];
+  // A back-fill is only meaningful behind a declared vintage that is strictly newer.
+  if (!declared || !(row.taxYear < declared.taxYear)) {
+    throw new Error(
+      `cad vintage FAIL CLOSED: back-fill year ${row.taxYear} for county ${fips} is not older than its declared year ${declared?.taxYear ?? "(none)"}`,
+    );
+  }
+  return {
+    countyFips: fips,
+    taxYear: row.taxYear,
+    declaredTaxYear: declared.taxYear,
+    ruling: row.ruling,
+  };
+}
+
 function normalizeCountyFips(countyFips: string): string {
   const fips = countyFips.trim();
   if (!/^\d{5}$/.test(fips)) {

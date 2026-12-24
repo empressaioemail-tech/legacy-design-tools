@@ -22,6 +22,12 @@
  *     [--improvement-file=<path>]  # PACS improvement-detail override
  *     [--batch-size=1000] [--limit=N] [--dry-run]
  *     [--target=staging|production] # REQUIRED for any non-dry-run
+ *     [--backfill-tax-year=2025]   # declared prior-vintage back-fill (Dallas 48113,
+ *                                  #   Nick 2026-12-24): load the OLDER roll's rows
+ *                                  #   ONLY for accounts the declared (2026) roll does
+ *                                  #   not hold; rows keep tax_year 2025 and a
+ *                                  #   `backfill:2025` source_vintage. Dry-run needs
+ *                                  #   --declared-roll-file=<2026 ACCOUNT_INFO.CSV>.
  *
  * A non-dry-run (a real write) runs only inside a cluster Job on the
  * DigitalOcean job plane — no break-glass laptop run, per the 2026-09-12 ruling
@@ -64,6 +70,13 @@ import { parseTadPropertyExport } from "./vendors/tad-propertydata/parser";
 import { parseDcadCertifiedExport } from "./vendors/dcad-certified/parser";
 import { HeaderIndex, readCsvRows } from "./csv";
 import { upsertCadProperties, DEFAULT_BATCH_SIZE } from "./ingest";
+import { tryResolveDeclaredCadBackfill } from "./vintage";
+import {
+  filterBackfillRecords,
+  loadDeclaredPropIds,
+  newBackfillCounters,
+  readDeclaredPropIdsFromAccountInfo,
+} from "./backfill";
 import { deriveVintage, downloadFromGcs, downloadToFile, isGcsUri, isUrl } from "./download";
 import {
   extractCadDrop,
@@ -247,6 +260,8 @@ async function main(): Promise<void> {
       limit: { type: "string" },
       "dry-run": { type: "boolean", default: false },
       target: { type: "string" },
+      "backfill-tax-year": { type: "string" },
+      "declared-roll-file": { type: "string" },
     },
   });
 
@@ -263,6 +278,42 @@ async function main(): Promise<void> {
 
   const route = resolveCadRollRoute(county.fips);
   const bulkSource = resolveCadBulkSource(county.fips);
+
+  // Declared prior-vintage back-fill (Nick 2026-12-24): validate everything BEFORE any
+  // download or store access. The back-fill year must be the county's declared one.
+  const backfillArg = values["backfill-tax-year"];
+  const backfill =
+    backfillArg !== undefined ? tryResolveDeclaredCadBackfill(county.fips) : null;
+  if (backfillArg !== undefined) {
+    if (!backfill) {
+      fail(
+        `--backfill-tax-year: ${county.name} (${county.fips}) has no declared back-fill (DECLARED_CAD_BACKFILL)`,
+      );
+    }
+    if (Number(backfillArg) !== backfill.taxYear) {
+      fail(
+        `--backfill-tax-year=${backfillArg} is not the declared back-fill year ${backfill.taxYear} for ${county.name}`,
+      );
+    }
+    if (values["tax-year"] !== undefined) {
+      fail("--backfill-tax-year cannot be combined with --tax-year (the rows state their own year)");
+    }
+    if (!values.file) {
+      fail(
+        `--backfill-tax-year requires --file=<the ${backfill.taxYear} export>: the open-fetch default is the declared ${backfill.declaredTaxYear} drop`,
+      );
+    }
+    if (county.format !== "dcad-certified") {
+      fail(`--backfill-tax-year is wired for the dcad-certified format only, not ${county.format}`);
+    }
+    if ((values["dry-run"] ?? false) && !values["declared-roll-file"]) {
+      fail(
+        `a --backfill-tax-year dry-run needs --declared-roll-file=<the ${backfill.declaredTaxYear} ACCOUNT_INFO.CSV> (a dry-run has no store to read the declared accounts from)`,
+      );
+    }
+  } else if (values["declared-roll-file"] !== undefined) {
+    fail("--declared-roll-file is only meaningful with --backfill-tax-year");
+  }
 
   if (!values.file) {
     if (route.bulkPrimary && !bulkSource) {
@@ -438,6 +489,7 @@ async function main(): Promise<void> {
     tier: county.tier ?? "cad-export",
     adapter: route.adapterKind ?? county.format,
     drop: dropLabel,
+    ...(backfill ? { backfill: backfill.taxYear } : {}),
   });
   const limit = values.limit !== undefined ? Number(values.limit) : undefined;
 
@@ -510,9 +562,33 @@ async function main(): Promise<void> {
     records = tagCountyPublishedStream(records, assertCountyPublishedEntry(county).attribution!) as unknown as typeof records;
   }
 
+  // Back-fill: only accounts the declared roll does not hold reach the upsert. The declared
+  // account set is read lazily (dry-run: from the declared export file; write run: from the
+  // store, under the write lock) before the first record is pulled.
+  const backfillCounters = newBackfillCounters();
+  const declaredRoll: { ids: Set<string> | null } = { ids: null };
+  if (backfill) {
+    const source = records;
+    records = (async function* () {
+      yield* filterBackfillRecords(source, {
+        backfill,
+        declaredPropIds: declaredRoll.ids as Set<string>,
+        counters: backfillCounters,
+      });
+      return counters;
+    })();
+  }
+
   let rowsUpserted = 0;
   let rowsMarkedAbsent: number | undefined;
   if (dryRun) {
+    if (backfill) {
+      declaredRoll.ids = await readDeclaredPropIdsFromAccountInfo(
+        values["declared-roll-file"] as string,
+        backfill.declaredTaxYear,
+      );
+      log(`declared ${backfill.declaredTaxYear} accounts: ${declaredRoll.ids.size}`);
+    }
     for await (const _rec of records) {
       // parse-only
     }
@@ -567,12 +643,20 @@ async function main(): Promise<void> {
       countyFips: county.fips,
       target: values.target as string,
       files,
-      taxYear: taxYearArg,
+      taxYear: taxYearArg ?? backfill?.taxYear,
       sourceVintage,
     });
     log(`run record: ${runId} (${files.length} input file(s) hashed)`);
     try {
       const db = drizzle(pool);
+      if (backfill) {
+        declaredRoll.ids = await loadDeclaredPropIds(
+          db,
+          county.fips,
+          backfill.declaredTaxYear,
+        );
+        log(`declared ${backfill.declaredTaxYear} accounts in store: ${declaredRoll.ids.size}`);
+      }
       const summary = await upsertCadProperties(db, records, {
         sourceFile,
         sourceVintage,
@@ -645,6 +729,12 @@ async function main(): Promise<void> {
     `rows marked absent: ${dryRun ? "0 (dry-run)" : (rowsMarkedAbsent ?? "n/a (no tax-year scope)")}`,
   );
   log(`duplicate rows:  ${counters.duplicateRows} (same prop+year in file)`);
+  if (backfill) {
+    log(
+      `back-fill ${backfill.taxYear}:   ${backfillCounters.backfilled} loaded, ` +
+        `${backfillCounters.skippedPresentInDeclared} skipped (account is in the declared ${backfill.declaredTaxYear} roll)`,
+    );
+  }
   log(`duration:        ${seconds}s`);
   if (counters.skipSamples.length > 0) {
     log(`skip samples:    ${counters.skipSamples.join(" | ")}`);
