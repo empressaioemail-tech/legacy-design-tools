@@ -163,19 +163,26 @@
       "heatingDb99_6F": 28.9,
       "coolingDb1F": 99,
       "coolingMcwb1F": 74.6,
+      "heatingCoincidentDewPointF": 16.9,
+      "heatingCoincidentHumidityRatioGrPerLb": 14.8,
+      "heatingCoincidentHours": 144,
+      "heatingCoincidentReason": null,
+      "stationPressureHpa": 987.2,
+      "stationPressureSource": "isd-observed-mean",
       "station": {
         "id": "72253012921",
         "name": "SAN ANTONIO INTERNATIONAL AIRPORT",
         "latitudeDeg": 29.544,
         "longitudeDeg": -98.484,
         "elevationM": 240.5,
+        "elevationFt": 789,
         "distanceMiles": 0.94
       },
       "periodYears": 10,
       "hoursUsed": 87612,
       "period": "2015-2024",
       "meaning": "design conditions computed from the nearest qualifying NOAA station's hourly observations, not interpolated to the site; the station and its distance are stated",
-      "method": "Computed by Smart Site from NOAA Integrated Surface Database (ISD) hourly observations, 2015-2024, 10 qualifying years, 87612 hours used; not ASHRAE's published figures. One observation per clock hour. heatingDb99_6F: the k-th coldest hourly dry bulb, k = ceil(0.004 N); coolingDb1F: the k-th warmest, k = ceil(0.01 N); coolingMcwb1F: the mean psychrometric wet bulb (from dry bulb, dew point and station pressure, WMO psychrometer equation) over the hours whose dry bulb is within 1.0 F of coolingDb1F."
+      "method": "Computed by Smart Site from NOAA Integrated Surface Database (ISD) hourly observations, 2015-2024, 10 qualifying years, 87612 hours used; not ASHRAE's published figures. One observation per clock hour. heatingDb99_6F: the k-th coldest hourly dry bulb, k = ceil(0.004 N); coolingDb1F: the k-th warmest, k = ceil(0.01 N); coolingMcwb1F: the mean psychrometric wet bulb (from dry bulb, dew point and station pressure, WMO psychrometer equation) over the hours whose dry bulb is within 1.0 F of coolingDb1F. heatingCoincidentDewPointF and heatingCoincidentHumidityRatioGrPerLb: the mean dew point, and the mean humidity ratio (W = 0.62198 e / (P - e), e the saturation vapour pressure at the dew point, P the hour's station pressure; grains of water per pound of dry air), over the hours whose dry bulb is within 1.0 F of heatingDb99_6F; computed from the same hours, not ASHRAE's published figures. stationPressureHpa: the mean station pressure carried by the reports when at least half of the hours have one (stationPressureSource isd-observed-mean), else the standard atmosphere at the station elevation (standard-atmosphere-from-elevation). Station elevation is from the ISD station metadata, metres above mean sea level (elevationFt is the same in international feet)."
     },
     "designConditionsReason": null
   },

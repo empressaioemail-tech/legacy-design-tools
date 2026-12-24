@@ -34,8 +34,16 @@ export type Field<T> = {
 const DOOR = "one-door record";
 const NOT_SERVED_BY_RECORD = "The one-door record does not serve this fact.";
 
+/**
+ * One sentence break, never two: reasons are composed from the door's own words (which may already end in a period)
+ * plus our own sentences, so a doubled period ("..") is collapsed to one. A real ellipsis ("...") is left alone.
+ */
+export function tidyReason(text: string): string {
+  return text.replace(/(?<!\.)\.\.(?!\.)/g, ".");
+}
+
 function notOn<T>(reason: string, wouldComeFrom?: string): Field<T> {
-  return { value: null, status: "not_on_record", source: null, asOf: null, reason, ...(wouldComeFrom ? { wouldComeFrom } : {}) };
+  return { value: null, status: "not_on_record", source: null, asOf: null, reason: tidyReason(reason), ...(wouldComeFrom ? { wouldComeFrom } : {}) };
 }
 
 function srcOf(f: OneDoorFact | undefined, fallback = DOOR): string {
@@ -260,11 +268,9 @@ function floodRows(f: OneDoorFact | undefined): ParcelRecordFloodZoneRow[] | nul
 // ---------------------------------------------------------------------------
 
 export const SITE_FACTS_FOLLOW_UPS = [
-  "File form: a saved, re-readable file of this document (no clean download-link path exists outside export_instrument).",
   "ASCE 7 wind speed.",
   "NOAA Atlas 14 rainfall intensity at 5 minutes and 1 hour.",
   "Ground temperature.",
-  "A State Plane CRS and the grid-to-true-north convergence for it (needs a county to Texas State Plane zone table on the door).",
   "Envelope polygon and dimensions when setbacks ARE on record (the door serves no inset polygon).",
 ] as const;
 
@@ -676,7 +682,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   const liveSv = liveSoil && liveSoil.state === "value" ? asRec(liveSoil.value) : null;
   const liveSoilAsOf = strOrNull(asRec(liveSoil?.source)?.asOf);
   // Why there is no soil value, never a number: the record's own word, then what the live route said.
-  let soilWhy = `${whyNot(soil, "soil")}. Soil is a live-only fact on the record.`;
+  let soilWhy = `${whyNot(soil, "soil")} Soil is a live-only fact on the record.`;
   if (!sv) {
     if (live === undefined) soilWhy += " The live soil route was not asked.";
     else if (live.kind === "skip") soilWhy += ` The live soil route (${LIVE_ROUTE}) is not reachable or not armed on this reader.`;
@@ -827,10 +833,20 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
           name: strOrNull(dcStation.name),
           latitudeDeg: numOrNull(dcStation.latitudeDeg),
           longitudeDeg: numOrNull(dcStation.longitudeDeg),
+          // Station elevation from the ISD station metadata: metres above mean sea level, and the same in international feet.
+          elevationM: numOrNull(dcStation.elevationM),
+          elevationFt: numOrNull(dcStation.elevationFt),
           distanceMiles: numOrNull(dcStation.distanceMiles),
         },
         periodYears: numOrNull(dc.periodYears),
         hoursUsed: numOrNull(dc.hoursUsed),
+        // Winter coincident humidity at the heating design hours (dry bulb within 1 F of heatingDb99_6F), computed by Smart Site from the same ISD hours. Not ASHRAE's published figures. Null with heatingCoincidentReason when too few hours.
+        heatingCoincidentDewPointF: numOrNull(dc.heatingCoincidentDewPointF),
+        heatingCoincidentHumidityRatioGrPerLb: numOrNull(dc.heatingCoincidentHumidityRatioGrPerLb),
+        heatingCoincidentReason: strOrNull(dc.heatingCoincidentReason),
+        // Station pressure in hPa and which method gave it: "isd-observed-mean" (mean of the reports' own station pressure) or "standard-atmosphere-from-elevation".
+        stationPressureHpa: numOrNull(dc.stationPressureHpa),
+        stationPressureSource: strOrNull(dc.stationPressureSource),
         meaning: "design dry bulb and mean coincident wet bulb computed by Smart Site from the nearest qualifying NOAA station's hourly observations; not ASHRAE's published figures, not interpolated to the site; the station and its distance are stated",
       },
       status: "derived",
