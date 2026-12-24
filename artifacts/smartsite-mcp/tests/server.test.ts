@@ -244,6 +244,41 @@ describe("GET /files/flood/:token", () => {
     expect(seen).toEqual(["https://engine.test/v1/property-nodes/48021%3A34137/flood-drainage/download?format=csv-flood-drainage"]);
   });
 
+  it("streams the flood-study document and its grid file from the engine, and a site-context part only with its signed ref", async () => {
+    const doc = mintFileLink("flood-study", PARCEL)!;
+    const grid = mintFileLink("flood-study-grid", PARCEL)!;
+    const ref = "memory://terrain/48021_34137/site-context-1-heights/3";
+    const part = mintFileLink("site-context-terrain", PARCEL, undefined, undefined, { ref })!;
+    const noRef = mintFileLink("site-context-terrain", PARCEL)!;
+    const seen: { url: string; headers: Record<string, string> }[] = [];
+    const realFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input).startsWith("https://engine.test")) {
+        seen.push({ url: String(input), headers: (init?.headers ?? {}) as Record<string, string> });
+        return new Response(new Uint8Array([1, 2, 3, 4]), { status: 200, headers: { "content-length": "4" } });
+      }
+      return realFetch(input, init);
+    });
+    await withHttpServer(createSmartsiteMcpApp({ authConfig }), async (base) => {
+      const d = await fetch(`${base}/files/flood-study/${doc.url.split("/files/flood-study/")[1]}`);
+      expect(d.status).toBe(200);
+      expect(d.headers.get("content-type")).toBe("application/json");
+      const g = await fetch(`${base}/files/flood-study-grid/${grid.url.split("/files/flood-study-grid/")[1]}`);
+      expect(g.headers.get("content-type")).toBe("application/octet-stream");
+      expect(g.headers.get("content-disposition")).toContain(".waterSurface.f32");
+      const p = await fetch(`${base}/files/site-context-terrain/${part.url.split("/files/site-context-terrain/")[1]}`);
+      expect(p.status).toBe(200);
+      // a link with no signed ref is refused for a site-context part, and the engine is not asked
+      const before = seen.length;
+      expect((await fetch(`${base}/files/site-context-terrain/${noRef.url.split("/files/site-context-terrain/")[1]}`)).status).toBe(403);
+      expect(seen).toHaveLength(before);
+    });
+    expect(seen[0]!.url).toBe("https://engine.test/v1/property-nodes/48021%3A34137/flood-drainage/download?format=json-flood-study-1");
+    expect(seen[1]!.url).toBe("https://engine.test/v1/property-nodes/48021%3A34137/flood-drainage/download?format=bin-flood-study-1-grid");
+    expect(seen[2]!.url).toBe(`https://engine.test/v1/property-nodes/48021%3A34137/site-context-1/download?part=terrain&ref=${encodeURIComponent(ref)}`);
+    expect(seen[2]!.headers["x-hauska-package-id"]).toBe("site-context-1");
+  });
+
   it("an expired link is 410 and never reaches the engine", async () => {
     const link = mintFileLink("flood", PARCEL, Date.now() - 2 * 60 * 60 * 1000)!;
     const realFetch = globalThis.fetch;

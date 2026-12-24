@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 import { buildEngineGateHeaders, loadEngineApiConfig } from "./engine-client.js";
 import { FEASIBILITY_PACKAGE_ID } from "./feasibility-export.js";
 import { buildFloodZonesGeoJson, FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_CSV_FORMAT, FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID, readFloodStudy } from "./flood-drainage-export.js";
-import { engineStreamRoutes } from "./export-link-routes.js";
+import { engineStreamRoutes, siteContextRoutes } from "./export-link-routes.js";
 import { verifyFileLink } from "./file-links.js";
 import { registerTileProxy } from "./tile-proxy.js";
 import { SMARTSITE_INSTRUCTIONS } from "./voice.js";
@@ -257,8 +257,27 @@ export function createSmartsiteMcpApp(
       contentType: "text/csv; charset=utf-8",
       filename: (id: string) => `flood-and-drainage-data-${id}.csv`,
     },
+    {
+      // flood-study/1 (contract 7.9): the document, and the waterSurface values file it names. Same gate package as the rest of the flood study.
+      kind: "flood-study",
+      enginePath: (id: string, _variant?: string, _ref?: string) => `/v1/property-nodes/${encodeURIComponent(id)}/flood-drainage/download?format=json-flood-study-1`,
+      packageId: FLOOD_DRAINAGE_PACKAGE_ID,
+      credentialId: FLOOD_DRAINAGE_CREDENTIAL_ID as string | undefined,
+      contentType: "application/json",
+      filename: (id: string) => `flood-study-1-${id}.json`,
+    },
+    {
+      kind: "flood-study-grid",
+      enginePath: (id: string, _variant?: string, _ref?: string) => `/v1/property-nodes/${encodeURIComponent(id)}/flood-drainage/download?format=bin-flood-study-1-grid`,
+      packageId: FLOOD_DRAINAGE_PACKAGE_ID,
+      credentialId: FLOOD_DRAINAGE_CREDENTIAL_ID as string | undefined,
+      contentType: "application/octet-stream",
+      filename: (id: string) => `flood-study-1-${id}.waterSurface.f32`,
+    },
     // Site plan and terrain files, one route per format: streamed from the engine's own download route.
     ...engineStreamRoutes(),
+    // site-context/1 parts (hauska-engine #698).
+    ...siteContextRoutes(),
   ] as const;
   for (const route of FILE_ROUTES) {
     app.get(`/files/${route.kind}/:token`, async (req, res) => {
@@ -267,13 +286,18 @@ export function createSmartsiteMcpApp(
         res.status(verified.refused === "expired" ? 410 : 403).json({ error: "file_link_" + verified.refused });
         return;
       }
+      // A site-context part is named by its engine store ref, which only a signed link carries.
+      if (route.kind.startsWith("site-context-") && !verified.ref) {
+        res.status(403).json({ error: "file_link_invalid" });
+        return;
+      }
       const config = loadEngineApiConfig();
       if (!config) {
         res.status(503).json({ error: "engine_not_configured" });
         return;
       }
       try {
-        const upstream = await fetch(`${config.baseUrl}${route.enginePath(verified.parcelNodeId, verified.variant)}`, {
+        const upstream = await fetch(`${config.baseUrl}${route.enginePath(verified.parcelNodeId, verified.variant, verified.ref)}`, {
           headers: {
             Authorization: `Bearer ${config.gateToken}`,
             // The link was minted only after the paid gate passed.

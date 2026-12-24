@@ -31,6 +31,7 @@ import {
 } from "./export-instrument.js";
 import { resolveExportFormat } from "./export-formats.js";
 import { executeFloodDrainageExport } from "./flood-drainage-export.js";
+import { executeSiteContextExport } from "./site-context-export.js";
 import {
   checkProposedBuilding,
   PROPOSED_BUILDING_REFUSAL_MESSAGE,
@@ -265,7 +266,7 @@ const EXPORT_INSTRUMENT_SCHEMA = z.object({
     .max(40)
     .optional()
     .describe(
-      "The file format, in plain words. Site plan: pdf (default), dxf, ifc. Terrain: glb (default), dxf-contour, dxf-surface, ifc, pdf (the contour sheet). Flood: pdf (default), csv, geojson. Feasibility: pdf. One run covers every format of that study for 30 days.",
+      "The file format, in plain words. Site plan: pdf (default), dxf, ifc. Terrain: glb (default), dxf-contour, dxf-surface, ifc, pdf (the contour sheet). Flood: pdf (default), csv, geojson, flood-study (the versioned JSON document for a drafting app). Feasibility: pdf. Site context (kind sitecontext): site-context, the versioned document for a 3D window with its terrain, mesh and aerial files. One run covers every format of that study for 30 days.",
     ),
   address: z
     .string()
@@ -463,6 +464,7 @@ const EXPORT_FEATURE_NAMES: Record<ExportKind, string> = {
   terrain: "The Terrain export",
   feasibility: "The Feasibility study",
   siteplan: "The Site plan export",
+  sitecontext: "The Site context",
 };
 
 /** Unreachable while the schema only admits listed kinds; declared rather than silent. */
@@ -1877,6 +1879,32 @@ export function registerTools(server: McpServer): void {
                   format: (args as { format?: string }).format,
                   resolveDescriptor,
                   proposedBuilding: buildingArg(args),
+                }),
+              );
+            }
+            if (kind === "sitecontext") {
+              // The same read as get_site_facts (one lookup, charged by the server route once per property per 30 days).
+              return ensureDeclaredError(
+                await executeSiteContextExport({
+                  parcelNodeId,
+                  readSiteFacts: async () => {
+                    const got = await withCortex(async (config) => {
+                      const res = await cortexFetch(config, `/api/property-explorer/v1/research/site-facts`, {
+                        method: "POST",
+                        userId: auth.userId,
+                        body: JSON.stringify({ parcelNodeId: parcelNodeId.trim() }),
+                      });
+                      const body = await res.text();
+                      if (!res.ok) {
+                        const declared = mapGetSmartSiteNonOk(res.status, body, [parcelNodeId.trim()]);
+                        if (declared === null) return upstreamErrorResult(res.status, body);
+                        return { content: [{ type: "text" as const, text: declared }], isError: true };
+                      }
+                      return { content: [{ type: "text" as const, text: body }], isError: false };
+                    });
+                    const first = got.content[0];
+                    return got.isError || first?.type !== "text" ? { ok: false as const, result: got } : { ok: true as const, text: first.text };
+                  },
                 }),
               );
             }

@@ -37,7 +37,7 @@ import {
   type EngineApiConfig,
 } from "./engine-client.js";
 import { createHash } from "node:crypto";
-import { mintFileLink } from "./file-links.js";
+import { LONG_LINK_TTL_MS, mintFileLink } from "./file-links.js";
 import { exportFileName, formatsFor, type FormatSpec } from "./export-formats.js";
 import { engineRefreshBody, type DescriptorResolver } from "./export-descriptor.js";
 import { checkProposedBuilding, proposedBuildingHash, type ProposedBuildingInput } from "./proposed-building-input.js";
@@ -500,6 +500,100 @@ async function deliverZones(
   };
 }
 
+/**
+ * flood-study/1 (contract 7.9): the document, plus the waterSurface values file it names, each by reference (a signed 30-day link).
+ * The document's sha256 is the engine's own and does not depend on the links; Hauska keeps (id, sha256, kind).
+ */
+async function deliverFloodStudy(
+  spec: FormatSpec,
+  parcelNodeId: string,
+  path: string,
+  headers: Record<string, string>,
+  config: EngineApiConfig,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+): Promise<ToolResult> {
+  const unavailable = (message: string, reason = "flood_study_unavailable") =>
+    declared({ status: "error", isError: true, reason, message });
+  const t = timeoutSignal(timeoutMs);
+  let res: Response;
+  try {
+    res = await fetchImpl(`${config.baseUrl}${path}/download?format=${spec.upstream}`, { headers, signal: t.signal });
+  } catch (err) {
+    return engineThrew(err);
+  } finally {
+    t.clear();
+  }
+  if (!res.ok) {
+    const body = asRecord(await res.json().catch(() => ({})));
+    if (res.status === 404 && (body.state === "queued" || body.state === "running")) {
+      return inProgress(body.state, typeof body.jobRef === "string" ? body.jobRef : undefined, body.pollAfterMs);
+    }
+    return unavailable(
+      res.status === 503
+        ? "The flood study document could not be placed on the lot just now (the property record was not readable). Try again in a minute."
+        : "The flood study document is not available for this property right now.",
+      typeof body.error === "string" ? body.error : "flood_study_unavailable",
+    );
+  }
+  const text = await res.text();
+  let doc: Record<string, unknown>;
+  try {
+    doc = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return unavailable("The flood study document came back unreadable. Try again in a minute.", "flood_study_unreadable");
+  }
+  const bytes = Buffer.from(text, "utf8");
+  const docLink = mintFileLink("flood-study", parcelNodeId, undefined, undefined, { ttlMs: LONG_LINK_TTL_MS });
+  const study = asRecord(asRecord(doc.study).value);
+  const ws = asRecord(doc.waterSurface);
+  const file = asRecord(asRecord(ws.value).file);
+  let gridDownload: Record<string, unknown> | null = null;
+  if (typeof file.name === "string" && typeof file.sha256 === "string" && typeof file.byteLength === "number") {
+    const gridLink = mintFileLink("flood-study-grid", parcelNodeId, undefined, undefined, { ttlMs: LONG_LINK_TTL_MS });
+    gridDownload = {
+      fileName: file.name,
+      contentType: "application/octet-stream",
+      encoding: asRecord(ws.value).encoding,
+      byteCount: file.byteLength,
+      sha256: file.sha256,
+      ...(gridLink ? { url: gridLink.url, expiresAt: gridLink.expiresAt } : {}),
+    };
+    if (!gridLink) {
+      // No link secret configured: hand the values over inline, never silently drop them.
+      const g = await fetchImpl(`${config.baseUrl}${path}/download?format=bin-flood-study-1-grid`, { headers, signal: AbortSignal.timeout(timeoutMs) }).catch(() => null);
+      if (g && g.ok) gridDownload.base64 = Buffer.from(await g.arrayBuffer()).toString("base64");
+    }
+  }
+  return {
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          status: "ok",
+          tool: TOOL,
+          kind: KIND,
+          parcelNodeId,
+          format: spec.upstream,
+          requestedFormat: spec.word,
+          floodStudy: { id: study.id ?? null, kind: study.kind ?? null, sha256: doc.sha256 ?? null },
+          download: {
+            format: spec.upstream,
+            contentType: spec.contentType,
+            fileName: exportFileName(spec, parcelNodeId),
+            byteCount: bytes.length,
+            sha256: createHash("sha256").update(bytes).digest("hex"),
+            documentSha256: doc.sha256 ?? null,
+            ...(docLink ? { url: docLink.url, expiresAt: docLink.expiresAt } : { base64: bytes.toString("base64") }),
+          },
+          ...(gridDownload ? { waterSurfaceFile: gridDownload } : {}),
+        }),
+      },
+    ],
+    isError: false,
+  };
+}
+
 function inProgress(state: unknown, jobRef: string | undefined, pollAfterMs: unknown): ToolResult {
   return declared({
     status: "in_progress",
@@ -654,6 +748,7 @@ async function runFloodDrainageExport(
   if (current.state === "ready") {
     if (left() < MIN_DOWNLOAD_MS) return inProgress("running", current.jobRef, current.pollAfterMs);
     const spec = floodSpec(args.format);
+    if (spec.word === "flood-study") return deliverFloodStudy(spec, args.parcelNodeId, path, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS));
     if (spec.word === "geojson") return deliverZones(spec, args.parcelNodeId, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), scenario);
     return downloadReady(spec, args.parcelNodeId, path, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), current.completedAt, scenario);
   }

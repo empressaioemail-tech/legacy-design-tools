@@ -16,7 +16,7 @@ export const TERRAIN_CREDENTIAL_ID = "smartsite-mcp-terrain";
 export type EngineStreamRoute = {
   kind: FileLinkKind;
   /** variant: the footprintKey of a with-building site plan (terrain never has one). */
-  enginePath: (id: string, variant?: string) => string;
+  enginePath: (id: string, variant?: string, ref?: string) => string;
   packageId: string;
   credentialId: string | undefined;
   contentType: string;
@@ -44,4 +44,29 @@ export function engineStreamRoutes(): EngineStreamRoute[] {
     }
   }
   return out;
+}
+
+export const SITE_CONTEXT_PACKAGE_ID = "site-context-1";
+export const SITE_CONTEXT_CREDENTIAL_ID = "smartsite-mcp-site-context";
+
+/**
+ * site-context/1 parts (hauska-engine #698): each streams from engine-api's site-context-1 download route. The engine's opaque store
+ * `ref` is signed into the link (never typed by a caller), and the engine only serves a ref for its own parcel and part.
+ */
+export function siteContextRoutes(): EngineStreamRoute[] {
+  const parts = [
+    ["site-context-document", "document", "application/json", "json"],
+    ["site-context-terrain", "terrain", "application/octet-stream", "f32"],
+    ["site-context-mesh", "mesh", "model/gltf-binary", "glb"],
+    ["site-context-orthophoto", "orthophoto", "image/png", "png"],
+  ] as const;
+  return parts.map(([kind, part, contentType, ext]) => ({
+    kind,
+    enginePath: (id: string, _variant?: string, ref?: string) =>
+      `/v1/property-nodes/${encodeURIComponent(id)}/site-context-1/download?part=${part}&ref=${encodeURIComponent(ref ?? "")}`,
+    packageId: SITE_CONTEXT_PACKAGE_ID,
+    credentialId: SITE_CONTEXT_CREDENTIAL_ID,
+    contentType,
+    filename: (id: string) => `site-context-1-${id}.${part}.${ext}`,
+  }));
 }
