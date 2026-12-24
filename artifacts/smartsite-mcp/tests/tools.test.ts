@@ -152,7 +152,7 @@ describe("smartsite-mcp tools/list", () => {
       const kindEnum = (
         exp?.inputSchema as { properties?: { kind?: { enum?: string[] } } }
       ).properties?.kind?.enum;
-      expect(kindEnum).toEqual(["flood", "terrain", "feasibility", "siteplan"]);
+      expect(kindEnum).toEqual(["flood", "terrain", "feasibility", "siteplan", "sitecontext"]);
       expect(JSON.stringify(tools)).not.toMatch(/dossier|kind_not_available|xray|x-ray/i);
     });
   });
@@ -224,7 +224,7 @@ describe("smartsite-mcp tool honesty", () => {
     await withTestClient(async (client) => {
       const listed = (await client.listTools()).tools.find((t) => t.name === "export_instrument")!;
       const kind = (listed.inputSchema.properties as Record<string, { enum?: string[] }>).kind!;
-      expect(kind.enum).toEqual(["flood", "terrain", "feasibility", "siteplan"]);
+      expect(kind.enum).toEqual(["flood", "terrain", "feasibility", "siteplan", "sitecontext"]);
       expect(JSON.stringify(listed)).not.toMatch(/dossier|brief|xray|x-ray/i);
     });
   });
@@ -293,7 +293,7 @@ describe("smartsite-mcp tool honesty", () => {
       for (const [kind, format, formats] of [
         ["siteplan", "glb", ["pdf", "dxf", "ifc"]],
         ["terrain", "zip", ["glb", "dxf-contour", "dxf-surface", "ifc", "pdf"]],
-        ["flood", "dxf", ["pdf", "csv", "geojson"]],
+        ["flood", "dxf", ["pdf", "csv", "geojson", "flood-study"]],
         ["feasibility", "csv", ["pdf"]],
       ] as const) {
         const result = await client.callTool({ name: "export_instrument", arguments: { parcelNodeId: "48021:34137", kind, format } });

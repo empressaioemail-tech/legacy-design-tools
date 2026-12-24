@@ -49,7 +49,8 @@ describe("format words per kind", () => {
     const tp = resolveExportFormat("terrain", "PDF");
     expect(tp.ok && tp.spec).toMatchObject({ upstream: "pdf-terrain", contentType: "application/pdf", linkKind: "terrain-pdf" });
     expect(engineStreamRoutes().find((r) => r.kind === "terrain-pdf")!.enginePath("48021:1")).toContain("/terrain-export/download?format=pdf-terrain");
-    expect(words("flood")).toEqual(["pdf", "csv", "geojson"]);
+    expect(words("flood")).toEqual(["pdf", "csv", "geojson", "flood-study"]);
+    expect(words("sitecontext")).toEqual(["site-context"]);
     expect(words("feasibility")).toEqual(["pdf"]);
   });
 

@@ -22,6 +22,7 @@ export const LISTED_EXPORT_KINDS = [
   "terrain",
   "feasibility",
   "siteplan",
+  "sitecontext",
 ] as const;
 export type ExportKind = (typeof LISTED_EXPORT_KINDS)[number];
 
@@ -265,6 +266,7 @@ const KIND_NAMES: Record<ExportKind, string> = {
   terrain: "Terrain export",
   feasibility: "Feasibility study",
   siteplan: "Site plan",
+  sitecontext: "Site context",
 };
 
 export type ExportFailure =
