@@ -1,0 +1,176 @@
+{
+  "state": "value",
+  "words": "",
+  "source": {
+    "adapter": "noaa:climate-normals",
+    "vintage": "1991-2020",
+    "asOf": "2026-12-23T12:00:00.000Z"
+  },
+  "value": {
+    "normalsPeriod": "1991-2020",
+    "station": {
+      "id": "USW00012921",
+      "name": "SAN ANTONIO INTL AP, TX US",
+      "latitude": 29.5442,
+      "longitude": -98.4839,
+      "elevationMeters": 240.5,
+      "distanceKm": 1.49,
+      "distanceMiles": 0.93
+    },
+    "annual": {
+      "heatingDegreeDaysBase65F": 1438.4,
+      "coolingDegreeDaysBase65F": 3147.8,
+      "precipitationInches": 32.38,
+      "meanTempF": 69.6
+    },
+    "monthly": [
+      {
+        "month": 1,
+        "meanTempF": 52.2,
+        "maxTempF": 63.3,
+        "minTempF": 41,
+        "precipitationInches": 1.96,
+        "heatingDegreeDaysBase65F": 405.5,
+        "coolingDegreeDaysBase65F": 7.3,
+        "dewPointF": 39.5
+      },
+      {
+        "month": 2,
+        "meanTempF": 56.3,
+        "maxTempF": 67.5,
+        "minTempF": 45.1,
+        "precipitationInches": 1.74,
+        "heatingDegreeDaysBase65F": 265.9,
+        "coolingDegreeDaysBase65F": 22.3,
+        "dewPointF": 43.1
+      },
+      {
+        "month": 3,
+        "meanTempF": 62.8,
+        "maxTempF": 73.8,
+        "minTempF": 51.8,
+        "precipitationInches": 2.31,
+        "heatingDegreeDaysBase65F": 139.2,
+        "coolingDegreeDaysBase65F": 71,
+        "dewPointF": 49.6
+      },
+      {
+        "month": 4,
+        "meanTempF": 69.4,
+        "maxTempF": 80.3,
+        "minTempF": 58.4,
+        "precipitationInches": 2.42,
+        "heatingDegreeDaysBase65F": 35.2,
+        "coolingDegreeDaysBase65F": 165.7,
+        "dewPointF": 56.1
+      },
+      {
+        "month": 5,
+        "meanTempF": 76.5,
+        "maxTempF": 86.6,
+        "minTempF": 66.4,
+        "precipitationInches": 4.4,
+        "heatingDegreeDaysBase65F": 2.8,
+        "coolingDegreeDaysBase65F": 359.3,
+        "dewPointF": 64.2
+      },
+      {
+        "month": 6,
+        "meanTempF": 82.6,
+        "maxTempF": 92.4,
+        "minTempF": 72.7,
+        "precipitationInches": 3.28,
+        "heatingDegreeDaysBase65F": 0,
+        "coolingDegreeDaysBase65F": 526.4,
+        "dewPointF": 69.1
+      },
+      {
+        "month": 7,
+        "meanTempF": 84.8,
+        "maxTempF": 94.9,
+        "minTempF": 74.7,
+        "precipitationInches": 2.41,
+        "heatingDegreeDaysBase65F": 0,
+        "coolingDegreeDaysBase65F": 613.8,
+        "dewPointF": 69.7
+      },
+      {
+        "month": 8,
+        "meanTempF": 85.5,
+        "maxTempF": 96,
+        "minTempF": 74.9,
+        "precipitationInches": 2.15,
+        "heatingDegreeDaysBase65F": 0,
+        "coolingDegreeDaysBase65F": 633.8,
+        "dewPointF": 69.1
+      },
+      {
+        "month": 9,
+        "meanTempF": 79.9,
+        "maxTempF": 90.1,
+        "minTempF": 69.6,
+        "precipitationInches": 3.88,
+        "heatingDegreeDaysBase65F": 1,
+        "coolingDegreeDaysBase65F": 446.5,
+        "dewPointF": 65.7
+      },
+      {
+        "month": 10,
+        "meanTempF": 71.3,
+        "maxTempF": 82.2,
+        "minTempF": 60.4,
+        "precipitationInches": 3.75,
+        "heatingDegreeDaysBase65F": 34,
+        "coolingDegreeDaysBase65F": 229.3,
+        "dewPointF": 57.8
+      },
+      {
+        "month": 11,
+        "meanTempF": 60.7,
+        "maxTempF": 71.7,
+        "minTempF": 49.8,
+        "precipitationInches": 2.08,
+        "heatingDegreeDaysBase65F": 185.6,
+        "coolingDegreeDaysBase65F": 58.1,
+        "dewPointF": 48.8
+      },
+      {
+        "month": 12,
+        "meanTempF": 53.5,
+        "maxTempF": 64.7,
+        "minTempF": 42.4,
+        "precipitationInches": 2,
+        "heatingDegreeDaysBase65F": 369.2,
+        "coolingDegreeDaysBase65F": 14.3,
+        "dewPointF": 41.2
+      }
+    ],
+    "dewPoint": {
+      "available": true,
+      "reason": null,
+      "source": "normals-hourly-1991-2020 HLY-DEWP-NORMAL, mean of the hourly normals in each month"
+    },
+    "designConditions": {
+      "heatingDb99_6F": 28.9,
+      "coolingDb1F": 99,
+      "coolingMcwb1F": 74.6,
+      "station": {
+        "id": "72253012921",
+        "name": "SAN ANTONIO INTERNATIONAL AIRPORT",
+        "latitudeDeg": 29.544,
+        "longitudeDeg": -98.484,
+        "elevationM": 240.5,
+        "distanceMiles": 0.94
+      },
+      "periodYears": 10,
+      "hoursUsed": 87612,
+      "period": "2015-2024",
+      "meaning": "design conditions computed from the nearest qualifying NOAA station's hourly observations, not interpolated to the site; the station and its distance are stated",
+      "method": "Computed by Smart Site from NOAA Integrated Surface Database (ISD) hourly observations, 2015-2024, 10 qualifying years, 87612 hours used; not ASHRAE's published figures. One observation per clock hour. heatingDb99_6F: the k-th coldest hourly dry bulb, k = ceil(0.004 N); coolingDb1F: the k-th warmest, k = ceil(0.01 N); coolingMcwb1F: the mean psychrometric wet bulb (from dry bulb, dew point and station pressure, WMO psychrometer equation) over the hours whose dry bulb is within 1.0 F of coolingDb1F."
+    },
+    "designConditionsReason": null
+  },
+  "detail": {
+    "sourceLabel": "NOAA nearest-station climate normals 1991-2020, not interpolated to the site"
+  }
+}

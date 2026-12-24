@@ -4,8 +4,16 @@
  *   npx tsx src/lib/siteFacts/fixtures/makeSamples.ts <outDir>
  * Each file is the canonical JSON text (site-facts-canonical-json/1) of the document INCLUDING its sha256 key, so the bytes on disk
  * are exactly the bytes that were hashed (plus the sha256 member). Verify: parse, drop sha256, canonicalize, SHA-256, compare.
+ *
+ * Climate samples (site-facts-samples-v1.2/climate, Hauska ask 2): the setbacks-conditional record read with the one door's live
+ * climate fact. The climate fact is a JSON file (the Fact the engine's /live-facts serves for the point):
+ *   SAMPLE_LAT0=29.55 SAMPLE_LON0=-98.47 SAMPLE_LIVE=fixtures/climate-live-with-dewpoint.json SAMPLE_NAME=setbacks-conditional-dewpoint.json \
+ *     npx tsx src/lib/siteFacts/fixtures/makeSamples.ts <outDir> --climate
+ *   SAMPLE_LAT0=30.7 SAMPLE_LON0=-98.23 SAMPLE_LIVE=fixtures/climate-live-no-dewpoint.json SAMPLE_NAME=setbacks-conditional-no-dewpoint.json \
+ *     npx tsx src/lib/siteFacts/fixtures/makeSamples.ts <outDir> --climate
+ * Without SAMPLE_LAT0/SAMPLE_LON0 the parcel is at the default point and the four original samples are written as before.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import type { OneDoorFact, OneDoorRecord } from "../../oneDoor/oneDoorReaderClient";
@@ -15,8 +23,8 @@ import type { LonLat } from "../geometry";
 
 const A = 6_378_137;
 const E2 = 0.006694379990141316;
-const LON0 = -97.74;
-const LAT0 = 30.27;
+const LON0 = Number(process.env.SAMPLE_LON0 ?? -97.74);
+const LAT0 = Number(process.env.SAMPLE_LAT0 ?? 30.27);
 const FT = 0.3048;
 const s = Math.sin((LAT0 * Math.PI) / 180);
 const Wd = 1 - E2 * s * s;
@@ -123,8 +131,19 @@ const samples: Record<string, OneDoorRecord> = {
 };
 
 const out = process.argv[2];
-if (!out) throw new Error("usage: makeSamples.ts <outDir>");
+if (!out) throw new Error("usage: makeSamples.ts <outDir> [--climate]");
 mkdirSync(out, { recursive: true });
+if (process.argv.includes("--climate")) {
+  const livePath = process.env.SAMPLE_LIVE;
+  const name = process.env.SAMPLE_NAME;
+  if (!livePath || !name) throw new Error("--climate needs SAMPLE_LIVE (climate fact JSON) and SAMPLE_NAME");
+  const climate = JSON.parse(readFileSync(livePath, "utf8")) as OneDoorFact;
+  const doc = buildSiteFacts(samples["setbacks-conditional.json"]!, { now, live: { kind: "facts", facts: { climate } } as never }) as unknown as Record<string, unknown>;
+  if (doc.sha256 !== siteFactsSha256(doc)) throw new Error(`${name}: sha256 does not match`);
+  writeFileSync(join(out, name), canonicalJson(doc) + "\n", "utf8");
+  console.log(name, doc.sha256);
+  process.exit(0);
+}
 for (const [name, rec] of Object.entries(samples)) {
   const doc = buildSiteFacts(rec, { now }) as unknown as Record<string, unknown>;
   if (doc.sha256 !== siteFactsSha256(doc)) throw new Error(`${name}: sha256 does not match`);
