@@ -1,0 +1,192 @@
+{
+  "state": "value",
+  "words": "",
+  "source": {
+    "adapter": "noaa:climate-normals",
+    "vintage": "1991-2020",
+    "asOf": "2026-12-23T12:00:00.000Z"
+  },
+  "value": {
+    "normalsPeriod": "1991-2020",
+    "station": {
+      "id": "USW00003999",
+      "name": "BURNET MUNI AP, TX US",
+      "latitude": 30.7406,
+      "longitude": -98.2353,
+      "elevationMeters": 392.6,
+      "distanceKm": 4.54,
+      "distanceMiles": 2.82
+    },
+    "annual": {
+      "heatingDegreeDaysBase65F": 1845,
+      "coolingDegreeDaysBase65F": 2787.8,
+      "precipitationInches": 28.38,
+      "meanTempF": 67.5
+    },
+    "monthly": [
+      {
+        "month": 1,
+        "meanTempF": 49.4,
+        "maxTempF": 60.7,
+        "minTempF": 38.1,
+        "precipitationInches": 1.65,
+        "heatingDegreeDaysBase65F": 487.5,
+        "coolingDegreeDaysBase65F": 4,
+        "dewPointF": 35.1
+      },
+      {
+        "month": 2,
+        "meanTempF": 52.9,
+        "maxTempF": 64.2,
+        "minTempF": 41.6,
+        "precipitationInches": 1.63,
+        "heatingDegreeDaysBase65F": 349.1,
+        "coolingDegreeDaysBase65F": 10.4,
+        "dewPointF": 39.5
+      },
+      {
+        "month": 3,
+        "meanTempF": 60.2,
+        "maxTempF": 71.5,
+        "minTempF": 48.9,
+        "precipitationInches": 2.66,
+        "heatingDegreeDaysBase65F": 192.7,
+        "coolingDegreeDaysBase65F": 43.8,
+        "dewPointF": 47.3
+      },
+      {
+        "month": 4,
+        "meanTempF": 67.4,
+        "maxTempF": 78.7,
+        "minTempF": 56.1,
+        "precipitationInches": 2.12,
+        "heatingDegreeDaysBase65F": 57.7,
+        "coolingDegreeDaysBase65F": 129.7,
+        "dewPointF": 53.2
+      },
+      {
+        "month": 5,
+        "meanTempF": 74.6,
+        "maxTempF": 84.9,
+        "minTempF": 64.2,
+        "precipitationInches": 3.67,
+        "heatingDegreeDaysBase65F": 5.6,
+        "coolingDegreeDaysBase65F": 301.6,
+        "dewPointF": 63
+      },
+      {
+        "month": 6,
+        "meanTempF": 81.2,
+        "maxTempF": 91.5,
+        "minTempF": 70.8,
+        "precipitationInches": 2.85,
+        "heatingDegreeDaysBase65F": 0,
+        "coolingDegreeDaysBase65F": 484.4,
+        "dewPointF": 67.4
+      },
+      {
+        "month": 7,
+        "meanTempF": 84.1,
+        "maxTempF": 95,
+        "minTempF": 73.2,
+        "precipitationInches": 1.79,
+        "heatingDegreeDaysBase65F": 0,
+        "coolingDegreeDaysBase65F": 592.1,
+        "dewPointF": 67.1
+      },
+      {
+        "month": 8,
+        "meanTempF": 84.4,
+        "maxTempF": 95.8,
+        "minTempF": 73.1,
+        "precipitationInches": 1.76,
+        "heatingDegreeDaysBase65F": 0,
+        "coolingDegreeDaysBase65F": 602.8,
+        "dewPointF": 66.8
+      },
+      {
+        "month": 9,
+        "meanTempF": 78.4,
+        "maxTempF": 89.1,
+        "minTempF": 67.7,
+        "precipitationInches": 2.89,
+        "heatingDegreeDaysBase65F": 1.8,
+        "coolingDegreeDaysBase65F": 403.7,
+        "dewPointF": 64.2
+      },
+      {
+        "month": 10,
+        "meanTempF": 69,
+        "maxTempF": 80,
+        "minTempF": 58,
+        "precipitationInches": 3.18,
+        "heatingDegreeDaysBase65F": 52,
+        "coolingDegreeDaysBase65F": 175.9,
+        "dewPointF": 54.2
+      },
+      {
+        "month": 11,
+        "meanTempF": 58.1,
+        "maxTempF": 69,
+        "minTempF": 47.1,
+        "precipitationInches": 2.25,
+        "heatingDegreeDaysBase65F": 241,
+        "coolingDegreeDaysBase65F": 32.5,
+        "dewPointF": 47.3
+      },
+      {
+        "month": 12,
+        "meanTempF": 50.5,
+        "maxTempF": 61.4,
+        "minTempF": 39.5,
+        "precipitationInches": 1.93,
+        "heatingDegreeDaysBase65F": 457.8,
+        "coolingDegreeDaysBase65F": 6.9,
+        "dewPointF": 41.1
+      }
+    ],
+    "dewPoint": {
+      "available": true,
+      "reason": null,
+      "source": "NOAA ISD hourly observations 2015-2024, mean dew point of each month at BURNET MUNICIPAL CRADOCK FIELD AIRPORT (normals station has no hourly normals)"
+    },
+    "dewPointSource": {
+      "kind": "isd-2015-2024",
+      "period": "2015-2024",
+      "station": {
+        "id": "72254203999",
+        "name": "BURNET MUNICIPAL CRADOCK FIELD AIRPORT",
+        "distanceMiles": 2.85
+      }
+    },
+    "designConditions": {
+      "heatingDb99_6F": 24.1,
+      "coolingDb1F": 98.1,
+      "coolingMcwb1F": 72.8,
+      "heatingCoincidentDewPointF": 14.8,
+      "heatingCoincidentHumidityRatioGrPerLb": 13.6,
+      "heatingCoincidentHours": 146,
+      "heatingCoincidentReason": null,
+      "stationPressureHpa": 971.1,
+      "stationPressureSource": "isd-observed-mean",
+      "station": {
+        "id": "72254203999",
+        "name": "BURNET MUNICIPAL CRADOCK FIELD AIRPORT",
+        "latitudeDeg": 30.741,
+        "longitudeDeg": -98.235,
+        "elevationM": 392.6,
+        "elevationFt": 1288.1,
+        "distanceMiles": 2.85
+      },
+      "periodYears": 10,
+      "hoursUsed": 86832,
+      "period": "2015-2024",
+      "meaning": "design conditions computed from the nearest qualifying NOAA station's hourly observations, not interpolated to the site; the station and its distance are stated",
+      "method": "Computed by Smart Site from NOAA Integrated Surface Database (ISD) hourly observations, 2015-2024, 10 qualifying years, 86832 hours used; not ASHRAE's published figures. One observation per clock hour. heatingDb99_6F: the k-th coldest hourly dry bulb, k = ceil(0.004 N); coolingDb1F: the k-th warmest, k = ceil(0.01 N); coolingMcwb1F: the mean psychrometric wet bulb (from dry bulb, dew point and station pressure, WMO psychrometer equation) over the hours whose dry bulb is within 1.0 F of coolingDb1F. heatingCoincidentDewPointF and heatingCoincidentHumidityRatioGrPerLb: the mean dew point, and the mean humidity ratio (W = 0.62198 e / (P - e), e the saturation vapour pressure at the dew point, P the hour's station pressure; grains of water per pound of dry air), over the hours whose dry bulb is within 1.0 F of heatingDb99_6F; computed from the same hours, not ASHRAE's published figures. stationPressureHpa: the mean station pressure carried by the reports when at least half of the hours have one (stationPressureSource isd-observed-mean), else the standard atmosphere at the station elevation (standard-atmosphere-from-elevation). Station elevation is from the ISD station metadata, metres above mean sea level (elevationFt is the same in international feet)."
+    },
+    "designConditionsReason": null
+  },
+  "detail": {
+    "sourceLabel": "NOAA nearest-station climate normals 1991-2020, not interpolated to the site"
+  }
+}

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { resetOneDoorModeMemoryForTests, setOneDoorFetcherForTests, type OneDoorFact, type OneDoorRecord } from "../oneDoor/oneDoorReaderClient";
-import { buildSiteFacts, CONDITIONAL_FLATTEN_METHOD, type Field } from "./build";
+import { buildSiteFacts, CONDITIONAL_FLATTEN_METHOD, tidyReason, type Field, type SiteFactsDocument } from "./build";
 import { canonicalJson, siteFactsSha256 } from "./canonical";
 import { SITE_FACTS_ALWAYS_NOT_ON_RECORD, SITE_FACTS_FIELD_NAMES, validateSiteFacts } from "./fieldList";
 import { matchEdgesToRing, type LonLat } from "./geometry";
@@ -166,7 +166,31 @@ describe("site-facts/1 document shape", () => {
     expect(names).toContain("statePlaneCrs");
     expect(names).toContain("setbacksPerSideFt.front");
     expect(doc.gaps.find((g) => g.field === "streetName")?.wouldComeFrom).toMatch(/street names/);
-    expect(doc.followUps.join(" ")).toMatch(/File form/);
+    expect(doc.followUps.join(" ")).not.toMatch(/File form|State Plane/); // both are done: export_instrument file form (7.4) and statePlaneCrs (#691)
+  });
+
+  it("no reason ever carries a doubled period, whatever the door's own words end with", () => {
+    const check = (d: SiteFactsDocument) => {
+      const texts: string[] = [];
+      const walk = (v: unknown) => {
+        if (typeof v === "string") texts.push(v);
+        else if (Array.isArray(v)) v.forEach(walk);
+        else if (v && typeof v === "object") Object.values(v).forEach(walk);
+      };
+      walk(d.gaps);
+      for (const t of texts) expect(t, t).not.toMatch(/(?<!\.)\.\.(?!\.)/);
+      return texts;
+    };
+    const texts = check(build(record()));
+    expect(texts.join(" ")).toContain("Soil is a live-only fact on the record.");
+    // the door's words end with a period, a period plus a space, or an ellipsis
+    for (const words of ["Soil not loaded.", "Soil not loaded. ", "Soil not loaded..."]) {
+      const d = build(record({ soil: fact("not-loaded", undefined, { words }) }));
+      check(d);
+    }
+    expect(tidyReason("a.. b")).toBe("a. b");
+    expect(tidyReason("ends here..")).toBe("ends here.");
+    expect(tidyReason("keeps...an ellipsis")).toBe("keeps...an ellipsis");
   });
 });
 
@@ -573,10 +597,218 @@ describe("soil and climate from the one door's live-facts route", () => {
     expect(c.value.station).toMatchObject({ id: "TEST0001", name: "EXAMPLE FIELD, TX US", distanceKm: 12.5, distanceMiles: 7.8 });
     expect(c.value.annual).toEqual({ hdd65F: 1650, cdd65F: 3000, precipIn: 34.5, meanTempF: 68.1 });
     expect(c.value.monthly).toHaveLength(12);
-    expect(c.value.monthly[0]).toEqual({ month: 1, meanTempF: 40, maxTempF: 50, minTempF: 30, precipIn: 2, hdd65F: 500, cdd65F: 0 });
+    expect(c.value.monthly[0]).toEqual({ month: 1, meanTempF: 40, maxTempF: 50, minTempF: 30, precipIn: 2, hdd65F: 500, cdd65F: 0, dewPointF: null });
     expect(c.value.monthlyMeanTempF).toEqual(Array.from({ length: 12 }, (_, i) => 40 + i));
     expect(c.value.station).toMatchObject({ elevationM: 140, latitudeDeg: 30.4, longitudeDeg: -98.1 });
     for (const k of SITE_FACTS_ALWAYS_NOT_ON_RECORD) expect(F(d, k).status, k).toBe("not_on_record");
+  });
+
+  describe("climate for the performance checks (Hauska ask 2, 7.9)", () => {
+    const dewMonthly = [39.5, 43.1, 49.6, 56.1, 64.2, 69.1, 69.7, 69.1, 65.7, 57.8, 48.8, 41.2];
+    const design = {
+      heatingDb99_6F: 27.1,
+      coolingDb1F: 98.3,
+      coolingMcwb1F: 73.9,
+      heatingCoincidentDewPointF: 16.4,
+      heatingCoincidentHumidityRatioGrPerLb: 13.1,
+      heatingCoincidentHours: 88,
+      heatingCoincidentReason: null,
+      stationPressureHpa: 996.2,
+      stationPressureSource: "isd-observed-mean",
+      station: { id: "72000000001", name: "EXAMPLE MUNI AIRPORT", latitudeDeg: 30.4, longitudeDeg: -98.1, elevationM: 140, elevationFt: 459.3, distanceMiles: 8.25 },
+      periodYears: 10,
+      hoursUsed: 85600,
+      period: "2016-2025",
+      meaning: "engine words",
+      method: "Computed by Smart Site from NOAA Integrated Surface Database (ISD) hourly observations, 2016-2025, 10 qualifying years, 85600 hours used; not ASHRAE's published figures.",
+    };
+    const climateWith = (extra: Record<string, unknown>, monthlyDew?: Array<number | null>): OneDoorFact => {
+      const base = liveClimateFact();
+      const v = base.value as Record<string, unknown>;
+      const monthly = (v.monthly as Array<Record<string, unknown>>).map((m, i) => ({ ...m, dewPointF: monthlyDew ? monthlyDew[i] : null }));
+      return { ...base, value: { ...v, monthly, ...extra } } as OneDoorFact;
+    };
+
+    it("dewPointF per month and monthlyMeanDewPointF (12 values) when the station carries hourly normals", () => {
+      const d = buildLive(record(), liveFacts(undefined, climateWith({ dewPoint: { available: true, reason: null } }, dewMonthly)));
+      const c = F(d, "noaaClimateNormals");
+      expect(c.status).toBe("on_record");
+      expect(c.value.monthlyMeanDewPointF).toEqual(dewMonthly);
+      expect(c.value.monthly.map((m: { dewPointF: number }) => m.dewPointF)).toEqual(dewMonthly);
+      expect(c.value.monthly[0]).toEqual({ month: 1, meanTempF: 40, maxTempF: 50, minTempF: 30, precipIn: 2, hdd65F: 500, cdd65F: 0, dewPointF: 39.5 });
+      expect(c.value.dewPointReason).toBeNull();
+      expect(c.value.monthlyMeanTempF).toHaveLength(12); // the existing keys are unchanged
+      expect(validateSiteFacts(d)).toEqual({ ok: true });
+    });
+
+    it("a station without dew point: null in every month, monthlyMeanDewPointF null, with the reason", () => {
+      const reason = "NCEI publishes dew point only in its hourly normals, and this station has none.";
+      const d = buildLive(record(), liveFacts(undefined, climateWith({ dewPoint: { available: false, reason } })));
+      const c = F(d, "noaaClimateNormals");
+      expect(c.status).toBe("on_record");
+      expect(c.value.monthlyMeanDewPointF).toBeNull();
+      expect(c.value.monthly.every((m: { dewPointF: number | null }) => m.dewPointF === null)).toBe(true);
+      expect(c.value.dewPointReason).toBe(reason);
+      // an older live route that knows nothing of dew point reads the same way, with a stated reason
+      const old = F(buildLive(record(), liveFacts(undefined, liveClimateFact())), "noaaClimateNormals");
+      expect(old.value.monthlyMeanDewPointF).toBeNull();
+      expect(old.value.dewPointReason).toMatch(/hourly dew point normals/);
+    });
+
+    it("dewPointSource: hourly normals keep the field on_record; ISD monthly means make it derived and name the station, period and distance", () => {
+      const hourly = { kind: "hourly-normals-1991-2020", period: "1991-2020", station: { id: "TEST0001", name: "EXAMPLE FIELD, TX US", distanceMiles: 7.8 } };
+      const a = F(buildLive(record(), liveFacts(undefined, climateWith({ dewPoint: { available: true, reason: null }, dewPointSource: hourly }, dewMonthly))), "noaaClimateNormals");
+      expect(a.status).toBe("on_record");
+      expect(a.value.dewPointSource).toEqual(hourly);
+      expect(a.method).toBeUndefined();
+      const isd = { kind: "isd-2015-2024", period: "2015-2024", station: { id: "72000000001", name: "EXAMPLE MUNI AIRPORT", distanceMiles: 8.25 } };
+      const b = F(buildLive(record(), liveFacts(undefined, climateWith({ dewPoint: { available: true, reason: null }, dewPointSource: isd }, dewMonthly))), "noaaClimateNormals");
+      expect(b.status).toBe("derived");
+      expect(b.value.dewPointSource).toEqual(isd);
+      expect(b.value.monthlyMeanDewPointF).toEqual(dewMonthly);
+      expect(b.source).toMatch(/Integrated Surface Database hourly observations 2015-2024/);
+      expect(b.method).toMatch(/EXAMPLE MUNI AIRPORT/);
+      expect(b.method).toMatch(/not a 1991-2020 normal/);
+      // neither exists: null source, null list, reason
+      const none = F(buildLive(record(), liveFacts(undefined, climateWith({ dewPoint: { available: false, reason: "no dew point anywhere" }, dewPointSource: null }))), "noaaClimateNormals");
+      expect(none.status).toBe("on_record");
+      expect(none.value.dewPointSource).toBeNull();
+      expect(none.value.monthlyMeanDewPointF).toBeNull();
+      expect(none.value.dewPointReason).toBe("no dew point anywhere");
+    });
+
+    it("design conditions are served even where no normals station is in range (the climate value carries no station)", () => {
+      const noNormals = { ...liveClimateFact(), value: { normalsPeriod: null, station: null, annual: null, monthly: null, normalsReason: "No NOAA climate-normals station is in range of this location", designConditions: design, designConditionsReason: null } } as OneDoorFact;
+      const d = buildLive(record(), liveFacts(undefined, noNormals));
+      expect(F(d, "ashraeDesignConditions").status).toBe("derived");
+      const n = F(d, "noaaClimateNormals");
+      expect(n.status).toBe("not_on_record");
+      expect(n.reason).toMatch(/in range of this location/);
+      expect(validateSiteFacts(d)).toEqual({ ok: true });
+    });
+
+    it("a month with no dew point stays null in the list, with a reason", () => {
+      const partial = dewMonthly.map((v, i) => (i === 2 ? null : v));
+      const c = F(buildLive(record(), liveFacts(undefined, climateWith({ dewPoint: { available: true, reason: null } }, partial))), "noaaClimateNormals");
+      expect(c.value.monthlyMeanDewPointF).toEqual(partial);
+      expect(c.value.dewPointReason).toMatch(/incomplete/);
+    });
+
+    it("ashraeDesignConditions is derived from NOAA ISD hourly data, with the station, distance and the not-ASHRAE method text", () => {
+      const d = buildLive(record(), liveFacts(undefined, climateWith({ designConditions: design })));
+      const f = F(d, "ashraeDesignConditions");
+      expect(f.status).toBe("derived");
+      expect(f.value).toEqual({
+        heatingDb99_6F: 27.1,
+        coolingDb1F: 98.3,
+        coolingMcwb1F: 73.9,
+        heatingCoincidentDewPointF: 16.4,
+        heatingCoincidentHumidityRatioGrPerLb: 13.1,
+        heatingCoincidentReason: null,
+        stationPressureHpa: 996.2,
+        stationPressureSource: "isd-observed-mean",
+        station: { id: "72000000001", name: "EXAMPLE MUNI AIRPORT", latitudeDeg: 30.4, longitudeDeg: -98.1, elevationM: 140, elevationFt: 459.3, distanceMiles: 8.25 },
+        periodYears: 10,
+        hoursUsed: 85600,
+        meaning: expect.stringContaining("not ASHRAE's published figures"),
+      });
+      expect(f.method).toContain("Computed by Smart Site from NOAA Integrated Surface Database (ISD) hourly observations");
+      expect(f.method).toContain("not ASHRAE's published figures");
+      expect(f.source).toMatch(/NOAA NCEI Integrated Surface Database/);
+      expect(f.asOf).toBe("2026-12-23T11:00:00.000Z");
+      expect(validateSiteFacts(d)).toEqual({ ok: true });
+      expect(d.gaps.map((g) => g.field)).not.toContain("ashraeDesignConditions");
+      expect(d.followUps.join(" ")).not.toMatch(/ASHRAE/);
+    });
+
+    it("every station object carries distanceMiles: the normals station, the design-conditions station and the dew point source", () => {
+      const dir = new URL("./fixtures/", import.meta.url);
+      for (const name of ["climate-live-with-dewpoint.json", "climate-live-isd-dewpoint.json"]) {
+        const fact = JSON.parse(readFileSync(new URL(name, dir), "utf8")) as OneDoorFact;
+        const d = buildLive(record(), liveFacts(undefined, fact));
+        const n = F(d, "noaaClimateNormals").value;
+        expect(typeof n.station.distanceMiles, name).toBe("number");
+        expect(typeof n.station.distanceKm, name).toBe("number");
+        expect(typeof n.dewPointSource.station.distanceMiles, name).toBe("number");
+        expect(typeof F(d, "ashraeDesignConditions").value.station.distanceMiles, name).toBe("number");
+      }
+      // a design station without a distance is not served (nothing is stated without how far it is)
+      const noDist = climateWith({ designConditions: { ...design, station: { ...design.station, distanceMiles: null } } });
+      expect(F(buildLive(record(), liveFacts(undefined, noDist)), "ashraeDesignConditions")).toMatchObject({ status: "not_on_record", value: null });
+    });
+
+    it("winter coincident humidity, station elevation and station pressure come from the same ISD hours and are labelled as computed", () => {
+      const dir = new URL("./fixtures/", import.meta.url);
+      const fact = JSON.parse(readFileSync(new URL("climate-live-with-dewpoint.json", dir), "utf8")) as OneDoorFact;
+      const f = F(buildLive(record(), liveFacts(undefined, fact)), "ashraeDesignConditions");
+      expect(f.status).toBe("derived");
+      expect(f.value.heatingCoincidentDewPointF).toBeLessThan(f.value.heatingDb99_6F);
+      expect(f.value.heatingCoincidentHumidityRatioGrPerLb).toBeGreaterThan(0);
+      expect(f.value.station.elevationM).toBe(240.5);
+      expect(f.value.station.elevationFt).toBeCloseTo(240.5 * 3.280839895, 0);
+      expect(["isd-observed-mean", "standard-atmosphere-from-elevation"]).toContain(f.value.stationPressureSource);
+      expect(f.value.stationPressureHpa).toBeGreaterThan(900);
+      expect(f.method).toContain("heatingCoincidentDewPointF");
+      expect(f.method).toContain("not ASHRAE's published figures");
+      expect(f.method).toContain("elevationFt");
+    });
+
+    it("Big Bend (29.15, -103.15): a normals station with no hourly normals and no ISD station within 75 miles gives a null dew point with its reason, and no design conditions", () => {
+      const dir = new URL("./fixtures/", import.meta.url);
+      const fact = JSON.parse(readFileSync(new URL("climate-live-no-dewpoint.json", dir), "utf8")) as OneDoorFact;
+      const d = buildLive(record(), liveFacts(undefined, fact));
+      const n = F(d, "noaaClimateNormals");
+      expect(n.status).toBe("on_record");
+      expect(n.value.monthlyMeanDewPointF).toBeNull();
+      expect(n.value.dewPointSource).toBeNull();
+      expect(n.value.dewPointReason).toMatch(/No NOAA ISD station with a complete monthly dew point is within 75 miles/);
+      expect(n.value.monthly.every((m: { dewPointF: number | null }) => m.dewPointF === null)).toBe(true);
+      expect(F(d, "ashraeDesignConditions")).toMatchObject({ status: "not_on_record", value: null });
+      expect(validateSiteFacts(d)).toEqual({ ok: true });
+    });
+
+    it("the recorded climate facts (engine adapter run on real NCEI responses, real ISD design table) read through the builder", () => {
+      const dir = new URL("./fixtures/", import.meta.url);
+      const withDew = JSON.parse(readFileSync(new URL("climate-live-with-dewpoint.json", dir), "utf8")) as OneDoorFact;
+      const a = buildLive(record(), liveFacts(undefined, withDew));
+      const c = F(a, "noaaClimateNormals");
+      expect(c.value.station).toMatchObject({ id: "USW00012921", name: "SAN ANTONIO INTL AP, TX US" });
+      expect(c.value.monthlyMeanDewPointF).toEqual(dewMonthly);
+      expect(c.value.dewPointReason).toBeNull();
+      const dcf = F(a, "ashraeDesignConditions");
+      expect(dcf.status).toBe("derived");
+      expect(dcf.value.station).toMatchObject({ id: "72253012921", distanceMiles: 0.94 });
+      expect(dcf.value.heatingDb99_6F).toBeLessThan(c.value.monthly[0].minTempF); // coldest 0.4 percent of hours is below January's normal low
+      expect(dcf.value.coolingDb1F).toBeGreaterThan(c.value.monthly[6].maxTempF); // hottest 1 percent is above July's normal high
+      expect(validateSiteFacts(a)).toEqual({ ok: true });
+
+      const isd = JSON.parse(readFileSync(new URL("climate-live-isd-dewpoint.json", dir), "utf8")) as OneDoorFact;
+      const b = buildLive(record(), liveFacts(undefined, isd));
+      const cb = F(b, "noaaClimateNormals");
+      expect(cb.value.station.id).toBe("USW00003999");
+      // Burnet Muni AP has no hourly normals: the nearest qualifying ISD station's 2015-2024 monthly means stand in, and the field says so
+      expect(cb.status).toBe("derived");
+      expect(cb.value.dewPointSource).toMatchObject({ kind: "isd-2015-2024", period: "2015-2024", station: { name: "BURNET MUNICIPAL CRADOCK FIELD AIRPORT", distanceMiles: 2.85 } });
+      expect(cb.value.monthlyMeanDewPointF).toHaveLength(12);
+      expect(cb.value.monthlyMeanDewPointF.every((v: unknown) => typeof v === "number")).toBe(true);
+      expect(cb.value.dewPointReason).toBeNull();
+      expect(cb.method).toMatch(/not a 1991-2020 normal/);
+      expect(F(b, "ashraeDesignConditions").status).toBe("derived");
+      expect(F(a, "noaaClimateNormals").value.dewPointSource).toMatchObject({ kind: "hourly-normals-1991-2020", station: { id: "USW00012921", distanceMiles: 0.93 } });
+    });
+
+    it("no design conditions on the climate fact (or no climate fact) is not_on_record with a reason, never a default", () => {
+      const noStation = F(buildLive(record(), liveFacts(undefined, climateWith({ designConditions: null, designConditionsReason: "No NOAA ISD station with enough complete hourly years is within 75 miles of this location." }))), "ashraeDesignConditions");
+      expect(noStation).toMatchObject({ status: "not_on_record", value: null });
+      expect(noStation.reason).toMatch(/within 75 miles/);
+      const partial = climateWith({ designConditions: { ...design, coolingMcwb1F: null } });
+      expect(F(buildLive(record(), liveFacts(undefined, partial)), "ashraeDesignConditions")).toMatchObject({ status: "not_on_record", value: null });
+      for (const live of [undefined, liveFacts(), liveFacts(undefined, failedLive())]) {
+        const f = F(buildLive(record(), live), "ashraeDesignConditions");
+        expect(f).toMatchObject({ status: "not_on_record", value: null });
+        expect(f.reason).toMatch(/design-conditions/);
+      }
+    });
   });
 
   it("an unreachable or unarmed route leaves soil and climate not_on_record, with a reason, never a default", () => {

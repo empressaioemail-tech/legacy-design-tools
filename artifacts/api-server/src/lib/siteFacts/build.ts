@@ -34,8 +34,16 @@ export type Field<T> = {
 const DOOR = "one-door record";
 const NOT_SERVED_BY_RECORD = "The one-door record does not serve this fact.";
 
+/**
+ * One sentence break, never two: reasons are composed from the door's own words (which may already end in a period)
+ * plus our own sentences, so a doubled period ("..") is collapsed to one. A real ellipsis ("...") is left alone.
+ */
+export function tidyReason(text: string): string {
+  return text.replace(/(?<!\.)\.\.(?!\.)/g, ".");
+}
+
 function notOn<T>(reason: string, wouldComeFrom?: string): Field<T> {
-  return { value: null, status: "not_on_record", source: null, asOf: null, reason, ...(wouldComeFrom ? { wouldComeFrom } : {}) };
+  return { value: null, status: "not_on_record", source: null, asOf: null, reason: tidyReason(reason), ...(wouldComeFrom ? { wouldComeFrom } : {}) };
 }
 
 function srcOf(f: OneDoorFact | undefined, fallback = DOOR): string {
@@ -260,12 +268,9 @@ function floodRows(f: OneDoorFact | undefined): ParcelRecordFloodZoneRow[] | nul
 // ---------------------------------------------------------------------------
 
 export const SITE_FACTS_FOLLOW_UPS = [
-  "File form: a saved, re-readable file of this document (no clean download-link path exists outside export_instrument).",
-  "ASHRAE design conditions.",
   "ASCE 7 wind speed.",
   "NOAA Atlas 14 rainfall intensity at 5 minutes and 1 hour.",
   "Ground temperature.",
-  "A State Plane CRS and the grid-to-true-north convergence for it (needs a county to Texas State Plane zone table on the door).",
   "Envelope polygon and dimensions when setbacks ARE on record (the door serves no inset polygon).",
 ] as const;
 
@@ -303,6 +308,7 @@ export type SiteFactsLive = OneDoorLiveFactsResult | undefined;
 
 export const SOIL_SOURCE = "USDA SSURGO via Soil Data Access";
 export const CLIMATE_SOURCE = "NOAA NCEI climate normals 1991-2020 (nearest station)";
+export const DESIGN_CONDITIONS_SOURCE = "NOAA NCEI Integrated Surface Database (ISD) hourly observations, computed by Smart Site (hauska-engine design-conditions table)";
 const LIVE_ROUTE = "retrieval-api GET /live-facts (hauska-engine #686), the one door's soil and climate service";
 
 /** The State Plane CRS and unit this response states, from the statePlaneCrs fact. Every other length stays in international feet. */
@@ -676,7 +682,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   const liveSv = liveSoil && liveSoil.state === "value" ? asRec(liveSoil.value) : null;
   const liveSoilAsOf = strOrNull(asRec(liveSoil?.source)?.asOf);
   // Why there is no soil value, never a number: the record's own word, then what the live route said.
-  let soilWhy = `${whyNot(soil, "soil")}. Soil is a live-only fact on the record.`;
+  let soilWhy = `${whyNot(soil, "soil")} Soil is a live-only fact on the record.`;
   if (!sv) {
     if (live === undefined) soilWhy += " The live soil route was not asked.";
     else if (live.kind === "skip") soilWhy += ` The live soil route (${LIVE_ROUTE}) is not reachable or not armed on this reader.`;
@@ -743,8 +749,27 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
           precipIn: numOrNull(m!.precipitationInches),
           hdd65F: numOrNull(m!.heatingDegreeDaysBase65F),
           cdd65F: numOrNull(m!.coolingDegreeDaysBase65F),
+          // NCEI publishes dew point only in the hourly normals (first-order stations); null when this station has none.
+          dewPointF: numOrNull(m!.dewPointF),
         }))
       : null;
+    const dewIn = asRec(cv.dewPoint);
+    const dewServed = monthly !== null && monthly.some((m) => m.dewPointF !== null);
+    const dsIn = asRec(cv.dewPointSource);
+    const dsStation = asRec(dsIn?.station);
+    const dsKind = dsIn?.kind === "hourly-normals-1991-2020" || dsIn?.kind === "isd-2015-2024" ? dsIn.kind : null;
+    const dewPointSource =
+      dewServed && dsKind && dsStation && numOrNull(dsStation.distanceMiles) !== null
+        ? { kind: dsKind, period: strOrNull(dsIn?.period), station: { id: strOrNull(dsStation.id), name: strOrNull(dsStation.name), distanceMiles: numOrNull(dsStation.distanceMiles) } }
+        : null;
+    const dewFromIsd = dewPointSource?.kind === "isd-2015-2024";
+    const dewPointReason = dewServed
+      ? monthly!.some((m) => m.dewPointF === null)
+        ? (strOrNull(dewIn?.reason) ?? "Some months of the station's hourly dew point normals were incomplete; those months are null.")
+        : null
+      : monthly === null
+        ? "No 12-month normals set, so no monthly dew point is served."
+        : (strOrNull(dewIn?.reason) ?? "The station carries no hourly dew point normals (NCEI publishes dew point only in the hourly normals), so none is served.");
     facts.noaaClimateNormals = {
       value: {
         normalsPeriod: strOrNull(cv.normalsPeriod),
@@ -767,11 +792,22 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
         // 12 entries, January first; a normals set that is not 12 months is not served as monthly.
         monthly,
         monthlyMeanTempF: monthly ? monthly.map((m) => m.meanTempF) : null,
+        // 12 values, January first: the mean of the month's hourly dew point normals (F), from the station's HLY-DEWP-NORMAL. Null with dewPointReason when the station lacks it.
+        monthlyMeanDewPointF: dewServed ? monthly!.map((m) => m.dewPointF) : null,
+        dewPointReason,
+        // Where the dew point came from: the normals station's own hourly normals 1991-2020, or (when it has none) the nearest qualifying NOAA ISD station's 2015-2024 monthly means within 75 miles. Null when neither exists.
+        dewPointSource,
         meaning: "the nearest NOAA station's normals, not interpolated to the site; the station and its distance are stated",
       },
-      status: "on_record",
-      source: CLIMATE_SOURCE,
+      // The normals are on record; a dew point taken from ISD observations is computed by Smart Site, so the field is derived and says which part.
+      status: dewFromIsd ? "derived" : "on_record",
+      source: dewFromIsd ? `${CLIMATE_SOURCE}; dew point: NOAA NCEI Integrated Surface Database hourly observations ${dewPointSource!.period ?? "2015-2024"}` : CLIMATE_SOURCE,
       asOf: strOrNull(asRec(liveClimate?.source)?.asOf),
+      ...(dewFromIsd
+        ? {
+            method: `Every key except dewPointF and monthlyMeanDewPointF is NCEI's 1991-2020 normal for the station. The monthly dew point is the mean of each month's hourly dew point observations ${dewPointSource!.period ?? "2015-2024"} at NOAA ISD station ${dewPointSource!.station.name ?? dewPointSource!.station.id} (${dewPointSource!.station.distanceMiles} miles away), computed by Smart Site because the normals station publishes no hourly normals; a month counts at 85 percent or more of its hours with a dew point. It is not a 1991-2020 normal.`,
+          }
+        : {}),
     };
   } else {
     let why = "Climate normals come from the live route (NOAA NCEI, engine #684).";
@@ -780,10 +816,54 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
     else if (!liveClimate) why += " The live route carried no climate fact.";
     else if (liveClimate.state === "failed") why += " The lookup failed just now; retry.";
     else if (liveClimate.state !== "value") why += ` It answered: ${strOrNull(liveClimate.words) ?? liveClimate.state}.`;
-    else why += " The value carried no station and distance, so it is not served.";
+    else why += ` The value carried no station and distance, so it is not served.${strOrNull(cv?.normalsReason) ? ` ${strOrNull(cv?.normalsReason)}` : ""}`;
     facts.noaaClimateNormals = notOn(why, `NOAA NCEI 1991-2020 normals via ${LIVE_ROUTE}.`);
   }
-  reserve("ashraeDesignConditions", "Not in site-facts/1; reserved for a later version.", "ASHRAE climatic design conditions.");
+  // Design conditions: computed by Smart Site from NOAA ISD hourly observations (engine design-conditions table), carried on the live climate fact.
+  const dc = asRec(cv?.designConditions);
+  const dcStation = asRec(dc?.station);
+  if (dc && dcStation && numOrNull(dc.heatingDb99_6F) !== null && numOrNull(dc.coolingDb1F) !== null && numOrNull(dc.coolingMcwb1F) !== null && numOrNull(dcStation.distanceMiles) !== null) {
+    facts.ashraeDesignConditions = {
+      value: {
+        heatingDb99_6F: numOrNull(dc.heatingDb99_6F),
+        coolingDb1F: numOrNull(dc.coolingDb1F),
+        coolingMcwb1F: numOrNull(dc.coolingMcwb1F),
+        station: {
+          id: strOrNull(dcStation.id),
+          name: strOrNull(dcStation.name),
+          latitudeDeg: numOrNull(dcStation.latitudeDeg),
+          longitudeDeg: numOrNull(dcStation.longitudeDeg),
+          // Station elevation from the ISD station metadata: metres above mean sea level, and the same in international feet.
+          elevationM: numOrNull(dcStation.elevationM),
+          elevationFt: numOrNull(dcStation.elevationFt),
+          distanceMiles: numOrNull(dcStation.distanceMiles),
+        },
+        periodYears: numOrNull(dc.periodYears),
+        hoursUsed: numOrNull(dc.hoursUsed),
+        // Winter coincident humidity at the heating design hours (dry bulb within 1 F of heatingDb99_6F), computed by Smart Site from the same ISD hours. Not ASHRAE's published figures. Null with heatingCoincidentReason when too few hours.
+        heatingCoincidentDewPointF: numOrNull(dc.heatingCoincidentDewPointF),
+        heatingCoincidentHumidityRatioGrPerLb: numOrNull(dc.heatingCoincidentHumidityRatioGrPerLb),
+        heatingCoincidentReason: strOrNull(dc.heatingCoincidentReason),
+        // Station pressure in hPa and which method gave it: "isd-observed-mean" (mean of the reports' own station pressure) or "standard-atmosphere-from-elevation".
+        stationPressureHpa: numOrNull(dc.stationPressureHpa),
+        stationPressureSource: strOrNull(dc.stationPressureSource),
+        meaning: "design dry bulb and mean coincident wet bulb computed by Smart Site from the nearest qualifying NOAA station's hourly observations; not ASHRAE's published figures, not interpolated to the site; the station and its distance are stated",
+      },
+      status: "derived",
+      source: DESIGN_CONDITIONS_SOURCE,
+      asOf: strOrNull(asRec(liveClimate?.source)?.asOf),
+      method: strOrNull(dc.method) ?? "Computed by Smart Site from NOAA ISD hourly observations; not ASHRAE's published figures.",
+    };
+  } else {
+    let why = "Design conditions are computed by Smart Site from NOAA ISD hourly observations and arrive on the live route's climate fact (hauska-engine design-conditions table).";
+    if (live === undefined) why += " The live route was not asked.";
+    else if (live.kind === "skip") why += ` ${LIVE_ROUTE} is not reachable or not armed on this reader.`;
+    else if (!liveClimate) why += " The live route carried no climate fact.";
+    else if (liveClimate.state === "failed") why += " The lookup failed just now; retry.";
+    else if (liveClimate.state !== "value") why += ` It answered: ${strOrNull(liveClimate.words) ?? liveClimate.state}.`;
+    else why += strOrNull(cv?.designConditionsReason) ? ` ${strOrNull(cv?.designConditionsReason)}` : " The climate fact carried no design conditions.";
+    facts.ashraeDesignConditions = notOn(why, "NOAA NCEI ISD hourly observations (Smart Site design-conditions table).");
+  }
   reserve("asce7WindSpeed", "Not in site-facts/1; reserved for a later version.", "ASCE 7 Hazard Tool / ATC.");
   reserve("atlas14RainfallIntensity5minAnd1hr", "Not in site-facts/1; reserved for a later version.", "NOAA Atlas 14 point precipitation frequency (5-minute and 1-hour intensity).");
   reserve("groundTemperature", "Not in site-facts/1; reserved for a later version.", "No standard national source.");
