@@ -12,6 +12,7 @@ import type {
   CityLimitsFact,
   CityLimitsStatus,
 } from "@workspace/cad-ingest/city-limits";
+import { isCountyFipsInState, TEXAS_STATE_FIPS } from "@workspace/cad-ingest/states";
 import texasCountyRoster from "../../data/texas_county_roster_v1.json";
 
 // Mirrors lib/cad-ingest/src/tier.ts CadSourceTier (county-published added by the county-published roll tier).
@@ -185,7 +186,9 @@ export function buildCadPropertyJoinMissLookupFailed(
 }
 
 export function countyHasUnzonedUnincorporatedDoctrine(countyFips: string): boolean {
-  return UNZONED_UNINCORPORATED_FIPS.has(countyFips.trim());
+  // "A county does not zone" is a Texas rule only.
+  const fips = countyFips.trim();
+  return isCountyFipsInState(fips, TEXAS_STATE_FIPS) && UNZONED_UNINCORPORATED_FIPS.has(fips);
 }
 
 /**
@@ -347,6 +350,18 @@ export function zoningVerdictFromCityLimits(
       basis:
         `${cityLimits.basis}; the parcel sits inside the incorporated place ${cityName} ` +
         "and carries no zoning stamp, so the stamp is missing; zoning authority is not absent",
+    };
+  }
+
+  // Outside Texas nothing is inferred from a parcel being outside a city: the
+  // county may well zone it. No zoning on record is all that can be said.
+  if (fips && !isCountyFipsInState(fips, TEXAS_STATE_FIPS)) {
+    return {
+      ...common,
+      verdict: "refused",
+      authority: "unresolved",
+      scopeSearched: `zoning on record for parcel ${parcelNodeId}`,
+      basis: "Zoning is not on record for this parcel.",
     };
   }
 

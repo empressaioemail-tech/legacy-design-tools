@@ -27,6 +27,7 @@
  * rather than retyped.
  */
 
+import { isCountyFipsInState, TEXAS_STATE_FIPS } from "@workspace/cad-ingest/states";
 import { landUseDisposition, zoningDisposition } from "./r1BriefCompose";
 import {
   SMART_SITE_RAIL_STATES,
@@ -259,6 +260,7 @@ function acreageCell(tier1Record: Record<string, unknown>): ConstraintCell {
 function zoningCell(
   tier1Record: Record<string, unknown>,
   jurisdiction: ConstraintProjectionInput["jurisdictionDisposition"],
+  countyFips: string,
 ): ConstraintCell {
   const zoning = tier1Record.zoning;
   if (zoningDisposition(zoning) === "present") {
@@ -278,7 +280,10 @@ function zoningCell(
     };
   }
   if (jurisdiction === "unincorporated") {
-    return absentVerified("unincorporated-no-municipal-zoning");
+    // Only Texas counties lack zoning authority. Elsewhere it is not on record.
+    return isCountyFipsInState(countyFips, TEXAS_STATE_FIPS)
+      ? absentVerified("unincorporated-no-municipal-zoning")
+      : unknown("unincorporated-no-zoning-on-record");
   }
   if (jurisdiction === "in-city") {
     return unknown("in-city-no-zoning-stamp");
@@ -416,7 +421,11 @@ export function projectConstraintCells(
     // column remains unpopulated, so every filter over it refuses rather than
     // reading an absence that was never measured here.
     etj: unread("etj-rail-not-projected-here"),
-    zoningDistrict: zoningCell(tier1Record, input.jurisdictionDisposition ?? null),
+    zoningDistrict: zoningCell(
+      tier1Record,
+      input.jurisdictionDisposition ?? null,
+      input.countyFips,
+    ),
     flood: floodCell(input.flood ?? null),
     specialDistrict: specialDistrictCell(input.specialDistrict ?? null),
     marketValue: numericCell(cadRoll.marketValue, "bake-cad-roll-absent"),
