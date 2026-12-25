@@ -120,6 +120,17 @@ describe("partitionHitsToServed / gateHitListAnswer", () => {
     });
   });
 
+  it("names a 12xxx county's state from its FIPS", async () => {
+    seedCoverageRegistryForTests(PROD);
+    const out = await gateHitListAnswer({ hits: [{ countyFips: "12086" }], received: 1 });
+    expect(out.kind === "ok" && out.body.outOfCoverageCounty?.state).toBe("FL");
+    const verdict = servedVerdictForFips("12086", PROD);
+    expect(verdict.kind).toBe("unserved");
+    if (verdict.kind === "unserved") {
+      expect(unservedRefusal(verdict).body).toMatchObject({ outOfCoverageCounty: { state: "FL" } });
+    }
+  });
+
   it("an unreadable registry refuses the list (503), never returns hits", async () => {
     seedCoverageRegistryForTests(UNREADABLE);
     const out = await gateHitListAnswer({ hits, received: 3 });

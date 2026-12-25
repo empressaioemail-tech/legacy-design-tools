@@ -1,11 +1,14 @@
+import { POINT_FLOOD_TEXAS_BOUNDS } from "@workspace/adapters/point-flood-gate";
 import { describe, expect, it } from "vitest";
 import { normalizeCountyBoundaryFeature } from "../boundary/parse";
 import {
   STATES_BY_FIPS,
   TEXAS_STATE_FIPS,
   isCountyFipsInState,
+  stateForCounty,
   stateUspsFromCountyFips,
 } from "../states";
+import { TEXAS_WGS84_BOUNDS } from "../txgio/geo";
 import { newCounters } from "../types";
 
 const square = {
@@ -46,5 +49,27 @@ describe("county boundary state FIPS", () => {
   ])("%o -> %s", (properties, expected) => {
     const rec = normalizeCountyBoundaryFeature(feature(properties), newCounters());
     expect(rec?.stateFips).toBe(expected);
+  });
+});
+
+describe("state label for a county (never from a ZIP or a state string)", () => {
+  it("a 12xxx county is Florida whatever the address text says", () => {
+    expect(stateForCounty("12086", "TX")).toBe("FL"); // junk 75xxx ZIP line
+    expect(stateForCounty("12086", null)).toBe("FL");
+    expect(stateForCounty("12086", "FL")).toBe("FL");
+  });
+
+  it("keeps the caller's value for Texas and for an unreadable county", () => {
+    expect(stateForCounty("48453", "TX")).toBe("TX");
+    expect(stateForCounty("48453", null)).toBeNull();
+    expect(stateForCounty("48453", "LA")).toBe("LA");
+    expect(stateForCounty("", "TX")).toBe("TX");
+    expect(stateForCounty(undefined, null)).toBeNull();
+  });
+});
+
+describe("point flood envelope", () => {
+  it("is the same envelope as the TxGIO parse bounds", () => {
+    expect(POINT_FLOOD_TEXAS_BOUNDS).toEqual(TEXAS_WGS84_BOUNDS);
   });
 });

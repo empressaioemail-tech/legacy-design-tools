@@ -25,6 +25,7 @@
  * `requireBrokerageAuthOrServiceToken`); a missing/bad key is 401'd upstream.
  */
 
+import { stateForCounty } from "@workspace/cad-ingest/states";
 import {
   Router,
   type IRouter,
@@ -978,7 +979,7 @@ async function resolvePostedParcelIdentity(input: {
     lat: ringPoint?.latitude ?? 0,
     lng: ringPoint?.longitude ?? 0,
     city: situsCityState.city,
-    state: situsCityState.state,
+    state: stateForCounty(county.fips, situsCityState.state),
     address: parcel?.situsAddress ?? null,
     pointConfidence: input.point ? "coordinates" : "parcel-identity",
     hasPoint: ringPoint !== null,
@@ -1164,7 +1165,10 @@ async function handleBuildableEnvelope(
       lat: pt?.latitude ?? 0,
       lng: pt?.longitude ?? 0,
       city: pregeocode?.jurisdictionCity ?? fromSitus.city,
-      state: pregeocode?.jurisdictionState ?? fromSitus.state,
+      state: stateForCounty(
+        situs.nodeCountyFips,
+        pregeocode?.jurisdictionState ?? fromSitus.state,
+      ),
       address: situsAddress,
       // Name the TRUE authority of the point (P-382). This branch used to
       // claim "authoritative" for every non-explicit point, but a geocode
