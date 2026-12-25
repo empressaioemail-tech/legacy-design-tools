@@ -34,6 +34,8 @@
  * fails if this file imports the verdict reader again.
  */
 
+import { AG_VALUATION_FACT_SOURCE } from "./agValuationFactRead";
+import { TEXAS_ONLY_NOT_APPLICABLE, TEXAS_ONLY_WORDS, isParcelOutsideTexas } from "@workspace/cad-ingest/states";
 import { loadCellServeDecision } from "./cellServeRule";
 import { parseParcelNodeId } from "./parcelNodeId";
 import { agValuationFactFromParcelRecord } from "./agValuationFactFromParcelRecord";
@@ -46,6 +48,9 @@ import {
 export async function loadAgValuationFactForServe(
   parcelNodeId: string,
 ): Promise<AgValuationFactRead> {
+  if (isParcelOutsideTexas(parcelNodeId)) {
+    return { state: "refused", code: TEXAS_ONLY_NOT_APPLICABLE, source: AG_VALUATION_FACT_SOURCE, entityId: null, reason: TEXAS_ONLY_WORDS };
+  }
   const parsed = parseParcelNodeId(parcelNodeId);
   if (!parsed) {
     return notCutOverAgValuationFact(parcelNodeId);

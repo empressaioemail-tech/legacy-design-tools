@@ -12,7 +12,7 @@ import type {
   CityLimitsFact,
   CityLimitsStatus,
 } from "@workspace/cad-ingest/city-limits";
-import { isCountyFipsInState, TEXAS_STATE_FIPS } from "@workspace/cad-ingest/states";
+import { isCountyFipsInState, TEXAS_STATE_FIPS, appraisalOfficeNoun } from "@workspace/cad-ingest/states";
 import texasCountyRoster from "../../data/texas_county_roster_v1.json";
 
 // Mirrors lib/cad-ingest/src/tier.ts CadSourceTier (county-published added by the county-published roll tier).
@@ -132,7 +132,10 @@ export function isStructuralCamaLookupFailed(countyFips: string): boolean {
 }
 
 export function structuralLookupFailedAuthority(countyFips: string): string {
-  return COUNTY_APPRAISAL_AUTHORITY[countyFips.trim()] ?? "county-appraisal-district";
+  return (
+    COUNTY_APPRAISAL_AUTHORITY[countyFips.trim()] ??
+    `county-${appraisalOfficeNoun(countyFips).replace(/^county /, "").replace(/ /g, "-")}`
+  );
 }
 
 export function buildStructuralLookupFailedAbsence(

@@ -13,6 +13,8 @@
  * decision, made once and visible here, not a county-wide verdict.
  */
 
+import { SPECIAL_DISTRICT_FACT_SOURCE } from "./specialDistrictFactRead";
+import { TEXAS_ONLY_NOT_APPLICABLE, TEXAS_ONLY_WORDS, isParcelOutsideTexas } from "@workspace/cad-ingest/states";
 import { loadCellServeDecision } from "./cellServeRule";
 import { parseParcelNodeId } from "./parcelNodeId";
 import { specialDistrictFactFromParcelRecord } from "./specialDistrictFactFromParcelRecord";
@@ -26,6 +28,9 @@ const SPECIAL_DISTRICTS_RAIL_KEY = "specialDistricts";
 export async function loadSpecialDistrictFactForServe(
   parcelNodeId: string,
 ): Promise<SpecialDistrictFactRead> {
+  if (isParcelOutsideTexas(parcelNodeId)) {
+    return { state: "refused", code: TEXAS_ONLY_NOT_APPLICABLE, source: SPECIAL_DISTRICT_FACT_SOURCE, tried: [], reason: TEXAS_ONLY_WORDS };
+  }
   const parsed = parseParcelNodeId(parcelNodeId);
   if (!parsed) {
     // Malformed parcelNodeId: unchanged behavior, let the atom read's own

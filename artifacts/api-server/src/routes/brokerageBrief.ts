@@ -644,8 +644,8 @@ brokerageV1.post("/brief", refuseUserTierBrief, async (req: Request, res: Respon
     finishedAt,
     siteContext,
     privateRestrictionsBlock,
+    countyFips: parcelCapture?.countyFips ?? null,
   });
-
   const laySummary = await generateLaySummary({
     address,
     jurisdiction: jurisdictionKey,
@@ -654,8 +654,8 @@ brokerageV1.post("/brief", refuseUserTierBrief, async (req: Request, res: Respon
     siteContext,
     presentationMode,
     finishedAt,
+    countyFips: parcelCapture?.countyFips ?? null,
   });
-
   const llUuid = extractLlUuidFromSiteContext(siteContext);
   const parcelClip = siteContext.parcelClip ?? parcelCapture?.clip ?? llUuid ?? null;
   // Provider-neutral join key: CLIP when any rail produced one, else the
@@ -1294,6 +1294,7 @@ brokerageV1.post(
       privateRestrictionsBlock,
       areaContextBlock,
       presentationMode,
+      countyFips: areaContext?.subject?.parcelNodeId ?? null,
     });
 
     // A13c: one ledger row set per research-chat answer for the ICC sources it shows.

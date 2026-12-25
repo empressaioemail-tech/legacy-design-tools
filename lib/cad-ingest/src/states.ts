@@ -40,3 +40,37 @@ export function stateForCounty<T extends string | null | undefined>(
   if (!/^\d{5}$/.test(fips) || fips.startsWith(TEXAS_STATE_FIPS)) return textState;
   return stateUspsFromCountyFips(fips) ?? textState;
 }
+
+/**
+ * A fact that exists only under Texas law or a Texas agency, asked about a
+ * parcel in another state. The reason code is shared across repos: the factory
+ * writes it into cells and the engine passes it through.
+ */
+export const TEXAS_ONLY_NOT_APPLICABLE = "TEXAS_ONLY_NOT_APPLICABLE";
+export const TEXAS_ONLY_WORDS = "Does not apply outside Texas.";
+
+/** True only for a readable 5-digit county FIPS whose state is not Texas. */
+export function isOutsideTexas(countyFips: string | null | undefined): boolean {
+  const fips = countyFips?.trim() ?? "";
+  return /^\d{5}$/.test(fips) && !fips.startsWith(TEXAS_STATE_FIPS);
+}
+
+/** `isOutsideTexas` for a `countyFips:propId` parcel id. */
+export function isParcelOutsideTexas(parcelNodeId: string): boolean {
+  return isOutsideTexas(/^(\d{5}):/.exec(parcelNodeId)?.[1]);
+}
+
+/** States with counties on record. Coverage text is built from this list. */
+export const COVERED_STATE_FIPS: readonly string[] = [TEXAS_STATE_FIPS];
+
+/** "Texas", "Texas and Florida", "Texas, Florida and Utah". */
+export function coveredStatesPhrase(stateFips: readonly string[] = COVERED_STATE_FIPS): string {
+  const names = stateFips.map((f) => STATES_BY_FIPS[f]!.name);
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/** What the county office that keeps the roll is called in that county's state. */
+export function appraisalOfficeNoun(countyFips: string | null | undefined): string {
+  if (!isOutsideTexas(countyFips)) return "appraisal district";
+  return countyFips!.trim().startsWith("12") ? "property appraiser" : "county assessor";
+}

@@ -84,6 +84,7 @@ export type AgValuationFactAbsent = {
 };
 
 export type AgValuationFactRefusalCode =
+  | "TEXAS_ONLY_NOT_APPLICABLE"
   | "invalid-parcel-node-id"
   | "not-cut-over"
   | "parcel-record-unaccounted"

@@ -6,6 +6,7 @@
  * whitespace is an identifier or an enum token (state codes, ids, tool and mode names) and is kept, except where it
  * names a source, which maps to a customer label or is dropped. URLs, ids, dates and numbers are never touched.
  */
+import { TEXAS_ONLY_NOT_APPLICABLE, TEXAS_ONLY_WORDS } from "./coverage.js";
 import { NOT_AVAILABLE_YET, NOT_ON_RECORD } from "./inline-card.js";
 import { HELD_PLAIN, customerSource, floodMixHeadline, landUseCustomerName, plainHeldWords } from "./card/panel-lib.js";
 
@@ -95,6 +96,8 @@ function walk(value: unknown, key: string | null, state: string | null): unknown
   if (typeof value === "string") {
     const s = value.replace(HELD_RE, HELD_PLAIN);
     if (INTERNAL_TOKENS.test(s.trim())) return undefined;
+    /* The shared reason code is worded, never printed; a `reasonCode` / `code` field keeps it. */
+    if (s === TEXAS_ONLY_NOT_APPLICABLE && key !== "reasonCode" && key !== "code") return TEXAS_ONLY_WORDS;
     const loose = !!key && LOOSE_SOURCE_KEYS.has(key) && (SNAKE.test(s) || ADAPTER_ID.test(s) || /^@/.test(s));
     if (isExemptLeaf(s) && !(key && SOURCE_KEYS.has(key)) && !loose) return s;
     if (key && (SOURCE_KEYS.has(key) || loose) && !/\s/.test(s.trim())) {

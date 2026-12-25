@@ -2,6 +2,7 @@
  * Starter prompts (UX review 2026-10-05, F10). Users pick these from the
  * connector in Claude; each one is a plain ask that routes to the right tool.
  */
+import { COVERAGE } from "./coverage.js";
 import { z } from "zod";
 
 type PromptServer = {
@@ -20,7 +21,7 @@ export const SMARTSITE_PROMPTS = [
   {
     name: "look_up_property",
     title: "Look up a property",
-    description: "Zoning, land use, flood and setbacks for one Texas address, with its map card.",
+    description: `Zoning, land use, flood and setbacks for one ${COVERAGE} address, with its map card.`,
     args: { address: "The property's address, for example 1301 Water St, Bastrop, TX" },
     text: (a: Record<string, string>) => `Look up ${a.address} in Smart Site.`,
   },

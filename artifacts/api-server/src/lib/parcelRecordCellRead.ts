@@ -58,6 +58,7 @@
  * unchanged, and no existing adapter reads `raw`.
  */
 
+import { TEXAS_ONLY_NOT_APPLICABLE, TEXAS_ONLY_WORDS } from "@workspace/cad-ingest/states";
 import { fetchGateVerdict, fetchParcelRecord } from "./parcelRecordReaderClient.js";
 import { companionsFollowCell } from "./parcelGeometryCompanions.js";
 
@@ -354,7 +355,10 @@ export function interpretParcelRecordCell(
         placeKey,
         railKey,
         verdict: "not-applicable",
-        basis: asNullableString(rec.reason),
+        basis:
+          rec.reason === TEXAS_ONLY_NOT_APPLICABLE
+            ? TEXAS_ONLY_WORDS
+            : asNullableString(rec.reason),
       };
     }
     case "refused": {

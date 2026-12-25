@@ -141,6 +141,7 @@ export type WellFactTypedAbsence = {
 export type WellFactRefusal = {
   state: "refused";
   code:
+    | "TEXAS_ONLY_NOT_APPLICABLE"
     | "atom-miss"
     | "bind-conflict"
     | "atoms-store-not-configured"

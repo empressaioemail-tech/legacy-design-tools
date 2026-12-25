@@ -1,3 +1,9 @@
+import {
+  appraisalOfficeNoun,
+  coveredStatesPhrase,
+  isOutsideTexas,
+  isParcelOutsideTexas,
+} from "../states";
 import { POINT_FLOOD_TEXAS_BOUNDS } from "@workspace/adapters/point-flood-gate";
 import { describe, expect, it } from "vitest";
 import { normalizeCountyBoundaryFeature } from "../boundary/parse";
@@ -71,5 +77,25 @@ describe("state label for a county (never from a ZIP or a state string)", () => 
 describe("point flood envelope", () => {
   it("is the same envelope as the TxGIO parse bounds", () => {
     expect(POINT_FLOOD_TEXAS_BOUNDS).toEqual(TEXAS_WGS84_BOUNDS);
+  });
+});
+
+describe("state applicability and coverage text", () => {
+  it("is outside Texas only for a readable non-48 county", () => {
+    expect([isOutsideTexas("12086"), isOutsideTexas("49035")]).toEqual([true, true]);
+    expect([isOutsideTexas("48453"), isOutsideTexas(null), isOutsideTexas("x")]).toEqual([false, false, false]);
+    expect(isParcelOutsideTexas("12086:1")).toBe(true);
+  });
+
+  it("builds coverage from the list", () => {
+    expect(coveredStatesPhrase()).toBe("Texas");
+    expect(coveredStatesPhrase(["48", "12"])).toBe("Texas and Florida");
+    expect(coveredStatesPhrase(["48", "12", "49"])).toBe("Texas, Florida and Utah");
+  });
+
+  it("names the roll office by state", () => {
+    expect(appraisalOfficeNoun("48453")).toBe("appraisal district");
+    expect(appraisalOfficeNoun("12086")).toBe("property appraiser");
+    expect(appraisalOfficeNoun("49035")).toBe("county assessor");
   });
 });

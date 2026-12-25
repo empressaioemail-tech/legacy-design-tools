@@ -2,6 +2,7 @@
  * Pure structural fact resolution (db-free) for tests and the async loader.
  */
 
+import { appraisalOfficeNoun } from "@workspace/cad-ingest/states";
 import { tryResolveDeclaredCadVintage } from "@workspace/cad-ingest";
 import {
   BULK_PRIMARY_COUNTY_FIPS,
@@ -149,7 +150,7 @@ export function structuralFactAbsentVerified(
       ? "tad"
       : countyFips === "48113"
         ? "dcad"
-        : "county-appraisal-district";
+        : `county-${appraisalOfficeNoun(countyFips).replace(/^county /, "").replace(/ /g, "-")}`;
   const classification = absenceClassificationForEntityType("cad-parcel-roll");
   return {
     status: "absent",
