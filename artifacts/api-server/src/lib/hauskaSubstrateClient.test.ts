@@ -1,19 +1,18 @@
 /**
  * Tests for the Hauska substrate client (QA-17).
  *
- * Covers the mock client, the MCP `list_jurisdictions` envelope parser,
- * the env-driven factory, and the boot validator. The live MCP transport
- * itself is not exercised here — that needs a deployed server + a minted
- * product key and is the operator's end-to-end verification step.
+ * Covers the mock client, the retrieval `GET /jurisdictions` client (against a
+ * fake fetch), the response parser, the env-driven factory, and the boot
+ * validator. The live retrieval API is not exercised here.
  */
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   MockHauskaSubstrateClient,
-  McpHauskaSubstrateClient,
+  RetrievalHauskaSubstrateClient,
   MOCK_SUBSTRATE_JURISDICTIONS,
   SubstrateError,
-  parseListJurisdictionsResult,
+  parseJurisdictionsBody,
   getHauskaSubstrateClient,
   setHauskaSubstrateClient,
   validateHauskaSubstrateEnvAtBoot,
@@ -24,6 +23,12 @@ import {
 
 const ENV_KEYS = [
   "HAUSKA_SUBSTRATE_MODE",
+  "HAUSKA_RETRIEVAL_API_URL",
+  "RETRIEVAL_API_URL",
+  "BRIEF_RETRIEVAL_API_URL",
+  "HAUSKA_RETRIEVAL_API_KEY",
+  "RETRIEVAL_API_KEY",
+  "BRIEF_RETRIEVAL_API_KEY",
   "HAUSKA_MCP_URL",
   "HAUSKA_MCP_KEY",
 ] as const;
@@ -102,29 +107,12 @@ describe("MockHauskaSubstrateClient", () => {
   });
 });
 
-// --- envelope parser --------------------------------------------------------
+// --- response parser --------------------------------------------------------
 
-function envelopeResult(jurisdictions: unknown[]): {
-  content: Array<{ type: "text"; text: string }>;
-} {
-  return {
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify({
-          data: { jurisdictions },
-          atoms: [],
-          meta: {},
-        }),
-      },
-    ],
-  };
-}
-
-describe("parseListJurisdictionsResult", () => {
-  it("maps a well-formed envelope and preserves accessPolicy", () => {
-    const out = parseListJurisdictionsResult(
-      envelopeResult([
+describe("parseJurisdictionsBody", () => {
+  it("maps a well-formed body and preserves accessPolicy", () => {
+    const out = parseJurisdictionsBody({
+      jurisdictions: [
         {
           jurisdictionTenant: "bastrop-tx",
           jurisdictionName: "Bastrop, TX",
@@ -143,65 +131,94 @@ describe("parseListJurisdictionsResult", () => {
           driftStatus: "clean",
           lastRefreshedAt: null,
         },
-      ]),
-    );
+      ],
+    });
     expect(out).toHaveLength(2);
     expect(out[0]).toMatchObject({ key: "bastrop-tx", atomCount: 412 });
     expect(out[1].accessPolicy).toBe("platform-internal");
   });
 
   it("defaults an absent accessPolicy to public-free (ADR-017)", () => {
-    const out = parseListJurisdictionsResult(
-      envelopeResult([
-        { jurisdictionTenant: "legacy-tx", atomCount: 10 },
-      ]),
-    );
+    const out = parseJurisdictionsBody({
+      jurisdictions: [{ jurisdictionTenant: "legacy-tx", atomCount: 10 }],
+    });
     expect(out[0].accessPolicy).toBe("public-free");
     // displayName falls back to the key when the wire omits the name.
     expect(out[0].displayName).toBe("legacy-tx");
   });
 
   it("skips rows missing a jurisdiction tenant slug", () => {
-    const out = parseListJurisdictionsResult(
-      envelopeResult([{ jurisdictionName: "no key" }, { jurisdictionTenant: "ok-tx" }]),
-    );
+    const out = parseJurisdictionsBody({
+      jurisdictions: [{ jurisdictionName: "no key" }, { jurisdictionTenant: "ok-tx" }],
+    });
     expect(out).toHaveLength(1);
     expect(out[0].key).toBe("ok-tx");
   });
 
-  it("throws substrate_rejected when the tool returns an error envelope", () => {
-    expect(() =>
-      parseListJurisdictionsResult({
-        isError: true,
-        content: [{ type: "text", text: "engine unreachable" }],
-      }),
-    ).toThrow(SubstrateError);
-  });
-
-  it("throws substrate_invalid_response on non-JSON content", () => {
-    try {
-      parseListJurisdictionsResult({
-        content: [{ type: "text", text: "not json" }],
-      });
-      throw new Error("expected a throw");
-    } catch (err) {
-      expect(err).toBeInstanceOf(SubstrateError);
-      expect((err as SubstrateError).code).toBe("substrate_invalid_response");
+  it("throws substrate_invalid_response when jurisdictions[] is missing", () => {
+    for (const body of [{}, null, { jurisdictions: "x" }]) {
+      try {
+        parseJurisdictionsBody(body);
+        throw new Error("expected a throw");
+      } catch (err) {
+        expect(err).toBeInstanceOf(SubstrateError);
+        expect((err as SubstrateError).code).toBe("substrate_invalid_response");
+      }
     }
   });
+});
 
-  it("throws substrate_invalid_response when data.jurisdictions is missing", () => {
-    expect(() =>
-      parseListJurisdictionsResult({
-        content: [{ type: "text", text: JSON.stringify({ data: {} }) }],
-      }),
-    ).toThrow(/data\.jurisdictions/);
+// --- retrieval client (fake fetch) -------------------------------------------
+
+describe("RetrievalHauskaSubstrateClient", () => {
+  const ROW = { jurisdictionTenant: "hutto-tx", atomCount: 1716, accessPolicy: "platform-internal" };
+
+  it("GETs {base}/jurisdictions with a bearer key and no accessPolicies filter", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const client = new RetrievalHauskaSubstrateClient({
+      baseUrl: "https://retrieval.example.test///",
+      key: "k-123",
+      fetchImpl: (async (url: string | URL | Request, init?: RequestInit) => {
+        calls.push({ url: String(url), init: init ?? {} });
+        return new Response(JSON.stringify({ jurisdictions: [ROW] }), { status: 200 });
+      }) as typeof fetch,
+    });
+    const catalog = await client.listJurisdictions();
+    expect(catalog.source).toBe("retrieval");
+    expect(catalog.jurisdictions[0]).toMatchObject({ key: "hutto-tx", accessPolicy: "platform-internal" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("https://retrieval.example.test/jurisdictions");
+    expect(calls[0].url).not.toContain("accessPolicies");
+    expect((calls[0].init.headers as Record<string, string>).Authorization).toBe("Bearer k-123");
   });
 
-  it("throws substrate_invalid_response when there is no text content block", () => {
-    expect(() => parseListJurisdictionsResult({ content: [] })).toThrow(
-      SubstrateError,
-    );
+  it("a non-2xx answer is substrate_rejected", async () => {
+    const client = new RetrievalHauskaSubstrateClient({
+      baseUrl: "https://retrieval.example.test",
+      key: "bad",
+      fetchImpl: (async () => new Response("unauthorized", { status: 401 })) as typeof fetch,
+    });
+    await expect(client.listJurisdictions()).rejects.toMatchObject({ code: "substrate_rejected" });
+  });
+
+  it("a transport failure is substrate_unreachable", async () => {
+    const client = new RetrievalHauskaSubstrateClient({
+      baseUrl: "https://retrieval.example.test",
+      key: "k",
+      fetchImpl: (async () => {
+        throw new Error("ECONNREFUSED");
+      }) as typeof fetch,
+    });
+    await expect(client.listJurisdictions()).rejects.toMatchObject({ code: "substrate_unreachable" });
+  });
+
+  it("a non-JSON 200 is substrate_invalid_response", async () => {
+    const client = new RetrievalHauskaSubstrateClient({
+      baseUrl: "https://retrieval.example.test",
+      key: "k",
+      fetchImpl: (async () => new Response("<html>", { status: 200 })) as typeof fetch,
+    });
+    await expect(client.listJurisdictions()).rejects.toMatchObject({ code: "substrate_invalid_response" });
   });
 });
 
@@ -221,15 +238,26 @@ describe("getHauskaSubstrateClient / buildFromEnv", () => {
     expect(catalog.source).toBe("mock");
   });
 
-  it("throws when mode=mcp but URL/key are missing", () => {
-    process.env.HAUSKA_SUBSTRATE_MODE = "mcp";
-    expect(() => getHauskaSubstrateClient()).toThrow(/HAUSKA_MCP_URL/);
+  it("throws when mode=retrieval but the retrieval URL/key are missing", () => {
+    process.env.HAUSKA_SUBSTRATE_MODE = "retrieval";
+    expect(() => getHauskaSubstrateClient()).toThrow(/HAUSKA_RETRIEVAL_API_URL/);
   });
 
-  it("builds the MCP client when mode=mcp and URL/key are set", () => {
+  it("builds the retrieval client when mode=retrieval and the retrieval URL/key are set", () => {
+    process.env.HAUSKA_SUBSTRATE_MODE = "retrieval";
+    process.env.HAUSKA_RETRIEVAL_API_URL = "https://retrieval.example.test";
+    process.env.HAUSKA_RETRIEVAL_API_KEY = "ctx-key";
+    expect(() => getHauskaSubstrateClient()).not.toThrow();
+  });
+
+  it("the retired mode=mcp is an alias for retrieval and no longer reads HAUSKA_MCP_*", () => {
     process.env.HAUSKA_SUBSTRATE_MODE = "mcp";
     process.env.HAUSKA_MCP_URL = "https://mcp.example.test/mcp";
     process.env.HAUSKA_MCP_KEY = "ctx-key";
+    expect(() => getHauskaSubstrateClient()).toThrow(/HAUSKA_RETRIEVAL_API_URL/);
+    setHauskaSubstrateClient(null);
+    process.env.RETRIEVAL_API_URL = "https://retrieval.example.test";
+    process.env.RETRIEVAL_API_KEY = "ctx-key";
     expect(() => getHauskaSubstrateClient()).not.toThrow();
   });
 
@@ -247,15 +275,15 @@ describe("validateHauskaSubstrateEnvAtBoot", () => {
     expect(() => validateHauskaSubstrateEnvAtBoot()).not.toThrow();
   });
 
-  it("throws in mcp mode when URL/key are missing", () => {
-    process.env.HAUSKA_SUBSTRATE_MODE = "mcp";
-    expect(() => validateHauskaSubstrateEnvAtBoot()).toThrow(/HAUSKA_MCP_KEY/);
+  it("throws in retrieval mode when URL/key are missing", () => {
+    process.env.HAUSKA_SUBSTRATE_MODE = "retrieval";
+    expect(() => validateHauskaSubstrateEnvAtBoot()).toThrow(/HAUSKA_RETRIEVAL_API_KEY/);
   });
 
-  it("passes in mcp mode when URL/key are set", () => {
-    process.env.HAUSKA_SUBSTRATE_MODE = "mcp";
-    process.env.HAUSKA_MCP_URL = "https://mcp.example.test/mcp";
-    process.env.HAUSKA_MCP_KEY = "ctx-key";
+  it("passes in retrieval mode when URL/key are set", () => {
+    process.env.HAUSKA_SUBSTRATE_MODE = "retrieval";
+    process.env.HAUSKA_RETRIEVAL_API_URL = "https://retrieval.example.test";
+    process.env.HAUSKA_RETRIEVAL_API_KEY = "ctx-key";
     expect(() => validateHauskaSubstrateEnvAtBoot()).not.toThrow();
   });
 });

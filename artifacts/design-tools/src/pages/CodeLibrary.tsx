@@ -61,7 +61,7 @@ const ERROR_AUTOCLEAR_MS = 5000;
 const POLL_FAILURE_THRESHOLD = 3;
 
 export function CodeLibrary({ embedded = false }: { embedded?: boolean }) {
-  const [substrateSource, setSubstrateSource] = useState<"mcp" | "mock" | null>(
+  const [substrateSource, setSubstrateSource] = useState<"retrieval" | "mock" | null>(
     null,
   );
   const [substrateShowAll, setSubstrateShowAll] = useState(false);
@@ -362,7 +362,7 @@ export function CodeLibrary({ embedded = false }: { embedded?: boolean }) {
       )}
 
       {/* QA-17 — every jurisdiction in the Hauska substrate, read live via
-          the MCP catalog surface. Sits above the cortex-prod-local corpus
+          the retrieval catalog surface. Sits above the cortex-prod-local corpus
           (which still owns warmup + atom browsing). */}
       <SubstrateCatalogPanel
         onSourceChange={setSubstrateSource}
@@ -371,12 +371,12 @@ export function CodeLibrary({ embedded = false }: { embedded?: boolean }) {
         onShowAllChange={setSubstrateShowAll}
       />
 
-      {substrateSource !== "mcp" && (
+      {substrateSource !== "retrieval" && (
         <h2 className="sc-label" style={{ marginTop: 8 }}>
           Cortex-local corpus
         </h2>
       )}
-      {substrateSource === "mcp" && (
+      {substrateSource === "retrieval" && (
         <p className="sc-meta opacity-70" data-testid="code-library-mcp-unified">
           Live substrate catalog — browse atoms below for jurisdictions with a
           warmed cortex-local corpus.

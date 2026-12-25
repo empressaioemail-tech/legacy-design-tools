@@ -3,8 +3,8 @@
  *
  * QA-17: the Code Library listed only the two jurisdictions with a
  * cortex-prod-local corpus. This panel reads `/api/substrate/jurisdictions`,
- * which cortex-api backs with the Hauska MCP server's `list_jurisdictions`
- * tool, so every ingested jurisdiction shows up — including the
+ * which cortex-api backs with the Hauska retrieval API's `GET /jurisdictions`,
+ * so every ingested jurisdiction shows up — including the
  * `platform-internal` ones an authenticated Cortex product key unlocks.
  *
  * Net-new read surface: it does not replace the cortex-prod-local
@@ -33,7 +33,7 @@ interface SubstrateJurisdiction {
 }
 
 interface SubstrateCatalog {
-  source: "mcp" | "mock";
+  source: "retrieval" | "mock";
   jurisdictions: SubstrateJurisdiction[];
   total?: number;
   filtered?: number;
@@ -99,8 +99,8 @@ export function SubstrateCatalogPanel({
   showAllJurisdictions = false,
   onShowAllChange,
 }: {
-  /** QA-38 — parent hides cortex-local split when source is live MCP. */
-  onSourceChange?: (source: "mcp" | "mock") => void;
+  /** QA-38 — parent hides cortex-local split when source is live. */
+  onSourceChange?: (source: "retrieval" | "mock") => void;
   /** v3 — server-side state filter (engagements ∪ practice states). Omit when show-all. */
   stateCodes?: string[];
   /** v3 — fetch nationwide catalog (no `?states=`). */
@@ -145,8 +145,9 @@ export function SubstrateCatalogPanel({
         >
           <strong>Fixture catalog only (5 jurisdictions).</strong> Live Hauska
           ingest (Sync 5 TX metros, Dallas, etc.) requires{" "}
-          <code>HAUSKA_SUBSTRATE_MODE=mcp</code> plus <code>HAUSKA_MCP_URL</code>{" "}
-          and <code>HAUSKA_MCP_KEY</code> on api-server, then restart. See{" "}
+          <code>HAUSKA_SUBSTRATE_MODE=retrieval</code> plus the retrieval API URL and
+          key (<code>HAUSKA_RETRIEVAL_API_URL</code>,{" "}
+          <code>HAUSKA_RETRIEVAL_API_KEY</code>) on api-server, then restart. See{" "}
           <code>docs/deploy.md</code> — Local dev: live substrate catalog.
         </div>
       )}
@@ -158,12 +159,12 @@ export function SubstrateCatalogPanel({
             className="sc-meta opacity-60"
             data-testid="substrate-source"
             title={
-              data.source === "mcp"
-                ? "Live from the Hauska MCP server"
-                : "Fixture data — set HAUSKA_SUBSTRATE_MODE=mcp for the live catalog"
+              data.source === "retrieval"
+                ? "Live from the Hauska retrieval API"
+                : "Fixture data — set HAUSKA_SUBSTRATE_MODE=retrieval for the live catalog"
             }
           >
-            {data.source === "mcp" ? "live" : "fixture"}
+            {data.source === "retrieval" ? "live" : "fixture"}
           </span>
         )}
         {onShowAllChange && (
@@ -182,8 +183,8 @@ export function SubstrateCatalogPanel({
       </div>
       <p className="sc-body opacity-70">
         Every jurisdiction ingested into the Hauska substrate, read live
-        through the MCP <code>list_jurisdictions</code> surface. An
-        authenticated Cortex key also surfaces partnership-pending
+        through the retrieval API <code>/jurisdictions</code> route. An
+        authenticated retrieval key also surfaces partnership-pending
         (platform-internal) jurisdictions.
       </p>
 
