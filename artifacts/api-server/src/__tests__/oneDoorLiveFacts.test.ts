@@ -77,7 +77,7 @@ vi.mock("../lib/peEntitlement", async () => {
 const { setOneDoorPlacementReaderForTests } = await import("../routes/brokerageNodeFacets");
 const { default: propertyExplorerRouter } = await import("../routes/propertyExplorer");
 const { setOneDoorFetcherForTests, resetOneDoorModeMemoryForTests } = await import("../lib/oneDoor/oneDoorReaderClient");
-const { setOneDoorLiveFetcherForTests, readOneDoorLiveFacts, mergeLiveFacts } = await import("../lib/oneDoor/oneDoorLiveFacts");
+const { setOneDoorLiveFetcherForTests, readOneDoorLiveFacts, readOneDoorGroundElevation, mergeLiveFacts } = await import("../lib/oneDoor/oneDoorLiveFacts");
 const { setParcelRecordFetcherForTests } = await import("../lib/parcelRecordReaderClient");
 const { OD_PARCEL, odDefaultFacts, odReaderBody } = await import("./oneDoorFixtures");
 
@@ -238,6 +238,41 @@ describe("readOneDoorLiveFacts / mergeLiveFacts", () => {
     });
     expect(merged).toMatchObject({ keep: 1, facts: { owner: { state: "value" }, soil: { state: "value" }, climate: { state: "value" } } });
     expect(mergeLiveFacts({ facts: { a: 1 } }, { kind: "skip" })).toEqual({ facts: { a: 1 } });
+  });
+});
+
+describe("readOneDoorGroundElevation", () => {
+  const P = { latitude: 30, longitude: -97 };
+  const GE = { state: "value", value: { lot: { minFt: 1, maxFt: 2, meanFt: 1.5 } }, words: "" };
+  it("asks with parcelId and only=groundElevation and returns the fact", async () => {
+    let seen: Record<string, unknown> | null = null;
+    setOneDoorLiveFetcherForTests((async (a: Record<string, unknown>) => { seen = a; return { kind: "ok", status: 200, body: { facts: { groundElevation: GE } } }; }) as never);
+    const r = await readOneDoorGroundElevation(P, "48021:90001");
+    expect(r).toEqual({ kind: "fact", fact: GE });
+    expect(seen).toMatchObject({ latitude: 30, longitude: -97, parcelId: "48021:90001", only: "groundElevation" });
+  });
+  it("an older reader (404/405/400) or a body without the fact is a skip, never a failure", async () => {
+    for (const status of [400, 404, 405]) {
+      live(status, {});
+      expect((await readOneDoorGroundElevation(P, "x")).kind).toBe("skip");
+    }
+    live(200, { facts: {} });
+    expect((await readOneDoorGroundElevation(P, "x")).kind).toBe("skip");
+  });
+  it("5xx, a network error and a thrown fetcher are failed, and never throw", async () => {
+    live(503, {});
+    expect(await readOneDoorGroundElevation(P, "x")).toEqual({ kind: "failed" });
+    setOneDoorLiveFetcherForTests((async () => ({ kind: "network" })) as never);
+    expect(await readOneDoorGroundElevation(P, "x")).toEqual({ kind: "failed" });
+    setOneDoorLiveFetcherForTests((async () => { throw new Error("boom"); }) as never);
+    expect(await readOneDoorGroundElevation(P, "x")).toEqual({ kind: "failed" });
+  });
+  it("the soil/climate call does not carry parcelId or only", async () => {
+    let seen: Record<string, unknown> | null = null;
+    setOneDoorLiveFetcherForTests((async (a: Record<string, unknown>) => { seen = a; return { kind: "ok", status: 200, body: { facts: {} } }; }) as never);
+    await readOneDoorLiveFacts(P);
+    expect(seen).not.toHaveProperty("parcelId");
+    expect(seen).not.toHaveProperty("only");
   });
 });
 
