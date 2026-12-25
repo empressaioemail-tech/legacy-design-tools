@@ -3,11 +3,11 @@
  * `@empressaio/atom-contract/display` (that module contains `atom_path_pending`,
  * which htmlContractViolations refuses on the served page). Values are pinned
  * to the package by tests/vocabulary.test.ts. */
-import { withZoningDate } from "../zoning-date.js";
 import type { PrecheckData } from "./precheck-html.js";
 import { requireMapboxCardToken } from "../mapbox-card-token.js";
 import type { AnchorReadStatus, ParcelAnchor } from "../parcel-anchor.js";
 import { iccNoticeHtml } from "@workspace/icc-notice";
+import { withZoningDate } from "../zoning-date.js";
 
 export const CITATION_DEGRADED = "citation degraded";
 /** Customer sentence. The wire token stays CITATION_DEGRADED and is not printed. */
