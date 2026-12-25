@@ -7,6 +7,7 @@ import type { PrecheckData } from "./precheck-html.js";
 import { requireMapboxCardToken } from "../mapbox-card-token.js";
 import type { AnchorReadStatus, ParcelAnchor } from "../parcel-anchor.js";
 import { iccNoticeHtml } from "@workspace/icc-notice";
+import { withZoningDate } from "../zoning-date.js";
 
 export const CITATION_DEGRADED = "citation degraded";
 /** Customer sentence. The wire token stays CITATION_DEGRADED and is not printed. */
@@ -3089,7 +3090,7 @@ export function parcelFactSubheadHtml(sections: BriefSection[]): string {
     const d = section.data;
     switch (section.id) {
       case "zoning":
-        return typeof d.district === "string" ? d.district : null;
+        return typeof d.district === "string" ? withZoningDate(d.district, d) : null;
       case "land-use":
         return section.oneDoorState ? oneDoorLandUseValue(d) : landUseCustomerName(d);
       case "flood":
