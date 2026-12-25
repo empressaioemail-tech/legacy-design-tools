@@ -451,6 +451,12 @@ export interface Adapter {
    */
   run(ctx: AdapterContext): Promise<AdapterResult>;
   /**
+   * Optional declared refusal for an otherwise applicable adapter. A non-null
+   * reason becomes a `no-coverage` outcome and neither the upstream nor the
+   * cache is read.
+   */
+  refusal?(ctx: AdapterContext): string | null;
+  /**
    * Optional cheap "is the cached snapshot still current?" check
    * (Task #227). The runner calls this only on cache hits and only
    * when defined; live runs skip it because a fresh fetch is by

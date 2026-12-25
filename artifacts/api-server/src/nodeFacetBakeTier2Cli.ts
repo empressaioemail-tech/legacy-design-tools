@@ -82,6 +82,7 @@
  * summary, then exit. Exit 0 on success, 1 on fatal error.
  */
 
+import { pointFloodRefusal } from "@workspace/adapters/point-flood-gate";
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
 import { argv } from "node:process";
@@ -574,8 +575,10 @@ async function bakeCounty(args: {
     femaConcurrency,
     roadTimeoutMs,
     skipRoads,
-    skipFema,
   } = args;
+  // The FEMA tiles are point reads: refused outside Texas.
+  const floodRefused = pointFloodRefusal({ countyFips: county.fips });
+  const skipFema = args.skipFema || floodRefused != null;
   const stats: CountyStats = {
     fips: county.fips,
     name: county.name,
@@ -730,7 +733,7 @@ async function bakeCounty(args: {
       // FEMA: skipFema (or no usable point) -> unavailable with a clear reason
       // (not a silent absence). A fetched tile that is null -> outage.
       const flood: Tier2FloodFacet = skipFema
-        ? buildFloodFacet(null, nowIso, "FEMA fetch skipped (--skip-fema)")
+        ? buildFloodFacet(null, nowIso, floodRefused ?? "FEMA fetch skipped (--skip-fema)")
         : p.femaTile == null
           ? buildFloodFacet(null, nowIso, "no usable parcel centroid for FEMA query")
           : buildFloodFacet(

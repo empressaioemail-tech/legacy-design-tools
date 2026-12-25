@@ -74,6 +74,21 @@ describe("fetchBrokerageSiteContext", () => {
     expect(runAdaptersMock).not.toHaveBeenCalled();
   });
 
+  it("outside Texas neither replays an archived flood reading nor archives one", async () => {
+    resolveJurisdictionMock.mockReturnValue({ stateKey: null, localKey: null });
+    runAdaptersMock.mockResolvedValue([]);
+    await fetchBrokerageSiteContext({
+      latitude: 25.7743,
+      longitude: -80.1937,
+      jurisdictionState: "FL",
+    });
+    const read = readPlaceLayerSnapshotMock.mock.calls.map((c) => c[0].adapterKey);
+    expect(read).not.toContain("fema:nfhl-flood-zone");
+    expect(read).toContain("national:opportunity-zone");
+    const written = writePlaceLayerSnapshotMock.mock.calls.map((c) => c[0].adapterKey);
+    expect(written).not.toContain("fema:nfhl-flood-zone");
+  });
+
   it("maps FEMA free-tier adapter outcomes to siteContext.layers (no Cotality adapter on the free tier)", async () => {
     runAdaptersMock.mockResolvedValue([
       {

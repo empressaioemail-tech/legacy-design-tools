@@ -45,6 +45,7 @@ import {
   txParcelProviderMode,
 } from "./brokerageTxParcels";
 import { warmTxParcelCountyModesAt } from "./txParcelCountyExposure";
+import { pointFloodRefusal } from "@workspace/adapters/point-flood-gate";
 
 const FEMA_NFHL_FLOOD_ZONES =
   "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28";
@@ -741,6 +742,13 @@ export async function queryGisLayerGeoJson(input: {
         "parse-error",
         "bbox or latitude+longitude required for FEMA flood queries",
       );
+    }
+    const refused = pointFloodRefusal({
+      latitude: input.latitude,
+      longitude: input.longitude,
+    });
+    if (refused) {
+      throw new AdapterRunError("no-coverage", refused);
     }
     const geojson = await arcgisPointQueryGeoJson({
       serviceUrl: endpoint.serviceUrl,

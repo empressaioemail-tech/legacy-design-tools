@@ -20,11 +20,13 @@
 
 import { arcgisPointQuery } from "../arcgis";
 import {
+  AdapterRunError,
   type Adapter,
   type AdapterContext,
   type AdapterResult,
   type UpstreamFreshness,
 } from "../types";
+import { pointFloodRefusal } from "../pointFloodGate";
 
 const FEMA_NFHL_FLOOD_ZONES =
   "https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer/28";
@@ -57,6 +59,15 @@ function federalApplies(ctx: AdapterContext): boolean {
   );
 }
 
+function floodRefusal(ctx: AdapterContext): string | null {
+  return pointFloodRefusal({
+    latitude: ctx.parcel.latitude,
+    longitude: ctx.parcel.longitude,
+    stateKey: ctx.jurisdiction.stateKey,
+    state: ctx.parcel.state,
+  });
+}
+
 function nowIso(): string {
   return new Date().toISOString();
 }
@@ -69,7 +80,10 @@ export const femaNfhlAdapter: Adapter = {
   provider: "FEMA National Flood Hazard Layer (NFHL)",
   jurisdictionGate: {},
   appliesTo: federalApplies,
+  refusal: floodRefusal,
   async run(ctx: AdapterContext): Promise<AdapterResult> {
+    const refused = floodRefusal(ctx);
+    if (refused) throw new AdapterRunError("no-coverage", refused);
     const result = await arcgisPointQuery({
       serviceUrl: FEMA_NFHL_FLOOD_ZONES,
       latitude: ctx.parcel.latitude,

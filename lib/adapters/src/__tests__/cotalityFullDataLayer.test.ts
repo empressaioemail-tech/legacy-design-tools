@@ -226,6 +226,28 @@ describe("Cotality full data-layer pack", () => {
     );
   });
 
+  it("a Florida point gets no flood value from the hazard or climate bundles", async () => {
+    setAllCreds();
+    const fetchImpl = fullPackFetchRouter();
+    const context = {
+      ...ROUND_ROCK,
+      parcel: { ...ROUND_ROCK.parcel, latitude: 25.7743, longitude: -80.1937, state: "FL" },
+      jurisdiction: { stateKey: null, localKey: null },
+      fetchImpl,
+    };
+    for (const adapter of [cotalityHazardsAdapter, cotalityClimateAdapter]) {
+      const [outcome] = await runAdapters({ adapters: [adapter], context });
+      expect(outcome?.status).toBe("ok");
+      const payload = outcome?.result?.payload as Record<string, unknown>;
+      expect(payload.floodDepthAtReturnPeriod).toEqual({});
+      expect(payload.floodRefusal).toMatch(/Flood is not on record/);
+      expect(Object.keys((payload.perils ?? {}) as object).filter((k) => /flood/i.test(k))).toEqual([]);
+      expect(payload.riskMeterInlandFlood ?? null).toBeNull();
+    }
+    const urls = fetchImpl.mock.calls.map((c) => String(c[0]));
+    expect(urls.filter((u) => /flood/i.test(u))).toEqual([]);
+  });
+
   it("cotality:replacementcost — residential RCV", async () => {
     setAllCreds();
     const fetchImpl = fullPackFetchRouter();
