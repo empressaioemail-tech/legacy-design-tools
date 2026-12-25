@@ -15,6 +15,7 @@ import {
   HELD_PLAIN,
   floodMixHeadline,
 } from "./card/panel-lib.js";
+import { withZoningDate } from "./zoning-date.js";
 import { customerBriefReason, isMachineCustomerString } from "./customer-brief-reason.js";
 
 /** P-458's land-use table. The inline card does not keep a second copy. */
@@ -230,7 +231,7 @@ function zoningFact(host: Record<string, unknown>): InlineFact {
   const data = asRecord(sec.data);
   const code = districtCode(data);
   const city = cityName(host);
-  const value = code ? (city ? `${code} in ${city}` : code) : NOT_ON_RECORD;
+  const value = code ? withZoningDate(city ? `${code} in ${city}` : code, data) : NOT_ON_RECORD;
   return { label: "Zoning", value: safeCustomer(value, NOT_ON_RECORD), state: "present" };
 }
 
@@ -351,7 +352,10 @@ function readerFeet(v: unknown): string | null {
 
 function oneDoorValueText(id: (typeof FACT_ORDER)[number], data: Record<string, unknown> | null): string | null {
   if (!data) return null;
-  if (id === "zoning") return str(data.district);
+  if (id === "zoning") {
+    const district = str(data.district);
+    return district ? withZoningDate(district, data) : null;
+  }
   if (id === "land-use") return oneDoorLandUseValue(data);
   if (id === "flood") {
     const mix = floodMixHeadline(data);

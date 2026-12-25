@@ -3,6 +3,7 @@
  * `@empressaio/atom-contract/display` (that module contains `atom_path_pending`,
  * which htmlContractViolations refuses on the served page). Values are pinned
  * to the package by tests/vocabulary.test.ts. */
+import { withZoningDate } from "../zoning-date.js";
 import type { PrecheckData } from "./precheck-html.js";
 import { requireMapboxCardToken } from "../mapbox-card-token.js";
 import type { AnchorReadStatus, ParcelAnchor } from "../parcel-anchor.js";
@@ -3089,7 +3090,7 @@ export function parcelFactSubheadHtml(sections: BriefSection[]): string {
     const d = section.data;
     switch (section.id) {
       case "zoning":
-        return typeof d.district === "string" ? d.district : null;
+        return typeof d.district === "string" ? withZoningDate(d.district, d) : null;
       case "land-use":
         return section.oneDoorState ? oneDoorLandUseValue(d) : landUseCustomerName(d);
       case "flood":

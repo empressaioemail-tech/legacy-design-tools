@@ -2,6 +2,7 @@
  * P-447. Text-first tool results for hosts that do not render MCP Apps.
  */
 
+import { withZoningDate } from "./zoning-date.js";
 import { landUseCustomerName } from "./card/panel-lib.js";
 
 type BriefSection = {
@@ -23,7 +24,7 @@ function sectionValue(section: BriefSection): string {
   const d = section.data;
   switch (section.id) {
     case "zoning":
-      return String(d.district ?? "?");
+      return withZoningDate(String(d.district ?? "?"), d);
     case "flood":
       return String(d.floodZone ?? "?");
     case "land-use":

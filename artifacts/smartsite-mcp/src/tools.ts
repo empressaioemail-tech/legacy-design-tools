@@ -9,6 +9,7 @@ import {
 } from "./cortex-client.js";
 import { canSeePaidLookup, snapshotFromAuth } from "./entitlement.js";
 import { customerBriefReason } from "./customer-brief-reason.js";
+import { withZoningDate } from "./zoning-date.js";
 import { landUseCustomerName } from "./card/panel-lib.js";
 import {
   ANCHOR_TIMEOUT_MS,
@@ -1057,7 +1058,7 @@ function briefSectionValue(section: BriefSection): string {
   const d = section.data;
   switch (section.id) {
     case "zoning":
-      return mono(d.district ?? "?");
+      return withZoningDate(mono(d.district ?? "?"), d);
     case "setbacks-envelope":
       return mono(`${d.frontFt ?? "-"}/${d.sideFt ?? "-"}/${d.rearFt ?? "-"}/${d.cornerFt ?? "-"} ft (F/S/R/C)`);
     case "flood":
@@ -1127,7 +1128,9 @@ export function shapeSmartSiteNodeResult(rawText: string): HandlerResult {
   const countyName = onRecord.countyName;
   const zoningSection = sections.find((s) => s.id === "zoning");
   const zoningDistrict =
-    zoningSection?.disposition === "present" ? (zoningSection.data?.district as string) : null;
+    zoningSection?.disposition === "present" && zoningSection.data?.district
+      ? withZoningDate(zoningSection.data.district as string, zoningSection.data)
+      : null;
 
   const proseParts: string[] = [];
   proseParts.push(
