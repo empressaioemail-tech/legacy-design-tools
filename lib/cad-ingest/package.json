@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./states": "./src/states.ts",
     "./txgio-geo": "./src/txgio/geo.ts",
     "./zoning-layers": "./src/txgio/zoning-layers.ts",
     "./boundary": "./src/boundary/containment.ts",

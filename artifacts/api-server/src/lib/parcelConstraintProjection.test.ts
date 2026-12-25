@@ -122,6 +122,15 @@ describe("parcel constraint projection", () => {
     expect(cellIsEvaluable(cell)).toBe(false);
   });
 
+  it("never reads a non-Texas unincorporated parcel as unzoned", () => {
+    const noDistrict = { ...IN_CITY_ZONED, zoning: null };
+    const cell = project(noDistrict, "unincorporated", {
+      countyFips: "12086",
+      parcelNodeId: "12086:103255",
+    }).cells.zoningDistrict;
+    expect(cell).toMatchObject({ state: "unknown", basis: "unincorporated-no-zoning-on-record" });
+  });
+
   it("earns zoning absent-verified only from BOTH inputs: no district AND unincorporated", () => {
     const noDistrict = { ...IN_CITY_ZONED, zoning: null };
     expect(project(noDistrict, "unincorporated").cells.zoningDistrict).toMatchObject({

@@ -7,6 +7,7 @@
  * across every `txgio-store` county. Mounted under the brokerage service gate.
  */
 
+import { stateForCounty } from "@workspace/cad-ingest/states";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod";
 import { fetchCoverageFromRetrievalApi } from "../lib/placeCoverageSource";
@@ -80,7 +81,7 @@ brokeragePlaceSitusSearchRouter.get(
         res.json({
           hits: [],
           missClass: "county_out_of_coverage",
-          outOfCoverageCounty: { countyFips: verdict.countyFips, countyName: verdict.countyName, state: "TX" },
+          outOfCoverageCounty: { countyFips: verdict.countyFips, countyName: verdict.countyName, state: stateForCounty(verdict.countyFips, "TX") },
         });
         return;
       }

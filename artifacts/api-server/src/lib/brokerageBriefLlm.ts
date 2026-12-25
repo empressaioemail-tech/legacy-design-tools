@@ -2,6 +2,7 @@
  * Anthropic + rules fallbacks for Hauska Property Brief brokerage API.
  */
 
+import { STATES_BY_FIPS, isOutsideTexas } from "@workspace/cad-ingest/states";
 import {
   CODE_CITING_MAX_TOKENS,
   CODE_CITING_FALLBACK_BETAS,
@@ -161,6 +162,27 @@ function jurisdictionLabel(tenant: string | null | undefined): string {
     .replace(/\btx\b/i, "Texas")
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
+
+/**
+ * The state a prompt is written for: county FIPS first, else the jurisdiction
+ * key's state suffix (never a ZIP). Texas is the default, and its prompts are
+ * unchanged; every other state also gets the sale-price ban.
+ */
+export function promptState(
+  countyFips?: string | null,
+  jurisdiction?: string | null,
+): { name: string; rules: string[] } {
+  const suffix = /_(fl|id|ut)$/i.exec(jurisdiction ?? "")?.[1]?.toUpperCase();
+  const fips = /^\d{5}/.exec(countyFips?.trim() ?? "")?.[0];
+  const entry = fips
+    ? STATES_BY_FIPS[fips.slice(0, 2)]
+    : Object.values(STATES_BY_FIPS).find((s) => s.usps === suffix);
+  const texas = fips ? !isOutsideTexas(fips) : !suffix;
+  if (texas) return { name: "Texas", rules: [] };
+  return { name: entry?.name ?? "US", rules: [NO_SALE_PRICES_RULE] };
+}
+
+export const NO_SALE_PRICES_RULE = "Never state sale prices or comparable sales.";
 
 function numberedAtomBlock(atoms: BriefAtomInput[]): string {
   return atoms
@@ -433,11 +455,13 @@ export async function generateReasoningSummary(input: {
   finishedAt: string;
   siteContext?: BrokerageSiteContext;
   privateRestrictionsBlock?: string;
+  countyFips?: string | null;
 }): Promise<ReasoningSummaryResult> {
   const atoms = input.atoms.slice(0, 12);
   const hasPrivate = Boolean(input.privateRestrictionsBlock?.trim());
+  const state = promptState(input.countyFips, input.jurisdiction);
   const system = [
-    "You are a Texas real estate agent diligence assistant for investor-radar.",
+    `You are a ${state.name} real estate agent diligence assistant for investor-radar.`,
     hasPrivate
       ? "Use numbered code atom sources AND private recorded-restriction excerpts (P1, P2, …) when relevant. Private restrictions are CC&Rs/deed limits — not municipal code."
       : "Write a concise property brief reasoning summary using ONLY the numbered code atom sources provided.",
@@ -446,6 +470,7 @@ export async function generateReasoningSummary(input: {
     "Use inline citations like [1], [2] that map to the source numbers.",
     "Never state an opinion of value or appraisal — cite inputs only.",
     "Do not guarantee compliance or permit outcomes.",
+    ...state.rules,
     "Respond with JSON only: {\"headline\": string, \"body\": string (plain text, multiple paragraphs separated by blank lines)}.",
   ].join(" ");
 
@@ -505,12 +530,15 @@ export async function generateSummarize(input: {
   jurisdiction: string | null;
   corpusStatus: string;
   atoms: BriefAtomInput[];
+  countyFips?: string | null;
 }): Promise<SummarizeResult> {
   const atoms = input.atoms.slice(0, 12);
+  const state = promptState(input.countyFips, input.jurisdiction);
   const system = [
-    "You are a Texas real estate agent diligence assistant.",
+    `You are a ${state.name} real estate agent diligence assistant.`,
     "Summarize the provided municipal code atom snippets for a listing brief.",
     "Require inline [n] citations matching the source numbers. No compliance guarantees.",
+    ...state.rules,
     "Respond with JSON only: {\"headline\": string, \"body\": string (plain text)}.",
   ].join(" ");
 
@@ -652,12 +680,14 @@ export async function generateNarrativeSection(input: {
 }): Promise<NarrativeSectionResult> {
   const generatedAt = new Date().toISOString();
   const factKeys = Object.keys(input.facts);
+  const state = promptState(input.parcelNodeId);
   const system = [
-    "You are a Texas real estate feasibility-report writer.",
+    `You are a ${state.name} real estate feasibility-report writer.`,
     "Compose a Feasibility narrative section from the structured facts provided below.",
     'Each fact category carries its own "present" or "absent" status. Only make a substantive claim from a category whose status is "present". For an "absent" category, either omit it entirely or state plainly that it could not be determined — never invent a value for it.',
     "Whenever a sentence draws on a fact category, mark that sentence by appending the category's exact key name in brackets right after it, e.g. [zoning]. A category the narrative does not use gets no marker.",
     "If courthouse documents are supplied and the narrative draws on one, append [courthouse] to that sentence.",
+    ...state.rules,
     "Respond with the narrative prose only — plain text, no JSON, no markdown headers, no preamble.",
   ].join(" ");
 
@@ -716,6 +746,7 @@ export async function generateResearchChat(input: {
   privateRestrictionsBlock?: string;
   areaContextBlock?: string;
   presentationMode?: PresentationMode;
+  countyFips?: string | null;
 }): Promise<ResearchChatResult> {
   const presentationMode = input.presentationMode ?? "consumer";
   const atoms = input.atoms.slice(0, 16);
@@ -726,8 +757,9 @@ export async function generateResearchChat(input: {
     .map((h) => `${h.role}: ${h.content}`)
     .join("\n");
 
+  const state = promptState(input.countyFips, input.jurisdiction);
   const system = [
-    "You are a Texas property intel assistant (lay-friendly Carfax-for-property).",
+    `You are a ${state.name} property intel assistant (lay-friendly Carfax-for-property).`,
     "Never name internal systems, product codenames, or catalog infrastructure in the answer.",
     presentationMode === "consumer"
       ? "Answer in plain English for a homebuyer. Do NOT include [n] citation markers or statute numbers in the answer text."
@@ -746,7 +778,10 @@ export async function generateResearchChat(input: {
     hasPrivate
       ? "Use numbered code sources and private recorded-restriction excerpts (P1, P2, …) when the question touches HOA/CC&R/deed limits. Private restrictions are not municipal code."
       : "Use ONLY the numbered code atom sources. Do not invent code.",
-    ...RESEARCH_CHAT_RECORD_ONLY_RULES,
+    // The third record rule names Texas non-disclosure; elsewhere the plain ban replaces it.
+    ...(state.rules.length
+      ? [...RESEARCH_CHAT_RECORD_ONLY_RULES.slice(0, 2), ...state.rules]
+      : RESEARCH_CHAT_RECORD_ONLY_RULES),
     presentationMode === "consumer"
       ? null
       : "Every sentence that states a fact ends with the [n] marker of the source it comes from.",

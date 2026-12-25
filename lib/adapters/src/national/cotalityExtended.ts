@@ -20,6 +20,7 @@ import {
   resolveCotalityClip,
   snapshotDateFromJson,
 } from "./cotalityClient";
+import { pointFloodRefusal } from "../pointFloodGate";
 
 const COTALITY_AVM_MODEL =
   process.env.COTALITY_AVM_MODEL ?? "thvConsumers";
@@ -35,6 +36,22 @@ async function clipFor(ctx: AdapterContext, adapterKey: string) {
     signal: ctx.signal,
     adapterKeyForLog: adapterKey,
   });
+}
+
+function floodRefusal(ctx: AdapterContext): string | null {
+  return pointFloodRefusal({
+    latitude: ctx.parcel.latitude,
+    longitude: ctx.parcel.longitude,
+    stateKey: ctx.jurisdiction.stateKey,
+    state: ctx.parcel.state,
+  });
+}
+
+/** RiskMeter climate blocks that carry a flood depth at the point. */
+function withoutPointFlood(payload: unknown): unknown {
+  if (!payload || typeof payload !== "object") return payload;
+  const { FLXX: _a, flxx: _b, inlandFlood: _c, ...rest } = payload as Record<string, unknown>;
+  return rest;
 }
 
 function pickRecord(v: unknown): Record<string, unknown> {
@@ -170,7 +187,9 @@ export const cotalityClimateAdapter: Adapter = {
       label: "property-cra-ar6",
     }).catch(() => null);
 
-    const riskMeterClimate = await cotalityGetWithApp({
+    const floodRefused = floodRefusal(ctx);
+
+    let riskMeterClimate = await cotalityGetWithApp({
       app: "riskmeter",
       path: "/climate-risk",
       query: { clip, lat, lon: lng, latitude: lat, longitude: lng },
@@ -179,16 +198,19 @@ export const cotalityClimateAdapter: Adapter = {
       adapterKeyForLog: this.adapterKey,
       label: "riskmeter-climate-risk",
     }).catch(() => null);
+    if (floodRefused) riskMeterClimate = withoutPointFlood(riskMeterClimate) as typeof riskMeterClimate;
 
-    const riskMeterInlandFlood = await cotalityGetWithApp({
-      app: "riskmeter",
-      path: "/us-inland-flood-cat-model",
-      query: { clip, lat, lon: lng, latitude: lat, longitude: lng },
-      fetchImpl: ctx.fetchImpl,
-      signal: ctx.signal,
-      adapterKeyForLog: this.adapterKey,
-      label: "riskmeter-inland-flood",
-    }).catch(() => null);
+    const riskMeterInlandFlood = floodRefused
+      ? null
+      : await cotalityGetWithApp({
+          app: "riskmeter",
+          path: "/us-inland-flood-cat-model",
+          query: { clip, lat, lon: lng, latitude: lat, longitude: lng },
+          fetchImpl: ctx.fetchImpl,
+          signal: ctx.signal,
+          adapterKeyForLog: this.adapterKey,
+          label: "riskmeter-inland-flood",
+        }).catch(() => null);
 
     if (!propertyCra && !riskMeterClimate && !riskMeterInlandFlood) {
       throw new AdapterRunError(
@@ -221,6 +243,7 @@ export const cotalityClimateAdapter: Adapter = {
         ...payloadBase,
         extremePrecip: forcing.extremePrecip,
         floodDepthAtReturnPeriod: forcing.floodDepthAtReturnPeriod,
+        ...(floodRefused ? { floodRefusal: floodRefused } : {}),
       },
     };
   },
@@ -286,8 +309,11 @@ export const cotalityHazardsAdapter: Adapter = {
     const perils: Record<string, unknown> = {};
     const errors: Record<string, string> = {};
 
+    const floodRefused = floodRefusal(ctx);
+    const endpoints = HAZARD_ENDPOINTS.filter((ep) => !(floodRefused && /flood/i.test(ep.key)));
+
     await Promise.all(
-      HAZARD_ENDPOINTS.map(async (ep) => {
+      endpoints.map(async (ep) => {
         try {
           perils[ep.key] = await cotalityGetWithApp({
             app: "riskmeter",
@@ -337,6 +363,7 @@ export const cotalityHazardsAdapter: Adapter = {
         perils,
         partialErrors: Object.keys(errors).length > 0 ? errors : undefined,
         floodDepthAtReturnPeriod,
+        ...(floodRefused ? { floodRefusal: floodRefused } : {}),
         ...cotalityAdapterMeta(this.adapterKey, "riskmeter"),
       },
     };

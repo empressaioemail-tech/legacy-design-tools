@@ -33,6 +33,13 @@ export {
 export { runAdapters, type RunAdaptersInput } from "./runner";
 
 export {
+  pointFloodRefusal,
+  POINT_FLOOD_REFUSAL_REASON,
+  POINT_FLOOD_TEXAS_BOUNDS,
+  type PointFloodSubject,
+} from "./pointFloodGate";
+
+export {
   DEFAULT_ADAPTER_TIMEOUT_MS,
   SLOW_UPSTREAM_TIMEOUT_MS,
 } from "./timeouts";

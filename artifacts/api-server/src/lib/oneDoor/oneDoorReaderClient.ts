@@ -30,6 +30,7 @@
  * a switch position, not parcel data; `failed` is never cached by anyone (§2).
  */
 
+import { TEXAS_ONLY_NOT_APPLICABLE, TEXAS_ONLY_WORDS, isOutsideTexas } from "@workspace/cad-ingest/states";
 import { retrievalBaseUrlFromEnv } from "../retrievalEndpoint";
 
 // ---------------------------------------------------------------------------
@@ -218,11 +219,71 @@ export function parseOneDoorFact(value: unknown): OneDoorFact | null {
   }
   const detail = asRecord(rec.detail);
   if (detail) fact.detail = detail;
+  // The code may arrive as the words, a `reason`, or a detail field: never show it raw.
+  if ([rec.words, rec.reason, rec.reasonCode, detail?.reason, detail?.reasonCode].includes(TEXAS_ONLY_NOT_APPLICABLE)) {
+    return texasOnlyFact(fact.source);
+  }
   return fact;
 }
 
 /** The contract version this client speaks (`contract` on every reader response). */
 export const ONE_DOOR_CONTRACT = "one-door-v1";
+
+/** Rails that exist only under Texas law or a Texas agency. */
+export const ONE_DOOR_TEXAS_ONLY_RAILS: readonly string[] = [
+  "etj",
+  "etjStatus",
+  "agValuation",
+  "wells",
+  "pipelines",
+  "specialDistricts",
+  "watershed",
+  "gasProvider",
+  "edwardsRechargeZone",
+];
+
+export const ONE_DOOR_ZONING_NOT_ON_RECORD_WORDS = "Zoning is not on record for this parcel.";
+
+function texasOnlyFact(source?: OneDoorFact["source"]): OneDoorFact {
+  return {
+    state: "not-applicable",
+    words: TEXAS_ONLY_WORDS,
+    source: source ?? { adapter: null, vintage: null, asOf: null },
+    detail: { reasonCode: TEXAS_ONLY_NOT_APPLICABLE },
+  };
+}
+
+/**
+ * Outside Texas: a Texas-only rail does not apply (whether or not the reader
+ * sent it), and zoning is never "not applicable" -- with none read it is not on
+ * record. Texas records are returned untouched.
+ */
+function applyStateRules(record: OneDoorRecord): OneDoorRecord {
+  if (!isOutsideTexas(record.countyFips) || record.mode === "off") return record;
+  const facts = { ...record.facts };
+  for (const rail of ONE_DOOR_TEXAS_ONLY_RAILS) {
+    // `etj` / `watershed` / `gasProvider` are not surface rails: word them only when sent.
+    if (facts[rail] || ONE_DOOR_SURFACE_RAILS_WITH_STATE_RULE.includes(rail)) {
+      facts[rail] = texasOnlyFact(facts[rail]?.source);
+    }
+  }
+  const zoning = facts.zoningDistrict;
+  if (zoning?.state === "not-applicable") {
+    facts.zoningDistrict = {
+      state: "not-on-record",
+      words: ONE_DOOR_ZONING_NOT_ON_RECORD_WORDS,
+      source: zoning.source,
+    };
+  }
+  return { ...record, facts };
+}
+
+const ONE_DOOR_SURFACE_RAILS_WITH_STATE_RULE: readonly string[] = [
+  "agValuation",
+  "wells",
+  "pipelines",
+  "specialDistricts",
+];
 
 /**
  * The reader body -> `OneDoorRecord`, or `null` when the body is not a reader
@@ -241,13 +302,13 @@ export function parseOneDoorRecord(body: unknown, parcelNodeId: string): OneDoor
     const fact = parseOneDoorFact(raw);
     if (fact) facts[rail] = fact;
   }
-  return {
+  return applyStateRules({
     parcelNodeId: str(rec.parcelNodeId) ?? parcelNodeId,
     countyFips: str(rec.countyFips) ?? countyFipsOf(parcelNodeId),
     mode,
     readAt: str(rec.readAt),
     facts,
-  };
+  });
 }
 
 /** Drop any gated value the caller is not entitled to (guard; see above). */
@@ -452,13 +513,13 @@ export function transportFailedRecord(
       source: { adapter: null, vintage: null, asOf: null },
     };
   }
-  return {
+  return applyStateRules({
     parcelNodeId,
     countyFips: countyFipsOf(parcelNodeId),
     mode: "on",
     readAt: null,
     facts,
-  };
+  });
 }
 
 /** True when any fact on the record is `failed`: the response must not be cached by anyone. */

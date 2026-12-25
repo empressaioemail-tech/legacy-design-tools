@@ -28,6 +28,8 @@
  * test.ts` fails if this file imports the verdict reader again.
  */
 
+import { WELL_FACT_SOURCE } from "./wellFactRead";
+import { TEXAS_ONLY_NOT_APPLICABLE, TEXAS_ONLY_WORDS, isParcelOutsideTexas } from "@workspace/cad-ingest/states";
 import { loadCellServeDecision } from "./cellServeRule";
 import { parseParcelNodeId } from "./parcelNodeId";
 import { wellFactFromParcelRecord } from "./wellFactFromParcelRecord";
@@ -38,6 +40,9 @@ const WELLS_RAIL_KEY = "wells";
 export async function loadWellFactForServe(
   parcelNodeId: string,
 ): Promise<WellFactRead> {
+  if (isParcelOutsideTexas(parcelNodeId)) {
+    return { state: "refused", code: TEXAS_ONLY_NOT_APPLICABLE, source: WELL_FACT_SOURCE, tried: [], reason: TEXAS_ONLY_WORDS };
+  }
   const parsed = parseParcelNodeId(parcelNodeId);
   if (!parsed) {
     // Malformed parcelNodeId: unchanged behavior, let loadWellFactAtom's

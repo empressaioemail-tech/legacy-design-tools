@@ -421,8 +421,16 @@ export async function fetchBrokerageSiteContext(
     jurisdiction.localKey === "grand-county-ut" ||
     jurisdiction.localKey === "lemhi-county-id";
 
+  // An adapter that declares a refusal for this request (point flood outside
+  // Texas) must not replay an earlier archived reading either.
+  const refusalContext = {
+    parcel: { latitude, longitude, state: input.jurisdictionState ?? null },
+    jurisdiction: { ...jurisdiction, partnerCity },
+  };
+  const isRefused = (a: Adapter) => Boolean(a.refusal?.(refusalContext));
+
   const archived = await loadArchivedOutcomes(
-    adapters,
+    adapters.filter((a) => !isRefused(a)),
     latitude,
     longitude,
     placeKey,
@@ -474,7 +482,7 @@ export async function fetchBrokerageSiteContext(
 
     for (const outcome of liveOutcomes) {
       const adapter = adapters.find((a) => a.adapterKey === outcome.adapterKey);
-      if (!adapter) continue;
+      if (!adapter || isRefused(adapter)) continue;
 
       if (outcome.status === "ok" && outcome.result) {
         await writePlaceLayerSnapshot({

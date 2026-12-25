@@ -72,11 +72,13 @@
  * unchanged, refusal branch included.
  */
 
+import { TEXAS_ONLY_NOT_APPLICABLE, TEXAS_ONLY_WORDS, isOutsideTexas } from "@workspace/cad-ingest/states";
 import { loadCellServeDecision } from "./cellServeRule";
 import { parseParcelNodeId } from "./parcelNodeId";
 import { cityLimitsFactFromParcelRecord } from "./cityLimitsFactFromParcelRecord";
 import { incorporationSettlesEtj } from "@workspace/cad-ingest/city-limits";
 import { loadEtjFact, type EtjFactWire } from "./etjFactRead";
+import { unmeasuredCityLimitsFact } from "@workspace/cad-ingest/city-limits";
 import {
   loadCityLimitsFact,
   type CityLimitsFactWire,
@@ -93,7 +95,24 @@ const CITY_LIMITS_RAIL_KEY = "cityLimits";
  */
 export type CityLimitsFactServed = CityLimitsFactWire & {
   etjFact?: EtjFactWire;
+  /** Set outside Texas, where there is no ETJ to read. */
+  etjReasonCode?: typeof TEXAS_ONLY_NOT_APPLICABLE;
 };
+
+export const CITY_LIMITS_NOT_ON_RECORD_BASIS = "City limits are not on record for this parcel.";
+
+/**
+ * Outside Texas there is no ETJ ring to test, and `tx_city_boundary` holds no
+ * city: a miss there must never read "unincorporated".
+ */
+function outsideTexas(fact: CityLimitsFactWire): CityLimitsFactServed {
+  return {
+    ...fact,
+    etjStatus: "unresolved",
+    etjReasonCode: TEXAS_ONLY_NOT_APPLICABLE,
+    basis: `${fact.basis} ETJ: ${TEXAS_ONLY_WORDS}`,
+  };
+}
 
 /**
  * Overlay the ETJ read onto an assembled city-limits fact.
@@ -191,6 +210,13 @@ export async function loadCityLimitsFactForServe(
     parsed.propId,
     CITY_LIMITS_RAIL_KEY,
   );
+  if (isOutsideTexas(parsed.countyFips)) {
+    return outsideTexas(
+      decision.serve === "current-path"
+        ? { ...unmeasuredCityLimitsFact(CITY_LIMITS_NOT_ON_RECORD_BASIS), queryPoint: point }
+        : await cityLimitsFactFromParcelRecord(parcelNodeId, point),
+    );
+  }
   if (decision.serve === "current-path") {
     return overlayEtjStatus(await loadCityLimitsFact(point));
   }

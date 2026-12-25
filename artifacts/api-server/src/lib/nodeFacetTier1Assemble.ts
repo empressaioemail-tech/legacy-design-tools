@@ -38,6 +38,7 @@ import {
   type Tier1EnvelopeFacet,
 } from "./nodeFacetBakeTier1";
 import { LANDUSE_JOIN_DISABLED_FIPS_SEED } from "./joinNormalize";
+import { stateUspsFromCountyFips } from "@workspace/cad-ingest/states";
 import { resolveZoningJurisdiction } from "@workspace/cad-ingest/zoning-layers";
 import {
   resolveZoningLayerForDistrict,
@@ -66,17 +67,6 @@ export const COUNTY_NAMES: Record<string, string> = {
   "48309": "McLennan",
 };
 
-// State FIPS prefix -> two-letter code, same table shape as
-// lib/cad-ingest/src/jurisdictions.ts's stateFromFips (kept local rather than
-// imported: three literals, no reason to widen that package's export surface
-// for it). Every COUNTY_NAMES key above is a "48" county; this program is
-// Texas-only today.
-const STATE_BY_FIPS_PREFIX: Record<string, string> = {
-  "48": "TX",
-  "49": "UT",
-  "16": "ID",
-};
-
 /**
  * The situs state derived from the county FIPS prefix — the same order of
  * certainty as `COUNTY_NAMES`'s own FIPS-keyed derivation above. A property's
@@ -84,11 +74,11 @@ const STATE_BY_FIPS_PREFIX: Record<string, string> = {
  * `situsCity`/`situsZip`, `cad_property` carries no `situs_state` column at
  * all, so there is no CAD claim to prefer over this. Never null: an unmapped
  * prefix falls back to the prefix itself rather than admitting a fifth cell
- * state (this program only ever sees "48", so the fallback is not expected to
- * fire).
+ * state (this program only ever sees "48" today, so the fallback is not expected
+ * to fire).
  */
 export function situsStateFromCountyFips(countyFips: string): string {
-  return STATE_BY_FIPS_PREFIX[countyFips.slice(0, 2)] ?? countyFips.slice(0, 2);
+  return stateUspsFromCountyFips(countyFips) ?? countyFips.slice(0, 2);
 }
 
 /** The provenance of a recovered land-use — prop_id join vs address recovery. */

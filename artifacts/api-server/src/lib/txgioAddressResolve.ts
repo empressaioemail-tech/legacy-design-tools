@@ -56,6 +56,7 @@
  * county) and consistent with what we store.
  */
 
+import { stateForCounty } from "@workspace/cad-ingest/states";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { db as defaultDb, txgioParcel, txgioAddress } from "@workspace/db";
@@ -573,6 +574,7 @@ function displaySitusFromStoredRow(row: {
   situsCity?: string | null;
   situsState?: string | null;
   situsZip?: string | null;
+  countyFips?: string | null;
 }): string {
   const raw = row.situsAddress?.trim();
   if (!raw) return "";
@@ -580,7 +582,7 @@ function displaySitusFromStoredRow(row: {
     formatTxgioDisplaySitus({
       situsAddress: raw,
       situsCity: row.situsCity,
-      situsState: row.situsState,
+      situsState: stateForCounty(row.countyFips, row.situsState),
       situsZip: row.situsZip,
     }) ?? raw
   );
@@ -1403,11 +1405,12 @@ function formatAddressPointLabel(row: {
   postComm: string | null;
   state: string | null;
   postCode: string | null;
+  countyFips?: string | null;
 }): string {
   const street = row.fullAddr?.trim() ?? "";
   if (!street) return "";
   const city = row.postComm?.trim() ? titleCaseCityName(row.postComm.trim()) : null;
-  const state = row.state?.trim() || "TX";
+  const state = stateForCounty(row.countyFips, row.state?.trim() || "TX");
   const zip = row.postCode?.trim() || null;
   return (
     composeDisplaySitusLine({
@@ -1682,7 +1685,7 @@ async function resolveLocalCoverageMiss(input: {
       outOfCoverageCounty: {
         countyFips: lone.countyFips,
         countyName: lone.countyName,
-        state: input.locality.state ?? "TX",
+        state: stateForCounty(lone.countyFips, input.locality.state ?? "TX"),
       },
     };
   }
@@ -1786,7 +1789,10 @@ export async function searchPlaceByPrefix(input: {
         return Promise.resolve({
           hits: [],
           missClass: "county_out_of_coverage",
-          outOfCoverageCounty: { ...gated.firstUnserved, state: "TX" },
+          outOfCoverageCounty: {
+            ...gated.firstUnserved,
+            state: stateForCounty(gated.firstUnserved.countyFips, "TX"),
+          },
         });
       }
     }

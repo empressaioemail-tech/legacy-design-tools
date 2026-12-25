@@ -287,13 +287,25 @@ describe("zoningVerdictFromCityLimits: the served zoning layer for an unstamped 
     // basis (the word "unmeasured" stays in the basis PROSE, which is still
     // an honest description of why -- only the contract-level verdict token
     // changed).
-    const wire = zoningVerdictFromCityLimits("49019:1", UNSTAMPED_NULL_CITY, OUTSIDE_EVERY_POLYGON, AS_OF);
+    const wire = zoningVerdictFromCityLimits("48999:1", UNSTAMPED_NULL_CITY, OUTSIDE_EVERY_POLYGON, AS_OF);
     expect(wire).toMatchObject({
       verdict: "refused",
       authority: "unresolved",
       derivation: { cityLimitsStatus: "unincorporated", countyDoctrine: "undeclared" },
     });
-    expect(wire!.basis).toContain("county 49019 does not declare zoning_regime.unincorporated=unzoned");
+    expect(wire!.basis).toContain("county 48999 does not declare zoning_regime.unincorporated=unzoned");
+  });
+
+  it("a county outside Texas: zoning is not on record, and nothing is inferred from being outside a city", () => {
+    for (const nodeId of ["12086:1", "49019:1"]) {
+      const wire = zoningVerdictFromCityLimits(nodeId, UNSTAMPED_NULL_CITY, OUTSIDE_EVERY_POLYGON, AS_OF);
+      expect(wire).toMatchObject({ verdict: "refused", authority: "unresolved" });
+      expect(wire!.basis).toBe("Zoning is not on record for this parcel.");
+      expect(wire!.scopeSearched).toBe(`zoning on record for parcel ${nodeId}`);
+      expect(`${wire!.basis} ${wire!.scopeSearched}`).not.toMatch(/unzoned|texas|no municipal zoning/i);
+    }
+    expect(countyHasUnzonedUnincorporatedDoctrine("12086")).toBe(false);
+    expect(countyHasUnzonedUnincorporatedDoctrine("48453")).toBe(true);
   });
 
   it("an empty index: refused (P-124 CTX-LEAVES2) with the index's reason", () => {

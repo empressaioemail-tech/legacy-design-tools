@@ -33,6 +33,7 @@ import {
   type AdapterContext,
   type AdapterResult,
 } from "../types";
+import { pointFloodRefusal } from "../pointFloodGate";
 
 /**
  * Host migration (2026-07-13, mirrors hauska-engine PR #92): the county
@@ -152,6 +153,15 @@ export const bastropZoningAdapter: Adapter = {
   },
 };
 
+function bastropFloodRefusal(ctx: AdapterContext): string | null {
+  return pointFloodRefusal({
+    latitude: ctx.parcel.latitude,
+    longitude: ctx.parcel.longitude,
+    stateKey: ctx.jurisdiction.stateKey,
+    state: ctx.parcel.state,
+  });
+}
+
 export const bastropFloodAdapter: Adapter = {
   adapterKey: "bastrop-tx:floodplain",
   tier: "local",
@@ -160,7 +170,10 @@ export const bastropFloodAdapter: Adapter = {
   provider: "Bastrop County, TX GIS (FEMA-derived floodplain)",
   jurisdictionGate: { local: "bastrop-tx" },
   appliesTo: bastropApplies,
+  refusal: bastropFloodRefusal,
   async run(ctx: AdapterContext): Promise<AdapterResult> {
+    const refused = bastropFloodRefusal(ctx);
+    if (refused) throw new AdapterRunError("no-coverage", refused);
     const result = await arcgisPointQuery({
       serviceUrl: BASTROP_ENDPOINTS.floodplain,
       latitude: ctx.parcel.latitude,

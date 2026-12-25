@@ -1,3 +1,4 @@
+import { COVERAGE } from "./coverage.js";
 import { creditRequiredResult } from "./credits.js";
 import type { ToolResult } from "./tools-types.js";
 import { envelopeBasisHuman, envelopeHuman } from "@empressaio/atom-contract/display";
@@ -1025,7 +1026,7 @@ export function countyOutOfCoverageDisplayText(countyName?: string): string {
 
 export const COUNTY_OUT_OF_COVERAGE_GUIDANCE =
   "This is NOT a no-match and NOT a claim that the parcel or address does not exist. The property is " +
-  "in a Texas county Smart Site does not serve yet. Say that plainly, naming the county; do not guess " +
+  `in a ${COVERAGE} county Smart Site does not serve yet. Say that plainly, naming the county; do not guess ` +
   "facts about the property and do not suggest a different read.";
 
 /** The ledger's refusal tokens, as the api-server routes send them in a 402 body. */
@@ -1413,7 +1414,7 @@ export function outOfCoverageAgentGuidance(outOfCoverageState?: string): string 
       ? ` This query parsed as state "${outOfCoverageState}".`
       : "";
   return (
-    "Smart Site's parcel data covers Texas today; coverage is expanding over " +
+    `Smart Site's parcel data covers ${COVERAGE} today; coverage is expanding over ` +
     "time and this is not a permanent boundary." +
     parsedAs +
     " This is not a claim that the address does not exist or that the " +

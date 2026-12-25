@@ -22,6 +22,7 @@
  * means deployment, not atoms — this module does not read that name.
  */
 
+import { TEXAS_ONLY_NOT_APPLICABLE, TEXAS_ONLY_WORDS, isParcelOutsideTexas } from "@workspace/cad-ingest/states";
 import pg from "pg";
 
 const PADDED_SUFFIX = ".00000000";
@@ -91,6 +92,7 @@ export type PipelineFactTypedAbsence = {
 export type PipelineFactRefusal = {
   state: "refused";
   code:
+    | "TEXAS_ONLY_NOT_APPLICABLE"
     | "atom-miss"
     | "bind-conflict"
     | "atoms-store-not-configured"
@@ -322,6 +324,9 @@ export function interpretPipelineFactRows(
 export async function loadPipelineFactAtom(
   parcelNodeId: string,
 ): Promise<PipelineFactRead> {
+  if (isParcelOutsideTexas(parcelNodeId)) {
+    return { state: "refused", code: TEXAS_ONLY_NOT_APPLICABLE, source: RRC_PIPELINE_FACT_SOURCE, tried: [], reason: TEXAS_ONLY_WORDS };
+  }
   const tried = pipelineFactBindKeys(parcelNodeId);
   const atoms = resolveQueryable();
   if (!atoms) {

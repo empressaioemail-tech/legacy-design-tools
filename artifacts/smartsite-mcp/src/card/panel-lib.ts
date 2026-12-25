@@ -3,6 +3,7 @@
  * `@empressaio/atom-contract/display` (that module contains `atom_path_pending`,
  * which htmlContractViolations refuses on the served page). Values are pinned
  * to the package by tests/vocabulary.test.ts. */
+import { COVERAGE } from "../coverage.js";
 import type { PrecheckData } from "./precheck-html.js";
 import { requireMapboxCardToken } from "../mapbox-card-token.js";
 import type { AnchorReadStatus, ParcelAnchor } from "../parcel-anchor.js";
@@ -1531,9 +1532,7 @@ function lookupHeadlineFromMissClass(rec: Record<string, unknown>): LookupCard {
     const headline =
       display && !display.includes("_")
         ? display
-        : outState && outState !== "TX"
-          ? "Outside Texas, not covered"
-          : "Outside Texas, not covered";
+        : `Outside ${COVERAGE}, not covered`;
     return { state: "out_of_coverage", headline, detail: null };
   }
   if (missClass === "in_texas_outside_full_coverage" || missClass === "in_texas_outside_counties") {

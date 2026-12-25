@@ -68,13 +68,15 @@ export async function runAdapters(
   const { adapters, context, cache, cachePredicate, forceRefresh } = input;
   // Filter first so the per-adapter timeout doesn't fire on adapters
   // that are gated out before they ever touch the network.
-  const applicable = adapters.filter((a) => a.appliesTo(context));
+  const applicable = adapters.filter(
+    (a) => a.appliesTo(context) && !a.refusal?.(context),
+  );
   // Adapters that aren't applicable still appear in the outcome list as
   // `no-coverage` so the UI can render a complete tier table — Empressa
   // wants to see "we tried this layer but it doesn't cover this parcel"
   // rather than silently dropping the row.
   const skipped: AdapterRunOutcome[] = adapters
-    .filter((a) => !a.appliesTo(context))
+    .filter((a) => !applicable.includes(a))
     .map((a) => ({
       adapterKey: a.adapterKey,
       tier: a.tier,
@@ -82,7 +84,9 @@ export async function runAdapters(
       status: "no-coverage" as const,
       error: {
         code: "no-coverage",
-        message: `${a.adapterKey} not applicable for this jurisdiction.`,
+        message:
+          (a.appliesTo(context) ? a.refusal?.(context) : null) ??
+          `${a.adapterKey} not applicable for this jurisdiction.`,
       },
     }));
   // Run applicable adapters in parallel — they hit different upstream

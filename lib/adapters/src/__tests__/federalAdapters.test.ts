@@ -48,6 +48,11 @@ const offPilot: AdapterContext = {
   parcel: { latitude: 40.0, longitude: -105.27 }, // Boulder, CO
   jurisdiction: { stateKey: null, localKey: null },
 };
+// Geocoded, in Texas, outside every pilot jurisdiction.
+const offPilotTexas: AdapterContext = {
+  parcel: { latitude: 31.4638, longitude: -100.437 }, // San Angelo
+  jurisdiction: { stateKey: null, localKey: null },
+};
 // PL-04: federal adapters now apply nationwide whenever lat/lng is
 // finite, so the genuine negative case is "engagement has no
 // geocode" — NaN coordinates short-circuit `appliesTo` to false.
@@ -80,7 +85,7 @@ describe("FEMA NFHL flood-zone adapter", () => {
     const fetchImpl = vi.fn(async () => jsonResponse(arcgisEmpty));
     const outcomes = await runAdapters({
       adapters: [femaNfhlAdapter],
-      context: { ...moab, fetchImpl },
+      context: { ...bastrop, fetchImpl },
     });
     expect(outcomes[0].status).toBe("ok");
     const payload = outcomes[0].result?.payload as {
@@ -98,7 +103,7 @@ describe("FEMA NFHL flood-zone adapter", () => {
     const fetchImpl = vi.fn(async () => jsonResponse(femaNfhlFeature));
     const outcomes = await runAdapters({
       adapters: [femaNfhlAdapter],
-      context: { ...offPilot, fetchImpl },
+      context: { ...offPilotTexas, fetchImpl },
     });
     expect(outcomes[0].status).toBe("ok");
     expect(fetchImpl).toHaveBeenCalledOnce();
@@ -685,7 +690,7 @@ describe("federal adapter gating (PL-04)", () => {
         epaEjscreenAdapter,
         fccBroadbandAdapter,
       ],
-      context: { ...offPilot, fetchImpl },
+      context: { ...offPilotTexas, fetchImpl },
     });
     expect(outcomes.every((o) => o.status === "ok")).toBe(true);
     expect(fetchImpl).toHaveBeenCalledTimes(4);

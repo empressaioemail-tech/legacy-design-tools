@@ -345,7 +345,7 @@ const OLD_MISSING: OneDoorShownAnswer = { state: "old:missing" };
 function stateFromOldToken(state: string, code: string | null, absenceKind: string | null): OneDoorShownAnswer["state"] {
   const token = `${code ?? ""} ${absenceKind ?? ""}`.toLowerCase();
   if (state === "present") return "value";
-  if (/not-applicable/.test(token)) return "not-applicable";
+  if (/not[-_]applicable/.test(token)) return "not-applicable";
   if (/join-hold|hold/.test(token)) return "held";
   if (/studio-gated|gated/.test(token)) return "lookup-gated";
   if (/not-cut-over|not-slated/.test(token)) return "not-loaded";

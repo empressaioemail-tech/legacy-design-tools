@@ -9,6 +9,7 @@
     "./registry": "./src/registry.ts",
     "./eligibility": "./src/eligibility.ts",
     "./runner": "./src/runner.ts",
+    "./point-flood-gate": "./src/pointFloodGate.ts",
     "./cache": "./src/cache.ts",
     "./federal/fema-nfhl": "./src/federal/fema-nfhl.ts",
     "./federal/usgs-ned": "./src/federal/usgs-ned.ts",

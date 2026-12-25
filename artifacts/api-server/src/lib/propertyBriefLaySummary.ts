@@ -2,6 +2,8 @@
  * Lay (consumer) summary helpers for Property Brief responses.
  */
 
+import { promptState } from "./brokerageBriefLlm";
+import { coveredStatesPhrase } from "@workspace/cad-ingest/states";
 import type { BrokerageSiteContext } from "./brokerageSiteContext";
 import type { BriefAtomInput } from "./brokerageBriefLlm";
 import { getBriefingLlmClient } from "./briefingLlmClient";
@@ -228,7 +230,7 @@ export function buildRulesLaySummary(input: {
           ? `We indexed adopted municipal code for ${input.jurisdiction ?? "this market"}. This is a research aid, not a permit approval.`
           : input.corpusStatus === "partial"
             ? "Some code sections are indexed but the library may be incomplete. Treat gaps as “verify with city staff.”"
-            : "Property intel works best in Corpus-backed Texas metros. For this address, lean on your agent and official city records.",
+            : `Property intel works best in Corpus-backed ${coveredStatesPhrase()} metros. For this address, lean on your agent and official city records.`,
     },
   ];
 
@@ -281,8 +283,10 @@ export async function generateLaySummary(input: {
   siteContext?: BrokerageSiteContext;
   presentationMode: PresentationMode;
   finishedAt: string;
+  countyFips?: string | null;
 }): Promise<LaySummaryResult> {
   const floodSummary = floodLayerSummary(input.siteContext);
+  const state = promptState(input.countyFips, input.jurisdiction);
   const system = [
     "You write lay-friendly property intel for homebuyers (Carfax-for-property style).",
     "NO statute numbers, NO atom IDs, NO legal jargon dumps.",
@@ -293,6 +297,7 @@ export async function generateLaySummary(input: {
     "can_i_add_unit: ADU/guest-house feasibility from code hits — zoning still needs city check.",
     "For flood: use site context when provided; if no flood data, status=unknown.",
     "For corpus_coverage: be honest about in_corpus/partial/no_match.",
+    ...state.rules,
     'Respond JSON only: {"verdicts":[{"id":string,"label":string,"status":"yes"|"maybe"|"no"|"unknown","oneLine":string,"detailParagraph":string}]}',
   ].join(" ");
 

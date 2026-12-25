@@ -4,6 +4,7 @@
  * facetCoverage stay deferred on P4-QUARANTINE.
  */
 
+import { appraisalOfficeNoun } from "@workspace/cad-ingest/states";
 import type { AcreageMethod } from "./nodeFacetTier1Assemble";
 import {
   cadRollToWire,
@@ -29,9 +30,9 @@ export type TwinOnRecordAreaHeadline = {
   sourceLabel: string;
 } | null;
 
-export function acreageSourceLabel(method: AcreageMethod): string {
+export function acreageSourceLabel(method: AcreageMethod, countyFips?: string | null): string {
   return method === "cad-roll-land-acres"
-    ? "county appraisal district roll (land acres)"
+    ? `county ${appraisalOfficeNoun(countyFips).replace(/^county /, "")} roll (land acres)`
     : "computed parcel geometry (shoelace WGS84)";
 }
 
@@ -67,7 +68,7 @@ function strOrNull(v: unknown): string | null {
   return typeof v === "string" && v.trim() ? v.trim() : null;
 }
 
-function acreageFromBase(base: Record<string, unknown>): TwinOnRecordAcreage {
+function acreageFromBase(base: Record<string, unknown>, countyFips?: string): TwinOnRecordAcreage {
   const raw = base.acreage;
   const rec = asRecord(raw);
   if (!rec) return null;
@@ -88,7 +89,7 @@ function acreageFromBase(base: Record<string, unknown>): TwinOnRecordAcreage {
     sqft,
     method,
     source: method,
-    sourceLabel: acreageSourceLabel(method),
+    sourceLabel: acreageSourceLabel(method, countyFips),
   };
 }
 
@@ -116,7 +117,7 @@ export function serializeTwinOnRecord(
       ? root.bakedAt.trim()
       : null;
   const cadRoll = asRecord(baseFacts.cadRoll) as CadRollBaked | null;
-  const acreage = acreageFromBase(baseFacts);
+  const acreage = acreageFromBase(baseFacts, parcelNodeId.split(":")[0]);
 
   return {
     apn: strOrNull(baseFacts.apn),

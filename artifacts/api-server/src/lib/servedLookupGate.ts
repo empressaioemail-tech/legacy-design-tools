@@ -11,6 +11,7 @@
  * "out of coverage" (we do not know).
  */
 
+import { stateForCounty } from "@workspace/cad-ingest/states";
 import type { Response } from "express";
 import { LEGACY_SERVED_FIPS } from "./coverage/legacyServedFips";
 import type { CoverageSnapshot } from "./coverage/coverageClient";
@@ -106,7 +107,7 @@ export function unservedRefusal(
     body: {
       error: "county_out_of_coverage",
       message: `Smart Site does not serve ${verdict.countyName} County yet.`,
-      outOfCoverageCounty: { countyFips: verdict.countyFips, countyName: verdict.countyName, state: "TX" },
+      outOfCoverageCounty: { countyFips: verdict.countyFips, countyName: verdict.countyName, state: stateForCounty(verdict.countyFips, "TX") },
     },
   };
 }
@@ -176,7 +177,7 @@ export async function gateHitListAnswer<
   };
   if (served.length === 0 && firstUnserved) {
     body.missClass = "county_out_of_coverage";
-    body.outOfCoverageCounty = { ...firstUnserved, state: "TX" };
+    body.outOfCoverageCounty = { ...firstUnserved, state: stateForCounty(firstUnserved.countyFips, "TX") };
   }
   return { kind: "ok", body };
 }
