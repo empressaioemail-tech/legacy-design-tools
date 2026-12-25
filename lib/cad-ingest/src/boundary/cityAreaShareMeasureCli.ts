@@ -51,6 +51,7 @@ import {
   resolveCityContainmentAtPoint,
   type CityBoundaryIndexEntry,
 } from "./containment";
+import { isCountyFipsInState, TEXAS_STATE_FIPS } from "../states";
 import type { GeoJsonGeometry } from "../txgio/geo";
 
 const UNINC = "unincorporated";
@@ -72,7 +73,7 @@ function parseArgs(argv: string[]): Args {
     else if (k === "--out" && v) out = v;
   }
   for (const c of counties) {
-    if (!/^48\d{3}$/.test(c)) throw new Error(`--county must be a Texas county FIPS (48xxx), got ${c}`);
+    if (!isCountyFipsInState(c, TEXAS_STATE_FIPS)) throw new Error(`--county must be a Texas county FIPS (48xxx), got ${c}`);
   }
   if (counties.length === 0) throw new Error("at least one --county=<fips> is required");
   if (!(chunk > 0) || !(concurrency > 0)) throw new Error("--chunk and --concurrency must be positive");

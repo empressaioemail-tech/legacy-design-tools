@@ -58,6 +58,7 @@
  * a county has not registered is simply absent (honest — never fabricated).
  */
 
+import { stateUspsFromCountyFips } from "./states";
 import { TXGIO_COUNTIES, type TxgioCounty } from "./txgio/counties";
 import { CAD_COUNTIES, type CadCounty } from "./counties";
 import { CAD_BULK_SOURCES, type CadBulkSource } from "./sources";
@@ -134,12 +135,7 @@ export interface JurisdictionConfig {
 
 /** Derive the two-letter state code from a 5-digit county FIPS prefix. */
 function stateFromFips(fips: string): string {
-  const STATE_BY_FIPS_PREFIX: Record<string, string> = {
-    "48": "TX",
-    "49": "UT",
-    "16": "ID",
-  };
-  return STATE_BY_FIPS_PREFIX[fips.slice(0, 2)] ?? "??";
+  return stateUspsFromCountyFips(fips) ?? "??";
 }
 
 /**

@@ -100,7 +100,6 @@ export function normalizeCountyBoundaryFeature(
   const p = feature.properties ?? {};
   const countyFips = str(p.GEOID);
   const countyName = str(p.NAME);
-  const stateFips = str(p.STATE) ?? "48";
   if (countyFips === null) {
     recordSkip(counters, `objectid ${p.OBJECTID ?? "?"}: no GEOID`);
     return null;
@@ -122,7 +121,8 @@ export function normalizeCountyBoundaryFeature(
   return {
     countyFips,
     countyName,
-    stateFips,
+    // GEOID is state FIPS + county code, so it names the state when STATE is absent.
+    stateFips: str(p.STATE) ?? countyFips.slice(0, 2),
     geometry,
     bbox,
   };
