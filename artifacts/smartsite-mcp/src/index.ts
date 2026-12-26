@@ -27,6 +27,13 @@ export function assertMapboxCardTokenConfigured(): void {
 }
 
 async function main(): Promise<void> {
+  // Local preview over fixture records (property card v2). Before the production boot checks and before
+  // anything that opens the database is imported; refuses to start when DATABASE_URL is set.
+  if (process.env.SMARTSITE_PREVIEW === "1" || process.argv.includes("--preview")) {
+    const { startPreview } = await import("./property-card-v2/preview.js");
+    await startPreview(PORT);
+    return;
+  }
   try {
     assertParcelTilesOriginConfigured();
     assertMapboxCardTokenConfigured();

@@ -1,0 +1,146 @@
+/**
+ * Property card v2: the tools and the resource, over a backend (live.ts, or preview.ts with fixture records).
+ * open_property is the model's; the other four are the card's (`_meta.ui.visibility: ["app"]`).
+ */
+
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+
+import { APP_MIME } from "../card/panel-lib.js";
+import type { CardV2Payload, CardV2RunStudy, CardV2StudyKind } from "../property-card-v2-contract.js";
+import type { ToolResult } from "../tools-types.js";
+import { SMARTSITE_VOICE_LINE } from "../voice.js";
+import { cardV2Html, PROPERTY_CARD_V2_URI } from "./resource.js";
+import { STUDY_KINDS } from "./shape.js";
+
+export type CardV2Open =
+  | { ok: true; payload: CardV2Payload }
+  /** Not one property: candidates, a miss, out of credit. Goes to the model as it is, with no card data. */
+  | { ok: false; result: ToolResult };
+
+export type CardV2Backend = {
+  open(query: string): Promise<CardV2Open>;
+  details(parcelId: string): Promise<ToolResult>;
+  runStudy(parcelId: string, kind: CardV2StudyKind): Promise<ToolResult>;
+  studyStatus(parcelId: string): Promise<ToolResult>;
+  report(parcelId: string, kind: CardV2StudyKind, offset: number): Promise<ToolResult>;
+};
+
+export const PROPERTY_CARD_V2_TOOLS = ["open_property", "property_details", "run_study", "study_status", "get_report"] as const;
+
+export const PROPERTY_CARD_V2_INSTRUCTIONS = `
+
+Property card (open_property)
+- When the user wants to open, see or look at one property, call open_property with the address or parcel id. Lead with one sentence; the card does the rest (map, facts, Site plan, Feasibility, Flood, Details). Do not repeat what the card shows, and do not offer a paid read or study.`;
+
+const CARD_ONLY = "Used by the property card; do not call it yourself.";
+
+/** An app-tool answer: the data for the card in structuredContent, one short line as text. */
+export function cardResult(data: object, text: string): ToolResult {
+  return {
+    content: [{ type: "text", text }],
+    structuredContent: data as Record<string, unknown>,
+    isError: false,
+  };
+}
+
+export function registerPropertyCardV2(
+  server: McpServer,
+  backend: CardV2Backend,
+  opts: { resourceMeta: Record<string, unknown>; autoStart: boolean },
+): void {
+  server.registerResource("Smart Site property", PROPERTY_CARD_V2_URI, { mimeType: APP_MIME }, async (uri) => ({
+    contents: [{ uri: uri.href, mimeType: APP_MIME, text: cardV2Html(), _meta: opts.resourceMeta }],
+  }));
+
+  server.registerTool(
+    "open_property",
+    {
+      title: "Open a property",
+      description:
+        `${SMARTSITE_VOICE_LINE} Open one Texas property as a card with a map. Give query: an address or a parcel id. ` +
+        "Lead with one sentence; the card does the rest. When more than one parcel matches, the result lists them and no card is filled; ask which one and call again with its parcel id.",
+      inputSchema: z.object({ query: z.string().min(1).max(300) }).strict(),
+      // Charges what find_parcel charges, and carries the same annotation.
+      annotations: { readOnlyHint: !opts.autoStart, destructiveHint: false },
+      _meta: { ui: { resourceUri: PROPERTY_CARD_V2_URI }, "openai/outputTemplate": PROPERTY_CARD_V2_URI },
+    },
+    async ({ query }) => {
+      const opened = await backend.open(query);
+      if (!opened.ok) return opened.result;
+      const payload = opened.payload;
+      if (opts.autoStart && payload.account.canRun) {
+        payload.studies = await Promise.all(
+          STUDY_KINDS.map(async (kind) => {
+            const ran = (await backend.runStudy(payload.parcel.id, kind)).structuredContent as CardV2RunStudy;
+            const { parcelId: _p, message: _m, creditsUrl: _c, ...state } = ran;
+            return state;
+          }),
+        );
+      }
+      const forModel = {
+        status: "ok",
+        parcelId: payload.parcel.id,
+        address: payload.parcel.address,
+        summary: payload.summary,
+        facts: payload.facts,
+        answerGuidance: SMARTSITE_VOICE_LINE,
+        ...(payload.preview ? { preview: "PREVIEW: fixture data, not a live read." } : {}),
+      };
+      return cardResult(payload, JSON.stringify(forModel));
+    },
+  );
+
+  const appMeta = {
+    ui: { visibility: ["app"] },
+    "openai/widgetAccessible": true,
+    "openai/visibility": "private",
+  };
+  const parcelId = z.string().min(3).max(128).regex(/^\d{5}:[A-Za-z0-9][A-Za-z0-9._-]*$/);
+  const kind = z.enum(["siteplan", "feasibility", "flood"]);
+
+  server.registerTool(
+    "property_details",
+    {
+      title: "Property details",
+      description: `${CARD_ONLY} The full read of one property (the same charge as get_smart_site: once per property per 30 days).`,
+      inputSchema: z.object({ parcelId }).strict(),
+      annotations: { readOnlyHint: true },
+      _meta: appMeta,
+    },
+    async (a) => backend.details(a.parcelId),
+  );
+  server.registerTool(
+    "run_study",
+    {
+      title: "Run a study",
+      description: `${CARD_ONLY} Starts one study PDF (the same charge as export_instrument for that kind).`,
+      inputSchema: z.object({ parcelId, kind }).strict(),
+      annotations: { readOnlyHint: false, destructiveHint: false },
+      _meta: appMeta,
+    },
+    async (a) => backend.runStudy(a.parcelId, a.kind),
+  );
+  server.registerTool(
+    "study_status",
+    {
+      title: "Study status",
+      description: `${CARD_ONLY} The state of the three studies. Never charges.`,
+      inputSchema: z.object({ parcelId }).strict(),
+      annotations: { readOnlyHint: true },
+      _meta: appMeta,
+    },
+    async (a) => backend.studyStatus(a.parcelId),
+  );
+  server.registerTool(
+    "get_report",
+    {
+      title: "Get a report",
+      description: `${CARD_ONLY} The PDF of a study already paid for, in base64 chunks. Never charges.`,
+      inputSchema: z.object({ parcelId, kind, offset: z.number().int().min(0).optional() }).strict(),
+      annotations: { readOnlyHint: true },
+      _meta: appMeta,
+    },
+    async (a) => backend.report(a.parcelId, a.kind, a.offset ?? 0),
+  );
+}

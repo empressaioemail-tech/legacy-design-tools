@@ -7,12 +7,14 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "preview": "tsx src/index.ts --preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p src/card-v2/tsconfig.json --noEmit",
     "test": "vitest run",
     "test:prod-bundle-gate": "node scripts/prod-bundle-gate/run-gate.mjs",
     "test:artifact-html-gate": "node scripts/artifact-html-gate/run-gate.mjs",
     "sync:ss-tokens": "node scripts/sync-ss-tokens.mjs",
-    "check:ss-tokens": "node scripts/sync-ss-tokens.mjs --check"
+    "check:ss-tokens": "node scripts/sync-ss-tokens.mjs --check",
+    "build:card-v2": "node scripts/card-v2/build.mjs"
   },
   "dependencies": {
     "@empressaio/atom-contract": "^1.36.0",
@@ -31,6 +33,7 @@
     "@types/node": "catalog:",
     "@types/supertest": "^6.0.3",
     "esbuild": "0.27.3",
+    "pdfjs-dist": "^4.10.38",
     "playwright-core": "^1.58.2",
     "supertest": "^7.2.2",
     "tsx": "catalog:",
