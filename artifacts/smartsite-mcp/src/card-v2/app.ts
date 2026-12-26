@@ -66,6 +66,7 @@ let detailsBusy = false;
 let detailsError: string | null = null;
 let detailsCredit: CreditNotice | null = null;
 let attrOpen = false;
+let mapMoved = false;
 const layersOn = { aerial: true, lot: true, flood: false, zoning: false };
 const studyCredit: Partial<Record<StudyKind, CreditNotice>> = {};
 const studyNote: Partial<Record<StudyKind, string>> = {};
@@ -82,8 +83,7 @@ document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening th
 <div class="boot" id="nomap" hidden>No map location on record for this property.</div>
 <div class="ss-brand">${ICONS.brand}<span>SMART SITE</span><span id="preview" hidden>· PREVIEW DATA</span></div>
 <div class="pe-map-view-controls pe-map-view-controls--mobile" id="controls">
-<button type="button" class="pe-btn ss-mapbtn ss-no-hit" data-variant="bare" data-act="layers" id="btn-layers" aria-label="Layers" aria-pressed="false">${ICONS.layers}</button>
-<span class="btn-2d" title="Flat map">2D</span></div>
+<button type="button" class="pe-btn ss-mapbtn ss-no-hit" data-variant="bare" data-act="layers" id="btn-layers" aria-label="Layers" aria-pressed="false">${ICONS.layers}</button></div>
 <button type="button" class="pe-btn v2-locate-me" data-variant="subtle" data-act="locate" id="btn-locate" aria-label="Center on the lot" title="Center on the lot">${ICONS.locate}</button>
 <div class="cs-mapbox" id="attr"></div>
 <div id="sheet"></div>
@@ -109,6 +109,11 @@ const map = createMap($("map"), {
     if (displayMode !== "fullscreen") return 0; // in the chat, panels open below the map
     const open = sheet && sheet !== "layers" ? document.querySelector<HTMLElement>("#sheet .cs") : null;
     return open ? Math.max(0, $("map").clientHeight - open.offsetTop) : 0;
+  },
+  // "Center on the lot" only shows once the map has been moved off the lot.
+  onMoved: (moved) => {
+    mapMoved = moved;
+    if (model) $("btn-locate").hidden = !moved || model.parcel.center === null || (sheet !== null && sheet !== "layers" && displayMode === "fullscreen");
   },
 });
 
@@ -177,8 +182,9 @@ function render() {
   // Only full screen lays a study panel over the map; in the chat it opens below, so the map keeps its buttons.
   const study = sheet !== null && sheet !== "layers" && displayMode === "fullscreen";
   $("controls").hidden = study;
-  $("btn-locate").hidden = study || model.parcel.center === null;
-  $("rail").hidden = sheet === "layers";
+  $("btn-locate").hidden = study || !mapMoved || model.parcel.center === null;
+  // Full screen: the layers sheet takes the bar's place (phone). In the chat it opens below the bar.
+  $("rail").hidden = sheet === "layers" && displayMode === "fullscreen";
   $("btn-layers").setAttribute("aria-pressed", String(sheet === "layers"));
   fitHost();
 }
@@ -201,7 +207,7 @@ function renderRail() {
 function renderAttr() {
   const text = model!.attribution;
   const el = $("attr");
-  el.hidden = (sheet !== null && (sheet === "layers" || displayMode === "fullscreen")) || !model!.tiles.aerial || model!.parcel.center === null;
+  el.hidden = (sheet !== null && displayMode === "fullscreen") || !model!.tiles.aerial || model!.parcel.center === null;
   el.innerHTML = `<button type="button" class="pe-btn" data-variant="bare" data-act="attr" aria-expanded="${attrOpen}">Mapbox${ICONS.info}</button>${attrOpen ? `<span class="cs-attr">${esc(text || "© Mapbox © OpenStreetMap")}</span>` : ""}`;
 }
 
@@ -250,7 +256,7 @@ function studyBody(kind: StudyKind): string {
 }
 
 function renderSheet() {
-  const below = sheet !== null && sheet !== "layers" && displayMode !== "fullscreen";
+  const below = sheet !== null && displayMode !== "fullscreen";
   const el = below ? $("below") : $("sheet");
   (below ? $("sheet") : $("below")).innerHTML = "";
   if (!sheet) {

@@ -149,6 +149,7 @@ for (const width of [390, 700]) {
     await page.mouse.wheel(0, -300);
     await page.waitForTimeout(200);
     c.plainWheelInlineKeptZoom = (await zoomOf(frame)) === before;
+    c.locateHiddenBeforeMove = !(await frame.locator("#btn-locate").isVisible());
     const centre = await frame.locator("#map").getAttribute("data-centre");
     await page.mouse.down();
     await page.mouse.move(box.x + 230, box.y + 300, { steps: 6 });
@@ -163,6 +164,7 @@ for (const width of [390, 700]) {
     await tap("#btn-locate");
     await page.waitForTimeout(400);
     c.locateRefit = (await zoomOf(frame)) === before;
+    c.locateHiddenAfterRefit = !(await frame.locator("#btn-locate").isVisible());
 
     await tap("#btn-layers");
     await frame.locator('input[data-layer="zoning"]').check();

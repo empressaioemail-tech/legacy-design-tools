@@ -15,7 +15,7 @@ export type MapData = {
 const ORDER: LayerId[] = ["aerial", "parcels", "flood"];
 const MAX_TILES_PER_LAYER = 80;
 
-export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; covered: () => number }) {
+export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; covered: () => number; onMoved?: (moved: boolean) => void }) {
   const layers = {} as Record<LayerId, HTMLDivElement>;
   const imgs = {} as Record<LayerId, Map<string, HTMLImageElement>>;
   for (const id of ORDER) {
@@ -125,7 +125,12 @@ export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; co
     line.setAttribute("d", lot ? d : "");
   }
 
+  let told: boolean | null = null;
   function draw() {
+    if (told !== moved) {
+      told = moved;
+      opts.onMoved?.(moved);
+    }
     frame = 0;
     if (!data || !el.clientWidth) return;
     for (const id of ORDER) drawLayer(id);
