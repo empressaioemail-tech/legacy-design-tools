@@ -25,7 +25,7 @@ import { ICONS } from "./icons.js";
 import { createMap, type StudyLayers } from "./map.js";
 import { showPdf, type PdfView } from "./viewer.js";
 import { MORE_CSS, MORE_ICON, createMore } from "./more.js";
-import { createView3d, legendFor, type Base3d, type Over3d, type Site3d, type View3d } from "./view3d.js";
+import { createModel3d, modelLegend, type Model3d, type ModelBase, type ModelData, type ModelOver, type ModelProbe } from "./model3d.js";
 
 const POLL_MS = 5000;
 const POLL_LIMIT_MS = 6 * 60 * 1000;
@@ -46,6 +46,15 @@ const V3D_CSS = `
 .v3d-read { padding: 4px 10px; border-radius: var(--ss-r-8); background: var(--ss-panel); border: 1px solid var(--ss-line); font-size: var(--ss-fs-12); line-height: 1.35; max-width: 100%; }
 .v3d-key { display: flex; align-items: center; gap: 6px; }
 .v3d-key i { display: inline-block; width: 46px; height: 8px; border-radius: 4px; }
+.v3d-key { flex-wrap: wrap; }
+.m3-sw { display: inline-flex; align-items: center; gap: 4px; }
+.m3-sw i { width: 10px !important; height: 10px !important; border-radius: 2px !important; }
+.m3-wet { color: #1E6FD9; font-weight: 600; }
+.m3-hint { color: var(--ss-text-2); }
+#card .pe-btn.m3-x { height: 22px; min-width: 22px; padding: 0 6px; border: 0; background: transparent; color: var(--ss-text-2); font-size: 16px; vertical-align: middle; }
+.m3-files { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
+#card .pe-btn.m3-file { height: 36px; padding: 0 14px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 var(--ss-fs-13, 13px)/1 var(--ss-font); }
+.m3-note { margin: 4px 0 0; color: var(--ss-text-2); font-size: var(--ss-fs-12); }
 #card .pe-btn.v3d-z { box-sizing: border-box; display: grid; place-items: center; width: var(--ss-hit); height: var(--ss-hit); border-radius: var(--ss-r-full); background: var(--ss-panel); color: var(--ss-text); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); font: 600 18px/1 var(--ss-font); padding: 0; }
 .cs-l3 { padding: 0 var(--ss-sp-4) var(--ss-sp-3); font-size: var(--ss-fs-14); }
 .cs-l3 h5 { margin: 8px 0 2px; font-size: var(--ss-fs-12); letter-spacing: .06em; text-transform: uppercase; color: var(--ss-text-2); }
@@ -107,7 +116,7 @@ document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening th
 <div class="boot" id="nomap" hidden>No map location on record for this property.</div>
 <div class="ss-brand">${ICONS.brand}<span>SMART SITE</span><span id="preview" hidden>· PREVIEW DATA</span></div>
 <div class="pe-map-view-controls pe-map-view-controls--mobile" id="controls">
-<button type="button" class="pe-btn ss-mapbtn ss-no-hit" data-variant="bare" data-act="layers" id="btn-layers" aria-label="Layers" aria-pressed="false">${ICONS.layers}</button><button type="button" class="pe-btn btn-2d" data-variant="bare" data-act="view3d" id="btn-3d" aria-pressed="false">3D</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="expand" id="btn-expand" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-in" id="v3d-in" aria-label="Closer" hidden>+</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-out" id="v3d-out" aria-label="Farther" hidden>−</button></div>
+<button type="button" class="pe-btn ss-mapbtn ss-no-hit" data-variant="bare" data-act="layers" id="btn-layers" aria-label="Layers" aria-pressed="false">${ICONS.layers}</button><button type="button" class="pe-btn btn-2d" data-variant="bare" data-act="view3d" id="btn-3d" aria-pressed="false">3D</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="expand" id="btn-expand" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-n" id="v3d-n" aria-label="North up, from above" hidden><svg id="v3d-n-i" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3l4 9h-8z" fill="#E53935"/><path d="M12 21l-4-9h8z" fill="currentColor" opacity=".35"/><text x="12" y="10.5" font-size="0" /></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-in" id="v3d-in" aria-label="Closer" hidden>+</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-out" id="v3d-out" aria-label="Farther" hidden>−</button></div>
 <button type="button" class="pe-btn v2-locate-me" data-variant="subtle" data-act="locate" id="btn-locate" aria-label="Center on the lot" title="Center on the lot">${ICONS.locate}</button>
 <div class="cs-mapbox" id="attr"></div>
 <div class="v2-legend" id="legend" hidden></div>
@@ -185,11 +194,12 @@ function renderMore() {
   $("morebelow").innerHTML = more.panelHtml();
 }
 
-let view3d: View3d | null = null;
-let site3d: Site3d | null = null;
+let view3d: Model3d | null = null;
+let site3d: ModelData | null = null;
 let site3dBusy = false;
 let site3dError: string | null = null;
 let show3d = false;
+let probe: ModelProbe | null = null;
 const STORM_LABEL = (y: number) => `${y}-yr`;
 async function load3d() {
   if (site3d || site3dBusy) return;
@@ -201,28 +211,29 @@ async function load3d() {
     let text = "";
     let offset = 0;
     for (let i = 0; i < 60; i++) {
-      const { data } = await call("site_3d", { offset });
+      const { data } = await call("site_model", { offset });
       if (owner !== modelKey) return;
-      if (data?.state !== "ready" || typeof data.chunk !== "string") throw new Error(typeof data?.message === "string" ? data.message : "The 3D view is not ready for this lot yet.");
+      if (data?.state !== "ready" || typeof data.chunk !== "string") throw new Error(typeof data?.message === "string" ? data.message : "The terrain model is not ready for this lot yet.");
       text += data.chunk;
       if (typeof data.next !== "number") break;
       offset = data.next;
     }
-    site3d = JSON.parse(text) as Site3d;
+    site3d = JSON.parse(text) as ModelData;
   } catch (e) {
-    site3dError = e instanceof Error ? e.message : "The 3D view is not ready for this lot yet.";
+    site3dError = e instanceof Error ? e.message : "The terrain model is not ready for this lot yet.";
   } finally {
     site3dBusy = false;
     render();
   }
 }
+const fmtFt = (x: number) => `${x.toFixed(1)} ft`;
 function render3d() {
   const box = $("v3d");
   box.hidden = !show3d;
   $("btn-3d").textContent = show3d ? "Map" : "3D";
   $("btn-3d").setAttribute("aria-pressed", String(show3d));
-  $("btn-3d").setAttribute("aria-label", show3d ? "Back to the map" : "See the lot in 3D");
-  $("v3d-in").hidden = $("v3d-out").hidden = !(show3d && view3d);
+  $("btn-3d").setAttribute("aria-label", show3d ? "Back to the map" : "See the terrain model in 3D");
+  $("v3d-in").hidden = $("v3d-out").hidden = $("v3d-n").hidden = !(show3d && view3d);
   const bar = $("v3dbar");
   if (!show3d) { bar.hidden = true; $("attr").hidden = false; return; }
   $("attr").hidden = true;
@@ -230,32 +241,43 @@ function render3d() {
   $("btn-locate").hidden = true;
   if (!view3d && site3d) {
     const dark = root.dataset.theme === "dark" || (!root.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
-    view3d = createView3d(box, site3d, { dark, onReady: () => render3d() });
+    view3d = createModel3d(box, site3d, { dark, onChange: () => { const n = document.getElementById("v3d-n-i"); if (n && view3d) n.style.transform = `rotate(${(-view3d.heading * 180) / Math.PI}deg)`; }, onProbe: (p) => { probe = p; render3d(); } });
   }
   if (!view3d) {
-    box.innerHTML = `<div class="v3d-msg">${esc(site3dError ?? "Building the 3D view…")}</div>`;
+    box.innerHTML = `<div class="v3d-msg">${esc(site3dError ?? "Opening the terrain model…")}</div>`;
     bar.hidden = true;
     return;
   }
   box.querySelector(".v3d-msg")?.remove();
   const v = view3d;
-  const s = v.storms[v.storm];
-  const key = legendFor(v.base);
-  const keyHtml = key.stops.length ? `<span class="v3d-key"><b>${esc(key.title)}</b><span>${esc(key.stops[0][1])}</span><i style="background:linear-gradient(90deg,${key.stops.map((x) => x[0]).join(",")})"></i><span>${esc(key.stops[key.stops.length - 1][1])}</span></span>` : "";
-  const water = v.over.water
-    ? `<div class="v3d-storms" role="group" aria-label="Storm">${v.storms.map((x, i) => `<button type="button" class="pe-btn v3d-st" data-variant="bare" data-act="v3d-storm" data-i="${i}" aria-pressed="${i === v.storm}">${STORM_LABEL(x.years)}</button>`).join("")}</div>
-<div class="v3d-read"><b>${STORM_LABEL(s.years)} storm · ${s.inches} in of rain.</b> Deepest water on the lot ${s.deepestFt.toFixed(1)} ft · ${Math.round(s.pondedSqFt).toLocaleString("en-US")} sq ft stands. <span class="v3d-key"><i style="background:linear-gradient(90deg,#BAE6FD,#38BDF8,#2563EB,#1E1B78)"></i><span>Deeper</span></span>${keyHtml ? `<br>${keyHtml}` : ""}</div>`
-    : keyHtml ? `<div class="v3d-read">${keyHtml}</div>` : "";
-  bar.innerHTML = water;
-  bar.hidden = !water;
-  v.draw();
+  const f = v.facts;
+  const key = modelLegend(v.base, site3d!);
+  const lines: string[] = [];
+  if (probe) {
+    const vs = Math.abs(probe.vsFloorFt) < 0.05 ? "at the suggested floor" : `${fmtFt(Math.abs(probe.vsFloorFt))} ${probe.vsFloorFt > 0 ? "above" : "below"} the suggested floor`;
+    lines.push(`<b>Here: ground ${probe.elevFt.toFixed(1)} ft</b> · slope ${Math.round(probe.slopePct)}% · ${vs}${v.over.water ? ` · ${probe.wet ? `<span class="m3-wet">under water in the ${STORM_LABEL(v.storms[v.storm].years)} storm</span>` : `dry in the ${STORM_LABEL(v.storms[v.storm].years)} storm`}` : ""} <button type="button" class="pe-btn m3-x" data-variant="bare" data-act="v3d-unprobe" aria-label="Clear">×</button>`);
+  } else {
+    lines.push(`<b>Ground ${f.lowFt}–${f.highFt} ft</b> · average slope ${f.meanSlopePct}% · suggested floor ${f.floorFt} ft · <span class="m3-hint">tap the ground to read it</span>`);
+  }
+  if (v.over.water) {
+    const s = v.storms[v.storm];
+    lines.push(`<b>${STORM_LABEL(s.years)} storm · ${s.inches} in of rain.</b> Water stands on ${Math.round(s.pondedSqFt).toLocaleString("en-US")} sq ft of the lot, up to ${s.deepestFt.toFixed(1)} ft deep.`);
+  }
+  if (key.html) lines.push(`<span class="v3d-key"><b>${esc(key.title)}</b>${key.html}</span>`);
+  const storms = v.over.water ? `<div class="v3d-storms" role="group" aria-label="Storm">${v.storms.map((x, i) => `<button type="button" class="pe-btn v3d-st" data-variant="bare" data-act="v3d-storm" data-i="${i}" aria-pressed="${i === v.storm}">${STORM_LABEL(x.years)}</button>`).join("")}</div>` : "";
+  bar.innerHTML = `${storms}<div class="v3d-read">${lines.join("<br>")}</div>`;
+  bar.hidden = false;
+  v.setPad(bar.offsetHeight + 12);
 }
 function layers3dHtml(): string {
   const v = view3d!;
-  const radio = (b: Base3d, label: string) => `<label class="cs-check"><input type="radio" name="base3d" data-base3d="${b}"${v.base === b ? " checked" : ""}><span>${label}</span></label>`;
-  const check = (k: keyof Over3d, label: string) => `<label class="cs-check"><input type="checkbox" data-over3d="${k}"${v.over[k] ? " checked" : ""}><span>${label}</span></label>`;
-  return `<div class="cs-l3"><h5>On the ground</h5>${radio("aerial", "Aerial photo")}${radio("height", "Ground height")}${radio("slope", "Slope")}${radio("flow", "Where water flows")}
-<h5>On top</h5>${check("water", "Standing water (pick a storm)")}${check("paths", "Flow paths and exits")}${check("buildings", "Buildings")}${check("contours", "Contours, every 2 ft")}${check("fema", "FEMA flood zones")}${check("lot", "Lot line")}</div>`;
+  const radio = (b: ModelBase, label: string) => `<label class="cs-check"><input type="radio" name="base3d" data-base3d="${b}"${v.base === b ? " checked" : ""}><span>${label}</span></label>`;
+  const check = (k: keyof ModelOver, label: string) => `<label class="cs-check"><input type="checkbox" data-over3d="${k}"${v.over[k] ? " checked" : ""}><span>${label}</span></label>`;
+  const ex = (x: number, label: string) => `<label class="cs-check"><input type="radio" name="exag3d" data-exag3d="${x}"${v.exag === x ? " checked" : ""}><span>${label}</span></label>`;
+  return `<div class="cs-l3"><h5>Ground</h5>${radio("elev", "Elevation colours")}${radio("slope", "Slope")}${v.hasAerial ? radio("aerial", "Aerial photo") : ""}${radio("clay", "Plain model")}
+<h5>On top</h5>${check("contours", "Contours, 1 ft (labelled every 5 ft)")}${check("water", "Standing water (pick a storm)")}${check("paths", "Flow paths and exits")}${check("zones", "Where water gathers")}${check("floor", `Suggested floor, ${v.facts.floorFt} ft`)}${check("buildings", "Buildings (blocks)")}${check("lot", "Lot line")}${check("dim", "Shade outside the lot")}
+<h5>Height</h5>${ex(1, "True scale")}${ex(2, "Stretched ×2")}${ex(3, "Stretched ×3")}
+<h5>Take the model</h5><div class="m3-files"><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="glb">GLB · 3D model</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-surface">DXF · surface</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-contour">DXF · contours</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="ifc">IFC</button></div><p class="m3-note">The same model you see here. Opens in Revit, Rhino, SketchUp, Civil 3D or AutoCAD.</p></div>`;
 }
 function handle3d(el: HTMLElement): boolean {
   switch (el.dataset.act) {
@@ -265,12 +287,28 @@ function handle3d(el: HTMLElement): boolean {
       if (sheet === "layers") sheet = null;
       render();
       return true;
-    case "v3d-storm": view3d?.setStorm(Number(el.dataset.i)); render3d(); return true;
+    case "v3d-storm": view3d?.setStorm(Number(el.dataset.i)); if (probe) probe = null, view3d?.clearProbe(); render3d(); return true;
+    case "v3d-unprobe": probe = null; view3d?.clearProbe(); render3d(); return true;
+    case "v3d-n": view3d?.north(); return true;
+    case "v3d-file": void takeFile(el.dataset.f ?? "glb"); return true;
     case "expand": void host.requestDisplayMode(displayMode === "fullscreen" ? "inline" : "fullscreen"); return true;
     case "v3d-in": view3d?.zoom(0.8); return true;
     case "v3d-out": view3d?.zoom(1.25); return true;
   }
   return false;
+}
+async function takeFile(format: string) {
+  const { data } = await call("terrain_file", { format });
+  if (data?.base64 && data?.fileName) {
+    const b64 = data.base64 as string;
+    const bin = atob(b64);
+    const u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    host.download(u, data.fileName as string, () => b64);
+  } else if (typeof data?.message === "string") {
+    const bar = document.querySelector(".m3-note");
+    if (bar) bar.textContent = data.message;
+  }
 }
 
 /* ---------- load ---------- */
@@ -293,6 +331,7 @@ function load(next: PropertyModel) {
   site3d = null;
   site3dError = null;
   show3d = false;
+  probe = null;
   model = next;
   sheet = null;
   detailsOpen = askingDetails = false;
@@ -820,8 +859,9 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("change", (e) => {
   const t = e.target as HTMLInputElement;
-  if (view3d && t.dataset.base3d) { view3d.setBase(t.dataset.base3d as Base3d); render3d(); return; }
-  if (view3d && t.dataset.over3d) { view3d.setOver(t.dataset.over3d as keyof Over3d, t.checked); render3d(); return; }
+  if (view3d && t.dataset.base3d) { view3d.setBase(t.dataset.base3d as ModelBase); render3d(); return; }
+  if (view3d && t.dataset.over3d) { view3d.setOver(t.dataset.over3d as keyof ModelOver, t.checked); render3d(); return; }
+  if (view3d && t.dataset.exag3d) { view3d.setExag(Number(t.dataset.exag3d)); render3d(); return; }
   const box = (e.target as Element).closest<HTMLInputElement>("input[data-layer]");
   if (!box) return;
   const id = box.dataset.layer as keyof typeof layersOn;
