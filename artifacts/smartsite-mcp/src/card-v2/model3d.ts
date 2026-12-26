@@ -157,12 +157,13 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
   const slope = new Float32Array(n);
   for (let i = 0; i < n; i++) slope[i] = slopeAt(i);
   const wetMasks = d.storms.map((s) => bytes(s.wet));
-  const isWet = (storm: number, i: number) => ((wetMasks[storm][i >> 3] >> (i & 7)) & 1) === 1;
+  const hasWater = d.storms.length > 0;
+  const isWet = (storm: number, i: number) => !!wetMasks[storm] && ((wetMasks[storm][i >> 3] >> (i & 7)) & 1) === 1;
 
   const state = {
     base: "elev" as ModelBase,
-    over: { contours: true, water: true, paths: true, zones: false, floor: false, buildings: true, lot: true, dim: true, context: !!d.context } as ModelOver,
-    storm: Math.min(Math.max(0, d.activeStorm), d.storms.length - 1),
+    over: { contours: true, water: hasWater, paths: d.paths.length > 0, zones: false, floor: false, buildings: true, lot: true, dim: true, context: !!d.context } as ModelOver,
+    storm: Math.max(0, Math.min(d.activeStorm, d.storms.length - 1)),
     exag: 2,
   };
 
@@ -665,6 +666,10 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     get heading() { return th; },
     hasAerial: (d.tiles ?? []).length > 0,
     hasContext: !!C,
+    /** False for a lot with no flood study read (the free public card): bare terrain, no water or flow. */
+    hasWater,
+    hasPaths: d.paths.length > 0,
+    hasZones: d.zones.length > 0,
     setBase(b: ModelBase) { state.base = b; paintGround(); draw(); },
     setOver(k: keyof ModelOver, on: boolean) {
       state.over[k] = on;

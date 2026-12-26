@@ -37,6 +37,10 @@ export type PropertyModel = {
   floodAreas: FloodArea[];
   attribution: string;
   account: { signedIn: boolean; canRun: boolean; creditsUrl: string | null };
+  /** The free public card for this property: the link anyone can share. */
+  shareUrl: string | null;
+  /** "chat": an AI app, which can save and share files through Naevus. */
+  channel: "chat" | "web" | "public" | "envelope";
   /** Optional server text for the price of the full record; the card never writes an amount itself. */
   detailsPriceLabel: string | null;
   preview: boolean;
@@ -147,6 +151,8 @@ export function parseProperty(sc: unknown): PropertyModel | null {
     account: { signedIn: account.signedIn === true, canRun: account.canRun === true, creditsUrl: httpsUrl(account.creditsUrl) },
     detailsPriceLabel: str(r.detailsPriceLabel),
     preview: r.preview === true,
+    shareUrl: httpsUrl(r.shareUrl),
+    channel: r.channel === "chat" || r.channel === "web" || r.channel === "envelope" ? r.channel : "public",
   };
 }
 

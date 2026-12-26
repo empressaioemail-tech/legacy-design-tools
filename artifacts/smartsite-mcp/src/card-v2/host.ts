@@ -113,6 +113,21 @@ export function createHost(events: HostEvents) {
       if (oa?.openExternal) oa.openExternal({ href });
       else request("ui/open-link", { url: href }, 10_000).catch(() => window.open(href, "_blank", "noopener"));
     },
+    /** Puts a message in the chat as the user, for the AI to act on. False when the host cannot. */
+    async sendMessage(text: string): Promise<boolean> {
+      await ready;
+      const oa = openai() as unknown as { sendFollowUpMessage?: (a: { prompt: string }) => Promise<void> } | undefined;
+      if (!connected && oa?.sendFollowUpMessage) {
+        await oa.sendFollowUpMessage({ prompt: text });
+        return true;
+      }
+      try {
+        await request("ui/message", { role: "user", content: [{ type: "text", text }] }, 10_000);
+        return true;
+      } catch {
+        return false;
+      }
+    },
     async requestDisplayMode(mode: "inline" | "fullscreen"): Promise<void> {
       try {
         const oa = openai();

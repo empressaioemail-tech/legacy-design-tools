@@ -207,6 +207,7 @@ export function buildCardPayload(input: {
     map: { tiles: input.tiles, attribution: MAP_ATTRIBUTION, floodAreas: input.floodAreas ?? [] },
     account: input.account,
     preview: input.preview,
+    channel: "chat",
   };
 }
 

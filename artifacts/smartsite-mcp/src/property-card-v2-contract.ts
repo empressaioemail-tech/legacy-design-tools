@@ -62,6 +62,10 @@ export type CardV2Payload = {
   };
   account: { signedIn: boolean; canRun: boolean; creditsUrl: string | null };
   preview: boolean;
+  /** The free public card for this property, the link anyone can share (no account needed). Absent: no Share this card. */
+  shareUrl?: string | null;
+  /** Where the card is open. "chat" (an AI app) offers to save or share the files through Naevus, which the AI does. */
+  channel?: "chat" | "web" | "public" | "envelope";
 };
 
 /** structuredContent of property_details {parcelId}. */

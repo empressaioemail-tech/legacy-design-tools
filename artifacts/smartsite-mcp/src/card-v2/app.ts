@@ -55,6 +55,12 @@ const V3D_CSS = `
 .m3-files { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
 #card .pe-btn.m3-file { height: 36px; padding: 0 14px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 var(--ss-fs-13, 13px)/1 var(--ss-font); }
 .m3-note { margin: 4px 0 0; color: var(--ss-text-2); font-size: var(--ss-fs-12); }
+.sh { display: grid; gap: 14px; padding: 4px 2px 6px; }
+.sh-blk b { display: block; font-size: 15px; margin-bottom: 2px; }
+.sh-blk p { margin: 0 0 8px; color: var(--ss-text-2); font-size: 14px; line-height: 1.45; }
+.sh-url { font-size: 13px; padding: 8px 12px; border-radius: var(--ss-r-full); background: var(--ss-sunk, rgba(127,127,127,.12)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 8px; }
+.sh-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.sh-note { margin: 0; font-size: 13px; color: var(--ss-text-2); }
 #card .pe-btn.v3d-z { box-sizing: border-box; display: grid; place-items: center; width: var(--ss-hit); height: var(--ss-hit); border-radius: var(--ss-r-full); background: var(--ss-panel); color: var(--ss-text); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); font: 600 18px/1 var(--ss-font); padding: 0; }
 .cs-l3 { padding: 0 var(--ss-sp-4) var(--ss-sp-3); font-size: var(--ss-fs-14); }
 .cs-l3 h5 { margin: 8px 0 2px; font-size: var(--ss-fs-12); letter-spacing: .06em; text-transform: uppercase; color: var(--ss-text-2); }
@@ -83,11 +89,12 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.ch
 const btn = (act: string, label: string, variant = "secondary", extra = "") =>
   `<button type="button" class="pe-btn cs-btn" data-variant="${variant}" data-act="${act}" ${extra}>${label}</button>`;
 
+const SHARE_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>`;
 /* ---------- state ---------- */
 let model: PropertyModel | null = null;
 let modelKey = "";
 let displayMode = "inline";
-type Sheet = "layers" | StudyKind | null;
+type Sheet = "layers" | "share" | StudyKind | null;
 let sheet: Sheet = null;
 let detailsOpen = false;
 let askingDetails = false;
@@ -116,7 +123,7 @@ document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening th
 <div class="boot" id="nomap" hidden>No map location on record for this property.</div>
 <div class="ss-brand">${ICONS.brand}<span>SMART SITE</span><span id="preview" hidden>· PREVIEW DATA</span></div>
 <div class="pe-map-view-controls pe-map-view-controls--mobile" id="controls">
-<button type="button" class="pe-btn ss-mapbtn ss-no-hit" data-variant="bare" data-act="layers" id="btn-layers" aria-label="Layers" aria-pressed="false">${ICONS.layers}</button><button type="button" class="pe-btn btn-2d" data-variant="bare" data-act="view3d" id="btn-3d" aria-pressed="false">3D</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="expand" id="btn-expand" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-n" id="v3d-n" aria-label="North up, from above" hidden><svg id="v3d-n-i" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3l4 9h-8z" fill="#E53935"/><path d="M12 21l-4-9h8z" fill="currentColor" opacity=".35"/><text x="12" y="10.5" font-size="0" /></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-in" id="v3d-in" aria-label="Closer" hidden>+</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-out" id="v3d-out" aria-label="Farther" hidden>−</button></div>
+<button type="button" class="pe-btn ss-mapbtn ss-no-hit" data-variant="bare" data-act="layers" id="btn-layers" aria-label="Layers" aria-pressed="false">${ICONS.layers}</button><button type="button" class="pe-btn ss-mapbtn" data-variant="bare" data-act="share" id="btn-share" aria-label="Share" aria-pressed="false" hidden>${SHARE_ICON}</button><button type="button" class="pe-btn btn-2d" data-variant="bare" data-act="view3d" id="btn-3d" aria-pressed="false">3D</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="expand" id="btn-expand" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-n" id="v3d-n" aria-label="North up, from above" hidden><svg id="v3d-n-i" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3l4 9h-8z" fill="#E53935"/><path d="M12 21l-4-9h8z" fill="currentColor" opacity=".35"/><text x="12" y="10.5" font-size="0" /></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-in" id="v3d-in" aria-label="Closer" hidden>+</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-out" id="v3d-out" aria-label="Farther" hidden>−</button></div>
 <button type="button" class="pe-btn v2-locate-me" data-variant="subtle" data-act="locate" id="btn-locate" aria-label="Center on the lot" title="Center on the lot">${ICONS.locate}</button>
 <div class="cs-mapbox" id="attr"></div>
 <div class="v2-legend" id="legend" hidden></div>
@@ -258,7 +265,7 @@ function render3d() {
     const vs = d === null ? "" : ` · ${Math.abs(d) < 0.05 ? "at the suggested floor" : `${fmtFt(Math.abs(d))} ${d > 0 ? "above" : "below"} the suggested floor`}`;
     const where = probe.around ? "Off the lot: ground" : "Here: ground";
     const sl = probe.slopePct === null ? "" : ` · slope ${Math.round(probe.slopePct)}%`;
-    lines.push(`<b>${where} ${probe.elevFt.toFixed(1)} ft</b>${sl}${vs}${v.over.water ? ` · ${probe.wet ? `<span class="m3-wet">under water in the ${STORM_LABEL(v.storms[v.storm].years)} storm</span>` : `dry in the ${STORM_LABEL(v.storms[v.storm].years)} storm`}` : ""} <button type="button" class="pe-btn m3-x" data-variant="bare" data-act="v3d-unprobe" aria-label="Clear">×</button>`);
+    lines.push(`<b>${where} ${probe.elevFt.toFixed(1)} ft</b>${sl}${vs}${v.over.water && v.hasWater ? ` · ${probe.wet ? `<span class="m3-wet">under water in the ${STORM_LABEL(v.storms[v.storm].years)} storm</span>` : `dry in the ${STORM_LABEL(v.storms[v.storm].years)} storm`}` : ""} <button type="button" class="pe-btn m3-x" data-variant="bare" data-act="v3d-unprobe" aria-label="Clear">×</button>`);
   } else {
     const bits = [f.lowFt !== null && f.highFt !== null ? `<b>Ground ${f.lowFt}–${f.highFt} ft</b>` : "<b>Terrain model</b>"];
     if (f.meanSlopePct !== null) bits.push(`average slope ${f.meanSlopePct}%`);
@@ -267,12 +274,14 @@ function render3d() {
     bits.push(`<span class="m3-hint">tap the ground to read it</span>`);
     lines.push(bits.join(" · "));
   }
-  if (v.over.water) {
+  if (!v.hasWater) {
+    lines.push(`<span class="m3-hint">Water, flow paths and the suggested floor come with the flood study.</span>`);
+  } else if (v.over.water) {
     const s = v.storms[v.storm];
     lines.push(`<b>${STORM_LABEL(s.years)} storm · ${s.inches} in of rain.</b> Water stands on ${Math.round(s.pondedSqFt).toLocaleString("en-US")} sq ft of the lot, up to ${s.deepestFt.toFixed(1)} ft deep.`);
   }
   if (key.html) lines.push(`<span class="v3d-key"><b>${esc(key.title)}</b>${key.html}</span>`);
-  const storms = v.over.water ? `<div class="v3d-storms" role="group" aria-label="Storm">${v.storms.map((x, i) => `<button type="button" class="pe-btn v3d-st" data-variant="bare" data-act="v3d-storm" data-i="${i}" aria-pressed="${i === v.storm}">${STORM_LABEL(x.years)}</button>`).join("")}</div>` : "";
+  const storms = v.over.water && v.hasWater ? `<div class="v3d-storms" role="group" aria-label="Storm">${v.storms.map((x, i) => `<button type="button" class="pe-btn v3d-st" data-variant="bare" data-act="v3d-storm" data-i="${i}" aria-pressed="${i === v.storm}">${STORM_LABEL(x.years)}</button>`).join("")}</div>` : "";
   bar.innerHTML = `${storms}<div class="v3d-read">${lines.join("<br>")}</div>`;
   bar.hidden = false;
   v.setPad(bar.offsetHeight + 12);
@@ -283,7 +292,7 @@ function layers3dHtml(): string {
   const check = (k: keyof ModelOver, label: string) => `<label class="cs-check"><input type="checkbox" data-over3d="${k}"${v.over[k] ? " checked" : ""}><span>${label}</span></label>`;
   const ex = (x: number, label: string) => `<label class="cs-check"><input type="radio" name="exag3d" data-exag3d="${x}"${v.exag === x ? " checked" : ""}><span>${label}</span></label>`;
   return `<div class="cs-l3"><h5>Ground</h5>${radio("elev", "Elevation colours")}${radio("slope", "Slope")}${v.hasAerial ? radio("aerial", "Aerial photo") : ""}${radio("clay", "Plain model")}
-<h5>On top</h5>${check("contours", "Contours, 1 ft (labelled every 5 ft)")}${check("water", "Standing water (pick a storm)")}${check("paths", "Flow paths and exits")}${check("zones", "Where water gathers")}${v.facts.floorFt !== null ? check("floor", `Suggested floor, ${v.facts.floorFt} ft`) : ""}${check("buildings", "Buildings (blocks)")}${check("lot", "Lot line")}${check("dim", "Shade outside the lot")}${v.hasContext ? check("context", "Surrounding ground and where water comes from") : ""}
+<h5>On top</h5>${check("contours", "Contours, 1 ft (labelled every 5 ft)")}${v.hasWater ? check("water", "Standing water (pick a storm)") : ""}${v.hasPaths ? check("paths", "Flow paths and exits") : ""}${v.hasZones ? check("zones", "Where water gathers") : ""}${v.facts.floorFt !== null ? check("floor", `Suggested floor, ${v.facts.floorFt} ft`) : ""}${check("buildings", "Buildings (blocks)")}${check("lot", "Lot line")}${check("dim", "Shade outside the lot")}${v.hasContext ? check("context", "Surrounding ground and where water comes from") : ""}
 <h5>Height</h5>${ex(1, "True scale")}${ex(2, "Stretched ×2")}${ex(3, "Stretched ×3")}
 <h5>Take the model</h5><div class="m3-files"><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="glb">GLB · 3D model</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-surface">DXF · surface</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-contour">DXF · contours</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="ifc">IFC</button></div><p class="m3-note">The same model you see here. Opens in Revit, Rhino, SketchUp, Civil 3D or AutoCAD.</p></div>`;
 }
@@ -378,12 +387,17 @@ function render() {
   render3d();
   maybeLoadStudyMap();
   // Only full screen lays a study panel over the map; in the chat it opens below, so the map keeps its buttons.
-  const study = sheet !== null && sheet !== "layers" && displayMode === "fullscreen";
+  const study = sheet !== null && sheet !== "layers" && sheet !== "share" && displayMode === "fullscreen";
   $("controls").hidden = study;
   $("btn-locate").hidden = study || show3d || !mapMoved || model.parcel.center === null;
   // Full screen: the layers sheet takes the bar's place (phone). In the chat it opens below the bar.
   $("rail").hidden = sheet === "layers" && displayMode === "fullscreen";
   $("btn-layers").setAttribute("aria-pressed", String(sheet === "layers"));
+  // Inside a Naevus envelope: public facts and the viewer only. No studies, sign-in, record or share (Naevus's terms).
+  const env = model.channel === "envelope";
+  if (env) { $("rail").hidden = true; $("morerow").hidden = true; }
+  $("btn-share").hidden = env || !(model.shareUrl || canShareFiles(model));
+  $("btn-share").setAttribute("aria-pressed", String(sheet === "share"));
   fitHost();
 }
 
@@ -472,6 +486,23 @@ function studyBody(kind: StudyKind): string {
 <div class="cs-pad">${credit ? creditBlock(credit) : ""}${below}</div>`;
 }
 
+let shareNote: string | null = null;
+/** Two kinds of share: the free card, a link for anyone; and, in an AI chat, the files, which the AI saves and shares through Naevus. */
+function canShareFiles(m: PropertyModel): boolean {
+  return m.channel === "chat" && m.account.signedIn;
+}
+function shareHtml(m: PropertyModel): string {
+  const parts: string[] = [];
+  if (m.shareUrl) {
+    parts.push(`<div class="sh-blk"><b>Share this card</b><p>Anyone can open it, no account needed: the map, the lot, the facts and the 3D terrain.</p><div class="sh-url" title="${esc(m.shareUrl)}">${esc(m.shareUrl.replace(/^https:\/\//, ""))}</div><div class="sh-btns"><button type="button" class="pe-btn" data-variant="primary" data-act="share-copy">Copy link</button><button type="button" class="pe-btn" data-variant="bare" data-act="share-open">Open</button></div></div>`);
+  }
+  if (canShareFiles(m)) {
+    parts.push(`<div class="sh-blk"><b>Save or share the files</b><p>Your AI saves this property's reports to a Naevus room named for the address, then shares the ones you pick, with your terms. Needs the Naevus connector in this chat.</p><div class="sh-btns"><button type="button" class="pe-btn" data-variant="${m.shareUrl ? "bare" : "primary"}" data-act="share-naevus">Ask my AI to do it</button></div></div>`);
+  }
+  if (shareNote) parts.push(`<p class="sh-note" role="status">${esc(shareNote)}</p>`);
+  return `<div class="sh">${parts.join("")}</div>`;
+}
+
 function renderSheet() {
   const below = sheet !== null && displayMode !== "fullscreen";
   const el = below ? $("below") : $("sheet");
@@ -482,9 +513,11 @@ function renderSheet() {
   }
   const m = model!;
   const scrolled = el.querySelector(".cs-body")?.scrollTop ?? 0;
-  const title = sheet === "layers" ? "Layers" : STUDY_NAMES[sheet];
+  const title = sheet === "layers" ? "Layers" : sheet === "share" ? "Share" : STUDY_NAMES[sheet];
   let body = "";
-  if (sheet === "layers") {
+  if (sheet === "share") {
+    body = shareHtml(m);
+  } else if (sheet === "layers") {
     const check = (id: keyof typeof layersOn, label: string) =>
       `<label class="cs-check"><input type="checkbox" data-layer="${id}"${layersOn[id] ? " checked" : ""}><span>${label}</span></label>`;
     body = show3d && view3d ? layers3dHtml() : `<div class="cs-layers">${m.tiles.aerial ? check("aerial", "Satellite / aerial") : ""}${check("lot", "GIS Parcel Boundary")}${studyMap ? check("study", "Flood study") : ""}${hasFlood(m) ? check("flood", "FEMA flood zone") : ""}${check("zoning", "Zoning / land use")}</div>`;
@@ -504,7 +537,7 @@ function renderSheet() {
       if (groups.length) body += `<div class="v2c">${factSections(groups, false)}</div>`;
     }
   }
-  el.innerHTML = `<section class="cs${sheet === "layers" ? " cs-layer" : ""}" data-sheet="${sheet}" aria-label="${esc(title)}"><div class="cs-grab"><span class="ss-grab"></span></div><div class="cs-head"><span>${esc(title)}</span><button type="button" class="pe-btn cs-x" data-variant="bare" data-act="close" aria-label="Close ${esc(title.toLowerCase())}">${ICONS.close}</button></div><div class="cs-body">${body}</div></section>`;
+  el.innerHTML = `<section class="cs${sheet === "layers" || sheet === "share" ? " cs-layer" : ""}" data-sheet="${sheet}" aria-label="${esc(title)}"><div class="cs-grab"><span class="ss-grab"></span></div><div class="cs-head"><span>${esc(title)}</span><button type="button" class="pe-btn cs-x" data-variant="bare" data-act="close" aria-label="Close ${esc(title.toLowerCase())}">${ICONS.close}</button></div><div class="cs-body">${body}</div></section>`;
   el.querySelector(".cs-body")!.scrollTop = scrolled;
 }
 
@@ -824,6 +857,21 @@ document.addEventListener("click", (e) => {
   if (handle3d(el)) return;
   switch (el.dataset.act) {
     case "layers": sheet = sheet === "layers" ? null : "layers"; askingDetails = false; render(); break;
+    case "share": sheet = sheet === "share" ? null : "share"; shareNote = null; askingDetails = false; render(); break;
+    case "share-open": host.openLink(model.shareUrl ?? null); break;
+    case "share-copy": {
+      const url = model.shareUrl ?? "";
+      const done = (ok: boolean) => { shareNote = ok ? "Link copied." : `Copy this link: ${url}`; render(); };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(() => done(true), () => done(false));
+      else done(false);
+      break;
+    }
+    case "share-naevus": {
+      const street = model.parcel.address?.split(",")[0] ?? model.parcel.id;
+      const text = `Save the Smart Site reports for ${street} to my Naevus room for that address (make the room if there isn't one), then help me share the ones I pick.`;
+      void host.sendMessage(text).then((ok) => { shareNote = ok ? "Sent to your AI in the chat." : `Ask your AI: "${text}"`; render(); });
+      break;
+    }
     case "locate": map.fit(); break;
     case "attr": attrOpen = !attrOpen; renderAttr(); break;
     case "close": closeSheet(); break;

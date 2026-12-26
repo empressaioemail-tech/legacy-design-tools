@@ -140,5 +140,6 @@
     "canRun": true,
     "creditsUrl": null
   },
-  "preview": true
+  "preview": true,
+  "channel": "chat"
 }
