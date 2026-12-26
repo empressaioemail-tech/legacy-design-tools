@@ -54,9 +54,15 @@ export const property = {
     tiles: {
       aerial: "https://mcp.smartsite.cloud/tiles/aerial/{z}/{x}/{y}.jpg",
       parcels: "https://tiles.test.invalid/parcels/{z}/{x}/{y}.png",
-      flood: "https://tiles.test.invalid/flood/{z}/{x}/{y}.png",
+      flood: null,
     },
     attribution: "© Mapbox © OpenStreetMap",
+    // Stand-in shapes for the harness only (not FEMA data): a band across the lot, a floodway inside it, a 0.2% fringe.
+    floodAreas: [
+      { kind: "moderate", zone: "X", geometry: { type: "Polygon", coordinates: [[[lng - 0.004, lat - 0.0016], [lng + 0.004, lat - 0.0016], [lng + 0.004, lat + 0.0006], [lng - 0.004, lat + 0.0006], [lng - 0.004, lat - 0.0016]]] } },
+      { kind: "high", zone: "AE", geometry: { type: "Polygon", coordinates: [[[lng - 0.004, lat - 0.0012], [lng + 0.004, lat - 0.0012], [lng + 0.004, lat + 0.0002], [lng - 0.004, lat + 0.0002], [lng - 0.004, lat - 0.0012]]] } },
+      { kind: "floodway", zone: "AE", geometry: { type: "Polygon", coordinates: [[[lng - 0.004, lat - 0.0008], [lng + 0.004, lat - 0.0008], [lng + 0.004, lat - 0.0005], [lng - 0.004, lat - 0.0005], [lng - 0.004, lat - 0.0008]]] } },
+    ],
   },
   account: { signedIn: true, canRun: true, creditsUrl: "https://smartsite.cloud/account/credits" },
   preview: true,

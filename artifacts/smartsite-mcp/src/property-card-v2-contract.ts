@@ -27,6 +27,13 @@ export type CardV2Outline =
   | { type: "Polygon"; coordinates: number[][][] }
   | { type: "MultiPolygon"; coordinates: number[][][][] };
 
+/** One FEMA flood area around the lot, cut to the map's box. floodway and high are the 1% annual chance (SFHA); moderate is the shaded 0.2%. */
+export type CardV2FloodArea = {
+  kind: "floodway" | "high" | "moderate";
+  zone: string;
+  geometry: { type: "Polygon"; coordinates: number[][][] } | { type: "MultiPolygon"; coordinates: number[][][][] };
+};
+
 /** structuredContent of open_property. */
 export type CardV2Payload = {
   v: 2;
@@ -50,6 +57,8 @@ export type CardV2Payload = {
   map: {
     tiles: { aerial: string; parcels: string | null; flood: string | null };
     attribution: string;
+    /** FEMA flood areas around the lot (empty when none are mapped or the read did not finish). */
+    floodAreas?: CardV2FloodArea[];
   };
   account: { signedIn: boolean; canRun: boolean; creditsUrl: string | null };
   preview: boolean;

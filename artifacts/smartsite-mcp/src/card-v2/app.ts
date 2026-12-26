@@ -86,6 +86,7 @@ document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening th
 <button type="button" class="pe-btn ss-mapbtn ss-no-hit" data-variant="bare" data-act="layers" id="btn-layers" aria-label="Layers" aria-pressed="false">${ICONS.layers}</button></div>
 <button type="button" class="pe-btn v2-locate-me" data-variant="subtle" data-act="locate" id="btn-locate" aria-label="Center on the lot" title="Center on the lot">${ICONS.locate}</button>
 <div class="cs-mapbox" id="attr"></div>
+<div class="v2-legend" id="legend" hidden></div>
 <div id="sheet"></div>
 </div>
 <nav class="v2-rail" id="rail" aria-label="Selected parcel"></nav>
@@ -164,7 +165,10 @@ function load(next: PropertyModel) {
   const { center, bbox, outline } = next.parcel;
   $("nomap").hidden = center !== null;
   $("map").hidden = $("btn-locate").hidden = center === null;
-  if (center && bbox) map.setData({ center, bbox, outline, tiles: next.tiles });
+  // FEMA flood areas show from the start when any are mapped around the lot.
+  layersOn.flood = next.floodAreas.length > 0;
+  if (center && bbox) map.setData({ center, bbox, outline, tiles: next.tiles, floodAreas: next.floodAreas });
+  map.setLayer("flood", layersOn.flood);
   $("preview").hidden = !next.preview;
   for (const kind of STUDY_KINDS) if (next.studies[kind].state === "preparing") startPoll(kind);
   render();
@@ -179,6 +183,7 @@ function render() {
   renderAsk();
   renderDetails();
   renderAttr();
+  renderLegend();
   // Only full screen lays a study panel over the map; in the chat it opens below, so the map keeps its buttons.
   const study = sheet !== null && sheet !== "layers" && displayMode === "fullscreen";
   $("controls").hidden = study;
@@ -202,6 +207,19 @@ function renderRail() {
     `<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="study" data-kind="${k}" data-state="${m.studies[k].state}"><span class="v2-rail-ico">${ICONS[k]}${badge(k)}</span><span>${label}</span></button>`;
   $("rail").innerHTML = `<div class="v2-rail-line"><button type="button" class="pe-btn v2-rail-title" data-variant="bare" data-act="details" aria-label="${esc(street(m.parcel.address))}. Details"><span class="v2-rail-addr">${esc(street(m.parcel.address))}</span><span class="v2-rail-facts">${esc(facts)}</span></button></div>
 <div class="v2-rail-slots" role="group" aria-label="Reports">${slot("siteplan", "Site plan")}${slot("feasibility", "Feasibility")}${slot("flood", "Flood")}<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="details">${ICONS.details}<span>Details</span></button></div>`;
+}
+
+function hasFlood(m: PropertyModel): boolean {
+  return m.tiles.flood !== null || m.floodAreas.length > 0;
+}
+
+const LEGEND: Record<string, [string, string]> = { floodway: ["Floodway", "Floodway"], high: ["1% annual chance", "1%"], moderate: ["0.2% annual chance", "0.2%"] };
+function renderLegend() {
+  const m = model!;
+  const kinds = ["floodway", "high", "moderate"].filter((k) => m.floodAreas.some((a) => a.kind === k));
+  const el = $("legend");
+  el.hidden = !layersOn.flood || kinds.length === 0 || (sheet !== null && displayMode === "fullscreen");
+  el.innerHTML = `<span class="v2-legend-t">FEMA</span>${kinds.map((k) => `<span class="v2-legend-i"><i class="v2-sw v2-sw--${k}"></i><span class="v2-legend-long">${LEGEND[k]![0]}</span><span class="v2-legend-short">${LEGEND[k]![1]}</span></span>`).join("")}`;
 }
 
 function renderAttr() {
@@ -270,7 +288,7 @@ function renderSheet() {
   if (sheet === "layers") {
     const check = (id: keyof typeof layersOn, label: string) =>
       `<label class="cs-check"><input type="checkbox" data-layer="${id}"${layersOn[id] ? " checked" : ""}><span>${label}</span></label>`;
-    body = `<div class="cs-layers">${m.tiles.aerial ? check("aerial", "Satellite / aerial") : ""}${check("lot", "GIS Parcel Boundary")}${m.tiles.flood ? check("flood", "FEMA flood zone") : ""}${check("zoning", "Zoning / land use")}</div>`;
+    body = `<div class="cs-layers">${m.tiles.aerial ? check("aerial", "Satellite / aerial") : ""}${check("lot", "GIS Parcel Boundary")}${hasFlood(m) ? check("flood", "FEMA flood zone") : ""}${check("zoning", "Zoning / land use")}</div>`;
   } else {
     body = studyBody(sheet);
     if (sheet === "flood") {
@@ -395,7 +413,7 @@ async function openStudy(kind: StudyKind) {
   sheet = kind;
   askingDetails = false;
   detailsOpen = false;
-  if (kind === "flood" && model!.tiles.flood) {
+  if (kind === "flood" && hasFlood(model!)) {
     layersOn.flood = true;
     map.setLayer("flood", true);
   }
@@ -612,6 +630,7 @@ document.addEventListener("change", (e) => {
   if (!box) return;
   const id = box.dataset.layer as keyof typeof layersOn;
   layersOn[id] = box.checked;
+  if (id === "flood" && model) renderLegend();
   map.setLayer(id, box.checked);
   if (id === "lot") map.setLayer("parcels", box.checked);
 });

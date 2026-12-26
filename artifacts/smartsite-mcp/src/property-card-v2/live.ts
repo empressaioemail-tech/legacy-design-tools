@@ -29,9 +29,10 @@ import type {
   CardV2StudyState,
 } from "../property-card-v2-contract.js";
 import type { ToolResult } from "../tools-types.js";
+import { floodAreasNear } from "./flood-areas.js";
 import { pickParcel } from "./open-outcome.js";
 import { cardResult, type CardV2Backend } from "./register.js";
-import { buildCardPayload, chunkPdf, fullFacts, rec, study, STUDY_KINDS } from "./shape.js";
+import { anchorOf, buildCardPayload, chunkPdf, fullFacts, rec, study, STUDY_KINDS } from "./shape.js";
 
 type Json = Record<string, unknown>;
 
@@ -202,9 +203,10 @@ export function liveBackend(): CardV2Backend {
       }
       const picked = pickParcel(body);
       if (!picked.ok) return picked;
-      const [paid, acct] = await Promise.all([
+      const [paid, acct, floodAreas] = await Promise.all([
         paidStudies(auth.userId, auth.devRole === true, picked.id),
         account(auth.userId, auth.devRole === true),
+        floodAreasNear(((a) => (a ? ([a.lon, a.lat] as [number, number]) : null))(anchorOf(body))),
       ]);
       return {
         ok: true,
@@ -218,6 +220,7 @@ export function liveBackend(): CardV2Backend {
           ),
           account: acct,
           tiles: { aerial: GROUND_TILE_URL_TEMPLATE, parcels: null, flood: null },
+          floodAreas,
           preview: false,
         }),
       };

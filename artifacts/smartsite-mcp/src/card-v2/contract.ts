@@ -33,6 +33,8 @@ export type PropertyModel = {
   facts: FactGroup[];
   studies: Record<StudyKind, Study>;
   tiles: { aerial: string | null; parcels: string | null; flood: string | null };
+  /** FEMA flood areas around the lot, drawn under the outline. */
+  floodAreas: FloodArea[];
   attribution: string;
   account: { signedIn: boolean; canRun: boolean; creditsUrl: string | null };
   /** Optional server text for the price of the full record; the card never writes an amount itself. */
@@ -92,6 +94,20 @@ export function parseStudies(v: unknown): Study[] {
   return Array.isArray(v) ? v.map(parseStudy).filter((s): s is Study => s !== null) : [];
 }
 
+export type FloodArea = { kind: "floodway" | "high" | "moderate"; zone: string; geometry: unknown };
+const FLOOD_KINDS = new Set(["floodway", "high", "moderate"]);
+function parseFloodAreas(v: unknown): FloodArea[] {
+  if (!Array.isArray(v)) return [];
+  const out: FloodArea[] = [];
+  for (const a of v) {
+    const r = rec(a);
+    const g = rec(r?.geometry);
+    if (!r || !g || !FLOOD_KINDS.has(String(r.kind)) || (g.type !== "Polygon" && g.type !== "MultiPolygon")) continue;
+    out.push({ kind: r.kind as FloodArea["kind"], zone: str(r.zone) ?? "", geometry: g });
+  }
+  return out;
+}
+
 export function parseProperty(sc: unknown): PropertyModel | null {
   const r = rec(sc);
   if (!r || r.v !== 2) return null;
@@ -126,6 +142,7 @@ export function parseProperty(sc: unknown): PropertyModel | null {
     facts: parseFacts(r.facts),
     studies,
     tiles: { aerial: httpsUrl(tiles.aerial), parcels: httpsUrl(tiles.parcels), flood: httpsUrl(tiles.flood) },
+    floodAreas: parseFloodAreas(map.floodAreas),
     attribution: str(map.attribution) ?? "",
     account: { signedIn: account.signedIn === true, canRun: account.canRun === true, creditsUrl: httpsUrl(account.creditsUrl) },
     detailsPriceLabel: str(r.detailsPriceLabel),

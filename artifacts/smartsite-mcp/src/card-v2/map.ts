@@ -10,6 +10,7 @@ export type MapData = {
   bbox: [number, number, number, number];
   outline: unknown;
   tiles: Record<LayerId, string | null>;
+  floodAreas?: { kind: string; geometry: unknown }[];
 };
 
 const ORDER: LayerId[] = ["aerial", "parcels", "flood"];
@@ -32,7 +33,17 @@ export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; co
   const line = document.createElementNS(svg.namespaceURI, "path");
   line.setAttribute("class", "m-outline");
   svg.append(fill, line);
-  el.appendChild(svg);
+  // FEMA flood areas: their own layer under the lot outline, one path per kind (0.2% under 1% under floodway).
+  const fsvg = document.createElementNS(svg.namespaceURI, "svg");
+  fsvg.setAttribute("class", "m-floodv");
+  const floodPaths: Record<string, SVGPathElement> = {};
+  for (const kind of ["moderate", "high", "floodway"]) {
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("class", "m-fz m-fz--" + kind);
+    fsvg.appendChild(p);
+    floodPaths[kind] = p;
+  }
+  el.append(fsvg, svg);
 
   let data: MapData | null = null;
   let cam: Camera = { z: 17, x: 0, y: 0 };
@@ -123,6 +134,16 @@ export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; co
       .join("");
     fill.setAttribute("d", zoning ? d : "");
     line.setAttribute("d", lot ? d : "");
+    const path = (geo: unknown) =>
+      outlineRings(geo)
+        .map((ring) => "M" + ring.map(([lon, lat]) => {
+          const p = project(lon!, lat!, cam.z);
+          return `${(p.x - c.x + w / 2).toFixed(1)},${(p.y - c.y + h / 2).toFixed(1)}`;
+        }).join("L") + "Z")
+        .join("");
+    for (const kind of Object.keys(floodPaths)) {
+      floodPaths[kind]!.setAttribute("d", visible.flood ? (data.floodAreas ?? []).filter((a) => a.kind === kind).map((a) => path(a.geometry)).join("") : "");
+    }
   }
 
   let told: boolean | null = null;

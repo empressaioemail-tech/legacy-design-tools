@@ -14,9 +14,15 @@ body::after { content: none; }
 .m-layer, .m-lot { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
 /* Each tile layer is its own stacking context, so a tile's z-index never lifts it over the layers above. */
 .m-layer { z-index: 0; }
-.m-lot { z-index: 1; }
+.m-lot { z-index: 2; }
 .m-layer img { position: absolute; left: 0; top: 0; width: 256px; height: 256px; max-width: none; transform-origin: 0 0; }
 .m-flood { opacity: .6; }
+/* FEMA flood areas (vector). Blue for the 1% annual chance, darker for the floodway, amber for the shaded 0.2%. */
+.m-floodv { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 1; }
+.m-fz { fill-rule: evenodd; stroke-width: 1; stroke-linejoin: round; }
+.m-fz--high { fill: #1a73e8; fill-opacity: .32; stroke: #1a73e8; stroke-opacity: .8; }
+.m-fz--floodway { fill: #0b3d91; fill-opacity: .45; stroke: #0b3d91; }
+.m-fz--moderate { fill: #f9ab00; fill-opacity: .28; stroke: #e37400; stroke-opacity: .7; }
 .m-zoning { fill: var(--ss-warn); fill-opacity: .3; fill-rule: evenodd; }
 .m-outline { fill: none; stroke: var(--ss-err); stroke-width: 2; stroke-dasharray: 8 5; stroke-linejoin: round; }
 
@@ -97,3 +103,15 @@ body::after { content: none; }
 @media (min-width: 600px) { #card:not(.is-full) .v2-reader { height: 760px; } }
 #card:not(.is-full) .v2c-sectionchips { display: none; }
 #card.is-full #stage { position: static; }
+
+.v2-legend { position: absolute; right: 12px; bottom: 116px; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; max-width: calc(100% - 140px);
+  padding: 5px 10px; border-radius: var(--ss-r-8); background: var(--ss-panel); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); font-size: var(--ss-fs-12); color: var(--ss-text); }
+#card:not(.is-full) .v2-legend { bottom: 12px; }
+.v2-legend-t { font-weight: 700; letter-spacing: .04em; }
+.v2-legend-i { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.v2-sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.v2-sw--high { background: rgba(26, 115, 232, .45); border: 1px solid #1a73e8; }
+.v2-sw--floodway { background: rgba(11, 61, 145, .6); border: 1px solid #0b3d91; }
+.v2-sw--moderate { background: rgba(249, 171, 0, .4); border: 1px solid #e37400; }
+.v2-legend-short { display: none; }
+@media (max-width: 599px) { .v2-legend { flex-wrap: nowrap; gap: 8px; } .v2-legend-long { display: none; } .v2-legend-short { display: inline; } }

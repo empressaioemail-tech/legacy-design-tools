@@ -181,6 +181,7 @@ export function buildCardPayload(input: {
   studies: CardV2Study[];
   account: CardV2Payload["account"];
   tiles: CardV2Payload["map"]["tiles"];
+  floodAreas?: NonNullable<CardV2Payload["map"]["floodAreas"]>;
   preview: boolean;
 }): CardV2Payload {
   const { body, hit, id } = input;
@@ -203,7 +204,7 @@ export function buildCardPayload(input: {
     summary,
     facts: freeFacts(body, id, address),
     studies: input.studies,
-    map: { tiles: input.tiles, attribution: MAP_ATTRIBUTION },
+    map: { tiles: input.tiles, attribution: MAP_ATTRIBUTION, floodAreas: input.floodAreas ?? [] },
     account: input.account,
     preview: input.preview,
   };

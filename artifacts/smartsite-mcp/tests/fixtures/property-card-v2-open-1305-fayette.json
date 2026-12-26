@@ -132,7 +132,8 @@
       "parcels": null,
       "flood": null
     },
-    "attribution": "© Mapbox © OpenStreetMap © Maxar"
+    "attribution": "© Mapbox © OpenStreetMap © Maxar",
+    "floodAreas": []
   },
   "account": {
     "signedIn": true,
