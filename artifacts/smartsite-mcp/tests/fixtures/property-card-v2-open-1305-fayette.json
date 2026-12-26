@@ -1,0 +1,143 @@
+{
+  "v": 2,
+  "parcel": {
+    "id": "48021:32342",
+    "address": "1305 FAYETTE ST, BASTROP, TX 78602",
+    "city": "BASTROP",
+    "county": "Bastrop",
+    "acres": null,
+    "zoning": "SF-1",
+    "center": [
+      -97.31228,
+      30.11426
+    ],
+    "bbox": [
+      -97.312563,
+      30.113971,
+      -97.311998,
+      30.114552
+    ],
+    "outline": {
+      "type": "Polygon",
+      "coordinates": [
+        [
+          [
+            -97.312004,
+            30.114552
+          ],
+          [
+            -97.312563,
+            30.11454
+          ],
+          [
+            -97.312555,
+            30.113976
+          ],
+          [
+            -97.311998,
+            30.113971
+          ],
+          [
+            -97.312004,
+            30.114552
+          ]
+        ]
+      ]
+    }
+  },
+  "flood": {
+    "zone": "A",
+    "readAt": null,
+    "share": null
+  },
+  "summary": "SF-1",
+  "facts": [
+    {
+      "group": "Property",
+      "rows": [
+        {
+          "label": "Address",
+          "value": "1305 FAYETTE ST, BASTROP, TX 78602",
+          "state": "ok"
+        },
+        {
+          "label": "Parcel ID",
+          "value": "48021:32342",
+          "state": "ok"
+        },
+        {
+          "label": "County",
+          "value": "Bastrop",
+          "state": "ok"
+        }
+      ]
+    },
+    {
+      "group": "Land",
+      "rows": [
+        {
+          "label": "Zoning",
+          "value": "SF-1",
+          "state": "ok"
+        },
+        {
+          "label": "Land use",
+          "value": null,
+          "state": "not_on_record"
+        },
+        {
+          "label": "Flood",
+          "value": "Zone A",
+          "state": "ok"
+        },
+        {
+          "label": "Setbacks and envelope",
+          "value": null,
+          "state": "not_available_yet"
+        },
+        {
+          "label": "Drainage",
+          "value": null,
+          "state": "not_available_yet"
+        }
+      ]
+    }
+  ],
+  "studies": [
+    {
+      "kind": "siteplan",
+      "label": "Site plan, with CAD",
+      "state": "not_started",
+      "priceLabel": "$7",
+      "readyAt": null
+    },
+    {
+      "kind": "feasibility",
+      "label": "Feasibility study",
+      "state": "not_started",
+      "priceLabel": "$10",
+      "readyAt": null
+    },
+    {
+      "kind": "flood",
+      "label": "Flood and Drainage study",
+      "state": "not_started",
+      "priceLabel": "$7",
+      "readyAt": null
+    }
+  ],
+  "map": {
+    "tiles": {
+      "aerial": "http://localhost:8788/tiles/aerial/{z}/{x}/{y}.jpg",
+      "parcels": null,
+      "flood": null
+    },
+    "attribution": "© Mapbox © OpenStreetMap © Maxar"
+  },
+  "account": {
+    "signedIn": true,
+    "canRun": true,
+    "creditsUrl": null
+  },
+  "preview": true
+}
