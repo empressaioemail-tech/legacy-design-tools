@@ -79,6 +79,37 @@ export function _clearTileCacheForTests(): void {
   cache.clear();
 }
 
+/** One aerial tile for server-side use (the card's 3D model bundles its own), under the same coverage rule and cache. */
+export async function fetchAerialTile(z: number, x: number, y: number): Promise<Buffer | null> {
+  const parsed = parseTileCoords(String(z), String(x), String(y));
+  if (!parsed.ok) return null;
+  const key = `${parsed.z}/${parsed.x}/${parsed.y}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  let token: string;
+  try {
+    token = tileUpstreamToken();
+  } catch {
+    return null;
+  }
+  try {
+    const upstream = await fetch(`${UPSTREAM_BASE}/${key}.jpg90?access_token=${encodeURIComponent(token)}`, {
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      headers: { Referer: tileReferer() + "/", Origin: tileReferer() },
+    });
+    if (!upstream.ok) return null;
+    const body = Buffer.from(await upstream.arrayBuffer());
+    cache.set(key, body);
+    if (cache.size > CACHE_MAX_ENTRIES) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    return body;
+  } catch {
+    return null;
+  }
+}
+
 export async function handleTileRequest(req: Request, res: Response): Promise<void> {
   const parsed = parseTileCoords(req.params.z, req.params.x, req.params.y);
   if (!parsed.ok) {

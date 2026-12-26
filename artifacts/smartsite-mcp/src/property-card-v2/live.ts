@@ -9,7 +9,7 @@ import { cortexFetch, loadCortexClientConfig } from "../cortex-client.js";
 import { REPORT_KIND_ACTION } from "@workspace/db/smartsite-credits";
 import { buildEngineGateHeaders, loadEngineApiConfig } from "../engine-client.js";
 import { SMARTSITE_CREDITS_URL } from "../entitlement.js";
-import { upstreamData } from "../export-instrument.js";
+import { executeExportInstrument, upstreamData } from "../export-instrument.js";
 import { exportFileName, formatsFor } from "../export-formats.js";
 import { engineStreamRoutes } from "../export-link-routes.js";
 import { FEASIBILITY_PACKAGE_ID } from "../feasibility-export.js";
@@ -30,6 +30,8 @@ import type {
 } from "../property-card-v2-contract.js";
 import type { ToolResult } from "../tools-types.js";
 import { floodAreasNear } from "./flood-areas.js";
+import { climateFacts, demoDataOn, licensedDemo } from "./more-data.js";
+import { buildSiteModel, chunkSiteModel, terrainGlb, terrainFileBytes } from "./site-model.js";
 import { chunkFloodMap, floodMapLayers } from "./flood-map.js";
 import { pickParcel } from "./open-outcome.js";
 import { cardResult, type CardV2Backend } from "./register.js";
@@ -195,17 +197,17 @@ async function reportBytes(userId: string, kind: CardV2StudyKind, parcelId: stri
 
 const floodMapCache = new Map<string, { at: number; text: string }>();
 const FLOOD_MAP_CACHE_MS = 10 * 60_000;
+const studyCache = new Map<string, { at: number; study: unknown }>();
 
-/** The study's drawable layers as one JSON string; null when the engine has no study to give. */
-async function floodMapText(parcelId: string, offset: number): Promise<string | null> {
-  const hit = floodMapCache.get(parcelId);
-  if (hit && (offset > 0 || Date.now() - hit.at < FLOOD_MAP_CACHE_MS)) return hit.text;
+/** The engine's flood study payload as it is (read-only), cached ten minutes. Null when there is none to give. */
+async function floodStudy(parcelId: string): Promise<unknown | null> {
+  const hit = studyCache.get(parcelId);
+  if (hit && Date.now() - hit.at < FLOOD_MAP_CACHE_MS) return hit.study;
   const config = loadEngineApiConfig();
   if (!config) return null;
   const r = engineRead("flood", parcelId);
-  let res: Response;
   try {
-    res = await fetch(`${config.baseUrl}${r.path}/study`, {
+    const res = await fetch(`${config.baseUrl}${r.path}/study`, {
       headers: {
         Authorization: `Bearer ${config.gateToken}`,
         Accept: "application/json",
@@ -213,11 +215,49 @@ async function floodMapText(parcelId: string, offset: number): Promise<string | 
       },
       signal: AbortSignal.timeout(30_000),
     });
+    if (!res.ok) return null;
+    const study = await res.json().catch(() => null);
+    if (!study) return null;
+    studyCache.delete(parcelId);
+    studyCache.set(parcelId, { at: Date.now(), study });
+    if (studyCache.size > 20) studyCache.delete(studyCache.keys().next().value!);
+    return study;
   } catch {
     return null;
   }
-  if (!res.ok) return null;
-  const layers = floodMapLayers(await res.json().catch(() => null));
+}
+
+const siteModelCache = new Map<string, { at: number; text: string }>();
+
+/** The 3D model package (site-model.ts); builds the terrain export first when the engine has none for this lot. */
+async function siteModelText(parcelId: string, offset: number): Promise<{ text: string } | { message: string }> {
+  const hit = siteModelCache.get(parcelId);
+  if (hit && (offset > 0 || Date.now() - hit.at < FLOOD_MAP_CACHE_MS)) return { text: hit.text };
+  const study = await floodStudy(parcelId);
+  if (!study) return { message: "The flood study for this lot could not be read just now." };
+  let glb = await terrainGlb(parcelId);
+  if (!glb) {
+    // not built yet: the terrain export builds synchronously (pricing for terrain is decided at the end; not charged here)
+    await executeExportInstrument({ kind: "terrain", parcelNodeId: parcelId, format: "glb" }).catch(() => null);
+    glb = await terrainGlb(parcelId);
+  }
+  if (!glb) return { message: "The terrain model is not ready for this lot yet." };
+  const anchor = rec(rec(rec(study).data).study ?? study);
+  const built = await buildSiteModel(parcelId, typeof anchor.address === "string" ? anchor.address : "", study, glb);
+  if (!built.ok) return { message: built.message };
+  siteModelCache.delete(parcelId);
+  siteModelCache.set(parcelId, { at: Date.now(), text: built.json });
+  if (siteModelCache.size > 8) siteModelCache.delete(siteModelCache.keys().next().value!);
+  return { text: built.json };
+}
+
+/** The study's drawable layers as one JSON string; null when the engine has no study to give. */
+async function floodMapText(parcelId: string, offset: number): Promise<string | null> {
+  const hit = floodMapCache.get(parcelId);
+  if (hit && (offset > 0 || Date.now() - hit.at < FLOOD_MAP_CACHE_MS)) return hit.text;
+  const study = await floodStudy(parcelId);
+  if (!study) return null;
+  const layers = floodMapLayers(study);
   if (!layers) return null;
   const text = JSON.stringify(layers);
   floodMapCache.delete(parcelId);
@@ -340,6 +380,48 @@ export function liveBackend(): CardV2Backend {
       }
       const chunk = chunkFloodMap(parcelId, text, offset);
       return cardResult(chunk, `Flood study map: ${chunk.total} characters.`);
+    },
+
+    async siteModel(parcelId, offset) {
+      const auth = requireAuthContext();
+      const state = (s: CardV2StudyState, message: string) => cardResult({ parcelId, state: s, message }, message);
+      const paid = await paidStudies(auth.userId, auth.devRole === true, parcelId);
+      if (!paid) return state("unknown", "The terrain model could not be checked just now.");
+      if (!paid.has("flood")) return state("not_started", "Run the flood study to see the terrain model with its water.");
+      const got = await siteModelText(parcelId, offset);
+      if ("message" in got) return state("unknown", got.message);
+      const chunk = chunkSiteModel(parcelId, got.text, offset);
+      return cardResult(chunk, `Terrain model: ${chunk.total} characters.`);
+    },
+
+    async terrainFile(parcelId, format) {
+      const auth = requireAuthContext();
+      const paid = await paidStudies(auth.userId, auth.devRole === true, parcelId);
+      if (!paid?.has("flood")) return cardResult({ parcelId, message: "Run the flood study first; the model files come with it in this test." }, "Not available.");
+      const spec = formatsFor("terrain").find((f) => f.word === format);
+      if (!spec || spec.word === "pdf") return cardResult({ parcelId, message: "That file type is not offered here." }, "Not offered.");
+      const bytes = await terrainFileBytes(parcelId, spec.upstream);
+      const fileName = exportFileName(spec, parcelId);
+      const url = spec.linkKind ? (mintFileLink(spec.linkKind, parcelId)?.url ?? null) : null;
+      if (!bytes) return cardResult({ parcelId, message: "The file is not ready yet. Try again in a minute." }, "Not ready.");
+      // past about 6 MB a chat host may refuse the message: hand the link instead
+      if (bytes.length > 6 * 1024 * 1024) return cardResult({ parcelId, fileName, url, mime: spec.contentType, message: url ? null : "The file is too large to send here." }, fileName);
+      return cardResult({ parcelId, format, fileName, mime: spec.contentType, base64: bytes.toString("base64"), url }, `${fileName}: ${bytes.length} bytes.`);
+    },
+
+    async licensedItem(parcelId, item) {
+      requireAuthContext();
+      const demo = demoDataOn() ? licensedDemo(item) : null;
+      if (!demo) return cardResult({ parcelId, item, message: "Not available yet." }, "Not available yet.");
+      return cardResult({ parcelId, item, ...demo, demo: true }, "Demo data, made up for the walkthrough.");
+    },
+
+    async climateFacts(parcelId) {
+      const auth = requireAuthContext();
+      const paid = await paidStudies(auth.userId, auth.devRole === true, parcelId);
+      const study = paid?.has("flood") ? await floodStudy(parcelId) : null;
+      const out = await climateFacts(study, demoDataOn(), (center) => floodAreasNear(center));
+      return cardResult({ parcelId, ...out }, "Climate facts.");
     },
   };
 }

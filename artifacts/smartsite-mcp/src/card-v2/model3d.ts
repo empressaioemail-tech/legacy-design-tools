@@ -3,7 +3,9 @@
  * the lot's bounding box, metres, X east, Y north, Z elevation) and draws it as a model, not a map: elevation colours,
  * slope classes, clay or the aerial photo on the ground; 1 ft contours labelled every 5 ft; the flood study's standing
  * water for each storm, flow paths and exits, where water gathers; the study's suggested finished floor as a level plane;
- * building blocks; the lot line. Tap the ground to read elevation, slope and water there. three.js r128 (vendored, MIT).
+ * building blocks; the lot line. Around it, the surrounding ground from the study's coarser model grid (where the water comes
+ * from): its own standing water, the catchment edge and the flow paths running in. Tap the ground to read elevation, slope and
+ * water there. three.js r128 (vendored, MIT).
  * Renders on demand; no wheel zoom, so the card never steals page scrolling in a chat.
  */
 // @ts-ignore vendored three.js r128 has no types
@@ -13,8 +15,11 @@ import * as THREE_ from "./vendor/three.module.js";
 const THREE: any = THREE_;
 
 export type ModelStorm = { years: number; inches: number; deepestFt: number; pondedSqFt: number; storedCuFt: number; wet: string };
+export type ModelTile = { z: number; x: number; y: number; b64: string };
+export type ModelFrame = { lon0: number; lat0: number; mLon: number; mLat: number; ox: number; oy: number; sx: number; sy: number };
+export type ModelContext = { nx: number; ny: number; x0: number; x1: number; yTop: number; yBot: number; elev: string; wet: string[]; catchment: [number, number][][]; tiles: ModelTile[] };
 export type ModelData = {
-  v: 1;
+  v: 2;
   address: string;
   grid: { nx: number; ny: number };
   glb: string;
@@ -23,16 +28,18 @@ export type ModelData = {
   activeStorm: number;
   zones: { c: number; rings: [number, number][][] }[];
   paths: { s: number | null; pts: [number, number][] }[];
-  exits: { x: number; y: number; bearing: number; to: string }[];
+  exits: { x: number; y: number; bearing: number; to: string | null }[];
   buildings: [number, number][][];
   buildingHeightM: number;
-  facts: { lowFt: number; highFt: number; meanSlopePct: number; maxSlopePct: number; floorFt: number; pondingAtLowFt: number; marginFt: number; catchmentAcres: number; curveNumber: number; soil: string };
-  ortho: string | null;
+  facts: { lowFt: number | null; highFt: number | null; meanSlopePct: number | null; maxSlopePct: number | null; floorFt: number | null; pondingAtLowFt: number | null; marginFt: number | null; catchmentAcres: number | null; curveNumber: number | null; soil: string | null };
+  frame: ModelFrame;
+  tiles: ModelTile[];
+  context: ModelContext | null;
   sources: string;
 };
 export type ModelBase = "elev" | "aerial" | "slope" | "clay";
-export type ModelOver = { contours: boolean; water: boolean; paths: boolean; zones: boolean; floor: boolean; buildings: boolean; lot: boolean; dim: boolean };
-export type ModelProbe = { elevFt: number; slopePct: number; wet: boolean; vsFloorFt: number };
+export type ModelOver = { contours: boolean; water: boolean; paths: boolean; zones: boolean; floor: boolean; buildings: boolean; lot: boolean; dim: boolean; context: boolean };
+export type ModelProbe = { elevFt: number; slopePct: number | null; wet: boolean; vsFloorFt: number | null; around: boolean };
 
 const FT = 0.3048;
 const toFt = (m: number) => m / FT;
@@ -84,10 +91,38 @@ function readGlb(u: Uint8Array): { pos: Float32Array; idx: Uint32Array } {
 export function modelLegend(base: ModelBase, d: ModelData): { title: string; html: string } {
   if (base === "elev") {
     const g = ELEV_RAMP.map(([, c]) => `rgb(${c.join(",")})`).join(",");
-    return { title: "Ground", html: `<span>${d.facts.lowFt} ft</span><i style="background:linear-gradient(90deg,${g})"></i><span>${d.facts.highFt} ft</span>` };
+    return { title: "Ground", html: `<span>${d.facts.lowFt ?? ""} ft</span><i style="background:linear-gradient(90deg,${g})"></i><span>${d.facts.highFt ?? ""} ft</span>` };
   }
   if (base === "slope") return { title: "Slope", html: SLOPE_CLASSES.map(([, c, l]) => `<span class="m3-sw"><i style="background:${c}"></i>${l}</span>`).join("") };
   return { title: "", html: "" };
+}
+
+/** Aerial tiles (web mercator) painted onto a canvas laid over a box in model metres. */
+function tileCanvas(tiles: ModelTile[], f: ModelFrame, x0: number, x1: number, y0: number, y1: number, px: number, done: () => void): HTMLCanvasElement | null {
+  if (!tiles.length) return null;
+  const c = document.createElement("canvas");
+  c.width = px; c.height = Math.max(8, Math.round((px * (y1 - y0)) / (x1 - x0)));
+  const g = c.getContext("2d")!;
+  const lon = (x: number, z: number) => (x / 2 ** z) * 360 - 180;
+  const lat = (y: number, z: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / 2 ** z))) * 180) / Math.PI;
+  const lx = (lo: number) => ((lo - f.lon0) * f.mLon - f.ox) * f.sx;
+  const ly = (la: number) => ((la - f.lat0) * f.mLat - f.oy) * f.sy;
+  const cxp = (x: number) => ((x - x0) / (x1 - x0)) * c.width;
+  const cyp = (y: number) => ((y1 - y) / (y1 - y0)) * c.height;
+  let left = tiles.length;
+  for (const t of tiles) {
+    const img = new Image();
+    img.onload = img.onerror = () => {
+      if (img.naturalWidth) {
+        const a = cxp(lx(lon(t.x, t.z))), b = cxp(lx(lon(t.x + 1, t.z)));
+        const top = cyp(ly(lat(t.y, t.z))), bot = cyp(ly(lat(t.y + 1, t.z)));
+        g.drawImage(img, a, top, b - a + 0.5, bot - top + 0.5);
+      }
+      if (--left === 0) done();
+    };
+    img.src = "data:image/jpeg;base64," + t.b64;
+  }
+  return c;
 }
 
 export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: boolean; onChange?: () => void; onProbe?: (p: ModelProbe | null) => void }) {
@@ -126,7 +161,7 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
 
   const state = {
     base: "elev" as ModelBase,
-    over: { contours: true, water: true, paths: true, zones: false, floor: false, buildings: true, lot: true, dim: true } as ModelOver,
+    over: { contours: true, water: true, paths: true, zones: false, floor: false, buildings: true, lot: true, dim: true, context: !!d.context } as ModelOver,
     storm: Math.min(Math.max(0, d.activeStorm), d.storms.length - 1),
     exag: 2,
   };
@@ -193,11 +228,11 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
 
   // Aerial photo texture.
   let aerialTex: any = null;
-  if (d.ortho) {
-    const img = new Image();
-    img.onload = () => { aerialTex = new THREE.Texture(img); aerialTex.needsUpdate = true; aerialTex.anisotropy = 4; if (state.base === "aerial") paintGround(); draw(); };
-    img.src = "data:image/jpeg;base64," + d.ortho;
-  }
+  const aerialCanvas = tileCanvas(d.tiles ?? [], d.frame, minX, maxX, minY, maxY, 1024, () => {
+    aerialTex = new THREE.CanvasTexture(aerialCanvas); aerialTex.anisotropy = 4;
+    if (state.base === "aerial") paintGround();
+    draw();
+  });
 
   function paintGround() {
     const span = maxZ - minZ || 1;
@@ -214,6 +249,12 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     groundMat.map = aerial ? aerialTex : null;
     groundMat.color = new THREE.Color(0xffffff);
     groundMat.needsUpdate = true;
+    {
+      const ca = state.base === "aerial" && ctxTex;
+      ctxMat.map = ca ? ctxTex : null;
+      ctxMat.color = new THREE.Color(ca ? 0xd8d8d8 : opts.dark ? 0x4a4f55 : 0xd3d7cf);
+      ctxMat.needsUpdate = true;
+    }
   }
 
   // Draped overlay: where water gathers, flow paths and exits, shade outside the lot. Painted on a canvas, laid on a copy of the ground.
@@ -275,6 +316,7 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     }
     waterGeo.setIndex(out);
     waterGeo.computeVertexNormals();
+    (around.userData as { water?: () => void }).water?.();
   }
 
   // Contours: 1 ft, with every 5 ft darker and labelled.
@@ -337,7 +379,8 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
   })();
 
   // Suggested finished floor: a level plane at the study's height.
-  const floorY = d.facts.floorFt * FT - minZ;
+  const floorFt = d.facts.floorFt;
+  const floorY = (floorFt ?? 0) * FT - minZ;
   const floorGroup = new THREE.Group();
   const fp = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false }));
   fp.rotation.x = -Math.PI / 2;
@@ -345,8 +388,8 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
   floorGroup.add(fp);
   const fe = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-W / 2, floorY, -H / 2), new THREE.Vector3(W / 2, floorY, -H / 2), new THREE.Vector3(W / 2, floorY, H / 2), new THREE.Vector3(-W / 2, floorY, H / 2)]), new THREE.LineBasicMaterial({ color: 0xb45309 }));
   floorGroup.add(fe);
-  (() => {
-    const L = d.facts.floorFt * FT, arr: number[] = [];
+  if (floorFt !== null) (() => {
+    const L = floorFt * FT, arr: number[] = [];
     for (let k = 0; k < idx.length; k += 3) {
       const t = [idx[k], idx[k + 1], idx[k + 2]];
       const hits: number[][] = [];
@@ -360,7 +403,7 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     g.setAttribute("position", new THREE.Float32BufferAttribute(arr, 3));
     floorGroup.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xd97706 })));
   })();
-  world.add(floorGroup);
+  if (floorFt !== null) world.add(floorGroup);
 
   // Buildings: the study's footprints as plain blocks, set on the lowest ground under each.
   const blds = new THREE.Group();
@@ -392,6 +435,109 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
   const lotLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(lotPts), new THREE.LineDashedMaterial({ color: 0xe53935, dashSize: 3, gapSize: 2 }));
   lotLine.computeLineDistances();
   world.add(lotLine);
+
+  // Surroundings: the study's model grid around the lot (about 13 m cells), muted, tucked under the lot model where they overlap.
+  const around = new THREE.Group();
+  const C = d.context;
+  let ctxMesh: any = null;
+  let ctxGeo: any = null;
+  let ctxWaterGeo: any = null;
+  let ctxTex: any = null;
+  let ctxZ: (x: number, y: number) => number | null = () => null;
+  let ctxWetAt: (x: number, y: number) => boolean = () => false;
+  const ctxMat = new THREE.MeshLambertMaterial({ color: opts.dark ? 0x4a4f55 : 0xd3d7cf, side: THREE.DoubleSide });
+  const inLotBox = (x: number, y: number) => x > minX && x < maxX && y > minY && y < maxY;
+  if (C) {
+    const ev = new Float32Array(bytes(C.elev).buffer);
+    const masks = C.wet.map((w) => bytes(w));
+    const dx = (C.x1 - C.x0) / (C.nx - 1), dy = (C.yTop - C.yBot) / (C.ny - 1);
+    const vi = (r: number, c: number) => r * C.nx + c;
+    ctxZ = (x, y) => {
+      const c = (x - C.x0) / dx, r = (C.yTop - y) / dy;
+      if (c < 0 || r < 0 || c > C.nx - 1 || r > C.ny - 1) return null;
+      const c0 = Math.min(C.nx - 2, Math.floor(c)), r0 = Math.min(C.ny - 2, Math.floor(r)), fc = c - c0, fr = r - r0;
+      return (ev[vi(r0, c0)] * (1 - fc) + ev[vi(r0, c0 + 1)] * fc) * (1 - fr) + (ev[vi(r0 + 1, c0)] * (1 - fc) + ev[vi(r0 + 1, c0 + 1)] * fc) * fr;
+    };
+    ctxWetAt = (x, y) => {
+      const c = Math.round((x - C.x0) / dx), r = Math.round((C.yTop - y) / dy);
+      if (c < 0 || r < 0 || c >= C.nx || r >= C.ny) return false;
+      const m = masks[state.storm], i = vi(r, c);
+      return !!m && ((m[i >> 3] >> (i & 7)) & 1) === 1;
+    };
+    const N = C.nx * C.ny;
+    const CP = new Float32Array(N * 3), CU = new Float32Array(N * 2);
+    for (let r = 0; r < C.ny; r++) for (let c = 0; c < C.nx; c++) {
+      const i = vi(r, c), x = C.x0 + c * dx, y = C.yTop - r * dy;
+      const z = ev[i] - (inLotBox(x, y) ? 2.5 : 0.15);
+      const [X, Y, Z] = S(x, y, z);
+      CP[i * 3] = X; CP[i * 3 + 1] = Y; CP[i * 3 + 2] = Z;
+      CU[i * 2] = c / (C.nx - 1); CU[i * 2 + 1] = 1 - r / (C.ny - 1);
+    }
+    const tri: number[] = [];
+    for (let r = 0; r < C.ny - 1; r++) for (let c = 0; c < C.nx - 1; c++) {
+      const a = vi(r, c), b = vi(r, c + 1), e = vi(r + 1, c), f = vi(r + 1, c + 1);
+      tri.push(a, e, b, b, e, f);
+    }
+    ctxGeo = new THREE.BufferGeometry();
+    ctxGeo.setAttribute("position", new THREE.BufferAttribute(CP, 3));
+    ctxGeo.setAttribute("uv", new THREE.BufferAttribute(CU, 2));
+    ctxGeo.setIndex(tri);
+    ctxGeo.computeVertexNormals();
+    ctxMesh = new THREE.Mesh(ctxGeo, ctxMat);
+    around.add(ctxMesh);
+    // its standing water, off the lot only (the lot's own is the fine surface above)
+    const CW = new Float32Array(CP.length);
+    for (let i = 0; i < N; i++) { CW[i * 3] = CP[i * 3]; CW[i * 3 + 1] = CP[i * 3 + 1] + 0.35; CW[i * 3 + 2] = CP[i * 3 + 2]; }
+    ctxWaterGeo = new THREE.BufferGeometry();
+    ctxWaterGeo.setAttribute("position", new THREE.BufferAttribute(CW, 3));
+    around.add(new THREE.Mesh(ctxWaterGeo, new THREE.MeshLambertMaterial({ color: 0x2f80ed, emissive: 0x0b3d91, emissiveIntensity: 0.3, transparent: true, opacity: 0.6, side: THREE.DoubleSide })));
+    const off = (i: number) => !inLotBox(C.x0 + (i % C.nx) * dx, C.yTop - Math.floor(i / C.nx) * dy);
+    (around.userData as { water: () => void }).water = () => {
+      const m = masks[state.storm];
+      const out: number[] = [];
+      const wet = (i: number) => !!m && ((m[i >> 3] >> (i & 7)) & 1) === 1;
+      for (let k = 0; k < tri.length; k += 3) {
+        const a = tri[k], b = tri[k + 1], c = tri[k + 2];
+        if (wet(a) && wet(b) && wet(c) && off(a) && off(b) && off(c)) out.push(a, b, c);
+      }
+      ctxWaterGeo.setIndex(out);
+    };
+    // catchment edge: all the ground that drains through the lot
+    for (const ring of C.catchment) {
+      const pts: any[] = [];
+      for (let k = 0; k < ring.length; k++) {
+        const [x, y] = ring[k];
+        const z = (inLotBox(x, y) ? zAt(x, y) : ctxZ(x, y)) ?? minZ;
+        const [X, Y, Z] = S(x, y, z + 0.8);
+        pts.push(new THREE.Vector3(X, Y, Z));
+      }
+      const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({ color: 0x7c3aed, dashSize: 6, gapSize: 4 }));
+      l.computeLineDistances();
+      around.add(l);
+    }
+    const cc = tileCanvas(C.tiles ?? [], d.frame, C.x0, C.x1, C.yBot, C.yTop, 1024, () => {
+      ctxTex = new THREE.CanvasTexture(cc);
+      if (state.base === "aerial") paintGround();
+      draw();
+    });
+  }
+  // Flow paths beyond the lot: where the water comes in from, draped on the surroundings.
+  const outPaths = new THREE.Group();
+  if (C) for (const p of d.paths) {
+    let run: any[] = [];
+    const flush = () => { if (run.length > 1) outPaths.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(run), new THREE.LineBasicMaterial({ color: 0x7c3aed }))); run = []; };
+    for (const [x, y] of p.pts) {
+      if (inLotBox(x, y)) { flush(); continue; }
+      const z = ctxZ(x, y);
+      if (z === null) { flush(); continue; }
+      const [X, Y, Z] = S(x, y, z + 0.6);
+      run.push(new THREE.Vector3(X, Y, Z));
+    }
+    flush();
+  }
+  around.add(outPaths);
+  world.add(around);
+  const Rmax = C ? Math.max(Math.max(W, H) * 1.85 * 3, Math.max(C.x1 - C.x0, C.yTop - C.yBot) * 2.2) : Math.max(W, H) * 1.85 * 3;
 
   // Probe marker.
   const pin = new THREE.Group();
@@ -438,6 +584,9 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     floorGroup.visible = state.over.floor;
     blds.visible = state.over.buildings;
     lotLine.visible = state.over.lot;
+    around.visible = state.over.context;
+    outPaths.visible = state.over.paths;
+    for (const o of around.children) if (o !== ctxMesh && o !== outPaths && o.type === "Mesh") o.visible = state.over.water;
   }
 
   /* ---------- input ---------- */
@@ -451,7 +600,7 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     moved += Math.abs(dx) + Math.abs(dy);
     p.x = e.clientX; p.y = e.clientY;
     if (pointers.size === 1) { th -= dx * 0.008; ph = Math.min(1.45, Math.max(0.12, ph - dy * 0.006)); }
-    else if (pointers.size === 2) { const [a, b] = [...pointers.values()]; const dd = Math.hypot(a.x - b.x, a.y - b.y); if (pinch0) R = Math.min(home0.R * 3, Math.max(25, (R * pinch0) / dd)); pinch0 = dd; }
+    else if (pointers.size === 2) { const [a, b] = [...pointers.values()]; const dd = Math.hypot(a.x - b.x, a.y - b.y); if (pinch0) R = Math.min(Rmax, Math.max(25, (R * pinch0) / dd)); pinch0 = dd; }
     draw();
     opts.onChange?.();
   });
@@ -466,7 +615,21 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
   function probe(e: PointerEvent) {
     const r = canvas.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+    const sy = state.exag;
     const hit = ray.intersectObject(groundMesh)[0];
+    const far = !hit && ctxMesh && state.over.context ? ray.intersectObject(ctxMesh)[0] : null;
+    if (far) {
+      const x = far.point.x + cx, y = cy - far.point.z;
+      const z = ctxZ(x, y);
+      if (z !== null) {
+        pin.userData.y = z - minZ;
+        pin.position.set(far.point.x, (z - minZ) * sy, far.point.z);
+        pin.visible = true;
+        draw();
+        opts.onProbe?.({ elevFt: toFt(z), slopePct: null, wet: ctxWetAt(x, y), vsFloorFt: floorFt === null ? null : toFt(z) - floorFt, around: true });
+        return;
+      }
+    }
     if (!hit) { pin.visible = false; draw(); opts.onProbe?.(null); return; }
     const x = hit.point.x + cx, y = cy - hit.point.z;
     const z = zAt(x, y);
@@ -476,7 +639,7 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     pin.position.set(hit.point.x, (z - minZ) * state.exag, hit.point.z);
     pin.visible = true;
     draw();
-    opts.onProbe?.({ elevFt: toFt(z), slopePct: slope[i], wet: isWet(state.storm, i), vsFloorFt: toFt(z) - d.facts.floorFt });
+    opts.onProbe?.({ elevFt: toFt(z), slopePct: slope[i], wet: isWet(state.storm, i), vsFloorFt: floorFt === null ? null : toFt(z) - floorFt, around: false });
   }
   const ro = new ResizeObserver(() => draw());
   ro.observe(mount);
@@ -496,12 +659,19 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     get storms() { return d.storms; },
     get facts() { return d.facts; },
     get heading() { return th; },
-    hasAerial: !!d.ortho,
+    hasAerial: (d.tiles ?? []).length > 0,
+    hasContext: !!C,
     setBase(b: ModelBase) { state.base = b; paintGround(); draw(); },
-    setOver(k: keyof ModelOver, on: boolean) { state.over[k] = on; if (k === "zones" || k === "paths" || k === "dim") paintOverlay(); syncVisibility(); draw(); },
+    setOver(k: keyof ModelOver, on: boolean) {
+      state.over[k] = on;
+      if (k === "zones" || k === "paths" || k === "dim") paintOverlay();
+      syncVisibility();
+      if (k === "context" && !on && R > home0.R * 3) R = home0.R * 3;
+      draw();
+    },
     setStorm(i: number) { state.storm = i; buildWater(); draw(); },
     setExag(x: number) { state.exag = x; applyExag(); draw(); },
-    zoom(f: number) { R = Math.min(home0.R * 3, Math.max(25, R * f)); draw(); },
+    zoom(f: number) { R = Math.min(Rmax, Math.max(25, R * f)); draw(); },
     home() { th = home0.th; ph = home0.ph; R = home0.R; draw(); },
     setPad(px: number) { padBottom = Math.max(0, Math.round(px)); draw(); },
     north() { th = 0; ph = 0.35; R = home0.R * 1.15; draw(); opts.onChange?.(); },

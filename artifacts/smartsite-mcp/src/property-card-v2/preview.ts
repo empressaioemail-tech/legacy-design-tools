@@ -23,6 +23,7 @@ import { PREVIEW_HOST_HTML } from "./preview-host.js";
 import { cardResult, PROPERTY_CARD_V2_INSTRUCTIONS, registerPropertyCardV2, type CardV2Backend } from "./register.js";
 import { packageRoot } from "./resource.js";
 import { buildCardPayload, chunkPdf, fullFacts, rec, study, STUDY_KINDS } from "./shape.js";
+import { climateFacts, licensedDemo } from "./more-data.js";
 
 export const PREVIEW_STUDY_MS = 8_000;
 export const PREVIEW_PARCELS = ["48021:32342", "48021:34049", "48453:445501"] as const;
@@ -163,6 +164,25 @@ export function previewBackend(opts: {
       // Preview has no engine: the card shows no study drawing (the harness serves a saved study instead).
       const message = "The flood study map is not available in preview.";
       return cardResult({ parcelId, state: "not_started", message }, message);
+    },
+
+    async siteModel(parcelId) {
+      const message = "The terrain model is not available in preview.";
+      return cardResult({ parcelId, state: "not_started", message }, message);
+    },
+
+    async terrainFile(parcelId) {
+      return cardResult({ parcelId, message: "Model files are not available in preview." }, "Not available in preview.");
+    },
+
+    async licensedItem(parcelId, item) {
+      const demo = licensedDemo(item);
+      if (!demo) return cardResult({ parcelId, item, message: "Not available." }, "Not available.");
+      return cardResult({ parcelId, item, ...demo, demo: true }, "Demo data.");
+    },
+
+    async climateFacts(parcelId) {
+      return cardResult({ parcelId, ...(await climateFacts(null, true, async () => [])) }, "Climate facts.");
     },
 
     async report(parcelId, kind, offset) {

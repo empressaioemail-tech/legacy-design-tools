@@ -254,10 +254,18 @@ function render3d() {
   const key = modelLegend(v.base, site3d!);
   const lines: string[] = [];
   if (probe) {
-    const vs = Math.abs(probe.vsFloorFt) < 0.05 ? "at the suggested floor" : `${fmtFt(Math.abs(probe.vsFloorFt))} ${probe.vsFloorFt > 0 ? "above" : "below"} the suggested floor`;
-    lines.push(`<b>Here: ground ${probe.elevFt.toFixed(1)} ft</b> · slope ${Math.round(probe.slopePct)}% · ${vs}${v.over.water ? ` · ${probe.wet ? `<span class="m3-wet">under water in the ${STORM_LABEL(v.storms[v.storm].years)} storm</span>` : `dry in the ${STORM_LABEL(v.storms[v.storm].years)} storm`}` : ""} <button type="button" class="pe-btn m3-x" data-variant="bare" data-act="v3d-unprobe" aria-label="Clear">×</button>`);
+    const d = probe.vsFloorFt;
+    const vs = d === null ? "" : ` · ${Math.abs(d) < 0.05 ? "at the suggested floor" : `${fmtFt(Math.abs(d))} ${d > 0 ? "above" : "below"} the suggested floor`}`;
+    const where = probe.around ? "Off the lot: ground" : "Here: ground";
+    const sl = probe.slopePct === null ? "" : ` · slope ${Math.round(probe.slopePct)}%`;
+    lines.push(`<b>${where} ${probe.elevFt.toFixed(1)} ft</b>${sl}${vs}${v.over.water ? ` · ${probe.wet ? `<span class="m3-wet">under water in the ${STORM_LABEL(v.storms[v.storm].years)} storm</span>` : `dry in the ${STORM_LABEL(v.storms[v.storm].years)} storm`}` : ""} <button type="button" class="pe-btn m3-x" data-variant="bare" data-act="v3d-unprobe" aria-label="Clear">×</button>`);
   } else {
-    lines.push(`<b>Ground ${f.lowFt}–${f.highFt} ft</b> · average slope ${f.meanSlopePct}% · suggested floor ${f.floorFt} ft · <span class="m3-hint">tap the ground to read it</span>`);
+    const bits = [f.lowFt !== null && f.highFt !== null ? `<b>Ground ${f.lowFt}–${f.highFt} ft</b>` : "<b>Terrain model</b>"];
+    if (f.meanSlopePct !== null) bits.push(`average slope ${f.meanSlopePct}%`);
+    if (f.floorFt !== null) bits.push(`suggested floor ${f.floorFt} ft`);
+    if (v.hasContext && v.over.context && f.catchmentAcres !== null) bits.push(`${f.catchmentAcres} acres drain through the lot`);
+    bits.push(`<span class="m3-hint">tap the ground to read it</span>`);
+    lines.push(bits.join(" · "));
   }
   if (v.over.water) {
     const s = v.storms[v.storm];
@@ -275,7 +283,7 @@ function layers3dHtml(): string {
   const check = (k: keyof ModelOver, label: string) => `<label class="cs-check"><input type="checkbox" data-over3d="${k}"${v.over[k] ? " checked" : ""}><span>${label}</span></label>`;
   const ex = (x: number, label: string) => `<label class="cs-check"><input type="radio" name="exag3d" data-exag3d="${x}"${v.exag === x ? " checked" : ""}><span>${label}</span></label>`;
   return `<div class="cs-l3"><h5>Ground</h5>${radio("elev", "Elevation colours")}${radio("slope", "Slope")}${v.hasAerial ? radio("aerial", "Aerial photo") : ""}${radio("clay", "Plain model")}
-<h5>On top</h5>${check("contours", "Contours, 1 ft (labelled every 5 ft)")}${check("water", "Standing water (pick a storm)")}${check("paths", "Flow paths and exits")}${check("zones", "Where water gathers")}${check("floor", `Suggested floor, ${v.facts.floorFt} ft`)}${check("buildings", "Buildings (blocks)")}${check("lot", "Lot line")}${check("dim", "Shade outside the lot")}
+<h5>On top</h5>${check("contours", "Contours, 1 ft (labelled every 5 ft)")}${check("water", "Standing water (pick a storm)")}${check("paths", "Flow paths and exits")}${check("zones", "Where water gathers")}${v.facts.floorFt !== null ? check("floor", `Suggested floor, ${v.facts.floorFt} ft`) : ""}${check("buildings", "Buildings (blocks)")}${check("lot", "Lot line")}${check("dim", "Shade outside the lot")}${v.hasContext ? check("context", "Surrounding ground and where water comes from") : ""}
 <h5>Height</h5>${ex(1, "True scale")}${ex(2, "Stretched ×2")}${ex(3, "Stretched ×3")}
 <h5>Take the model</h5><div class="m3-files"><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="glb">GLB · 3D model</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-surface">DXF · surface</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-contour">DXF · contours</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="ifc">IFC</button></div><p class="m3-note">The same model you see here. Opens in Revit, Rhino, SketchUp, Civil 3D or AutoCAD.</p></div>`;
 }

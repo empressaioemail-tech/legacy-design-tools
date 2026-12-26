@@ -26,9 +26,17 @@ export type CardV2Backend = {
   report(parcelId: string, kind: CardV2StudyKind, offset: number): Promise<ToolResult>;
   /** The paid flood study's map layers (the phone's flood drawing), as one JSON string in chunks. Never charges. */
   floodMap(parcelId: string, offset: number): Promise<ToolResult>;
+  /** The terrain model package for the 3D view (GLB, water per storm, surroundings), in chunks. Never charges. */
+  siteModel(parcelId: string, offset: number): Promise<ToolResult>;
+  /** One terrain model file (glb, dxf-surface, dxf-contour, ifc) for the card's download. Never charges. */
+  terrainFile(parcelId: string, format: string): Promise<ToolResult>;
+  /** One licensed item in the More row (demo values on the test app only). */
+  licensedItem(parcelId: string, item: string): Promise<ToolResult>;
+  /** The public climate rows in the More row. */
+  climateFacts(parcelId: string): Promise<ToolResult>;
 };
 
-export const PROPERTY_CARD_V2_TOOLS = ["open_property", "property_details", "run_study", "study_status", "get_report", "flood_map"] as const;
+export const PROPERTY_CARD_V2_TOOLS = ["open_property", "property_details", "run_study", "study_status", "get_report", "flood_map", "site_model", "terrain_file", "licensed_item", "climate_facts"] as const;
 
 export const PROPERTY_CARD_V2_INSTRUCTIONS = `
 
@@ -155,5 +163,49 @@ export function registerPropertyCardV2(
       _meta: appMeta,
     },
     async (a) => backend.floodMap(a.parcelId, a.offset ?? 0),
+  );
+  server.registerTool(
+    "site_model",
+    {
+      title: "Terrain model",
+      description: `${CARD_ONLY} The lot's terrain model with the flood study's water, flow and floor, and the surrounding ground, in chunks. Never charges.`,
+      inputSchema: z.object({ parcelId, offset: z.number().int().min(0).optional() }).strict(),
+      annotations: { readOnlyHint: true },
+      _meta: appMeta,
+    },
+    async (a) => backend.siteModel(a.parcelId, a.offset ?? 0),
+  );
+  server.registerTool(
+    "terrain_file",
+    {
+      title: "Terrain model file",
+      description: `${CARD_ONLY} One terrain model file for download. Never charges.`,
+      inputSchema: z.object({ parcelId, format: z.enum(["glb", "dxf-surface", "dxf-contour", "ifc"]) }).strict(),
+      annotations: { readOnlyHint: true },
+      _meta: appMeta,
+    },
+    async (a) => backend.terrainFile(a.parcelId, a.format),
+  );
+  server.registerTool(
+    "licensed_item",
+    {
+      title: "More: one item",
+      description: `${CARD_ONLY} One item of the card's More row.`,
+      inputSchema: z.object({ parcelId, item: z.string().min(2).max(32).regex(/^[a-z]+$/) }).strict(),
+      annotations: { readOnlyHint: true },
+      _meta: appMeta,
+    },
+    async (a) => backend.licensedItem(a.parcelId, a.item),
+  );
+  server.registerTool(
+    "climate_facts",
+    {
+      title: "More: climate",
+      description: `${CARD_ONLY} The public climate rows of the card's More row.`,
+      inputSchema: z.object({ parcelId }).strict(),
+      annotations: { readOnlyHint: true },
+      _meta: appMeta,
+    },
+    async (a) => backend.climateFacts(a.parcelId),
   );
 }
