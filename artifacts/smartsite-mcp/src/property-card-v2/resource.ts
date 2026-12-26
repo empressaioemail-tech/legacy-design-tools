@@ -3,11 +3,11 @@
  * placeholder shows the contract as plain rows, so the server can be tested alone.
  */
 
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const PROPERTY_CARD_V2_URI = "ui://smartsite/property-v2";
 
 export function packageRoot(from: string = dirname(fileURLToPath(import.meta.url))): string {
   let dir = from;
@@ -59,3 +59,9 @@ rpc('ui/initialize',{protocolVersion:'2026-01-26',appInfo:{name:'smartsite-prope
 if(window.openai&&window.openai.toolOutput){data=window.openai.toolOutput;render();}
 })();
 </script></body></html>`;
+
+/**
+ * The card's address carries a hash of its HTML. Chat hosts keep a copy of a card by its address, so a new
+ * build must have a new address or people keep seeing the old card.
+ */
+export const PROPERTY_CARD_V2_URI = `ui://smartsite/property-v2-${createHash("sha256").update(cardV2Html()).digest("hex").slice(0, 12)}`;
