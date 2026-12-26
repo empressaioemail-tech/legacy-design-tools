@@ -1,0 +1,537 @@
+/* Smart Site v2 phone: the parcel sheet body. Four facts, one main action,
+   tonal actions, one Sources chip. Colours, type, corners and heights come only
+   from src/styles/ss-tokens.css through var(). No !important.
+
+   SS-001: the card is a one-column grid whose column is minmax(0, 1fr) and every
+   child may shrink (min-width: 0), so nothing inside it (a long address, the
+   Full record) can push the sheet wider than the screen. */
+
+.v2c {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: var(--ss-sp-1) var(--ss-sp-4) var(--ss-sp-6);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ss-sp-3);
+  align-content: start;
+  color: var(--ss-text);
+  font-family: var(--ss-font);
+}
+.v2c > * {
+  min-width: 0;
+}
+
+/* ------------------------------ header ------------------------------ */
+
+.v2c-head {
+  display: grid;
+  gap: var(--ss-sp-1);
+}
+.v2c-title {
+  margin: 0;
+  font: var(--ss-fw-strong) var(--ss-fs-24) / var(--ss-lh-24) var(--ss-font);
+  color: var(--ss-text);
+  overflow-wrap: anywhere;
+}
+.v2c-place {
+  margin: 0;
+  font: var(--ss-fw-regular) var(--ss-fs-14) / var(--ss-lh-14) var(--ss-font);
+  color: var(--ss-text-2);
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------ peek card ----------------------------- */
+
+/* Peek is the answer and one action. The street, one line (zoning, acres, place), a "Details" cue and Site plan.
+   The whole header is the 48 px-tall target that opens the card to half. */
+.v2c-peek {
+  gap: var(--ss-sp-2);
+  padding-top: 0;
+  padding-bottom: var(--ss-sp-3);
+}
+.v2c-peek-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--ss-sp-3);
+  row-gap: var(--ss-sp-1);
+  align-items: baseline;
+  width: 100%;
+  min-height: var(--ss-hit);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+.v2c-peek-head .v2c-title {
+  grid-column: 1 / -1;
+  font-size: var(--ss-fs-22);
+  line-height: var(--ss-lh-22);
+}
+.v2c-peek-head .v2c-place {
+  grid-column: 1;
+}
+.v2c-peek-more {
+  grid-column: 2;
+  font: var(--ss-fw-strong) var(--ss-fs-14) / var(--ss-lh-14) var(--ss-font);
+  color: var(--ss-accent-ink);
+  white-space: nowrap;
+}
+/* Variant c, the smallest card: two text lines and nothing under them. */
+.v2c-peek--c {
+  gap: var(--ss-sp-1);
+  padding-top: 0;
+  padding-bottom: var(--ss-sp-2);
+}
+.v2c-peek--c .v2c-peek-head--c {
+  /* The close button hangs over this row's right end. */
+  padding-right: var(--ss-hit);
+}
+.v2c-peek-head--c {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+  row-gap: 0;
+}
+.v2c-peek-head--c .v2c-title--c {
+  font-size: var(--ss-fs-16);
+  line-height: var(--ss-lh-16);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* ----------------------------- fact strip ---------------------------- */
+
+.v2c-strip {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.v2c-fact {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  gap: var(--ss-sp-3);
+  align-items: baseline;
+  padding: var(--ss-sp-3) 0;
+  border-top: 1px solid var(--ss-line);
+}
+.v2c-fact .k {
+  font: var(--ss-fw-regular) var(--ss-fs-14) / var(--ss-lh-14) var(--ss-font);
+  color: var(--ss-text-3);
+}
+.v2c-fact .v {
+  min-width: 0;
+  font: var(--ss-fw-strong) var(--ss-fs-16) / var(--ss-lh-16) var(--ss-font);
+  color: var(--ss-text);
+  overflow-wrap: anywhere;
+}
+.v2c-fact[data-tone="warn"] .v {
+  color: var(--ss-warn);
+}
+.v2c-fact[data-tone="absent"] .v,
+.v2c-fact[data-tone="failed"] .v {
+  color: var(--ss-text-3);
+  font-weight: var(--ss-fw-regular);
+}
+.v2c-skel {
+  display: block;
+  height: var(--ss-lh-16);
+  width: 60%;
+  border-radius: var(--ss-r-8);
+  background: var(--ss-raised);
+}
+
+/* The Watch label shows at once (Watch until the saved list answers, which can take seconds); it is only dimmed while the state is unknown. */
+.v2c-btn[data-watch-known="0"] { opacity: 0.72; }
+.v2c-skel--label {
+  display: inline-block;
+  width: 4.5rem;
+  height: var(--ss-lh-14);
+}
+
+/* A locked row is a link-style button: on-surface text, 2 px accent underline,
+   a lock before it. The 48 px target is drawn by ::before in ss-base.css. */
+.v2c-lock {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--ss-sp-2);
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ss-text);
+  font: var(--ss-fw-strong) var(--ss-fs-16) / var(--ss-lh-16) var(--ss-font);
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--ss-accent-ink);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.v2c-lock svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.125rem;
+  color: var(--ss-accent-ink);
+}
+
+/* ------------------------------ meta row ----------------------------- */
+
+.v2c-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ss-sp-3);
+}
+
+/* Chips: 32 visible, 48 target. */
+.v2c-chipbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ss-sp-2);
+  height: var(--ss-h-chip);
+  padding: 0 var(--ss-sp-3);
+  border: 1px solid var(--ss-outline);
+  border-radius: var(--ss-r-8);
+  background: transparent;
+  color: var(--ss-text);
+  font: var(--ss-fw-strong) var(--ss-fs-12) / 1 var(--ss-font);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.v2c-chipbtn svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--ss-accent-ink);
+}
+.v2c-chipbtn[aria-pressed="true"] {
+  background: var(--ss-accent-soft);
+  border-color: var(--ss-accent-line);
+}
+.v2c-chipbtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.v2c-link {
+  min-height: var(--ss-h-chip);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ss-text);
+  font: var(--ss-fw-medium) var(--ss-fs-14) / 1 var(--ss-font);
+  text-decoration: underline;
+  text-decoration-color: var(--ss-accent-ink);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.v2c-link:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ------------------------------ actions ------------------------------ */
+
+.v2c-actions {
+  display: grid;
+  gap: var(--ss-sp-2);
+  /* S6: Watch, Share and Ask never scroll out of reach. On a short screen or in
+     landscape the facts scroll and the actions stay pinned to the sheet's bottom. */
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  padding: var(--ss-sp-2) 0;
+  background: var(--ss-panel);
+}
+/* At peek the sheet shows the answer only; the actions are below its edge, as before. */
+.v2c[data-sheet-height="peek"] .v2c-actions {
+  position: static;
+  padding: 0;
+}
+.v2c-actions-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ss-sp-2);
+}
+.v2c-actions-row[data-count="1"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.v2c-btn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ss-sp-2);
+  min-width: 0;
+  height: var(--ss-h-button);
+  padding: 0 var(--ss-sp-3);
+  border: 0;
+  border-radius: var(--ss-r-full);
+  background: var(--ss-raised);
+  color: var(--ss-text);
+  font: var(--ss-fw-strong) var(--ss-fs-14) / 1 var(--ss-font);
+  cursor: pointer;
+  transition: background var(--ss-d-state) var(--ss-ease);
+}
+.v2c-btn:hover:not(:disabled) {
+  background-image: linear-gradient(var(--ss-state-hover), var(--ss-state-hover));
+}
+.v2c-btn svg {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+}
+.v2c-btn[aria-pressed="true"] {
+  background: var(--ss-accent-soft);
+}
+.v2c-btn--primary {
+  height: var(--ss-h-primary);
+  background: var(--ss-accent);
+  color: var(--ss-on-accent);
+  font-size: var(--ss-fs-16);
+}
+.v2c-btn--primary:hover:not(:disabled) {
+  background-color: var(--ss-accent-hover);
+  background-image: none;
+}
+.v2c-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ------------------------- notes: no record, failed ------------------------ */
+
+.v2c-note {
+  display: grid;
+  gap: var(--ss-sp-2);
+  padding: var(--ss-sp-3) var(--ss-sp-4);
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-r-12);
+  background: var(--ss-sunken);
+}
+.v2c-note[data-kind="failed"] {
+  border-color: var(--ss-err);
+}
+.v2c-note h3 {
+  margin: 0;
+  font: var(--ss-fw-strong) var(--ss-fs-16) / var(--ss-lh-16) var(--ss-font);
+}
+.v2c-note p {
+  margin: 0;
+  font: var(--ss-fw-regular) var(--ss-fs-14) / var(--ss-lh-14) var(--ss-font);
+  color: var(--ss-text-2);
+}
+.v2c-note .v2c-btn {
+  justify-self: start;
+}
+
+/* The source list, printed in the full record. */
+.v2c-srclist {
+  list-style: none;
+  margin: var(--ss-sp-3) 0 0;
+  padding: 0;
+  display: grid;
+}
+.v2c-srclist li {
+  display: grid;
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  gap: var(--ss-sp-1) var(--ss-sp-3);
+  padding: var(--ss-sp-3) 0;
+  border-top: 1px solid var(--ss-line);
+}
+.v2c-srclist .f {
+  font: var(--ss-fw-regular) var(--ss-fs-14) / var(--ss-lh-14) var(--ss-font);
+  color: var(--ss-text-3);
+}
+.v2c-srclist .l {
+  font: var(--ss-fw-strong) var(--ss-fs-14) / var(--ss-lh-14) var(--ss-font);
+  overflow-wrap: anywhere;
+}
+.v2c-srclist .d {
+  grid-column: 2;
+  font: var(--ss-fw-regular) var(--ss-fs-12) / var(--ss-lh-12) var(--ss-font);
+  color: var(--ss-text-3);
+}
+/* ------------------------------ Full record ------------------------------- */
+
+.v2c-rec-top {
+  display: grid;
+  gap: var(--ss-sp-1);
+}
+.v2c-back {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ss-sp-1);
+  min-height: var(--ss-h-chip);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ss-text);
+  font: var(--ss-fw-medium) var(--ss-fs-14) / 1 var(--ss-font);
+  text-decoration: underline;
+  text-decoration-color: var(--ss-accent-ink);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.v2c-back svg {
+  width: 1rem;
+  height: 1rem;
+}
+.v2c-rec-h {
+  margin: 0;
+  font: var(--ss-fw-strong) var(--ss-fs-24) / var(--ss-lh-24) var(--ss-font);
+}
+.v2c-sectionchips {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: var(--ss-sp-2);
+  overflow-x: auto;
+  padding: var(--ss-sp-2) 0;
+  background: var(--ss-panel);
+}
+.v2c-sec {
+  display: grid;
+  gap: var(--ss-sp-2);
+  scroll-margin-top: calc(var(--ss-h-chip) + var(--ss-sp-4));
+}
+.v2c-sec h4 {
+  margin: 0;
+  font: var(--ss-fw-strong) var(--ss-fs-16) / var(--ss-lh-16) var(--ss-font);
+}
+.v2c-sec dl {
+  margin: 0;
+  display: grid;
+}
+.v2c-sec .row {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: var(--ss-sp-3);
+  padding: var(--ss-sp-3) 0;
+  border-top: 1px solid var(--ss-line);
+}
+.v2c-sec dt {
+  font: var(--ss-fw-regular) var(--ss-fs-14) / var(--ss-lh-14) var(--ss-font);
+  color: var(--ss-text-3);
+}
+.v2c-sec dd {
+  margin: 0;
+  min-width: 0;
+  font: var(--ss-fw-strong) var(--ss-fs-14) / var(--ss-lh-14) var(--ss-font);
+  overflow-wrap: anywhere;
+}
+.v2c-sec dd.mono {
+  font-family: var(--ss-font-mono);
+  font-weight: var(--ss-fw-regular);
+}
+.v2c-sec .row[data-tone="warn"] dd {
+  color: var(--ss-warn);
+}
+.v2c-sec .row[data-tone="absent"] dd {
+  color: var(--ss-text-3);
+  font-weight: var(--ss-fw-regular);
+}
+.v2c-caveat {
+  margin: 0;
+  font: var(--ss-fw-regular) var(--ss-fs-12) / var(--ss-lh-12) var(--ss-font);
+  color: var(--ss-text-3);
+}
+/* The Wildfire and Street sections, drawn by TwinSectionView, sit in the same column. */
+.v2c-twin {
+  min-width: 0;
+}
+
+/* The sheet draws its own title (the street), so the generic one is dropped. */
+.pe-phone-sheet:has(.v2c) [data-testid="phone-sheet-title"] {
+  display: none;
+}
+
+/* Short phones: tighten the strip so the actions stay above the tab bar at half height. */
+@media (max-height: 800px) {
+  .v2c-fact {
+    padding: var(--ss-sp-2) 0;
+  }
+}
+
+/* The shortest phones (667 and under): half height is 407px there, so the card tightens its own gaps until the whole
+   strip, a two-line owner row included, stands above the actions. */
+@media (max-height: 700px) {
+  .v2c {
+    gap: var(--ss-sp-1);
+    padding-bottom: var(--ss-sp-4);
+  }
+  .v2c-fact {
+    padding: var(--ss-sp-1) 0;
+  }
+  .v2c-btn--primary {
+    height: var(--ss-hit);
+  }
+  .v2c-actions {
+    padding: var(--ss-sp-1) 0;
+  }
+}
+
+.v2c-retry {
+  display: inline-flex;
+  margin-left: var(--ss-sp-2);
+  color: var(--ss-accent-ink);
+  font: var(--ss-fw-strong) var(--ss-fs-14) / var(--ss-lh-14) var(--ss-font);
+}
+
+.v2c-watch-note { padding: var(--ss-sp-2) 0; font-size: var(--ss-fs-12); color: var(--ss-text-2); }
+
+/* Layout e: the Details page. A 56 px top bar (back arrow, address), the Watch, Share and Ask row, then the record. */
+.v2c-rec--page .v2c-rec-top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  height: 3.5rem;
+  margin: calc(var(--ss-sp-1) * -1) calc(var(--ss-sp-4) * -1) 0;
+  padding: 0 var(--ss-sp-2);
+  background: var(--ss-bg);
+  border-bottom: 1px solid var(--ss-line);
+}
+.v2c-rec--page .v2c-back {
+  min-height: var(--ss-hit);
+  padding: 0 var(--ss-sp-3);
+  gap: var(--ss-sp-2);
+  font-size: var(--ss-fs-16);
+  font-weight: var(--ss-fw-strong);
+  max-width: 100%;
+  overflow: hidden;
+  text-align: left;
+}
+/* QA 12-11 (Q23): the address wraps to a second line inside the 3.5 rem bar; it is not cut off. */
+.v2c-rec--page .v2c-back-t {
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.v2c-rec--page .v2c-back { text-decoration: none; }
+.v2c-rec--page .v2c-back svg { width: 1.25rem; height: 1.25rem; flex: none; }
+.v2c-page-actions { padding: var(--ss-sp-3) 0 0; }
+.pe-phone-page { animation: v2-page-in 240ms var(--ss-ease) both; }
+@keyframes v2-page-in {
+  from { transform: translateX(100%); }
+  to { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pe-phone-page { animation: none; }
+}

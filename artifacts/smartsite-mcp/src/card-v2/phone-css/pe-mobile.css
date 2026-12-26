@@ -1,0 +1,137 @@
+/* PE browse — additive mobile overrides (max-width: 767px).
+   Desktop layout is unchanged; these rules only apply below the breakpoint.
+
+   --pe-mobile-chrome-floor is what the map chrome stands on. On v1 it is the
+   nav row's height, which is the number these rules used before it existed. On
+   phone layout v2 it is the top of the open sheet, so the zoom cluster and the
+   2D/3D toggle ride up and down with the sheet instead of sitting under it. */
+
+@media (max-width: 767px) {
+  /* The heights the map chrome is positioned from. Zoom, compass and 3D are
+     48 px tall on a phone (--ss-hit), and so is the credit band; the zoom stack
+     is three of them plus the 8 px group margin. It is 0 while the zoom cluster
+     steps aside over a half-height sheet. Declared here once, as CSS, so no
+     inline value has to be beaten with !important. */
+  [data-pe-mobile="1"] {
+    --pe-mobile-zoom-stack: calc(var(--ss-hit) * 3 + 8px);
+    --pe-mobile-credit-reserve: var(--ss-hit);
+  }
+
+  /* PHONE LAYOUT v2: ONE CONTROL GRID. One edge inset (the same on the left and the right), one round 48 px button,
+     one right-hand stack in a fixed order: Layers, 2D/3D, Locate. The stack stands under the search row, so it never
+     meets the sheet; it is not drawn at all once the sheet would reach it (data-pe-map-controls-hidden). Zoom +/- are
+     gone on the phone (pinch does it). */
+  [data-pe-phone-layout="v2"] {
+    --pe-edge: 12px;
+    --pe-stack-top: calc(64px + 12px + env(safe-area-inset-top, 0px));
+    --pe-stack-step: calc(var(--ss-hit) + var(--ss-sp-2));
+  }
+  [data-pe-phone-layout="v2"] .spine-map-canvas .maplibregl-ctrl-top-right {
+    display: none;
+  }
+  [data-pe-phone-layout="v2"] .pe-map-view-controls--mobile {
+    top: var(--pe-stack-top);
+    bottom: auto;
+    right: var(--pe-edge);
+    align-items: flex-end;
+    gap: var(--ss-sp-2);
+  }
+  [data-pe-phone-layout="v2"] .pe-map-view-controls--mobile > [data-testid="map-layers-button"] {
+    order: 0;
+  }
+  [data-pe-phone-layout="v2"] .pe-map-view-controls--mobile > [data-testid="map-view-3d-toggle"] {
+    order: 1;
+  }
+  [data-pe-phone-layout="v2"] .pe-btn.v2-locate-me {
+    top: calc(var(--pe-stack-top) + 2 * var(--pe-stack-step));
+    right: var(--pe-edge);
+  }
+
+  /* MapLibre zoom / compass — lower-right above the credit bar band (P-412 /
+     P-471). The brand chip + Mapbox bar own the lower-left stack. */
+  .spine-map-canvas .maplibregl-ctrl-top-right {
+    top: auto;
+    right: 10px;
+    left: auto;
+    bottom: calc(
+      var(--pe-mobile-chrome-floor, 52px) + env(safe-area-inset-bottom, 0px) +
+      var(--pe-mobile-credit-reserve, 40px) + 8px + var(--ss-opener-lift, 0px)
+    );
+  }
+
+  /* PE paints MapboxAttributionBar; hide MapLibre's duplicate control. */
+  .spine-map-canvas .maplibregl-ctrl-bottom-left {
+    display: none;
+  }
+
+  /* 2D/3D + select-mode, stacked directly above the zoom cluster on the same
+     right edge. This was `top: 120px` — the top-right corner the zoom stack
+     used to occupy before P-471 moved it down here, which left the toggle
+     stranded mid-map on its own. The offset is the zoom cluster's own height
+     (two 29px buttons plus its border) added to the bottom of that rule above,
+     so the two stay stacked rather than each being positioned by hand. */
+  .pe-map-view-controls--mobile {
+    top: auto;
+    left: auto;
+    right: 10px;
+    bottom: calc(
+      var(--pe-mobile-chrome-floor, 52px) + env(safe-area-inset-bottom, 0px) +
+      var(--pe-mobile-credit-reserve, 40px) + 8px + var(--ss-opener-lift, 0px) +
+        var(--pe-mobile-zoom-stack, 68px)
+    );
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  /* v2 at full height: the sheet runs up to the credit band under the search
+     bar, so there is no map left for zoom or 3D to act on and no room to put
+     them. They come back when the sheet comes down. */
+  [data-pe-map-controls-hidden="1"] .spine-map-canvas .maplibregl-ctrl-top-right,
+  [data-pe-map-controls-hidden="1"] .pe-map-view-controls--mobile {
+    display: none;
+  }
+  /* The Locate button carries its own inline display, so it is taken out by visibility instead. */
+  [data-pe-map-controls-hidden="1"] .pe-btn.v2-locate-me {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  /* Research sheet open — dim map taps behind the dock (visual hierarchy). */
+  [data-pe-mobile="1"][data-mobile-research-open="1"] .spine-map-canvas {
+    pointer-events: auto;
+  }
+}
+
+/* v2 sheet: height changes glide, except while a finger is dragging it (the
+   sheet must track the finger) and for anyone who asked for less motion. */
+.pe-phone-sheet {
+  transition: height var(--ss-d-move, 220ms) var(--ss-ease, ease);
+}
+.pe-phone-sheet[data-dragging="1"] {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pe-phone-sheet {
+    transition: none;
+  }
+}
+
+/* P-429 shift-drag box select — token colours only (chrome-kit gate). */
+.parcel-box-select-rect {
+  position: absolute;
+  pointer-events: none;
+  border: 2px dashed var(--ss-accent-ink);
+  background: color-mix(in srgb, var(--ss-accent-ink) 14%, transparent);
+}
+
+/* Layout e: the Naevus greys. The Naevus app (smart-files web/ds-drive.css, Google dark) draws its app bar in --sf-sheet #131314 and its
+   page and bottom bar in --sf-card #1E1F20. Smart Site's tokens carry the same values (--ss-bg #131314, --ss-panel #1E1F20), so the page,
+   the bottom tab bar and the Details and tab screens take the panel grey and the app bars keep #131314. The map and the blue accent are
+   untouched. --pe-phone-ground is read by the full-screen phone pages (MobilePanelContext). */
+[data-pe-phone-e] {
+  --pe-phone-ground: var(--ss-panel);
+}
+[data-pe-phone-e] .ss-tabs {
+  background: var(--ss-panel);
+}
