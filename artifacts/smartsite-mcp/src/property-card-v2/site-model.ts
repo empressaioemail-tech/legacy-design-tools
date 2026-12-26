@@ -50,7 +50,7 @@ export async function terrainFileBytes(parcelId: string, upstream: string): Prom
 }
 
 /** POSITION of the first mesh: count, bounds and the grid shape (the export is a regular grid, x fastest, north row first). */
-export function glbGrid(b: Buffer): { pos: Float32Array; nx: number; ny: number; minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number } | null {
+export function glbGrid(b: Buffer): { pos: Float32Array; glb: Buffer; nx: number; ny: number; minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number } | null {
   try {
     const jsonLen = b.readUInt32LE(12);
     const json = JSON.parse(b.subarray(20, 20 + jsonLen).toString("utf8")) as Json;
@@ -68,14 +68,52 @@ export function glbGrid(b: Buffer): { pos: Float32Array; nx: number; ny: number;
       const x = pos[i * 3]!, y = pos[i * 3 + 1]!, z = pos[i * 3 + 2]!;
       minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
     }
-    let nx = 1;
-    while (nx < count && Math.abs(pos[nx * 3 + 1]! - pos[1]!) < 1e-3) nx++;
-    const ny = Math.round(count / nx);
+    // The export stores vertices in the order its triangles first use them. Snap each to its grid column and row
+    // (x east, row 0 at the north edge) so masks and the card's grid reads line up.
+    const uniq = (k: number) => { const v: number[] = []; for (let i = 0; i < count; i++) v.push(Math.round(pos[i * 3 + k]! * 1000)); return [...new Set(v)].sort((a, b) => a - b); };
+    const xs = uniq(0), ys = uniq(1).reverse();
+    const nx = xs.length, ny = ys.length;
     if (nx < 2 || ny < 2 || nx * ny !== count) return null;
-    return { pos, nx, ny, minX, maxX, minY, maxY, minZ, maxZ };
+    const ci = new Map(xs.map((v, i) => [v, i])), ri = new Map(ys.map((v, i) => [v, i]));
+    const remap = new Uint32Array(count);
+    const rowMajor = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const j = ri.get(Math.round(pos[i * 3 + 1]! * 1000))! * nx + ci.get(Math.round(pos[i * 3]! * 1000))!;
+      remap[i] = j;
+      rowMajor[j * 3] = pos[i * 3]!; rowMajor[j * 3 + 1] = pos[i * 3 + 1]!; rowMajor[j * 3 + 2] = pos[i * 3 + 2]!;
+    }
+    const iacc = rec(arr(json.accessors)[Number(prim.indices)]);
+    const ibv = rec(arr(json.bufferViews)[Number(iacc.bufferView)]);
+    const ioff = binStart + (num(ibv.byteOffset) ?? 0) + (num(iacc.byteOffset) ?? 0);
+    const icount = Number(iacc.count);
+    const wide = iacc.componentType === 5125;
+    const idx = new Uint32Array(icount);
+    for (let k = 0; k < icount; k++) idx[k] = remap[wide ? b.readUInt32LE(ioff + k * 4) : b.readUInt16LE(ioff + k * 2)]!;
+    const glb = writeGlb(rowMajor, idx, [minX, minY, minZ], [maxX, maxY, maxZ]);
+    return { pos: rowMajor, glb, nx, ny, minX, maxX, minY, maxY, minZ, maxZ };
   } catch {
     return null;
   }
+}
+
+/** A one-mesh GLB: positions (float VEC3) and uint32 triangle indices, nothing else. */
+function writeGlb(pos: Float32Array, idx: Uint32Array, min: number[], max: number[]): Buffer {
+  const pb = Buffer.from(pos.buffer, pos.byteOffset, pos.byteLength), ib = Buffer.from(idx.buffer, idx.byteOffset, idx.byteLength);
+  const bin = Buffer.concat([pb, ib]);
+  const json = {
+    asset: { version: "2.0", generator: "Smart Site (terrain export, grid order)" },
+    scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, mode: 4 }] }],
+    buffers: [{ byteLength: bin.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: pb.length, byteStride: 12, target: 34962 }, { buffer: 0, byteOffset: pb.length, byteLength: ib.length, target: 34963 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: pos.length / 3, type: "VEC3", min, max }, { bufferView: 1, componentType: 5125, count: idx.length, type: "SCALAR" }],
+  };
+  let jb = Buffer.from(JSON.stringify(json), "utf8");
+  if (jb.length % 4) jb = Buffer.concat([jb, Buffer.alloc(4 - (jb.length % 4), 0x20)]);
+  const head = Buffer.alloc(12); head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + 8 + jb.length + 8 + bin.length, 8);
+  const jh = Buffer.alloc(8); jh.writeUInt32LE(jb.length, 0); jh.writeUInt32LE(0x4e4f534a, 4);
+  const bh = Buffer.alloc(8); bh.writeUInt32LE(bin.length, 0); bh.writeUInt32LE(0x004e4942, 4);
+  return Buffer.concat([head, jh, jb, bh, bin]);
 }
 
 /** Lon/lat to the GLB's metres: a local plane at the lot, shifted to the lot box's corner and fitted to the GLB's size. */
@@ -244,7 +282,7 @@ export async function buildSiteModel(
     parcelId,
     address,
     grid: { nx: grid.nx, ny: grid.ny },
-    glb: glb.toString("base64"),
+    glb: grid.glb.toString("base64"),
     frame,
     lot: ring.map(([x, y]) => L(x, y)),
     storms,

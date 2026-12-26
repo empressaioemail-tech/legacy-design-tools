@@ -124,13 +124,13 @@ export function createHost(events: HostEvents) {
       }
     },
     /** Uses the host's download when it offers one; otherwise a blob link (which a sandbox may ignore). */
-    download(bytes: Uint8Array, fileName: string, base64: () => string): void {
+    download(bytes: Uint8Array, fileName: string, base64: () => string, mimeType = "application/pdf"): void {
       if (caps.downloadFile) {
-        request("ui/download-file", { contents: [{ type: "resource", resource: { uri: "file:///" + encodeURIComponent(fileName), mimeType: "application/pdf", blob: base64() } }] }, 30_000).catch(() => undefined);
+        request("ui/download-file", { contents: [{ type: "resource", resource: { uri: "file:///" + encodeURIComponent(fileName), mimeType, blob: base64() } }] }, 30_000).catch(() => undefined);
         return;
       }
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
+      a.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mimeType }));
       a.download = fileName;
       document.body.appendChild(a);
       a.click();

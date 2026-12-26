@@ -252,7 +252,7 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     {
       const ca = state.base === "aerial" && ctxTex;
       ctxMat.map = ca ? ctxTex : null;
-      ctxMat.color = new THREE.Color(ca ? 0xd8d8d8 : opts.dark ? 0x4a4f55 : 0xd3d7cf);
+      ctxMat.color = new THREE.Color(ca ? 0xd8d8d8 : opts.dark ? 0x46504a : 0xaab5a2);
       ctxMat.needsUpdate = true;
     }
   }
@@ -405,21 +405,6 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
   })();
   if (floorFt !== null) world.add(floorGroup);
 
-  // Buildings: the study's footprints as plain blocks, set on the lowest ground under each.
-  const blds = new THREE.Group();
-  for (const ring of d.buildings) {
-    const shape = new THREE.Shape(ring.map(([x, y]) => new THREE.Vector2(x - cx, y - cy)));
-    const base = Math.min(...ring.map(([x, y]) => zAt(x, y))) - minZ;
-    const g = new THREE.ExtrudeGeometry(shape, { depth: d.buildingHeightM + 0.6, bevelEnabled: false });
-    g.rotateX(-Math.PI / 2);
-    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0xf7f7f5 }));
-    m.position.y = base - 0.3;
-    blds.add(m);
-    const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0x6b6b6b }));
-    e.position.y = base - 0.3;
-    blds.add(e);
-  }
-  world.add(blds);
 
   // Lot line.
   const lotPts: any[] = [];
@@ -445,7 +430,7 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
   let ctxTex: any = null;
   let ctxZ: (x: number, y: number) => number | null = () => null;
   let ctxWetAt: (x: number, y: number) => boolean = () => false;
-  const ctxMat = new THREE.MeshLambertMaterial({ color: opts.dark ? 0x4a4f55 : 0xd3d7cf, side: THREE.DoubleSide });
+  const ctxMat = new THREE.MeshLambertMaterial({ color: opts.dark ? 0x46504a : 0xaab5a2, side: THREE.DoubleSide });
   const inLotBox = (x: number, y: number) => x > minX && x < maxX && y > minY && y < maxY;
   if (C) {
     const ev = new Float32Array(bytes(C.elev).buffer);
@@ -537,6 +522,21 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
   }
   around.add(outPaths);
   world.add(around);
+  // Buildings: the study's footprints as plain blocks, set on the lowest ground under each.
+  const blds = new THREE.Group();
+  for (const ring of d.buildings) {
+    const shape = new THREE.Shape(ring.map(([x, y]) => new THREE.Vector2(x - cx, y - cy)));
+    const base = Math.min(...ring.map(([x, y]) => (inLotBox(x, y) ? zAt(x, y) : (ctxZ(x, y) ?? zAt(x, y))))) - minZ;
+    const g = new THREE.ExtrudeGeometry(shape, { depth: d.buildingHeightM + 0.6, bevelEnabled: false });
+    g.rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0xf7f7f5 }));
+    m.position.y = base - 0.3;
+    blds.add(m);
+    const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0x6b6b6b }));
+    e.position.y = base - 0.3;
+    blds.add(e);
+  }
+  world.add(blds);
   const Rmax = C ? Math.max(Math.max(W, H) * 1.85 * 3, Math.max(C.x1 - C.x0, C.yTop - C.yBot) * 2.2) : Math.max(W, H) * 1.85 * 3;
 
   // Probe marker.
@@ -551,7 +551,7 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
 
   /* ---------- camera ---------- */
   const target = new THREE.Vector3(0, (maxZ - minZ) * 0.4, 0);
-  const home0 = { th: -0.55, ph: 0.95, R: Math.max(W, H) * 1.85 };
+  const home0 = { th: -0.55, ph: 0.95, R: Math.max(W, H) * 1.85, R0: Math.max(W, H) * 1.85 };
   let th = home0.th, ph = home0.ph, R = home0.R;
   function applyExag() {
     world.scale.y = state.exag;
@@ -566,6 +566,10 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     if (canvas.width !== Math.round(w * pr) || canvas.height !== Math.round(h * pr) || lastPad !== padBottom) {
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
+      // a tall, narrow card (a phone) needs the camera further back to fit the lot
+      const fit = home0.R0 * Math.max(1, Math.pow(1.25 / (w / h), 0.8));
+      if (R === home0.R) R = fit;
+      home0.R = fit;
       // keep the model centred in the space above the readout
       lastPad = padBottom;
       if (padBottom > 0 && padBottom < h * 0.6) camera.setViewOffset(w, h + padBottom, 0, padBottom, w, h); else camera.clearViewOffset();

@@ -312,7 +312,9 @@ async function takeFile(format: string) {
     const bin = atob(b64);
     const u = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-    host.download(u, data.fileName as string, () => b64);
+    host.download(u, data.fileName as string, () => b64, typeof data.mime === "string" ? data.mime : "application/octet-stream");
+  } else if (typeof data?.url === "string") {
+    host.openLink(data.url);
   } else if (typeof data?.message === "string") {
     const bar = document.querySelector(".m3-note");
     if (bar) bar.textContent = data.message;
