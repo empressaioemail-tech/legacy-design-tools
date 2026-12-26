@@ -1,0 +1,102 @@
+/**
+ * Property card v2: the wire contract between the server tools and the card (src/card-v2/).
+ * Flag SMARTSITE_PROPERTY_CARD_V2. Types only; no imports, so the card can import it.
+ */
+
+export type CardV2StudyKind = "siteplan" | "feasibility" | "flood";
+
+export type CardV2StudyState = "not_started" | "preparing" | "ready" | "failed" | "unknown";
+
+export type CardV2Study = {
+  kind: CardV2StudyKind;
+  label: string;
+  state: CardV2StudyState;
+  /** The catalog's price words; null when running it would not be charged again. */
+  priceLabel: string | null;
+  readyAt: string | null;
+};
+
+export type CardV2FactState = "ok" | "not_on_record" | "not_available_yet";
+
+export type CardV2FactGroup = {
+  group: string;
+  rows: Array<{ label: string; value: string | null; state: CardV2FactState }>;
+};
+
+export type CardV2Outline =
+  | { type: "Polygon"; coordinates: number[][][] }
+  | { type: "MultiPolygon"; coordinates: number[][][][] };
+
+/** structuredContent of open_property. */
+export type CardV2Payload = {
+  v: 2;
+  parcel: {
+    id: string;
+    address: string | null;
+    city: string | null;
+    county: string | null;
+    acres: number | null;
+    zoning: string | null;
+    /** [lon, lat]; null when the free lookup carried no coordinate (never 0,0). */
+    center: [number, number] | null;
+    /** [west, south, east, north]; null with no outline and no center. */
+    bbox: [number, number, number, number] | null;
+    outline: CardV2Outline | null;
+  };
+  flood: { zone: string | null; readAt: "point" | "area" | null; share: number | null };
+  summary: string;
+  facts: CardV2FactGroup[];
+  studies: CardV2Study[];
+  map: {
+    tiles: { aerial: string; parcels: string | null; flood: string | null };
+    attribution: string;
+  };
+  account: { signedIn: boolean; canRun: boolean; creditsUrl: string | null };
+  preview: boolean;
+};
+
+/** structuredContent of property_details {parcelId}. */
+export type CardV2Details = {
+  parcelId: string;
+  state: "ok" | "credit_required" | "failed";
+  facts: CardV2FactGroup[];
+  acres?: number | null;
+  message?: string;
+  creditsUrl?: string | null;
+};
+
+/** structuredContent of run_study {parcelId, kind}. */
+export type CardV2RunStudy = CardV2Study & {
+  parcelId: string;
+  message?: string;
+  creditsUrl?: string | null;
+};
+
+/** structuredContent of study_status {parcelId}. */
+export type CardV2StudyStatus = { parcelId: string; studies: CardV2Study[] };
+
+/**
+ * structuredContent of get_report {parcelId, kind, offset?} when the PDF can be served. offset, total and next are
+ * BYTE positions in the PDF. Every chunk but the last is a multiple of 3 bytes, so the base64 strings can be
+ * concatenated in order, or decoded one by one.
+ */
+export type CardV2ReportChunk = {
+  parcelId: string;
+  kind: CardV2StudyKind;
+  mime: "application/pdf";
+  base64: string;
+  offset: number;
+  total: number;
+  next: number | null;
+  fileName: string;
+  /** Signed link for "Open in new tab"; null when links are not configured. */
+  url: string | null;
+};
+
+/** get_report when there is no file to send. */
+export type CardV2ReportState = {
+  parcelId: string;
+  kind: CardV2StudyKind;
+  state: CardV2StudyState;
+  message: string;
+};
