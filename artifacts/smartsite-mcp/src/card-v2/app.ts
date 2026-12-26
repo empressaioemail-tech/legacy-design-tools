@@ -22,7 +22,7 @@ import {
 } from "./contract.js";
 import { createHost } from "./host.js";
 import { ICONS } from "./icons.js";
-import { createMap } from "./map.js";
+import { createMap, type StudyLayers } from "./map.js";
 import { showPdf, type PdfView } from "./viewer.js";
 
 const POLL_MS = 5000;
@@ -67,7 +67,10 @@ let detailsError: string | null = null;
 let detailsCredit: CreditNotice | null = null;
 let attrOpen = false;
 let mapMoved = false;
-const layersOn = { aerial: true, lot: true, flood: false, zoning: false };
+const layersOn = { aerial: true, lot: true, flood: false, zoning: false, study: false };
+/** The paid flood study's map layers (flood_map), drawn like the phone once Flood is ready. */
+let studyMap: StudyLayers | null = null;
+let studyMapAsked = false;
 const studyCredit: Partial<Record<StudyKind, CreditNotice>> = {};
 const studyNote: Partial<Record<StudyKind, string>> = {};
 const retry = new Set<StudyKind>();
@@ -167,6 +170,10 @@ function load(next: PropertyModel) {
   $("map").hidden = $("btn-locate").hidden = center === null;
   // FEMA flood areas show from the start when any are mapped around the lot.
   layersOn.flood = next.floodAreas.length > 0;
+  layersOn.study = false;
+  studyMap = null;
+  studyMapAsked = false;
+  map.setStudy(null);
   if (center && bbox) map.setData({ center, bbox, outline, tiles: next.tiles, floodAreas: next.floodAreas });
   map.setLayer("flood", layersOn.flood);
   $("preview").hidden = !next.preview;
@@ -184,6 +191,7 @@ function render() {
   renderDetails();
   renderAttr();
   renderLegend();
+  maybeLoadStudyMap();
   // Only full screen lays a study panel over the map; in the chat it opens below, so the map keeps its buttons.
   const study = sheet !== null && sheet !== "layers" && displayMode === "fullscreen";
   $("controls").hidden = study;
@@ -216,6 +224,12 @@ function hasFlood(m: PropertyModel): boolean {
 const LEGEND: Record<string, [string, string]> = { floodway: ["Floodway", "Floodway"], high: ["1% annual chance", "1%"], moderate: ["0.2% annual chance", "0.2%"] };
 function renderLegend() {
   const m = model!;
+  if (studyMap && layersOn.study) {
+    const el = $("legend");
+    el.hidden = sheet !== null && displayMode === "fullscreen";
+    el.innerHTML = `<span class="v2-legend-t">FLOOD STUDY</span><span class="v2-legend-i"><i class="v2-sw v2-sw--depth"></i><span class="v2-legend-long">Water depth</span><span class="v2-legend-short">Depth</span></span><span class="v2-legend-i"><i class="v2-sw v2-sw--flow"></i>Flow</span>${studyMap.exits.length ? `<span class="v2-legend-i"><i class="v2-sw v2-sw--exit"></i>Exit</span>` : ""}`;
+    return;
+  }
   const kinds = ["floodway", "high", "moderate"].filter((k) => m.floodAreas.some((a) => a.kind === k));
   const el = $("legend");
   el.hidden = !layersOn.flood || kinds.length === 0 || (sheet !== null && displayMode === "fullscreen");
@@ -288,7 +302,7 @@ function renderSheet() {
   if (sheet === "layers") {
     const check = (id: keyof typeof layersOn, label: string) =>
       `<label class="cs-check"><input type="checkbox" data-layer="${id}"${layersOn[id] ? " checked" : ""}><span>${label}</span></label>`;
-    body = `<div class="cs-layers">${m.tiles.aerial ? check("aerial", "Satellite / aerial") : ""}${check("lot", "GIS Parcel Boundary")}${hasFlood(m) ? check("flood", "FEMA flood zone") : ""}${check("zoning", "Zoning / land use")}</div>`;
+    body = `<div class="cs-layers">${m.tiles.aerial ? check("aerial", "Satellite / aerial") : ""}${check("lot", "GIS Parcel Boundary")}${studyMap ? check("study", "Flood study") : ""}${hasFlood(m) ? check("flood", "FEMA flood zone") : ""}${check("zoning", "Zoning / land use")}</div>`;
   } else {
     body = studyBody(sheet);
     if (sheet === "flood") {
@@ -385,6 +399,13 @@ async function runStudy(kind: StudyKind) {
   delete studyCredit[kind];
   delete studyNote[kind];
   reports.delete(kind);
+  if (kind === "flood") {
+    // A new run makes a new drawing: fetch it again when it is ready.
+    studyMap = null;
+    studyMapAsked = false;
+    layersOn.study = false;
+    map.setStudy(null);
+  }
   render();
   try {
     const { data, isError } = await call("run_study", { kind });
@@ -432,6 +453,39 @@ async function openStudy(kind: StudyKind) {
     if ((model!.studies[kind].state as StudyState) === "preparing") startPoll(kind);
     render();
   }
+}
+
+/* ---------- flood study map ---------- */
+/** Once the flood study is ready, fetch its layers in chunks and draw them (study on, FEMA off, as on the phone). */
+function maybeLoadStudyMap() {
+  if (!model || studyMapAsked || studyMap || model.studies.flood.state !== "ready") return;
+  studyMapAsked = true;
+  const owner = modelKey;
+  void (async () => {
+    let text = "";
+    let offset = 0;
+    try {
+      for (let i = 0; i < 40; i++) {
+        const { data } = await call("flood_map", { offset });
+        if (owner !== modelKey) return;
+        if (data?.state !== "ready" || typeof data.chunk !== "string") return;
+        text += data.chunk;
+        if (typeof data.next !== "number") break;
+        offset = data.next;
+      }
+      const layers = JSON.parse(text) as StudyLayers;
+      if (owner !== modelKey) return;
+      studyMap = layers;
+      map.setStudy(layers);
+      layersOn.study = true;
+      layersOn.flood = false;
+      map.setLayer("flood", false);
+      map.setLayer("study", true);
+      render();
+    } catch {
+      /* no study drawing; the report still opens */
+    }
+  })();
 }
 
 /* ---------- details ---------- */
@@ -630,7 +684,7 @@ document.addEventListener("change", (e) => {
   if (!box) return;
   const id = box.dataset.layer as keyof typeof layersOn;
   layersOn[id] = box.checked;
-  if (id === "flood" && model) renderLegend();
+  if ((id === "flood" || id === "study") && model) renderLegend();
   map.setLayer(id, box.checked);
   if (id === "lot") map.setLayer("parcels", box.checked);
 });

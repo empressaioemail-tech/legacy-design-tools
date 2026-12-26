@@ -65,7 +65,7 @@ describe("property card v2: the flag", () => {
       .filter((t) => (t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility?.join() === "app")
       .map((t) => t.name)
       .sort();
-    expect(appOnly).toEqual(["get_report", "property_details", "run_study", "study_status"]);
+    expect(appOnly).toEqual(["flood_map", "get_report", "property_details", "run_study", "study_status"]);
     expect(client.getInstructions()!.startsWith(SMARTSITE_INSTRUCTIONS)).toBe(true);
     const res = await client.readResource({ uri: PROPERTY_CARD_V2_URI });
     const content = res.contents[0] as { mimeType: string; text: string; _meta: { ui: { csp: { resourceDomains: string[] } } } };

@@ -13,6 +13,17 @@ export type MapData = {
   floodAreas?: { kind: string; geometry: unknown }[];
 };
 
+/** The flood study's drawable layers, as the server's flood_map sends them. */
+export type StudyLayers = {
+  gradient: { png: string; bbox: [number, number, number, number] } | null;
+  zones: { concentration: number; geometry: unknown }[];
+  ponding: { geometry: unknown }[];
+  catchment: { geometry: unknown }[];
+  flowLines: { coordinates: number[][]; accumulation: number }[];
+  flowPaths: { coordinates: number[][]; strength: number }[];
+  exits: [number, number][];
+};
+
 const ORDER: LayerId[] = ["aerial", "parcels", "flood"];
 const MAX_TILES_PER_LAYER = 80;
 
@@ -43,7 +54,26 @@ export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; co
     fsvg.appendChild(p);
     floodPaths[kind] = p;
   }
-  el.append(fsvg, svg);
+  // Flood study (the phone's drawing): the engine's water-depth picture, then zones, ponding, catchment and flow in SVG.
+  const NS = "http://www.w3.org/2000/svg";
+  const studyImg = document.createElement("img");
+  studyImg.className = "m-study-img";
+  studyImg.alt = "";
+  studyImg.hidden = true;
+  const ssvg = document.createElementNS(NS, "svg");
+  ssvg.setAttribute("class", "m-study");
+  const sp: Record<string, SVGPathElement> = {};
+  for (const k of ["z0", "z1", "z2", "pond", "catch", "flowglow", "flow", "path"]) {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("class", "m-s m-s--" + k);
+    ssvg.appendChild(p);
+    sp[k] = p;
+  }
+  const exitsG = document.createElementNS(NS, "g");
+  ssvg.appendChild(exitsG);
+  el.append(fsvg, studyImg, ssvg, svg);
+  let study: StudyLayers | null = null;
+  let studyOn = true;
 
   let data: MapData | null = null;
   let cam: Camera = { z: 17, x: 0, y: 0 };
@@ -141,6 +171,38 @@ export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; co
           return `${(p.x - c.x + w / 2).toFixed(1)},${(p.y - c.y + h / 2).toFixed(1)}`;
         }).join("L") + "Z")
         .join("");
+    const on = study !== null && studyOn;
+    const polyline = (coords: number[][]) =>
+      coords.length > 1
+        ? "M" + coords.map(([lon, lat]) => {
+            const p = project(lon!, lat!, cam.z);
+            return `${(p.x - c.x + w / 2).toFixed(1)},${(p.y - c.y + h / 2).toFixed(1)}`;
+          }).join("L")
+        : "";
+    for (const k of [0, 1, 2]) sp["z" + k]!.setAttribute("d", on ? study!.zones.filter((z) => Math.min(2, Math.max(0, z.concentration)) === k).map((z) => path(z.geometry)).join("") : "");
+    sp.pond!.setAttribute("d", on ? study!.ponding.map((z) => path(z.geometry)).join("") : "");
+    sp.catch!.setAttribute("d", on ? study!.catchment.map((z) => path(z.geometry)).join("") : "");
+    const flow = on ? study!.flowLines.map((l) => polyline(l.coordinates)).join("") : "";
+    sp.flowglow!.setAttribute("d", flow);
+    sp.flow!.setAttribute("d", flow);
+    sp.path!.setAttribute("d", on ? study!.flowPaths.map((l) => polyline(l.coordinates)).join("") : "");
+    exitsG.innerHTML = on
+      ? study!.exits.map(([lon, lat]) => {
+          const p = project(lon, lat, cam.z);
+          return `<circle class="m-s-exit" r="5" cx="${(p.x - c.x + w / 2).toFixed(1)}" cy="${(p.y - c.y + h / 2).toFixed(1)}"/>`;
+        }).join("")
+      : "";
+    const g = on ? study!.gradient : null;
+    studyImg.hidden = !g;
+    if (g) {
+      const [west, south, east, north] = g.bbox;
+      const nw = project(west, north, cam.z);
+      const se = project(east, south, cam.z);
+      studyImg.style.left = `${(nw.x - c.x + w / 2).toFixed(1)}px`;
+      studyImg.style.top = `${(nw.y - c.y + h / 2).toFixed(1)}px`;
+      studyImg.style.width = `${(se.x - nw.x).toFixed(1)}px`;
+      studyImg.style.height = `${(se.y - nw.y).toFixed(1)}px`;
+    }
     for (const kind of Object.keys(floodPaths)) {
       floodPaths[kind]!.setAttribute("d", visible.flood ? (data.floodAreas ?? []).filter((a) => a.kind === kind).map((a) => path(a.geometry)).join("") : "");
     }
@@ -228,8 +290,15 @@ export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; co
       fit();
     },
     fit,
-    setLayer(id: LayerId | "lot" | "zoning", on: boolean) {
-      if (id === "lot") lot = on;
+    setStudy(layers: StudyLayers | null) {
+      study = layers;
+      if (layers?.gradient) studyImg.src = "data:image/png;base64," + layers.gradient.png;
+      else studyImg.removeAttribute("src");
+      schedule();
+    },
+    setLayer(id: LayerId | "lot" | "zoning" | "study", on: boolean) {
+      if (id === "study") studyOn = on;
+      else if (id === "lot") lot = on;
       else if (id === "zoning") zoning = on;
       else visible[id] = on;
       schedule();

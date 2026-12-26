@@ -24,9 +24,11 @@ export type CardV2Backend = {
   runStudy(parcelId: string, kind: CardV2StudyKind): Promise<ToolResult>;
   studyStatus(parcelId: string): Promise<ToolResult>;
   report(parcelId: string, kind: CardV2StudyKind, offset: number): Promise<ToolResult>;
+  /** The paid flood study's map layers (the phone's flood drawing), as one JSON string in chunks. Never charges. */
+  floodMap(parcelId: string, offset: number): Promise<ToolResult>;
 };
 
-export const PROPERTY_CARD_V2_TOOLS = ["open_property", "property_details", "run_study", "study_status", "get_report"] as const;
+export const PROPERTY_CARD_V2_TOOLS = ["open_property", "property_details", "run_study", "study_status", "get_report", "flood_map"] as const;
 
 export const PROPERTY_CARD_V2_INSTRUCTIONS = `
 
@@ -142,5 +144,16 @@ export function registerPropertyCardV2(
       _meta: appMeta,
     },
     async (a) => backend.report(a.parcelId, a.kind, a.offset ?? 0),
+  );
+  server.registerTool(
+    "flood_map",
+    {
+      title: "Flood study map",
+      description: `${CARD_ONLY} The map layers of a Flood and Drainage study already paid for, in chunks. Never charges.`,
+      inputSchema: z.object({ parcelId, offset: z.number().int().min(0).optional() }).strict(),
+      annotations: { readOnlyHint: true },
+      _meta: appMeta,
+    },
+    async (a) => backend.floodMap(a.parcelId, a.offset ?? 0),
   );
 }

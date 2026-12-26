@@ -159,6 +159,12 @@ export function previewBackend(opts: {
       const studies = STUDY_KINDS.map((k) => stateOf(parcelId, k));
       return cardResult({ parcelId, studies }, studies.map((s) => `${s.label}: ${s.state}`).join("; "));
     },
+    async floodMap(parcelId) {
+      // Preview has no engine: the card shows no study drawing (the harness serves a saved study instead).
+      const message = "The flood study map is not available in preview.";
+      return cardResult({ parcelId, state: "not_started", message }, message);
+    },
+
     async report(parcelId, kind, offset) {
       const current = stateOf(parcelId, kind);
       const path = pdfPath(parcelId, kind);

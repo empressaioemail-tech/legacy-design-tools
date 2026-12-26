@@ -70,13 +70,22 @@ function toolServer(mode) {
   const creditsUrl = "https://smartsite.cloud/account/credits";
   const message = `Add credit to keep going. ${creditsUrl}`;
   // The server's tool schemas are strict: an argument it does not take fails the call.
-  const takes = { property_details: ["parcelId"], run_study: ["parcelId", "kind"], study_status: ["parcelId"], get_report: ["parcelId", "kind", "offset"] };
+  const takes = { property_details: ["parcelId"], run_study: ["parcelId", "kind"], study_status: ["parcelId"], get_report: ["parcelId", "kind", "offset"], flood_map: ["parcelId", "offset"] };
+  // FLOOD_MAP=<layers json>: the flood study's map layers (built from a saved engine study); without it, no drawing.
+  const floodMapText = process.env.FLOOD_MAP ? fs.readFileSync(process.env.FLOOD_MAP, "utf8") : null;
   return async (name, args) => {
     const bad = Object.keys(args).filter((k) => !takes[name]?.includes(k));
     if (!takes[name] || bad.length || !args.parcelId) throw new Error(`bad call ${name} ${JSON.stringify(args)}`);
     const parcelId = args.parcelId;
     if (name === "property_details")
       return mode === "credit" ? wrap({ parcelId, state: "credit_required", facts: [], message, creditsUrl }) : wrap({ parcelId, state: "ok", facts });
+    if (name === "flood_map") {
+      const ready = state.find((x) => x.kind === "flood").state === "ready";
+      if (!floodMapText || !ready) return wrap({ parcelId, state: "not_started", message: "no study map" });
+      const start = args.offset ?? 0;
+      const end = Math.min(start + 240 * 1024, floodMapText.length);
+      return wrap({ parcelId, state: "ready", chunk: floodMapText.slice(start, end), offset: start, total: floodMapText.length, next: end < floodMapText.length ? end : null });
+    }
     const s = state.find((x) => x.kind === args.kind);
     if (name === "run_study") {
       if (mode === "credit") return wrap({ parcelId, ...s, state: "not_started", message, creditsUrl });

@@ -30,6 +30,7 @@ import type {
 } from "../property-card-v2-contract.js";
 import type { ToolResult } from "../tools-types.js";
 import { floodAreasNear } from "./flood-areas.js";
+import { chunkFloodMap, floodMapLayers } from "./flood-map.js";
 import { pickParcel } from "./open-outcome.js";
 import { cardResult, type CardV2Backend } from "./register.js";
 import { anchorOf, buildCardPayload, chunkPdf, fullFacts, rec, study, STUDY_KINDS } from "./shape.js";
@@ -192,6 +193,39 @@ async function reportBytes(userId: string, kind: CardV2StudyKind, parcelId: stri
   return bytes;
 }
 
+const floodMapCache = new Map<string, { at: number; text: string }>();
+const FLOOD_MAP_CACHE_MS = 10 * 60_000;
+
+/** The study's drawable layers as one JSON string; null when the engine has no study to give. */
+async function floodMapText(parcelId: string, offset: number): Promise<string | null> {
+  const hit = floodMapCache.get(parcelId);
+  if (hit && (offset > 0 || Date.now() - hit.at < FLOOD_MAP_CACHE_MS)) return hit.text;
+  const config = loadEngineApiConfig();
+  if (!config) return null;
+  const r = engineRead("flood", parcelId);
+  let res: Response;
+  try {
+    res = await fetch(`${config.baseUrl}${r.path}/study`, {
+      headers: {
+        Authorization: `Bearer ${config.gateToken}`,
+        Accept: "application/json",
+        ...buildEngineGateHeaders({ packageId: r.packageId, callerTier: "public-paid", credentialId: r.credentialId }),
+      },
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    return null;
+  }
+  if (!res.ok) return null;
+  const layers = floodMapLayers(await res.json().catch(() => null));
+  if (!layers) return null;
+  const text = JSON.stringify(layers);
+  floodMapCache.delete(parcelId);
+  floodMapCache.set(parcelId, { at: Date.now(), text });
+  if (floodMapCache.size > 50) floodMapCache.delete(floodMapCache.keys().next().value!);
+  return text;
+}
+
 export function liveBackend(): CardV2Backend {
   return {
     async open(query) {
@@ -291,6 +325,21 @@ export function liveBackend(): CardV2Backend {
         url: spec.linkKind ? (mintFileLink(spec.linkKind, parcelId)?.url ?? null) : null,
       });
       return cardResult(chunk, `${chunk.fileName}: ${chunk.total} bytes.`);
+    },
+
+    async floodMap(parcelId, offset) {
+      const auth = requireAuthContext();
+      const state = (s: CardV2StudyState, message: string) => cardResult({ parcelId, state: s, message }, message);
+      const paid = await paidStudies(auth.userId, auth.devRole === true, parcelId);
+      if (!paid) return state("unknown", "The flood study could not be checked just now.");
+      if (!paid.has("flood")) return state("not_started", "The flood study has not been run for this property.");
+      const text = await floodMapText(parcelId, offset);
+      if (!text) {
+        const job = await jobState("flood", parcelId);
+        return state(job.state === "ready" ? "unknown" : job.state, "The flood study map is not ready yet.");
+      }
+      const chunk = chunkFloodMap(parcelId, text, offset);
+      return cardResult(chunk, `Flood study map: ${chunk.total} characters.`);
     },
   };
 }
