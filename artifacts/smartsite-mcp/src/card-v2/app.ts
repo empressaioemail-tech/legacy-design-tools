@@ -60,6 +60,9 @@ const V3D_CSS = `
 .sh-blk p { margin: 0 0 8px; color: var(--ss-text-2); font-size: 14px; line-height: 1.45; }
 .sh-url { font-size: 13px; padding: 8px 12px; border-radius: var(--ss-r-full); background: var(--ss-sunk, rgba(127,127,127,.12)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 8px; }
 .sh-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+#card .pe-btn.sh-b { height: 40px; padding: 0 16px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 14px/1 var(--ss-font); }
+#card .pe-btn.sh-b.sh-pri { background: var(--ss-accent); border-color: transparent; color: var(--ss-on-accent, #fff); }
+.sh { padding: 4px 14px 10px; }
 .sh-note { margin: 0; font-size: 13px; color: var(--ss-text-2); }
 #card .pe-btn.v3d-z { box-sizing: border-box; display: grid; place-items: center; width: var(--ss-hit); height: var(--ss-hit); border-radius: var(--ss-r-full); background: var(--ss-panel); color: var(--ss-text); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); font: 600 18px/1 var(--ss-font); padding: 0; }
 .cs-l3 { padding: 0 var(--ss-sp-4) var(--ss-sp-3); font-size: var(--ss-fs-14); }
@@ -494,10 +497,10 @@ function canShareFiles(m: PropertyModel): boolean {
 function shareHtml(m: PropertyModel): string {
   const parts: string[] = [];
   if (m.shareUrl) {
-    parts.push(`<div class="sh-blk"><b>Share this card</b><p>Anyone can open it, no account needed: the map, the lot, the facts and the 3D terrain.</p><div class="sh-url" title="${esc(m.shareUrl)}">${esc(m.shareUrl.replace(/^https:\/\//, ""))}</div><div class="sh-btns"><button type="button" class="pe-btn" data-variant="primary" data-act="share-copy">Copy link</button><button type="button" class="pe-btn" data-variant="bare" data-act="share-open">Open</button></div></div>`);
+    parts.push(`<div class="sh-blk"><b>Share this card</b><p>Anyone can open it, no account needed: the map, the lot, the facts and the 3D terrain.</p><div class="sh-url" title="${esc(m.shareUrl)}">${esc(m.shareUrl.replace(/^https:\/\//, ""))}</div><div class="sh-btns"><button type="button" class="pe-btn sh-b sh-pri" data-variant="bare" data-act="share-copy">Copy link</button><button type="button" class="pe-btn sh-b" data-variant="bare" data-act="share-open">Open</button></div></div>`);
   }
   if (canShareFiles(m)) {
-    parts.push(`<div class="sh-blk"><b>Save or share the files</b><p>Your AI saves this property's reports to a Naevus room named for the address, then shares the ones you pick, with your terms. Needs the Naevus connector in this chat.</p><div class="sh-btns"><button type="button" class="pe-btn" data-variant="${m.shareUrl ? "bare" : "primary"}" data-act="share-naevus">Ask my AI to do it</button></div></div>`);
+    parts.push(`<div class="sh-blk"><b>Save or share the files</b><p>Your AI saves this property's reports to your Naevus room for it, then shares the ones you pick, on your terms. Needs the Naevus connector in this chat.</p><div class="sh-btns"><button type="button" class="pe-btn sh-b${m.shareUrl ? "" : " sh-pri"}" data-variant="bare" data-act="share-naevus">Ask my AI to do it</button></div></div>`);
   }
   if (shareNote) parts.push(`<p class="sh-note" role="status">${esc(shareNote)}</p>`);
   return `<div class="sh">${parts.join("")}</div>`;
@@ -867,8 +870,9 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "share-naevus": {
-      const street = model.parcel.address?.split(",")[0] ?? model.parcel.id;
-      const text = `Save the Smart Site reports for ${street} to my Naevus room for that address (make the room if there isn't one), then help me share the ones I pick.`;
+      const p = model.parcel;
+      const label = [p.address?.split(",")[0], p.city, "TX"].filter(Boolean).join(", ") || p.id;
+      const text = `Save the Smart Site reports for ${label} to my Naevus room for this property, then help me share the ones I pick.`;
       void host.sendMessage(text).then((ok) => { shareNote = ok ? "Sent to your AI in the chat." : `Ask your AI: "${text}"`; render(); });
       break;
     }
