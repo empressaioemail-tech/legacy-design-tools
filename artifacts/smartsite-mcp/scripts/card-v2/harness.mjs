@@ -107,7 +107,7 @@ const report = { errors: [], outside: [], overflow: [], checks: {} };
 const browser = await chromium.launch({ executablePath: chromePath(), headless: true });
 
 async function open(width, theme, mode = "ok", fixture = property) {
-  const ctx = await browser.newContext({ viewport: { width, height: 800 }, colorScheme: theme, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ viewport: { width, height: Number(process.env.VH || 800) }, colorScheme: theme, deviceScaleFactor: 1 });
   const page = await ctx.newPage();
   await page.route("**/*", (route) => {
     const url = route.request().url();
@@ -205,8 +205,8 @@ for (const width of [390, 700]) {
     await frame.waitForSelector(".cs-details .v2c-sec");
     await frame.locator(".cs-details h4", { hasText: "Drainage" }).waitFor();
     await shot("details");
-    await tap('.cs-details [data-act="section"][data-i="2"]');
-    await shot("details-section");
+    // In the chat the whole record is shown under the bar (no section chips); this is the full card, top to bottom.
+    c.detailsChipsHiddenInline = !(await frame.locator('.cs-details [data-act="section"]').first().isVisible());
 
     const log = await page.evaluate(() => window.__log);
     c.modes = log.modes;

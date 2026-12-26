@@ -77,6 +77,7 @@ const reports = new Map<string, ReportFile>();
 
 /* ---------- shell ---------- */
 document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening the property…</div><div id="ui" hidden>
+<div id="stage">
 <div id="map" role="application" aria-label="Map"></div>
 <div class="boot" id="nomap" hidden>No map location on record for this property.</div>
 <div class="ss-brand">${ICONS.brand}<span>SMART SITE</span><span id="preview" hidden>· PREVIEW DATA</span></div>
@@ -86,12 +87,14 @@ document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening th
 <button type="button" class="pe-btn v2-locate-me" data-variant="subtle" data-act="locate" id="btn-locate" aria-label="Center on the lot" title="Center on the lot">${ICONS.locate}</button>
 <div class="cs-mapbox" id="attr"></div>
 <div id="sheet"></div>
+</div>
 <nav class="v2-rail" id="rail" aria-label="Selected parcel"></nav>
 <div id="ask"></div>
+<div id="below"></div>
 <div id="details"></div>
 <div class="v2-reader" role="dialog" aria-label="Report" id="reader" hidden>
 <header class="v2-reader-bar"><button type="button" class="pe-btn v2-reader-btn" data-variant="bare" data-act="reader-close" aria-label="Close the report">${ICONS.back}</button>
-<h1 class="v2-reader-title" id="reader-title"></h1><button type="button" class="pe-btn v2-reader-act" data-variant="bare" data-act="download" id="reader-download" hidden>Download</button></header>
+<h1 class="v2-reader-title" id="reader-title"></h1><button type="button" class="pe-btn v2-reader-act" data-variant="bare" data-act="reader-full" id="reader-full">Full screen</button><button type="button" class="pe-btn v2-reader-act" data-variant="bare" data-act="download" id="reader-download" hidden>Download</button></header>
 <div class="v2-reader-well" id="well"></div>
 <div class="v2-reader-foot" id="reader-foot" hidden><span id="reader-count"></span>
 <span class="v2-zoom"><button type="button" class="pe-btn" data-variant="bare" data-act="zoom-out" aria-label="Zoom out">−</button><span id="reader-zoom">100%</span><button type="button" class="pe-btn" data-variant="bare" data-act="zoom-in" aria-label="Zoom in">+</button></span>
@@ -103,6 +106,7 @@ const card = $("card");
 const map = createMap($("map"), {
   fullscreen: () => displayMode === "fullscreen",
   covered: () => {
+    if (displayMode !== "fullscreen") return 0; // in the chat, panels open below the map
     const open = sheet && sheet !== "layers" ? document.querySelector<HTMLElement>("#sheet .cs") : null;
     return open ? Math.max(0, $("map").clientHeight - open.offsetTop) : 0;
   },
@@ -117,6 +121,8 @@ const host = createHost({
   displayMode: (mode) => {
     displayMode = mode;
     card.classList.toggle("is-full", mode === "fullscreen");
+    $("reader-full").textContent = mode === "fullscreen" ? "Exit full screen" : "Full screen";
+    render();
     fitHost();
     requestAnimationFrame(() => view?.relayout());
   },
@@ -168,12 +174,15 @@ function render() {
   renderAsk();
   renderDetails();
   renderAttr();
-  const study = sheet !== null && sheet !== "layers";
+  // Only full screen lays a study panel over the map; in the chat it opens below, so the map keeps its buttons.
+  const study = sheet !== null && sheet !== "layers" && displayMode === "fullscreen";
   $("controls").hidden = study;
   $("btn-locate").hidden = study || model.parcel.center === null;
   $("rail").hidden = sheet === "layers";
   $("btn-layers").setAttribute("aria-pressed", String(sheet === "layers"));
+  fitHost();
 }
+
 
 function renderRail() {
   const m = model!;
@@ -192,7 +201,7 @@ function renderRail() {
 function renderAttr() {
   const text = model!.attribution;
   const el = $("attr");
-  el.hidden = sheet !== null || !model!.tiles.aerial || model!.parcel.center === null;
+  el.hidden = (sheet !== null && (sheet === "layers" || displayMode === "fullscreen")) || !model!.tiles.aerial || model!.parcel.center === null;
   el.innerHTML = `<button type="button" class="pe-btn" data-variant="bare" data-act="attr" aria-expanded="${attrOpen}">Mapbox${ICONS.info}</button>${attrOpen ? `<span class="cs-attr">${esc(text || "© Mapbox © OpenStreetMap")}</span>` : ""}`;
 }
 
@@ -241,7 +250,9 @@ function studyBody(kind: StudyKind): string {
 }
 
 function renderSheet() {
-  const el = $("sheet");
+  const below = sheet !== null && sheet !== "layers" && displayMode !== "fullscreen";
+  const el = below ? $("below") : $("sheet");
+  (below ? $("sheet") : $("below")).innerHTML = "";
   if (!sheet) {
     el.innerHTML = "";
     return;
@@ -377,6 +388,7 @@ async function runStudy(kind: StudyKind) {
 async function openStudy(kind: StudyKind) {
   sheet = kind;
   askingDetails = false;
+  detailsOpen = false;
   if (kind === "flood" && model!.tiles.flood) {
     layersOn.flood = true;
     map.setLayer("flood", true);
@@ -454,10 +466,7 @@ async function openReport(kind: StudyKind) {
   $("reader-foot").hidden = true;
   $("reader-zoom").textContent = "100%";
   readerMessage("Opening the report…");
-  if (displayMode !== "fullscreen") {
-    askedFullscreen = true;
-    await host.requestDisplayMode("fullscreen");
-  }
+  fitHost();
   let file: ReportFile;
   try {
     const out = await fetchReport(kind, (got, total) => {
@@ -506,6 +515,7 @@ function closeReport() {
   view?.close();
   view = null;
   $("reader").hidden = true;
+  fitHost();
   if (askedFullscreen) {
     askedFullscreen = false;
     void host.requestDisplayMode("inline");
@@ -570,11 +580,15 @@ document.addEventListener("click", (e) => {
     case "section": {
       const page = el.closest(".cs-details")!;
       for (const chip of page.querySelectorAll("[data-act=section]")) chip.setAttribute("aria-pressed", String(chip === el));
-      const target = page.querySelector("#sec-" + el.dataset.i)!;
+      const target = page.querySelector<HTMLElement>("#sec-" + el.dataset.i)!;
       page.scrollTop += target.getBoundingClientRect().top - page.getBoundingClientRect().top - 8;
       break;
     }
     case "reader-close": closeReport(); break;
+    case "reader-full":
+      askedFullscreen = false;
+      void host.requestDisplayMode(displayMode === "fullscreen" ? "inline" : "fullscreen");
+      break;
     case "zoom-in":
     case "zoom-out":
       if (view) $("reader-zoom").textContent = Math.round(view.zoomBy(el.dataset.act === "zoom-in" ? 1.25 : 0.8) * 100) + "%";
@@ -597,4 +611,7 @@ document.addEventListener("change", (e) => {
 });
 
 window.addEventListener("resize", () => fitHost());
+new ResizeObserver(() => fitHost()).observe(card);
+// The card never scrolls itself in the chat; the conversation scrolls.
+window.addEventListener("scroll", () => { if (displayMode !== "fullscreen" && window.scrollY) window.scrollTo(0, 0); });
 void host.ready.then(() => fitHost());

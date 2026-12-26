@@ -3,10 +3,9 @@
 html, body { margin: 0; padding: 0; width: 100%; height: auto; min-height: 0; overflow: hidden; background: transparent; }
 body::after { content: none; }
 /* The transform keeps the app's position:fixed pieces inside the card. */
-#card { position: relative; transform: translateZ(0); box-sizing: border-box; width: 100%; height: 600px; overflow: hidden;
+#card { position: relative; transform: translateZ(0); box-sizing: border-box; width: 100%; height: auto; overflow: hidden;
   border: 1px solid var(--ss-line); border-radius: var(--ss-r-16); background: var(--ss-bg); font-family: var(--ss-font);
   color: var(--ss-text); isolation: isolate; }
-@media (min-width: 600px) { #card { height: 520px; } }
 #card.is-full { height: 100vh; height: 100dvh; border: 0; border-radius: 0; padding: var(--inset-top, 0px) var(--inset-right, 0px) var(--inset-bottom, 0px) var(--inset-left, 0px); }
 #card [hidden] { display: none !important; }
 
@@ -79,3 +78,22 @@ body::after { content: none; }
 .v2-reader-msg .cs-actions { justify-content: center; }
 #nomap { position: absolute; inset: 0 0 108px 0; height: auto; }
 .boot { display: grid; place-items: center; height: 100%; padding: var(--ss-sp-4); text-align: center; color: var(--ss-text-2); font-size: var(--ss-fs-14); }
+
+/* In the chat (not full screen): a taller map, the lot bar under it, and every panel opening BELOW the bar.
+   The card grows to fit and tells the host its height. Full screen keeps the phone layout above. */
+#card:not(.is-full) #stage { position: relative; height: 440px; overflow: hidden; }
+@media (min-width: 600px) { #card:not(.is-full) #stage { height: 560px; } }
+#card:not(.is-full) #map, #card:not(.is-full) #nomap { inset: 0; }
+#card:not(.is-full) .cs-mapbox { bottom: 12px; }
+#card:not(.is-full) .v2-rail { position: relative; left: auto; right: auto; bottom: auto; }
+#card:not(.is-full) .cr-confirm.v2-rail-confirm { position: static; margin: 12px auto; }
+#card:not(.is-full) #below .cs { position: static; max-width: none; margin: 0; border: 0; border-top: 1px solid var(--ss-line); border-radius: 0; box-shadow: none; }
+#card:not(.is-full) #below .cs-grab { display: none; }
+#card:not(.is-full) #below .cs-head { padding-top: var(--ss-sp-3); }
+#card:not(.is-full) #below .cs-body { overflow: visible; padding-bottom: var(--ss-sp-3); }
+#card:not(.is-full) #below .v2c { padding: 0 var(--ss-sp-4); }
+#card:not(.is-full) .cs-details { position: static; overflow: visible; border-top: 1px solid var(--ss-line); padding-bottom: var(--ss-sp-4); }
+#card:not(.is-full) .v2-reader { position: relative; inset: auto; height: 600px; border-top: 1px solid var(--ss-line); }
+@media (min-width: 600px) { #card:not(.is-full) .v2-reader { height: 760px; } }
+#card:not(.is-full) .v2c-sectionchips { display: none; }
+#card.is-full #stage { position: static; }
