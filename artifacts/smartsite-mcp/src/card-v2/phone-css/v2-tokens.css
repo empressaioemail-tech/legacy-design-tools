@@ -1,0 +1,348 @@
+/* Smart Site v2 phone components: tab bar, sheet, chips, fact rows, buttons, lists,
+   code entry. COMPONENT RULES ONLY: every value is read from src/styles/ss-tokens.css
+   (colour, type, corners, heights). This file declares no custom property.
+
+   Chat bubbles (.ss-bubble) are NOT defined here: the app already has a .ss-bubble
+   (the desktop rail bubble). Name a message bubble .ss-msg. */
+
+/* ------------------------------ tab bar ------------------------------ */
+
+.ss-tabs {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  height: calc(var(--ss-tabbar-h) + env(safe-area-inset-bottom, 0px));
+  padding: 4px max(6px, env(safe-area-inset-right, 0px))
+    env(safe-area-inset-bottom, 0px) max(6px, env(safe-area-inset-left, 0px));
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  background: var(--ss-bg);
+  border-top: 1px solid var(--ss-line);
+  font-family: var(--ss-font);
+}
+.ss-tab {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 3px;
+  min-width: var(--ss-hit);
+  min-height: var(--ss-hit);
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ss-r-12);
+  background: transparent;
+  color: var(--ss-text-3);
+  font-size: var(--ss-fs-12);
+  font-weight: 600;
+  line-height: 1;
+}
+.ss-tab[aria-current="page"] {
+  color: var(--ss-accent-ink);
+}
+.ss-tab svg {
+  width: 22px;
+  height: 22px;
+}
+/* The icon box carries the unseen badge (Watching) on its top-right corner. */
+.ss-tab-icon {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+}
+.ss-tab-badge {
+  position: absolute;
+  top: -5px;
+  left: 14px;
+  box-sizing: border-box;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: var(--ss-r-8);
+  background: var(--ss-accent);
+  color: var(--ss-on-accent);
+  font: 700 var(--ss-fs-12)/17px var(--ss-font);
+  text-align: center;
+}
+
+/* ------------------------------- sheet ------------------------------- */
+
+.ss-sheet {
+  box-sizing: border-box;
+  background: var(--ss-panel);
+  border-radius: var(--ss-r-16) var(--ss-r-16) 0 0;
+  border-top: 1px solid var(--ss-line);
+  padding: 8px 16px 26px;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  color: var(--ss-text);
+}
+.ss-grab {
+  width: 38px;
+  height: 5px;
+  border-radius: var(--ss-r-8);
+  background: var(--ss-line);
+  justify-self: center;
+}
+
+/* A full screen behind a tab (Watching, Ask, Account). */
+.ss-screen {
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 24px 16px 24px;
+  display: grid;
+  gap: 12px;
+  align-content: start;
+  background: var(--ss-bg);
+  color: var(--ss-text);
+  font-family: var(--ss-font);
+}
+
+/* -------------------------------- type ------------------------------- */
+
+.ss-eyebrow {
+  font: 600 var(--ss-fs-12)/1 var(--ss-font-mono);
+  letter-spacing: 0.08em;
+  color: var(--ss-text-3);
+}
+.ss-h {
+  margin: 0;
+  font: 700 var(--ss-fs-22)/1.2 var(--ss-font);
+  color: var(--ss-text);
+}
+.ss-big {
+  margin: 0;
+  font: 800 var(--ss-fs-28)/1.15 var(--ss-font);
+  letter-spacing: -0.01em;
+  color: var(--ss-text);
+}
+.ss-sub {
+  margin: 0;
+  font-size: var(--ss-fs-14);
+  line-height: 1.45;
+  color: var(--ss-text-3);
+}
+.ss-accent { color: var(--ss-accent-ink); }
+.ss-link {
+  font-weight: 600;
+}
+
+/* -------------------------------- chips ------------------------------ */
+
+.ss-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ss-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--ss-h-chip);
+  padding: 0 10px;
+  border-radius: var(--ss-r-12);
+  background: var(--ss-raised);
+  font: 600 var(--ss-fs-12)/1 var(--ss-font);
+  color: var(--ss-text);
+  white-space: nowrap;
+}
+.ss-chip.warn { color: var(--ss-warn); }
+.ss-chip.ok { color: var(--ss-ok); }
+.ss-chip.accent { color: var(--ss-accent-ink); }
+
+/* ------------------------------ fact row ----------------------------- */
+
+.ss-fact {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--ss-line);
+}
+.ss-fact .k { color: var(--ss-text-3); font-size: var(--ss-fs-14); }
+.ss-fact .v { font-weight: 600; font-size: var(--ss-fs-16); color: var(--ss-text); }
+.ss-fact .src {
+  grid-column: 1 / -1;
+  font: 400 var(--ss-fs-12)/1.3 var(--ss-font-mono);
+  color: var(--ss-accent-ink);
+}
+
+/* ------------------------------- buttons ----------------------------- */
+
+.ss-btn {
+  box-sizing: border-box;
+  min-height: var(--ss-hit);
+  border-radius: var(--ss-r-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 16px;
+  font: 700 var(--ss-fs-16)/1 var(--ss-font);
+  background: var(--ss-raised);
+  color: var(--ss-text);
+  border: 1px solid var(--ss-line);
+  text-decoration: none;
+  cursor: pointer;
+}
+.ss-btn.primary {
+  background: var(--ss-accent);
+  color: var(--ss-on-accent);
+  border: 0;
+}
+.ss-btn.light {
+  background: var(--ss-text);
+  color: var(--ss-bg);
+  border: 0;
+}
+.ss-btn[aria-disabled="true"],
+.ss-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ss-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.ss-actions .ss-btn {
+  min-height: var(--ss-h-primary);
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--ss-fs-12);
+}
+.ss-actions svg { width: 20px; height: 20px; }
+
+/* Round map control (Layers, above zoom). */
+.ss-mapbtn {
+  box-sizing: border-box;
+  flex: none; /* in the map-control column it must not shrink below its 48 when the column is squeezed */
+  width: var(--ss-hit);
+  height: var(--ss-hit);
+  min-width: var(--ss-hit);
+  padding: 0;
+  border-radius: var(--ss-r-full);
+  display: grid;
+  place-items: center;
+  background: var(--ss-panel);
+  border: 1px solid var(--ss-line);
+  color: var(--ss-text);
+}
+.ss-mapbtn[aria-pressed="true"] {
+  color: var(--ss-accent-ink);
+  border-color: var(--ss-accent-line);
+}
+
+/* ---------------------------- plan + lists --------------------------- */
+
+.ss-plan {
+  box-sizing: border-box;
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-r-12);
+  padding: 14px 16px;
+  display: grid;
+  gap: 6px;
+}
+.ss-plan.sel { border: 2px solid var(--ss-accent); }
+.ss-plan .top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.ss-plan .name { font: 700 var(--ss-fs-16)/1.2 var(--ss-font); color: var(--ss-text); }
+.ss-plan .meta { font-size: var(--ss-fs-14); line-height: 1.4; color: var(--ss-text-3); }
+
+.ss-list { display: grid; }
+.ss-menu-row {
+  box-sizing: border-box;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: var(--ss-h-primary);
+  height: auto;
+  padding: 0 2px;
+  border: 0;
+  border-top: 1px solid var(--ss-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--ss-text);
+  font-size: var(--ss-fs-16);
+  font-weight: 400;
+  text-align: left;
+  text-decoration: none;
+}
+.ss-menu-row .val {
+  color: var(--ss-text-3);
+  font-size: var(--ss-fs-16);
+}
+.ss-menu-row.accent { color: var(--ss-accent-ink); }
+.ss-menu-row.danger { color: var(--ss-err); }
+
+/* ----------------------------- code entry ---------------------------- */
+
+.ss-code {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+.ss-code .box {
+  height: var(--ss-h-primary);
+  border-radius: var(--ss-r-12);
+  background: var(--ss-raised);
+  border: 1px solid var(--ss-line);
+  display: grid;
+  place-items: center;
+  font: 700 var(--ss-fs-22)/1 var(--ss-font-mono);
+  color: var(--ss-text);
+}
+.ss-code .box.cur { border: 2px solid var(--ss-accent); }
+/* The one real input sits over the six boxes, invisible, so the keyboard,
+   paste and the OS one-time-code autofill all work on a single field. */
+.ss-code input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: transparent;
+  caret-color: transparent;
+  background: transparent;
+}
+
+.ss-or {
+  text-align: center;
+  color: var(--ss-text-3);
+  font-size: var(--ss-fs-12);
+}
+
+.ss-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ss-menu-row .sub {
+  display: block;
+  margin-top: 2px;
+  color: var(--ss-text-3);
+  font-size: var(--ss-fs-14);
+}
+a.ss-menu-row {
+  cursor: pointer;
+}

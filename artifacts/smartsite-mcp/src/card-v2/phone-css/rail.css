@@ -1,0 +1,191 @@
+/* Layout e: the parcel bar that takes the tab bar's place. Tokens only; the same surface and hairline as the tab bar it replaces.
+   Ground is --ss-panel (#1E1F20), the Naevus app's page and bottom-bar grey (smart-files web/ds-drive.css --sf-card), not the near-black
+   --ss-bg (#131314, which is the Naevus app BAR colour). The bar paints its own safe-area inset in the same grey. */
+
+.v2-rail {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: var(--v2-rail-top, 38px) minmax(0, 1fr);
+  height: calc(var(--v2-rail-top, 38px) + var(--v2-rail-slot, 70px) + env(safe-area-inset-bottom, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  background: var(--ss-panel);
+  border-top: 1px solid var(--ss-line);
+  font-family: var(--ss-font);
+  color: var(--ss-text);
+}
+.v2-rail-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--ss-hit);
+  align-items: center;
+  border-bottom: 1px solid var(--ss-line);
+}
+.pe-btn.v2-rail-title {
+  display: flex;
+  align-items: center;
+  gap: var(--ss-sp-2);
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--ss-sp-4);
+  justify-content: flex-start;
+  text-align: left;
+  font-size: var(--ss-fs-14);
+}
+.pe-btn.v2-rail-title::before,
+.pe-btn.v2-rail-close::before,
+.pe-btn.v2-rail-slot::before { content: none; }
+/* QA 12-11 (Q23): a long address wraps to a second line instead of cutting off ("7900 Burleson Ma..."). Two lines of 14 px at
+   this line height still sit inside the 38 px line, so the rail's height (and the camera padding derived from it) is unchanged. */
+.v2-rail-addr {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+  font-weight: 700;
+}
+.v2-rail-facts {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--ss-text-3);
+  font-weight: 500;
+}
+/* The close mark is a 44 px target (--ss-hit) around a small glyph; the line is only 38 px tall, so it hangs over the line's ends. */
+.pe-btn.v2-rail-close {
+  width: var(--ss-hit);
+  height: var(--ss-hit);
+  padding: 0;
+  margin: calc((var(--v2-rail-top, 38px) - var(--ss-hit)) / 2) 0;
+  justify-self: center;
+  color: var(--ss-text-3);
+}
+.pe-btn.v2-rail-close svg { width: 1.125rem; height: 1.125rem; }
+.v2-rail-slots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 0 max(6px, env(safe-area-inset-right, 0px)) 0 max(6px, env(safe-area-inset-left, 0px));
+}
+.pe-btn.v2-rail-slot {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: var(--ss-sp-1);
+  min-width: var(--ss-hit);
+  min-height: var(--ss-hit);
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ss-r-12);
+  background: transparent;
+  color: var(--ss-text);
+  font-size: var(--ss-fs-12);
+  font-weight: 600;
+  line-height: 1;
+}
+.pe-btn.v2-rail-slot svg { width: 1.5rem; height: 1.5rem; }
+
+/* The Locate message in the rail: a header and the message, standing where the tabs are. */
+.v2-rail--near {
+  display: block;
+  height: auto;
+  grid-template-rows: none;
+}
+.v2-rail-near-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--ss-hit);
+  align-items: center;
+  height: var(--v2-rail-head, 34px);
+  padding-left: var(--ss-sp-4);
+  font-size: var(--ss-fs-14);
+  font-weight: 700;
+}
+.v2-rail-near-msg {
+  display: grid;
+  gap: var(--ss-sp-2);
+  padding: 0 var(--ss-sp-4) var(--ss-sp-3);
+  font-size: var(--ss-fs-14);
+}
+.v2-rail-near-msg p { margin: 0; color: var(--ss-text-2); }
+.v2-rail-near-msg .v2-opener-msg-actions { display: flex; gap: var(--ss-sp-2); }
+
+/* Reports: a badge on the button's icon. A spinner while the report is made, a green dot when it is ready, a red mark if it failed. */
+.v2-rail-ico { position: relative; display: inline-grid; place-items: center; }
+.v2-rail-badge {
+  position: absolute;
+  top: -0.25rem;
+  right: -0.5rem;
+  box-sizing: border-box;
+  width: 0.875rem;
+  height: 0.875rem;
+  border-radius: var(--ss-r-full);
+  border: 2px solid var(--ss-panel);
+}
+.v2-rail-badge--run {
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 2.5px solid var(--ss-outline);
+  border-top-color: var(--ss-accent-ink);
+  background: var(--ss-panel);
+  animation: v2-rail-spin 0.8s linear infinite;
+}
+.v2-rail-badge--done { background: var(--ss-ok); }
+.v2-rail-badge--fail {
+  display: grid;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  background: var(--ss-danger-fill);
+  color: var(--ss-danger-ink);
+  font-size: 0.6875rem;
+  font-weight: 800;
+  line-height: 1;
+}
+@keyframes v2-rail-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .v2-rail-badge--run { animation-duration: 2.4s; } }
+.v2-rail-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* The reason a report failed: a short note standing on the rail, with one action. */
+.v2-rail-note {
+  position: absolute;
+  left: var(--ss-sp-3);
+  right: var(--ss-sp-3);
+  bottom: calc(100% + var(--ss-sp-2));
+  display: grid;
+  gap: var(--ss-sp-2);
+  padding: var(--ss-sp-3) var(--ss-sp-4);
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-r-12);
+  background: var(--ss-panel);
+  box-shadow: var(--ss-sh-2);
+  font-size: var(--ss-fs-14);
+}
+.v2-rail-note p { margin: 0; color: var(--ss-text-2); }
+.v2-rail-note p strong { color: var(--ss-text); }
+.v2-rail-note-actions { display: flex; gap: var(--ss-sp-2); justify-content: flex-end; }
+.pe-btn.v2-rail-note-btn {
+  min-height: var(--ss-h-button);
+  padding: 0 var(--ss-sp-4);
+  border-radius: var(--ss-r-full);
+  background: var(--ss-accent);
+  color: var(--ss-on-accent);
+  font-weight: 600;
+  font-size: var(--ss-fs-14);
+}
+.pe-btn.v2-rail-note-btn--quiet { background: transparent; color: var(--ss-accent-ink); }
+.pe-btn.v2-rail-note-btn::before { content: none; }
+/* The price question before a report runs: stands where the note stands, one line of words and two buttons, inside 390 px. */
+.cr-confirm.v2-rail-confirm {
+  position: absolute;
+  left: var(--ss-sp-3);
+  right: var(--ss-sp-3);
+  bottom: calc(100% + var(--ss-sp-2));
+  margin: 0;
+  box-shadow: var(--ss-sh-2);
+}

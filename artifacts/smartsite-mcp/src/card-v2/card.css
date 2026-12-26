@@ -1,0 +1,81 @@
+/* Card v2 layout: how the phone app's pieces sit inside a chat card. Colours, type and corners come from the
+   phone CSS in ./phone-css (vendored unmodified); this file only places things. */
+html, body { margin: 0; padding: 0; width: 100%; height: auto; min-height: 0; overflow: hidden; background: transparent; }
+body::after { content: none; }
+/* The transform keeps the app's position:fixed pieces inside the card. */
+#card { position: relative; transform: translateZ(0); box-sizing: border-box; width: 100%; height: 600px; overflow: hidden;
+  border: 1px solid var(--ss-line); border-radius: var(--ss-r-16); background: var(--ss-bg); font-family: var(--ss-font);
+  color: var(--ss-text); isolation: isolate; }
+@media (min-width: 600px) { #card { height: 520px; } }
+#card.is-full { height: 100vh; height: 100dvh; border: 0; border-radius: 0; padding: var(--inset-top, 0px) var(--inset-right, 0px) var(--inset-bottom, 0px) var(--inset-left, 0px); }
+#card [hidden] { display: none !important; }
+
+#map { position: absolute; inset: 0 0 108px 0; overflow: hidden; touch-action: pan-y; cursor: grab; background: var(--ss-sunken); user-select: none; -webkit-user-select: none; }
+#card.is-full #map { touch-action: none; }
+.m-layer, .m-lot { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+/* Each tile layer is its own stacking context, so a tile's z-index never lifts it over the layers above. */
+.m-layer { z-index: 0; }
+.m-lot { z-index: 1; }
+.m-layer img { position: absolute; left: 0; top: 0; width: 256px; height: 256px; max-width: none; transform-origin: 0 0; }
+.m-flood { opacity: .6; }
+.m-zoning { fill: var(--ss-warn); fill-opacity: .3; fill-rule: evenodd; }
+.m-outline { fill: none; stroke: var(--ss-err); stroke-width: 2; stroke-dasharray: 8 5; stroke-linejoin: round; }
+
+.ss-brand { position: absolute; left: 12px; top: 12px; z-index: 10; display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+  border-radius: var(--ss-r-full); background: var(--ss-panel); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); font-size: var(--ss-fs-12); font-weight: 700; letter-spacing: .06em; }
+#card .pe-map-view-controls.pe-map-view-controls--mobile { position: absolute; z-index: 11; top: 12px; right: 12px; bottom: auto; left: auto; display: flex; flex-direction: column; gap: var(--ss-sp-2); align-items: flex-end; }
+#card .pe-btn.v2-locate-me { position: absolute; z-index: 11; right: 12px; top: calc(12px + 2 * (var(--ss-hit) + var(--ss-sp-2))); width: var(--ss-hit); height: var(--ss-hit); padding: 0; border-radius: 50%; visibility: visible; }
+.btn-2d { box-sizing: border-box; display: grid; place-items: center; width: var(--ss-hit); height: var(--ss-hit); border-radius: var(--ss-r-full); font-weight: 600; font-size: var(--ss-fs-12);
+  background: var(--ss-panel); color: var(--ss-text); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); }
+.cs-mapbox { position: absolute; left: 12px; bottom: 116px; z-index: 10; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); }
+.cs-mapbox .pe-btn { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 10px; border-radius: var(--ss-r-full); background: var(--ss-panel); color: var(--ss-text); font-size: var(--ss-fs-12); font-weight: 700; letter-spacing: .04em; }
+.cs-attr { padding: 4px 10px; border-radius: var(--ss-r-8); background: var(--ss-panel); font-size: var(--ss-fs-12); line-height: 1.3; }
+
+#card .v2-rail { z-index: 40; --v2-rail-top: 38px; --v2-rail-slot: 70px; padding-bottom: 0; height: 108px; }
+#card .v2-rail-line { grid-template-columns: minmax(0, 1fr); }
+
+.cs { position: absolute; left: 0; right: 0; margin: 0 auto; max-width: 560px; bottom: 108px; top: 150px; z-index: 30; display: flex; flex-direction: column; box-sizing: border-box;
+  background: var(--ss-panel); border: 1px solid var(--ss-line); border-bottom: 0; border-radius: var(--ss-r-16) var(--ss-r-16) 0 0; box-shadow: var(--ss-sh-2); }
+.cs-layer { top: auto; bottom: 0; z-index: 45; max-height: calc(100% - 120px); }
+@media (min-width: 600px) { .cs { top: 96px; } .cs-layer { top: auto; } }
+.cs-grab { display: flex; justify-content: center; align-items: center; height: 20px; flex: none; }
+.cs-head { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 0 var(--ss-sp-4) 4px; flex: none; font-size: var(--ss-fs-14); font-weight: 600; }
+.cs-head .cs-x { background: transparent; border: 0; width: var(--ss-h-button); min-height: var(--ss-h-button); padding: 0; color: var(--ss-text); }
+.cs-head svg { width: 18px; height: 18px; }
+.cs-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.cs-reports.ssw-root { background: transparent; min-height: 0; height: auto; padding: 0 var(--ss-sp-4); }
+.cs-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 72px; padding: 8px 0; }
+.cs-actions { display: flex; flex-wrap: wrap; gap: var(--ss-sp-2); padding: 8px 0 var(--ss-sp-3); }
+.cs-pad { padding: 0 var(--ss-sp-4); }
+#card .cs-btn { display: inline-flex; align-items: center; justify-content: center; min-height: var(--ss-h-button); padding: 0 var(--ss-sp-4); border-radius: var(--ss-r-full);
+  border: 1px solid var(--ss-line); font-family: var(--ss-font); font-weight: 600; font-size: var(--ss-fs-14); }
+.cs-layers { display: grid; padding: 0 var(--ss-sp-4) var(--ss-sp-3); font-size: var(--ss-fs-14); }
+.cs-check { display: flex; align-items: center; gap: 8px; min-height: var(--ss-hit); cursor: pointer; }
+
+.cs-details { position: absolute; inset: 0; z-index: 50; overflow-y: auto; overscroll-behavior: contain; background: var(--ss-panel); }
+.cs-details > * { max-width: 560px; margin-left: auto; margin-right: auto; }
+.cs-details .v2c-sectionchips { display: flex; gap: var(--ss-sp-2); overflow-x: auto; }
+.cs-details dl { margin: 0; }
+.cs .v2c dl { margin: 0; }
+.v2c-sec h4 { margin: 0 0 var(--ss-sp-2); font-size: var(--ss-fs-16); }
+.v2c-sec .row { display: grid; grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr); gap: var(--ss-sp-3); padding: var(--ss-sp-3) 0; border-top: 1px solid var(--ss-line); font-size: var(--ss-fs-14); }
+.v2c-sec dt { color: var(--ss-text-3); }
+.v2c-sec dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.v2c-sec .row[data-tone="absent"] dd { color: var(--ss-text-3); font-weight: 400; }
+.v2c-caveat { margin: var(--ss-sp-2) 0 0; color: var(--ss-text-3); font-size: var(--ss-fs-12); }
+
+#card .cr-confirm.v2-rail-confirm { position: absolute; bottom: 116px; z-index: 46; max-width: 560px; margin: 0 auto; }
+#card .cs .cr-confirm { margin: 8px 0; }
+
+#card .v2-reader { position: absolute; z-index: 60; }
+.v2-reader-btn svg { width: 1.5rem; height: 1.5rem; }
+#card.is-full .v2-reader { position: fixed; padding: var(--inset-top, 0px) var(--inset-right, 0px) var(--inset-bottom, 0px) var(--inset-left, 0px); }
+.v2-reader-well { overscroll-behavior: contain; }
+.v2-reader-well .v2-reader-pages { align-items: safe center; width: max-content; min-width: 100%; }
+.v2-page { flex: none; background: var(--ss-panel); }
+.v2-reader .v2-reader-foot { flex-wrap: wrap; justify-content: space-between; padding-left: var(--ss-sp-2); padding-right: var(--ss-sp-2); }
+.v2-zoom { display: flex; align-items: center; gap: 4px; }
+#card .v2-zoom .pe-btn { width: var(--ss-h-button); height: var(--ss-h-button); border-radius: var(--ss-r-full); font-size: var(--ss-fs-16); color: var(--ss-text); }
+.v2-reader-msg .cs-actions { justify-content: center; }
+#nomap { position: absolute; inset: 0 0 108px 0; height: auto; }
+.boot { display: grid; place-items: center; height: 100%; padding: var(--ss-sp-4); text-align: center; color: var(--ss-text-2); font-size: var(--ss-fs-14); }
