@@ -1,0 +1,258 @@
+/* T2-OPENER: screen 1, "Open the app". Values follow the approved mockup
+   (.ss-locate in smart-site-mobile-audit.html), scaled from its 280px frame to
+   a real phone. Colours are the app's own tokens: the mockup's accent is the
+   Smart Site accent token, its ink the on-accent step. No colour literals (chrome-kit gate). */
+
+/* The card: headline, one line of body, and the 56px button, on a panel surface
+   standing above the tab bar. Nothing sits over the imagery. */
+.v2-opener {
+  position: absolute;
+  left: var(--ss-sp-3);
+  right: var(--ss-sp-3);
+  /* Stands on the tab bar, where the peek card stands, so a chooser or a message never floats over the middle of the map. */
+  /* Above the Mapbox credit pill, which stays on screen: the credit is never covered. */
+  bottom: calc(var(--pe-mobile-nav-height, 52px) + env(safe-area-inset-bottom, 0px) + var(--ss-h-chip) + var(--ss-sp-4));
+  z-index: 12;
+  box-sizing: border-box;
+  display: grid;
+  gap: var(--ss-sp-2);
+  padding: var(--ss-sp-4);
+  border-radius: var(--ss-r-16);
+  background: var(--ss-panel);
+  border: 1px solid var(--ss-line);
+  box-shadow: 0 6px 24px color-mix(in oklab, var(--ss-bg) 60%, transparent);
+  font-family: var(--ss-font);
+  color: var(--ss-text);
+}
+.v2-opener .v2-opener-head {
+  font-size: var(--ss-fs-22);
+  font-weight: 800;
+  line-height: 1.2;
+}
+/* "You're near": up to four lots, nearest first, each a full-width 48 px choice. */
+.v2-near-list {
+  display: grid;
+  gap: var(--ss-sp-2);
+}
+.pe-btn.v2-near-lot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ss-sp-3);
+  width: 100%;
+  height: var(--ss-hit);
+  padding: 0 var(--ss-sp-4);
+  font-size: var(--ss-fs-16);
+  font-weight: 700;
+  text-align: left;
+}
+.pe-btn.v2-near-lot::before { content: none; }
+.v2-near-lot-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v2-near-lot-tag {
+  flex: none;
+  font-size: var(--ss-fs-12);
+  font-weight: 600;
+  color: var(--ss-accent-ink);
+}
+
+/* The one-time hint and the "Finding you" status stand left of the Locate button, level with it. */
+.v2-locate-chip {
+  position: absolute;
+  z-index: 11;
+  right: calc(var(--pe-edge, 12px) + var(--ss-hit) + var(--ss-sp-2));
+  top: calc(var(--pe-stack-top, 76px) + 2 * (var(--ss-hit) + var(--ss-sp-2)));
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  max-width: calc(100vw - 2 * var(--pe-edge, 12px) - var(--ss-hit) - var(--ss-sp-2));
+  min-height: var(--ss-hit);
+  padding: 0 var(--ss-sp-4);
+  border-radius: var(--ss-r-full);
+  background: var(--ss-panel);
+  border: 1px solid var(--ss-line);
+  color: var(--ss-text);
+  font: var(--ss-fw-strong) var(--ss-fs-14) / var(--ss-lh-14) var(--ss-font);
+  pointer-events: none;
+}
+.v2-opener .v2-opener-sub {
+  font-size: var(--ss-fs-14);
+  line-height: 1.4;
+  color: var(--ss-text-2);
+}
+.v2-opener .pe-btn.v2-opener-locate {
+  width: 100%;
+  height: var(--ss-h-primary);
+  gap: var(--ss-sp-2);
+  font-size: var(--ss-fs-16);
+  font-weight: 700;
+}
+.v2-opener .pe-btn.v2-opener-locate::before { content: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .v2-opener[data-phase="locating"] .v2-opener-locate,
+  .v2-opener[data-phase="opening"] .v2-opener-locate {
+    animation: v2-opener-pulse 1.2s var(--ss-ease) infinite;
+  }
+}
+@keyframes v2-opener-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--ss-accent) 45%, transparent); }
+  100% { box-shadow: 0 0 0 14px color-mix(in oklab, var(--ss-accent) 0%, transparent); }
+}
+
+.v2-opener .v2-opener-msg {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 14px;
+  border-radius: var(--ss-r-16);
+  background: var(--ss-panel);
+  border: 1px solid var(--ss-line);
+  display: grid;
+  gap: 12px;
+}
+.v2-opener .v2-opener-msg p {
+  margin: 0;
+  font-size: var(--ss-fs-16);
+  line-height: 1.45;
+  color: var(--ss-text);
+  text-align: center;
+}
+.v2-opener .v2-opener-msg-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.v2-opener .v2-opener-msg-actions .pe-btn { min-height: var(--ss-hit); font-size: var(--ss-fs-14); }
+
+/* "Locate me": the map control that brings the opener back. Drawn at the full 48px target: it sits in the stacked map
+   controls, where a grown ::before would overlap the button above. */
+.pe-btn.v2-locate-me,
+.pe-btn[data-variant].v2-locate-me {
+  position: absolute;
+  right: var(--pe-edge, 12px);
+  /* Third in the right-hand stack (Layers, 2D/3D, Locate): the stack's own top plus two steps (pe-mobile.css). */
+  top: calc(var(--pe-stack-top, 76px) + 2 * (var(--ss-hit) + var(--ss-sp-2)));
+  z-index: 11;
+  width: var(--ss-hit);
+  height: var(--ss-hit);
+  padding: 0;
+  border-radius: 50%;
+  /* Logo colours from the logo-tile tokens: charcoal tile, white crosshair, orange accent. 48px target; the crosshair on the tile is 12:1. */
+  background: var(--ss-logo-tile);
+  border: 2px solid var(--ss-logo-dot);
+  color: var(--ss-on-logo-tile);
+  box-shadow: 0 4px 14px color-mix(in oklab, var(--ss-bg) 60%, transparent);
+}
+
+.pe-btn.v2-locate-me::before { content: none; }
+
+/* The accuracy circle: as wide on the ground as the phone says it might be wrong. */
+.v2-accuracy {
+  box-sizing: border-box;
+  display: none;
+  border-radius: 50%;
+  /* Faint: shown only when the fix is worse than the lot scale (ringWorthShowing). */
+  background: color-mix(in oklab, var(--ss-accent-ink) 5%, transparent);
+  border: 1px solid color-mix(in oklab, var(--ss-accent-ink) 30%, transparent);
+  pointer-events: none;
+}
+
+/* The user's location dot. Drag it to correct the position. */
+.v2-locdot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ss-accent-ink);
+  border: 3px solid var(--ss-text);
+  box-sizing: border-box;
+  cursor: grab;
+  touch-action: none;
+}
+/* The dot is drawn small and grabbed big: a 48 px target around it. */
+.v2-locdot::before {
+  content: "";
+  position: absolute;
+  inset: -15px;
+  border-radius: 50%;
+}
+
+/* Snap a sign: the camera button in the search bar. */
+.pe-btn.v2-snap {
+  flex: none;
+  width: var(--ss-h-button);
+  height: var(--ss-h-button);
+  padding: 0;
+  border-radius: 50%;
+  background: var(--ss-raised);
+  color: var(--ss-text);
+  border: none;
+}
+.v2-snap-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* ------------------------- Crosshair variant ------------------------- */
+/* The idle opener: a ring at the middle of the clear map that IS the Locate button. Blue, on an opaque fill so it reads
+   over aerial imagery (Nick, 12-05). While locating and aiming it shrinks to a hairline crosshair that stays put. */
+.v2-cross {
+  position: absolute;
+  z-index: 12;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+  font-family: var(--ss-font);
+  color: var(--ss-text);
+}
+.pe-btn.v2-cross-ring {
+  width: 112px;
+  height: 112px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid var(--ss-accent);
+  background: color-mix(in oklab, var(--ss-accent) 38%, var(--ss-panel));
+  display: grid;
+  place-items: center;
+  box-shadow: 0 6px 24px color-mix(in oklab, var(--ss-bg) 60%, transparent);
+  pointer-events: auto;
+}
+.pe-btn.v2-cross-ring::before { content: none; }
+.v2-cross-core {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: var(--ss-accent);
+  color: var(--ss-on-accent);
+  display: grid;
+  place-items: center;
+}
+.v2-cross-head {
+  position: absolute;
+  top: calc(100% + var(--ss-sp-3));
+  white-space: nowrap;
+  padding: var(--ss-sp-2) var(--ss-sp-4);
+  border-radius: var(--ss-r-full);
+  background: var(--ss-panel);
+  border: 1px solid var(--ss-line);
+  font-size: var(--ss-fs-16);
+  font-weight: 700;
+}
+.v2-cross--aim svg { display: block; }
+.v2-aim-halo { stroke: var(--ss-panel); stroke-width: 5; stroke-linecap: round; }
+.v2-aim-line { stroke: var(--ss-accent); stroke-width: 2.5; stroke-linecap: round; }
+.v2-locate-chip--cross {
+  right: auto;
+  transform: translateX(-50%);
+}
+.pe-btn.v2-this-one { width: 100%; height: var(--ss-hit); }
+
+/* Layout e: the locate crosshair stands on an opaque disc of the panel colour, so it reads over any imagery. */
+.v2-aim-disc { fill: var(--ss-panel); }

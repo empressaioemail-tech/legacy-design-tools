@@ -1,0 +1,98 @@
+/* T1-D — phone basics (Smart Site mobile program, Track 1).
+   Every rule is scoped to a touch device or a phone width, so desktop density
+   is unchanged. Measured by scripts/mobile-basics-check.ts at 393 px.
+
+   Inline styles carry most sizes in this app, which is why the overrides below
+   need !important. Each one names the walkthrough finding it closes. */
+
+/* L-8. WebKit form controls do not inherit font-family from the document, so
+   any button or input without its own fontFamily rendered in the UA face (the
+   Layers preset chips read as serif on iOS). Inheriting puts them on --ss-font. */
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+/* L-1. iOS Safari zooms the whole page when a focused field is under 16px. */
+@media (pointer: coarse), (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]),
+  textarea,
+  select {
+    font-size: var(--ss-fs-16) !important;
+  }
+}
+
+@media (max-width: 767px) {
+  /* L-3. Safe areas. The page sets viewport-fit=cover, so in a full-screen
+     web view or app wrapper the status bar / Dynamic Island and the home
+     indicator overlap the page unless it moves out of their way. */
+  [data-testid="parcel-lookup-bar"] {
+    top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+    width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important;
+  }
+  [data-testid="mobile-bottom-nav"][data-phone-layout="v2"] {
+    height: calc(var(--pe-mobile-nav-height, 52px) + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  [data-testid="phone-sheet"],
+  [data-testid="mobile-property-sheet"],
+  [data-testid="mobile-layers-sheet"] {
+    bottom: calc(var(--pe-mobile-nav-height, 52px) + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  [data-testid="phone-sheet"] {
+    max-height: calc(100vh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--pe-mobile-nav-height, 52px));
+    /* Android Chrome: 100vh is the tall viewport (toolbar hidden); 100dvh follows the toolbar as it shows and hides. */
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--pe-mobile-nav-height, 52px));
+  }
+  /* L-2. Tap targets. A control that can grow, grows to 48 x 48 (--ss-hit). The zoom
+     and compass buttons are stacked with no gap, so they are drawn at the full 48
+     rather than at 40 plus a grown hit area, which would steal taps from the next
+     button in the stack (they opt out of the ::before in ss-base.css). */
+  html .spine-map-canvas .maplibregl-ctrl-group.maplibregl-ctrl-group button {
+    width: var(--ss-hit);
+    height: var(--ss-hit);
+  }
+  .spine-map-canvas .maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+    background-size: 29px 29px;
+  }
+  [data-testid="map-view-3d-toggle"] {
+    min-width: var(--ss-hit) !important;
+    min-height: var(--ss-hit) !important;
+  }
+  [data-testid="map-toolset-presets"] > button {
+    min-height: var(--ss-hit);
+  }
+  [data-testid="phone-sheet-body"] label:has(> input[type="checkbox"]),
+  [data-testid="mobile-layers-sheet"] label:has(> input[type="checkbox"]) {
+    min-height: var(--ss-hit);
+  }
+  [data-testid="mapbox-attribution-bar"] a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ss-hit);
+  }
+
+  /* L-2 (continued). Controls whose look must stay (the menu button beside the
+     find bar, Find itself, the inline "open any lot free" link) keep their size.
+     Their 48px hit area is the generic ::before rule in ss-base.css. */
+}
+
+/* Stacked map controls on any touch screen: drawn at the full 48, no grown ::before (it would
+   overlap the next button in the stack and steal its taps). */
+@media (pointer: coarse) {
+  html .spine-map-canvas .maplibregl-ctrl-group.maplibregl-ctrl-group button {
+    width: var(--ss-hit);
+    height: var(--ss-hit);
+  }
+  .maplibregl-ctrl-group button::before,
+  [data-testid="map-view-3d-toggle"]::before {
+    content: none;
+  }
+}
+
+/* C-7. Dragging the sheet handle must not select text in the card. */
+[data-testid="phone-sheet-handle"] {
+  user-select: none;
+  -webkit-user-select: none;
+}
