@@ -26,6 +26,7 @@ import { createMap, type StudyLayers } from "./map.js";
 import { showPdf, type PdfView } from "./viewer.js";
 import { MORE_CSS, MORE_ICON, createMore } from "./more.js";
 import { createModel3d, modelLegend, type Model3d, type ModelBase, type ModelData, type ModelOver, type ModelProbe } from "./model3d.js";
+import { loadSiteModel } from "./site-model-load.js";
 
 const POLL_MS = 5000;
 const POLL_LIMIT_MS = 6 * 60 * 1000;
@@ -36,7 +37,7 @@ const V3D_CSS = `
 #v3d { position: absolute; inset: 0 0 108px 0; z-index: 4; background: var(--ss-sunken); }
 #card:not(.is-full) #v3d { inset: 0; }
 .v3d-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-.v3d-msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ss-text-2); font-size: var(--ss-fs-14); }
+.v3d-msg { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 16px; text-align: center; color: var(--ss-text-2); font-size: var(--ss-fs-14); }
 .v3d-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 12; display: grid; gap: 6px; justify-items: start; pointer-events: none; }
 #card.is-full .v3d-bar { bottom: 120px; }
 .v3d-bar > * { pointer-events: auto; }
@@ -213,35 +214,39 @@ function renderMore() {
 
 let view3d: Model3d | null = null;
 let site3d: ModelData | null = null;
-let site3dBusy = false;
+/** The property whose model is being loaded. */
+let site3dBusy: string | null = null;
 let site3dError: string | null = null;
+let site3dNote: string | null = null;
+let site3dRetry = false;
 let show3d = false;
 let probe: ModelProbe | null = null;
 const STORM_LABEL = (y: number) => `${y}-yr`;
 async function load3d() {
-  if (site3d || site3dBusy) return;
-  site3dBusy = true;
-  site3dError = null;
+  if (site3d || site3dBusy === modelKey) return;
   const owner = modelKey;
+  site3dBusy = owner;
+  site3dError = null;
+  site3dNote = null;
+  site3dRetry = false;
   render();
-  try {
-    let text = "";
-    let offset = 0;
-    for (let i = 0; i < 60; i++) {
-      const { data } = await call("site_model", { offset });
-      if (owner !== modelKey) return;
-      if (data?.state !== "ready" || typeof data.chunk !== "string") throw new Error(typeof data?.message === "string" ? data.message : "The terrain model is not ready for this lot yet.");
-      text += data.chunk;
-      if (typeof data.next !== "number") break;
-      offset = data.next;
-    }
-    site3d = JSON.parse(text) as ModelData;
-  } catch (e) {
-    site3dError = e instanceof Error ? e.message : "The terrain model is not ready for this lot yet.";
-  } finally {
-    site3dBusy = false;
-    render();
+  const out = await loadSiteModel(async (offset) => (await call("site_model", { offset })).data, {
+    // closing the 3D view or opening another property stops the asking
+    alive: () => owner === modelKey && show3d,
+    onPreparing: (message) => {
+      site3dNote = message;
+      render();
+    },
+  });
+  if (site3dBusy !== owner) return;
+  site3dBusy = null;
+  if (owner !== modelKey || !out) return;
+  if (out.ok) site3d = out.model as ModelData;
+  else {
+    site3dError = out.message;
+    site3dRetry = out.retry;
   }
+  render();
 }
 const fmtFt = (x: number) => `${x.toFixed(1)} ft`;
 function render3d() {
@@ -261,7 +266,8 @@ function render3d() {
     view3d = createModel3d(box, site3d, { dark, onChange: () => { const n = document.getElementById("v3d-n-i"); if (n && view3d) n.style.transform = `rotate(${(-view3d.heading * 180) / Math.PI}deg)`; }, onProbe: (p) => { probe = p; render3d(); } });
   }
   if (!view3d) {
-    box.innerHTML = `<div class="v3d-msg">${esc(site3dError ?? "Opening the terrain model…")}</div>`;
+    const again = site3dError && site3dRetry ? `<button type="button" class="pe-btn" data-act="v3d-retry">Try again</button>` : "";
+    box.innerHTML = `<div class="v3d-msg" role="status"><span>${esc(site3dError ?? site3dNote ?? "Opening the terrain model…")}</span>${again}</div>`;
     bar.hidden = true;
     return;
   }
@@ -314,6 +320,7 @@ function handle3d(el: HTMLElement): boolean {
       if (sheet === "layers") sheet = null;
       render();
       return true;
+    case "v3d-retry": void load3d(); return true;
     case "v3d-storm": view3d?.setStorm(Number(el.dataset.i)); if (probe) probe = null, view3d?.clearProbe(); render3d(); return true;
     case "v3d-unprobe": probe = null; view3d?.clearProbe(); render3d(); return true;
     case "v3d-n": view3d?.north(); return true;

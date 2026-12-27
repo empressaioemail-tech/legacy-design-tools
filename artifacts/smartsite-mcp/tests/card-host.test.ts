@@ -135,6 +135,21 @@ describe("card host: pages and headers", () => {
     });
   });
 
+  it("starts the terrain build behind a served page, not behind a text read", async () => {
+    const warmed: string[] = [];
+    const { deps } = fakeDeps({ prewarm: (id) => void warmed.push(id) });
+    const server = appWith(deps).listen(0);
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    try {
+      await (await fetch(`${base}/card/p/${PARCEL}?format=text`)).text();
+      expect(warmed).toEqual([]);
+      expect((await fetch(`${base}/card/p/${PARCEL}`)).status).toBe(200);
+      expect(warmed).toEqual([PARCEL]);
+    } finally {
+      server.close();
+    }
+  });
+
   it("answers 503 when the card bundle is not built", async () => {
     const { PLACEHOLDER_HTML } = await import("../src/property-card-v2/resource.js");
     const { deps } = fakeDeps({ cardHtml: () => PLACEHOLDER_HTML });
