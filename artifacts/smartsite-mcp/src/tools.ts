@@ -78,6 +78,7 @@ import {
   registerVocabularyResource,
   STANDING_VOCAB_CONTENT_PART,
 } from "./vocabulary.js";
+import { publicAcres } from "./card-host/public-card.js";
 import { LIST_NODE_DEPTH_CAP } from "./map-reliability.js";
 import {
   wireFindNearestParcelsForMap,
@@ -379,6 +380,36 @@ export function splitFindParcelHits(bodyText: string): string {
     out.agentGuidance = COVERAGE_CHECK_UNAVAILABLE_GUIDANCE;
   }
   return JSON.stringify(out);
+}
+
+/** The one parcel a lookup found, when its hit carries no acreage of its own. */
+function soleHitWithoutAcres(bodyText: string): string | null {
+  try {
+    const hits = (JSON.parse(bodyText) as { hits?: Array<Record<string, unknown>> }).hits;
+    if (!Array.isArray(hits) || hits.length !== 1) return null;
+    const { parcelNodeId, acres } = hits[0]!;
+    return typeof parcelNodeId === "string" && typeof acres !== "number" ? parcelNodeId : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Puts the public card's acreage on that parcel's hit; open_property reads it from there. */
+function withHitAcres(bodyText: string, parcelNodeId: string | null, acres: number | null): string {
+  if (!parcelNodeId || acres === null) return bodyText;
+  let body: Record<string, unknown>;
+  try {
+    body = JSON.parse(bodyText) as Record<string, unknown>;
+  } catch {
+    return bodyText;
+  }
+  for (const list of [body.hits, body.findParcelHits]) {
+    if (!Array.isArray(list)) continue;
+    for (const hit of list as Array<Record<string, unknown>>) {
+      if (hit?.parcelNodeId === parcelNodeId) hit.acres = acres;
+    }
+  }
+  return JSON.stringify(body);
 }
 
 /** Carries the user's query into map wiring so address vs id miss copy is correct. */
@@ -1636,7 +1667,13 @@ export async function runSmartsiteTool(
         const split = findParcelBodyWithLookupContext(splitFindParcelHits(body), query);
         const host = hostKeyFromAuth();
         const canSeeOwner = canSeePaidLookup(entitlement);
-        const wired = await wireFindParcelForMap(config, auth.userId, split, canSeeOwner);
+        // The free lookup carries no acreage; the public card does. Read beside the map wire.
+        const sole = soleHitWithoutAcres(split);
+        const [mapped, acres] = await Promise.all([
+          wireFindParcelForMap(config, auth.userId, split, canSeeOwner),
+          sole ? publicAcres(sole) : null,
+        ]);
+        const wired = withHitAcres(mapped, sole, acres);
         let view: CardView = "single-parcel";
         try {
           view = cardViewFromToolPayload(
