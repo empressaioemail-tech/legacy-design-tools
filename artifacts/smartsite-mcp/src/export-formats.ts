@@ -8,7 +8,7 @@
 import type { ToolResult } from "./tools-types.js";
 import type { FileLinkKind } from "./file-links.js";
 
-export type ExportKindName = "flood" | "terrain" | "feasibility" | "siteplan";
+export type ExportKindName = "flood" | "terrain" | "feasibility" | "siteplan" | "sitecontext";
 
 export type FormatSpec = {
   /** What the customer types. */
@@ -41,6 +41,12 @@ const SPECS: Record<ExportKindName, readonly FormatSpec[]> = {
     { word: "pdf", upstream: "pdf-flood-drainage", contentType: "application/pdf", ext: "pdf", stem: "flood-and-drainage", linkKind: "flood" },
     { word: "csv", upstream: "csv-flood-drainage", contentType: "text/csv; charset=utf-8", ext: "csv", stem: "flood-and-drainage-data", linkKind: "flood-data" },
     { word: "geojson", upstream: "geojson-flood-zones", contentType: "application/geo+json", ext: "geojson", stem: "flood-and-drainage-zones", linkKind: "flood-zones" },
+    // flood-study/1 (contract 7.9 Ask 1), for Hauska. Same run and price as the other formats of the study; its waterSurface values file rides beside it.
+    { word: "flood-study", upstream: "json-flood-study-1", contentType: "application/json", ext: "json", stem: "flood-study-1", linkKind: "flood-study" },
+  ],
+  // site-context/1 (contract 7.9 Ask 3): one call makes the document and every part (terrain heights, optional mesh, orthophoto).
+  sitecontext: [
+    { word: "site-context", upstream: "site-context-1", contentType: "application/json", ext: "json", stem: "site-context-1", linkKind: "site-context-document" },
   ],
   feasibility: [
     { word: "pdf", upstream: "pdf-feasibility", contentType: "application/pdf", ext: "pdf", stem: "feasibility", linkKind: "feasibility" },
@@ -52,6 +58,7 @@ const KIND_LABEL: Record<ExportKindName, string> = {
   terrain: "Terrain export",
   feasibility: "Feasibility study",
   siteplan: "Site plan",
+  sitecontext: "Site context",
 };
 
 export function formatsFor(kind: ExportKindName): readonly FormatSpec[] {
