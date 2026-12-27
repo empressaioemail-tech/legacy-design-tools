@@ -109,13 +109,24 @@ describe("card host: pages and headers", () => {
       expect(html).toContain('"channel":"public"');
       expect(html).toContain(`"shareUrl":"${CARD.canonicalUrl}"`);
 
+      // ?frame=envelope: the Naevus envelope's sandboxed (opaque-origin) page can frame it, so no frame-ancestors.
       const keyed = await fetch(`${base}/card/k/${key}?frame=envelope`);
-      expectCardHeaders(keyed);
+      expect(keyed.headers.get("content-security-policy")).toBeNull();
+      expect(keyed.headers.get("x-frame-options")).toBeNull();
+      expect(keyed.headers.get("set-cookie")).toBeNull();
       expect(keyed.headers.get("cache-control")).toBe("private, no-store");
       expect(await keyed.text()).toContain('"channel":"envelope"');
-      expect(await (await fetch(`${base}/card/k/${key}`)).text()).toContain('"channel":"public"');
-      // the envelope flag does nothing on the public path
-      expect(await (await fetch(`${base}/card/p/${PARCEL}?frame=envelope`)).text()).toContain('"channel":"public"');
+      const plainKey = await fetch(`${base}/card/k/${key}`);
+      expectCardHeaders(plainKey);
+      expect(await plainKey.text()).toContain('"channel":"public"');
+      // the public path too (Nick, 12-27), view only, and never with the page's lot bar
+      const pubEnv = await fetch(`${base}/card/p/${PARCEL}?frame=envelope&in=page`);
+      expect(pubEnv.headers.get("content-security-policy")).toBeNull();
+      const pubEnvHtml = await pubEnv.text();
+      expect(pubEnvHtml).toContain('"channel":"envelope"');
+      expect(pubEnvHtml).not.toContain('"hostPage":true');
+      // every other request keeps the list
+      expectCardHeaders(await fetch(`${base}/card/p/${PARCEL}?in=page`));
 
       const missing = await fetch(`${base}/card/p/48021:99999`);
       expect(missing.status).toBe(404);
