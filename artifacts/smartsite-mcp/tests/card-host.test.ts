@@ -22,6 +22,9 @@ import { siteModelChunk } from "../src/property-card-v2/live.js";
 import { runWithAuth } from "../src/request-context.js";
 import { withHttpServer } from "./http-helper.js";
 
+// These suites start servers and build card payloads; under a loaded CI runner some take over 5 s.
+vi.setConfig({ testTimeout: 20_000 });
+
 const PARCEL = "48021:11111";
 const RING: [number, number][] = [[-97.3, 30.1], [-97.299, 30.1], [-97.299, 30.101], [-97.3, 30.101], [-97.3, 30.1]];
 const CARD_HTML = "<!doctype html><html><head><title>Smart Site property</title></head><body><main id=card></main></body></html>";

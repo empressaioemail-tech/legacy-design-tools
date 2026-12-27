@@ -16,8 +16,11 @@
  * assertion below still reads the painted html, never a side channel.
  */
 import vm from "node:vm";
-import { describe, expect, it } from "vitest";
+import { vi, describe, expect, it } from "vitest";
 import * as app from "../src/mcp-app.js";
+
+// This suite builds card payloads and HTML; under a loaded CI runner some cases take over 5 s.
+vi.setConfig({ testTimeout: 20_000 });
 
 /*
  * Plan 4.4 sentences, literal on purpose. Two derivations: the plan text here,
