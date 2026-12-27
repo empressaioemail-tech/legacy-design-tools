@@ -18,7 +18,7 @@ import inter from "./phone-css/fonts/InterVariable-latin.woff2";
 import { assembleReport, decodeBase64, type ReportFile } from "./chunks.js";
 import {
   STUDY_KINDS, STUDY_NAMES, type CreditNotice, type FactGroup, type PropertyModel, type StudyKind, type StudyState,
-  creditNotice, dateLabel, parseFacts, parseProperty, parseStudies, parseStudy, placeLabel, street, toolPayload, viewOnly,
+  cardParts, creditNotice, dateLabel, parseFacts, parseProperty, parseStudies, parseStudy, placeLabel, street, toolPayload, viewOnly,
 } from "./contract.js";
 import { createHost, localHost } from "./host.js";
 import { ICONS } from "./icons.js";
@@ -103,7 +103,7 @@ const SHARE_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" 
 let model: PropertyModel | null = null;
 let modelKey = "";
 let displayMode = "inline";
-type Sheet = "layers" | "share" | StudyKind | null;
+type Sheet = "layers" | "share" | "account" | StudyKind | null;
 let sheet: Sheet = null;
 let detailsOpen = false;
 let askingDetails = false;
@@ -405,10 +405,12 @@ function render() {
   $("rail").hidden = sheet === "layers" && displayMode === "fullscreen";
   $("btn-layers").setAttribute("aria-pressed", String(sheet === "layers"));
   // A hosted card page (public, or inside a Naevus envelope): public facts and the viewer only. No studies, sign-in or
-  // record; inside an envelope no share either (Naevus's terms).
+  // record; inside an envelope no share either (Naevus's terms). Smart Site's own parcel page is the exception: the lot
+  // bar shows and a study asks to sign in.
   const env = model.channel === "envelope";
-  const viewer = viewOnly(model.channel);
-  if (viewer) { $("rail").hidden = true; $("morerow").hidden = true; }
+  const parts = cardParts(model);
+  if (!parts.lotBar) $("rail").hidden = true;
+  if (!parts.moreRow) $("morerow").hidden = true;
   renderPublic();
   $("btn-share").hidden = env || !(model.shareUrl || canShareFiles(model));
   $("btn-share").setAttribute("aria-pressed", String(sheet === "share"));
@@ -419,7 +421,7 @@ function render() {
 function renderPublic() {
   const m = model!;
   const el = $("pub");
-  if (!viewOnly(m.channel) || displayMode === "fullscreen") { el.innerHTML = ""; return; }
+  if (!cardParts(m).factsList || displayMode === "fullscreen") { el.innerHTML = ""; return; }
   el.innerHTML = `<h1>${esc(street(m.parcel.address))}</h1>${m.summary ? `<p>${esc(m.summary)}</p>` : ""}${m.studyShared ? "<p>A flood study is included: open 3D to see the water.</p>" : ""}<div class="v2c">${factSections(m.facts, false)}<p class="v2c-caveat">Derived from public records. Not a boundary survey and not for the legal record.</p></div>`;
 }
 
@@ -434,7 +436,7 @@ function renderRail() {
   const slot = (k: StudyKind, label: string) =>
     `<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="study" data-kind="${k}" data-state="${m.studies[k].state}"><span class="v2-rail-ico">${ICONS[k]}${badge(k)}</span><span>${label}</span></button>`;
   $("rail").innerHTML = `<div class="v2-rail-line"><button type="button" class="pe-btn v2-rail-title" data-variant="bare" data-act="details" aria-label="${esc(street(m.parcel.address))}. Details"><span class="v2-rail-addr">${esc(street(m.parcel.address))}</span><span class="v2-rail-facts">${esc(facts)}</span></button></div>
-<div class="v2-rail-slots" role="group" aria-label="Reports">${slot("siteplan", "Site plan")}${slot("feasibility", "Feasibility")}${slot("flood", "Flood")}<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="more" aria-pressed="${more.open}">${MORE_ICON}<span>More</span></button></div>`;
+<div class="v2-rail-slots" role="group" aria-label="Reports">${slot("siteplan", "Site plan")}${slot("feasibility", "Feasibility")}${slot("flood", "Flood")}<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="more" aria-pressed="${more.open || sheet === "account"}">${MORE_ICON}<span>More</span></button></div>`;
 }
 
 function hasFlood(m: PropertyModel): boolean {
@@ -477,8 +479,14 @@ function factSections(groups: FactGroup[], ids: boolean): string {
     .join("");
 }
 
+/** The parcel page's signed-out answer to a study or More tap: one line and the sign-in button, nothing run or read. */
+function signInBlock(message: string): string {
+  return creditBlock({ message, button: "Sign in to run", url: model!.account.creditsUrl });
+}
+
 function studyBody(kind: StudyKind): string {
   const m = model!;
+  if (m.hostPage) return `<div class="cs-pad">${signInBlock(`${m.studies[kind].label} runs in your Smart Site account.`)}</div>`;
   const s = m.studies[kind];
   const credit = studyCredit[kind];
   let line = "";
@@ -534,17 +542,21 @@ function renderSheet() {
   }
   const m = model!;
   const scrolled = el.querySelector(".cs-body")?.scrollTop ?? 0;
-  const title = sheet === "layers" ? "Layers" : sheet === "share" ? "Share" : STUDY_NAMES[sheet];
+  const title = sheet === "layers" ? "Layers" : sheet === "share" ? "Share" : sheet === "account" ? "More" : STUDY_NAMES[sheet];
   let body = "";
   if (sheet === "share") {
     body = shareHtml(m);
+  } else if (sheet === "account") {
+    body = `<div class="cs-pad">${signInBlock("Studies run in your Smart Site account.")}</div>`;
   } else if (sheet === "layers") {
     const check = (id: keyof typeof layersOn, label: string) =>
       `<label class="cs-check"><input type="checkbox" data-layer="${id}"${layersOn[id] ? " checked" : ""}><span>${label}</span></label>`;
     body = show3d && view3d ? layers3dHtml() : `<div class="cs-layers">${m.tiles.aerial ? check("aerial", "Satellite / aerial") : ""}${check("lot", "GIS Parcel Boundary")}${studyMap ? check("study", "Flood study") : ""}${hasFlood(m) ? check("flood", "FEMA flood zone") : ""}${check("zoning", "Zoning / land use")}</div>`;
   } else {
     body = studyBody(sheet);
-    if (sheet === "flood") {
+    if (m.hostPage) {
+      /* the parcel page lists the facts under the card */
+    } else if (sheet === "flood") {
       const f = m.flood;
       const rows: FactGroup["rows"] = [
         { label: "Zone", value: f.zone ? `FEMA zone ${f.zone}` : null, state: f.zone ? "ok" : "not_on_record" },
@@ -680,7 +692,8 @@ async function openStudy(kind: StudyKind) {
   }
   render();
   map.fit();
-  if (model!.studies[kind].state === "unknown" && !checked.has(kind)) {
+  // The parcel page's card calls nothing but site_model (the card host refuses the rest).
+  if (!model!.hostPage && model!.studies[kind].state === "unknown" && !checked.has(kind)) {
     checked.add(kind);
     checking.add(kind);
     render();
@@ -874,6 +887,12 @@ document.addEventListener("click", (e) => {
   const el = (e.target as Element).closest<HTMLButtonElement>("[data-act]");
   if (!el || !model) return;
   const kind = el.dataset.kind as StudyKind;
+  if (el.dataset.act === "more" && model.hostPage) {
+    // The More row holds account reads; on the parcel page the slot goes straight to sign-in.
+    if (sheet === "account") closeSheet();
+    else { sheet = "account"; detailsOpen = false; render(); }
+    return;
+  }
   if (el.dataset.act?.startsWith("more") && more.handle(el.dataset.act, el)) return;
   if (handle3d(el)) return;
   switch (el.dataset.act) {
@@ -903,10 +922,11 @@ document.addEventListener("click", (e) => {
     case "retry": retry.add(kind); render(); break;
     case "view": void openReport(kind); break;
     case "tab": void openInTab(kind, el); break;
-    case "credits": host.openLink(el.dataset.url ?? null); break;
+    case "credits": host.openLink(el.dataset.url ?? null, model.hostPage); break;
     case "details":
       sheet = null;
-      if (detailFacts || detailsBusy) detailsOpen = true;
+      // On the parcel page the details are the free facts the card already has: no full-read question.
+      if (model.hostPage || detailFacts || detailsBusy) detailsOpen = true;
       else askingDetails = true;
       render();
       map.fit();

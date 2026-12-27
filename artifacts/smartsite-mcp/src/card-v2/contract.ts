@@ -41,6 +41,8 @@ export type PropertyModel = {
   shareUrl: string | null;
   /** "chat": an AI app, which can save and share files through Naevus. */
   channel: "chat" | "web" | "public" | "envelope";
+  /** Framed by Smart Site's own public parcel page. Only ever true on the "public" channel. */
+  hostPage: boolean;
   /** A share-key card carrying the flood study's overlay. */
   studyShared: boolean;
   /** Optional server text for the price of the full record; the card never writes an amount itself. */
@@ -156,6 +158,7 @@ export function parseProperty(sc: unknown): PropertyModel | null {
     studyShared: r.studyShared === true,
     shareUrl: httpsUrl(r.shareUrl),
     channel: r.channel === "chat" || r.channel === "web" || r.channel === "envelope" ? r.channel : "public",
+    hostPage: r.hostPage === true && r.channel === "public",
   };
 }
 
@@ -206,6 +209,15 @@ export function street(address: string): string {
 /** The hosted pages' channels: public facts and the viewer only; no sign-in, studies or anything paid. */
 export function viewOnly(channel: PropertyModel["channel"]): boolean {
   return channel === "public" || channel === "envelope";
+}
+
+/**
+ * Which parts of the card show. Envelopes and bare card links are view only: no lot bar, the facts printed on the
+ * card. On Smart Site's own parcel page the lot bar shows and the page, not the card, prints the facts.
+ */
+export function cardParts(m: Pick<PropertyModel, "channel" | "hostPage">): { lotBar: boolean; moreRow: boolean; factsList: boolean } {
+  const viewer = viewOnly(m.channel);
+  return { lotBar: !viewer || m.hostPage, moreRow: !viewer, factsList: viewer && !m.hostPage };
 }
 
 const KEEP_CAPS = new Set(["US", "FM", "RM", "CR", "SH", "IH", "TX", "N", "S", "E", "W", "NE", "NW", "SE", "SW", "PR"]);

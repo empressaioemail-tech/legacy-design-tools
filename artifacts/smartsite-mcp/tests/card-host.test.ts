@@ -14,7 +14,7 @@ import { CARD_KEY_RE, hashCardKey, mintCardKey, type CardKeyStore, type CardShar
 import { lotRing, parsePublicPage, type PublicCard } from "../src/card-host/public-card.js";
 import { publicParcelUrl } from "../src/card-host/public-parcel-url.js";
 import { registerCardHost, type CardHostDeps } from "../src/card-host/routes.js";
-import { parseProperty, placeLabel } from "../src/card-v2/contract.js";
+import { cardParts, parseProperty, placeLabel } from "../src/card-v2/contract.js";
 import { executeExportInstrument } from "../src/export-instrument.js";
 import { sha256OfBody } from "../src/file-hash.js";
 import { buildSiteModel } from "../src/property-card-v2/site-model.js";
@@ -137,6 +137,58 @@ describe("card host: pages and headers", () => {
       expect(html).not.toContain("</script><img");
       expect(html.match(/<\/script>/g)).toHaveLength(1);
     });
+  });
+});
+
+describe("card host: Smart Site's own parcel page (?in=page)", () => {
+  const payloadOf = (html: string) => JSON.parse(/var payload=(\{.*?\}),callUrl=/s.exec(html)![1]!);
+
+  it("marks the public card: three studies not started, signed out, a sign-in link, nothing priced", async () => {
+    const { deps, calls } = fakeDeps();
+    await withHttpServer(appWith(deps), async (base) => {
+      const payload = payloadOf(await (await fetch(`${base}/card/p/${PARCEL}?in=page`)).text());
+      expect(payload.hostPage).toBe(true);
+      expect(payload.channel).toBe("public");
+      expect(payload.studies.map((s: { kind: string; state: string; priceLabel: string | null }) => [s.kind, s.state, s.priceLabel])).toEqual([
+        ["siteplan", "not_started", null],
+        ["feasibility", "not_started", null],
+        ["flood", "not_started", null],
+      ]);
+      expect(payload.account).toMatchObject({ signedIn: false, canRun: false });
+      const signIn = new URL(payload.account.creditsUrl);
+      expect(signIn.origin).toBe("https://smartsite.cloud");
+      expect(signIn.searchParams.get("signin")).toBe("1");
+      expect(signIn.searchParams.get("returnTo")).toContain(`parcelNodeId=${encodeURIComponent(PARCEL)}`);
+
+      const model = parseProperty(payload)!;
+      expect(model.hostPage).toBe(true);
+      // the lot bar shows; no More row, and no facts list on the card
+      expect(cardParts(model)).toEqual({ lotBar: true, moreRow: false, factsList: false });
+
+      // the page still offers only the site model
+      for (const name of ["run_study", "study_status"]) expect((await call(base, `/card/p/${PARCEL}`, name)).status).toBe(403);
+      expect(calls).toEqual([]);
+    });
+  });
+
+  it("leaves bare links, share keys and envelopes view only", async () => {
+    const { deps, keys } = fakeDeps();
+    const { key } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: false });
+    await withHttpServer(appWith(deps), async (base) => {
+      for (const path of [`/card/p/${PARCEL}`, `/card/p/${PARCEL}?in=other`, `/card/k/${key}?in=page`, `/card/k/${key}?frame=envelope&in=page`]) {
+        const payload = payloadOf(await (await fetch(`${base}${path}`)).text());
+        expect(payload.hostPage, path).toBeUndefined();
+        expect(payload.studies, path).toEqual([]);
+        expect(payload.account.creditsUrl, path).toBeNull();
+        expect(cardParts(parseProperty(payload)!), path).toEqual({ lotBar: false, moreRow: false, factsList: true });
+      }
+    });
+  });
+
+  it("ignores hostPage off the public channel", () => {
+    const base = { v: 2, parcel: { id: PARCEL }, hostPage: true };
+    for (const channel of ["envelope", "chat", "web"]) expect(parseProperty({ ...base, channel })!.hostPage, channel).toBe(false);
+    expect(cardParts(parseProperty({ ...base, channel: "chat" })!)).toEqual({ lotBar: true, moreRow: true, factsList: false });
   });
 });
 

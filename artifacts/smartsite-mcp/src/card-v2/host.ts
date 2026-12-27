@@ -119,9 +119,17 @@ export function createHost(events: HostEvents) {
       if (!connected && oa?.callTool) return oa.callTool(name, args);
       return request("tools/call", { name, arguments: args }, CALL_TIMEOUT_MS);
     },
-    openLink(url: string | null): void {
+    openLink(url: string | null, askPage = false): void {
       const href = httpsUrl(url);
-      if (!href || local) return; // a hosted page never opens windows or moves the frame
+      if (!href) return;
+      if (local) {
+        // A hosted page never opens windows or moves the frame. With askPage (the sign-in button on Smart Site's own
+        // parcel page) the framing page is asked to open the link; opened on its own, the card page goes there itself.
+        if (!askPage) return;
+        if (framed) void local.request("ui/open-link", { url: href });
+        else window.location.assign(href);
+        return;
+      }
       const oa = openai();
       if (oa?.openExternal) oa.openExternal({ href });
       else request("ui/open-link", { url: href }, 10_000).catch(() => {

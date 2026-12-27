@@ -1,7 +1,8 @@
 /**
  * The dedicated card host.
  *
- *   GET  /card/p/<parcelId>               the public card (signed out, no study), channel "public"
+ *   GET  /card/p/<parcelId>[?in=page]     the public card (signed out, no study), channel "public"; in=page (set by
+ *                                         Smart Site's own parcel page) adds hostPage: the lot bar, studies ask to sign in
  *   GET  /card/k/<key>[?frame=envelope]   a share-key card: public view plus that key's study overlay;
  *                                         channel "envelope" with frame=envelope (set by the Naevus envelope), else "public"
  *   GET  (same URLs)?format=text          a facts summary of at most 8 KB (X-Max-Bytes); Accept: text/plain
@@ -15,7 +16,8 @@
 import express, { type Express, type Request, type Response } from "express";
 
 import { GROUND_TILE_URL_TEMPLATE } from "../card/panel-lib.js";
-import type { CardV2FloodArea, CardV2Payload } from "../property-card-v2-contract.js";
+import { PLAN_FIT_ORIGIN } from "../card/answer-first-html.js";
+import type { CardV2FloodArea, CardV2Payload, CardV2Study } from "../property-card-v2-contract.js";
 import { MAP_ATTRIBUTION, bboxOf } from "../property-card-v2/shape.js";
 import type { ToolResult } from "../tools-types.js";
 import { CARD_TEXT_MAX_BYTES, cardFactsText, type StudyHeadline } from "./facts-text.js";
@@ -30,6 +32,16 @@ export const CARD_FRAME_ANCESTORS = "https://naevus.io https://*.naevus.io https
 /** The only tools a hosted card page may call. Never a paid action, a study run, a report or a licensed item. */
 export const CARD_PAGE_TOOLS: ReadonlySet<string> = new Set(["site_model"]);
 
+const PAGE_STUDIES: readonly CardV2Study[] = (
+  [["siteplan", "Site plan"], ["feasibility", "Feasibility"], ["flood", "Flood and drainage"]] as const
+).map(([kind, label]) => ({ kind, label, state: "not_started", priceLabel: null, readyAt: null }));
+
+/** Sign in, then this property's studies: the same link form as the public parcel page's own actions. */
+export function pageSignInUrl(parcelId: string): string {
+  const back = new URLSearchParams({ parcelNodeId: parcelId, tool: "reports", intent: "study" });
+  return `${PLAN_FIT_ORIGIN}/?signin=1&returnTo=${encodeURIComponent(`/map?${back.toString()}`)}`;
+}
+
 export type CardHostDeps = {
   publicCard(parcelId: string): Promise<PublicCardRead>;
   floodAreas(center: [number, number] | null): Promise<CardV2FloodArea[]>;
@@ -43,7 +55,7 @@ export type CardHostDeps = {
 
 export function cardPagePayload(
   card: PublicCard,
-  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string },
+  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean },
 ): CardV2Payload {
   return {
     v: 2,
@@ -61,17 +73,18 @@ export function cardPagePayload(
     flood: { zone: card.floodZone, readAt: null, share: null },
     summary: card.summary,
     facts: card.facts,
-    studies: [],
+    studies: opts.hostPage ? [...PAGE_STUDIES] : [],
     map: {
       tiles: { aerial: opts.aerialTemplate ?? GROUND_TILE_URL_TEMPLATE, parcels: null, flood: null },
       attribution: MAP_ATTRIBUTION,
       floodAreas: opts.floodAreas,
     },
-    account: { signedIn: false, canRun: false, creditsUrl: null },
+    account: { signedIn: false, canRun: false, creditsUrl: opts.hostPage ? pageSignInUrl(card.parcelId) : null },
     preview: false,
     shareUrl: card.canonicalUrl,
     channel: opts.channel,
     ...(opts.studyShared ? { studyShared: true } : {}),
+    ...(opts.hostPage ? { hostPage: true } : {}),
   };
 }
 
@@ -135,7 +148,8 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
 
       const channel = t.keyed && req.query.frame === "envelope" ? "envelope" : "public";
       const floodAreas = await deps.floodAreas(card.center).catch(() => []);
-      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate });
+      const hostPage = !t.keyed && req.query.in === "page";
+      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage });
       const ref = (req.params as { kind: string; ref: string });
       const html = hostedCardPage(deps.cardHtml(), payload, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`);
       if (!html) return refuse(res, 503, "card_not_built");
