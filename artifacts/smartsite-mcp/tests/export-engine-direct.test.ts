@@ -54,9 +54,10 @@ describe("export_instrument site plan and terrain: direct to engine-api", () => 
     }
   });
 
-  it("terrain: refresh then download are engine-api routes under the terrain gate package and credential", async () => {
+  it("terrain: stored read, refresh, download are engine-api routes under the terrain gate package and credential", async () => {
     for (const k of MCP_ENV) process.env[k] = "must-not-be-used";
     const r = engineRig({
+      check_parcel_terrain_export_status: [{ data: { error: "not_found" }, status: 404 }],
       refresh_parcel_terrain_export: [{ data: { atom: {}, artifacts: {} } }],
       download_parcel_terrain_export: [{ data: { download: { base64: b64("glTF"), contentType: "model/gltf-binary" } } }],
     });
@@ -64,6 +65,7 @@ describe("export_instrument site plan and terrain: direct to engine-api", () => 
     expect(res.isError).toBe(false);
     const enc = encodeURIComponent(PID);
     expect(r.calls.map((c) => `${c.method} ${c.url.replace(ENGINE_BASE, "")}`)).toEqual([
+      `GET /v1/property-nodes/${enc}/terrain-export`,
       `POST /v1/property-nodes/${enc}/terrain-export/refresh`,
       `GET /v1/property-nodes/${enc}/terrain-export/download?format=dxf-3dface`,
     ]);

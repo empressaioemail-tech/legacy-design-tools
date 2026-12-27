@@ -141,15 +141,15 @@ describe("export-degraded fixture (P-87 item 17)", () => {
     expect(res.content[0]!.text).not.toMatch(/EngineError/);
   });
 
-  it("terrain: refresh then download, the file comes back", async () => {
+  it("terrain: stored read, refresh, download: the file comes back", async () => {
     const GLB = Buffer.from("glTF....").toString("base64");
     const r = rig({
       refresh_parcel_terrain_export: [{ data: env({ parcelNodeId: PID, atom: {}, artifacts: {} }) }], download_parcel_terrain_export: [{ data: env({ download: { format: "glb", contentType: "model/gltf-binary", base64: GLB, byteCount: 8 } }) }],
     });
     const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "terrain" }, r.deps);
     expect(JSON.parse(res.content[0]!.text).download).toMatchObject({ base64: GLB, fileName: "terrain-48053_22871.glb" });
-    expect(r.names()).toEqual(["refresh_parcel_terrain_export", "download_parcel_terrain_export"]);
-    expect(r.calls[1]!.args).toEqual({ parcel_node_id: PID, format: "glb" });
+    expect(r.names()).toEqual(["check_parcel_terrain_export_status", "refresh_parcel_terrain_export", "download_parcel_terrain_export"]);
+    expect(r.calls[2]!.args).toEqual({ parcel_node_id: PID, format: "glb" });
   });
 
   it("terrain: a refusal says why in plain words, never the upstream text", async () => {

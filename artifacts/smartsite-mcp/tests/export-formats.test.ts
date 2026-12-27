@@ -130,7 +130,7 @@ describe("site plan formats (one async job builds all three; download names the 
   });
 });
 
-describe("terrain formats (refresh builds it synchronously, then the one format asked is downloaded)", () => {
+describe("terrain formats (stored read, refresh, then the one format asked is downloaded)", () => {
   for (const [word, upstream, ext] of [
     ["glb", "glb", "glb"],
     ["dxf-contour", "dxf-contour", "dxf"],
@@ -145,8 +145,8 @@ describe("terrain formats (refresh builds it synchronously, then the one format 
       expect(out).toMatchObject({ status: "ok", requestedFormat: word, download: { format: upstream } });
       expect(out.download.fileName.endsWith("." + ext)).toBe(true);
       expect(Buffer.from(out.download.base64, "base64").toString()).toBe("T-" + word);
-      expect(r.names()).toEqual(["refresh_parcel_terrain_export", "download_parcel_terrain_export"]);
-      expect(r.calls[1]!.args).toEqual({ parcel_node_id: PID, format: upstream });
+      expect(r.names()).toEqual(["check_parcel_terrain_export_status", "refresh_parcel_terrain_export", "download_parcel_terrain_export"]);
+      expect(r.calls[2]!.args).toEqual({ parcel_node_id: PID, format: upstream });
     });
   }
 

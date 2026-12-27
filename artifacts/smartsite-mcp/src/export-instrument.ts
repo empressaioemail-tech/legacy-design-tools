@@ -115,6 +115,8 @@ export type ExportInstrumentDeps = {
   now?: () => number;
   /** SHA-256 of a linked file whose bytes did not come inline; null when it cannot be read. */
   hashLinked?: (spec: FormatSpec, parcelNodeId: string, footprintKey?: string) => Promise<string | null>;
+  /** Terrain only: the build failed after this call had already answered "being prepared" (the caller gives the charge back). */
+  onLateFailure?: () => void;
 };
 
 /** Reads the file from the same engine route the download link streams. */
@@ -154,8 +156,16 @@ const POLL_MAX_INTERVAL_MS = 6_000;
 const READY_REUSE_WINDOW_MS = 15 * 60_000;
 /** Budget for a status read or a refresh accept (the engine answers these at once; composition runs after). */
 const ACK_TIMEOUT_MS = 10_000;
-/** Terrain refresh composes synchronously (a cold elevation read can take a while). */
-const TERRAIN_REFRESH_TIMEOUT_MS = 30_000;
+/**
+ * Terrain refresh composes synchronously and a big lot takes longer than a host waits for a tool. The call is held open this
+ * long in the background; the customer is answered "being prepared" after POLL_BUDGET_MS.
+ */
+const TERRAIN_BUILD_TIMEOUT_MS = 5 * 60_000;
+/** A stored terrain file drawn within this window is served as is (the engine's own reuse window, and the charge's). */
+const TERRAIN_REUSE_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+/** A build that failed after "being prepared" was answered is reported to the next ask within this window. */
+const TERRAIN_FAILURE_HOLD_MS = 10 * 60_000;
+const TERRAIN_POLL_AFTER_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 30_000;
 /** A file up to this size comes back inline; a bigger one is handed over as a link only (same cap as before). */
 const INLINE_MAX_BYTES = 256 * 1024;
@@ -277,7 +287,8 @@ function downloadData(spec: FormatSpec, path: string, file: Extract<EngineFile, 
 
 /**
  * Site plan: refresh only starts a job, so the file is fetched once the status says ready. A ready, recent job is reused
- * without a new refresh. Terrain: refresh builds it synchronously, then the file is fetched. Either way the answer is the
+ * without a new refresh. Terrain: a stored file drawn within 30 days is served as is; otherwise refresh builds it (one build
+ * per lot, held open in the background when it outlasts the call). Either way the answer is the
  * file, "being prepared" (not an error; asking again in the charge window is free and returns it), or a declared failure
  * (given back by the charge wrapper). Never "ok" without a file.
  */
@@ -339,13 +350,47 @@ export async function executeExportInstrument(
   };
 
   if (args.kind === "terrain") {
-    const refreshed = await engine.json("POST", `${base}/refresh`, { body: {}, timeoutMs: TERRAIN_REFRESH_TIMEOUT_MS });
+    // ---- stored file first: the engine keeps the last set, and reading it takes seconds where drawing it can take minutes
+    const read = await engine.json("GET", base, { timeoutMs: Math.min(ACK_TIMEOUT_MS, left()) });
+    const stored = read.ok ? storedTerrainFile(read.body, spec.upstream) : null;
+    const key = `${config.baseUrl}|${args.parcelNodeId}`;
+    if (stored && now() - stored.generatedAtMs <= TERRAIN_REUSE_WINDOW_MS) {
+      const served = await download(Math.min(DOWNLOAD_TIMEOUT_MS, left()));
+      // listed but no longer downloadable (bytes gone): draw it again
+      if (!served.isError) return served;
+    }
+    // ---- draw it: one build per lot, joined by every ask while it runs
+    let build = terrainBuilds.get(key);
+    if (!build) {
+      const failed = terrainBuildFailures.get(key);
+      terrainBuildFailures.delete(key);
+      // the last build failed after its caller was told to wait: say so once, the ask after this one draws again
+      if (failed && now() - failed.at <= TERRAIN_FAILURE_HOLD_MS) {
+        return stored ? download(Math.min(DOWNLOAD_TIMEOUT_MS, left())) : exportFailedResult(args.kind, failed.reason);
+      }
+      build = engine.json("POST", `${base}/refresh`, { body: {}, timeoutMs: TERRAIN_BUILD_TIMEOUT_MS }).finally(() => terrainBuilds.delete(key));
+      terrainBuilds.set(key, build);
+    }
+    const refreshed = await within(build, Math.max(0, Math.min(started + POLL_BUDGET_MS - now(), left())));
+    if (!refreshed) {
+      void build.then((late) => {
+        if (late.ok) return;
+        console.warn(`[export] terrain refresh failed late for ${args.parcelNodeId}: ${late.text.slice(0, 400)}`);
+        terrainBuildFailures.set(key, { at: now(), reason: terrainFailureReason(late.text) });
+        // with a stored file the next ask still gets one, so the charge stands
+        if (!stored) deps.onLateFailure?.();
+        if (terrainBuildFailures.size > 500) terrainBuildFailures.delete(terrainBuildFailures.keys().next().value!);
+      });
+      return exportInProgress(args.kind, "running", TERRAIN_POLL_AFTER_MS);
+    }
     if (!refreshed.ok) {
       // the server's log only: the customer gets the plain cause
       console.warn(`[export] terrain refresh refused for ${args.parcelNodeId}: ${refreshed.text.slice(0, 400)}`);
+      // an older drawing of this lot beats no file
+      if (stored) return download(Math.min(DOWNLOAD_TIMEOUT_MS, left()));
       return exportFailedResult(args.kind, terrainFailureReason(refreshed.text));
     }
-    return download(DOWNLOAD_TIMEOUT_MS);
+    return download(Math.min(DOWNLOAD_TIMEOUT_MS, left()));
   }
 
   // ---- site plan: status first, refresh only when there is nothing recent to serve
@@ -386,6 +431,29 @@ export async function executeExportInstrument(
     // a status read that fails mid-wait is not the job failing: keep the last known state and try again
     if (next) st = next;
   }
+}
+
+/** Terrain builds under way and builds that failed unheard, per engine and lot. In memory: the stored file is the lasting record. */
+const terrainBuilds = new Map<string, Promise<EngineReply>>();
+const terrainBuildFailures = new Map<string, { at: number; reason: ExportFailure }>();
+
+/** The drawn file of one format in the engine's stored terrain set, and when it was drawn (0 when the set does not say). */
+function storedTerrainFile(body: Record<string, unknown>, format: string): { generatedAtMs: number } | null {
+  const artifact = rec(rec(upstreamData(body).artifacts)[format]);
+  if (typeof artifact.ref !== "string" || artifact.deferred) return null;
+  const at = typeof artifact.generatedAt === "string" ? Date.parse(artifact.generatedAt) : NaN;
+  return { generatedAtMs: Number.isFinite(at) ? at : 0 };
+}
+
+/** The promise's value, or null when it is still running after `ms`. */
+function within<T>(run: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    run.then(
+      (v) => (clearTimeout(timer), resolve(v)),
+      (e) => (clearTimeout(timer), reject(e)),
+    );
+  });
 }
 
 /** Terrain refused: say which of a few plain causes, never the upstream text (hosts, keys, status lines). */
