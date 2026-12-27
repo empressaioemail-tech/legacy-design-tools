@@ -102,6 +102,32 @@ describe("get_site_facts (site-facts/1)", () => {
     expect(mockBeginCharge.mock.calls[0]![0]).toMatchObject({ tool: "get_site_facts", args: { parcelNodeId: "48021:90001" } });
   });
 
+  it("stays byte for byte with the card-link secret set, as in production (Hauska 12-27: the sha256 failed)", async () => {
+    // Production signs card links. The answer shaping used to write cardPageLink into the document and re-serialize it,
+    // after the document's own sha256 was computed, so no copy an AI received could pass the check.
+    vi.stubEnv("PE_MCP_CARD_SECRET", "test-card-secret");
+    // Realistic leaves the customer-wording pass would rewrite or drop: a snake_case source, a camelCase method, a pipeline word.
+    const text = JSON.stringify({
+      ...DOC,
+      facts: {
+        ...DOC.facts,
+        lotAreaSqFt: { value: 376975, status: "derived", source: "bastrop_cad", method: "ellipsoid area of parcelOutline", asOf: null },
+        zoning: { value: null, status: "not_on_record", reason: "county does not zone (rail absent)" },
+      },
+    });
+    mockCortexFetch.mockResolvedValue(new Response(text, { status: 200 }));
+    try {
+      await withTestClient(async (client) => {
+        const res = await client.callTool({ name: "get_site_facts", arguments: { parcelNodeId: "48021:90001" } });
+        const content = res.content as Array<{ type: string; text?: string }>;
+        expect(content[0]!.text).toBe(text);
+        expect(content.some((c) => c.type === "text" && c.text !== text && c.text?.includes("cardPageLink"))).toBe(false);
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("an unknown argument is refused by the schema and nothing is read", async () => {
     await withTestClient(async (client) => {
       const res = await client.callTool({ name: "get_site_facts", arguments: { parcelNodeId: "48021:90001", depth: "node" } });

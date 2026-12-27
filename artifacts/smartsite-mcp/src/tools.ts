@@ -1030,6 +1030,24 @@ type ToolHandler = (args: Record<string, unknown>) => Promise<HandlerResult>;
 
 /** File and data-document results carry no board tokens, so the ~10,000-character block is not repeated on them. */
 const NO_STANDING_VOCAB_TOOLS: readonly SmartsiteToolName[] = ["export_instrument", "get_site_facts"];
+/**
+ * Tools whose content[0] is a document that carries a sha256 of itself (site-facts/1). Nothing after the handler may
+ * touch it: the host-tier shaping and the customer-wording pass rewrote and dropped fields (source, method, reason)
+ * after the hash was made, so no copy an AI received could pass the check (Hauska, 12-27).
+ */
+const VERBATIM_DOCUMENT_TOOLS: readonly SmartsiteToolName[] = ["get_site_facts"];
+
+/** content[0] is a site-facts/1 document (a declared miss or credit notice is not, and keeps its plain wording). */
+function isSelfHashedDocument(result: ToolResult): boolean {
+  const first = result.content[0];
+  if (!first || first.type !== "text" || typeof first.text !== "string") return false;
+  try {
+    const doc = JSON.parse(first.text) as { schema?: unknown; sha256?: unknown };
+    return doc.schema === "site-facts/1" && typeof doc.sha256 === "string";
+  } catch {
+    return false;
+  }
+}
 
 /**
  * V2 (P-91 v3), payload half, standing-block leg. Every tool result gets
@@ -1052,6 +1070,10 @@ function attachStandingVocabBlock(
     const { skipStandingVocab: composed, ...handled } = await handler(args);
     const skipStandingVocab = composed || NO_STANDING_VOCAB_TOOLS.includes(toolName);
     const result = applyCreditRefusalWording(handled);
+    if (VERBATIM_DOCUMENT_TOOLS.includes(toolName) && !result.isError && isSelfHashedDocument(result)) {
+      // The document goes out as the handler built it; structuredContent is only read from it, never written back.
+      return ensureStructuredContent(result);
+    }
     let shaped = result;
     // The vocabulary block explains result tokens; an error result has none (fix register B4).
     if (!skipStandingVocab && !result.isError) {
