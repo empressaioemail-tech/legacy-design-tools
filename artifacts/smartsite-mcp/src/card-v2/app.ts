@@ -55,15 +55,13 @@ const V3D_CSS = `
 .m3-files { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
 #card .pe-btn.m3-file { height: 36px; padding: 0 14px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 var(--ss-fs-13, 13px)/1 var(--ss-font); }
 .m3-note { margin: 4px 0 0; color: var(--ss-text-2); font-size: var(--ss-fs-12); }
-.sh { display: grid; gap: 14px; padding: 4px 2px 6px; }
-.sh-blk b { display: block; font-size: 15px; margin-bottom: 2px; }
-.sh-blk p { margin: 0 0 8px; color: var(--ss-text-2); font-size: 14px; line-height: 1.45; }
-.sh-url { font-size: 13px; padding: 8px 12px; border-radius: var(--ss-r-full); background: var(--ss-sunk, rgba(127,127,127,.12)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 8px; }
-.sh-btns { display: flex; flex-wrap: wrap; gap: 8px; }
-#card .pe-btn.sh-b { height: 40px; padding: 0 16px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 14px/1 var(--ss-font); }
-#card .pe-btn.sh-b.sh-pri { background: var(--ss-accent); border-color: transparent; color: var(--ss-on-accent, #fff); }
-.sh { padding: 4px 14px 10px; }
-#sheet, #sheet .cs, .sh-blk { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.sh { display: grid; gap: 14px; padding: 4px 14px 10px; }
+.sh-blk p { margin: 8px 0 0; color: var(--ss-text-2); font-size: 13px; line-height: 1.45; }
+.sh-field { display: flex; align-items: center; gap: 4px; padding: 2px 2px 2px 12px; border-radius: var(--ss-r-8); background: var(--ss-sunk, rgba(127,127,127,.12)); }
+.sh-url { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#card .pe-btn.sh-copy { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; min-width: 40px; padding: 0 10px; border: 0; border-radius: var(--ss-r-8); background: transparent; color: var(--ss-accent); font: 600 13px/1 var(--ss-font); }
+#card .pe-btn.sh-b { width: 100%; height: 40px; padding: 0 16px; border: 0; border-radius: var(--ss-r-8); background: var(--ss-accent); color: var(--ss-on-accent, #fff); font: 600 14px/1 var(--ss-font); }
+#sheet, #sheet .cs, .sh-blk, .sh-field { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .sh-note { margin: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--ss-text-2); }
 #card .pe-btn.v3d-z { box-sizing: border-box; display: grid; place-items: center; width: var(--ss-hit); height: var(--ss-hit); border-radius: var(--ss-r-full); background: var(--ss-panel); color: var(--ss-text); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); font: 600 18px/1 var(--ss-font); padding: 0; }
 .ss-pub:empty { display: none; }
@@ -516,6 +514,9 @@ function studyBody(kind: StudyKind): string {
 }
 
 let shareNote: string | null = null;
+/** The copy icon shows a check and "Copied" for 2 s after the link is copied. */
+let copied = false;
+let copiedTimer: number | undefined;
 /** Two kinds of share: the free card, a link for anyone; and, in an AI chat, the files, which the AI saves and shares through Naevus. */
 function canShareFiles(m: PropertyModel): boolean {
   return m.channel === "chat" && m.account.signedIn;
@@ -523,10 +524,10 @@ function canShareFiles(m: PropertyModel): boolean {
 function shareHtml(m: PropertyModel): string {
   const parts: string[] = [];
   if (m.shareUrl) {
-    parts.push(`<div class="sh-blk"><b>Share this card</b><p>Anyone can open it, no account needed: the map, the lot, the facts and the 3D terrain.</p><div class="sh-url" title="${esc(m.shareUrl)}">${esc(m.shareUrl.replace(/^https:\/\//, ""))}</div><div class="sh-btns"><button type="button" class="pe-btn sh-b sh-pri" data-variant="bare" data-act="share-copy">Copy link</button>${localHost() ? "" : `<button type="button" class="pe-btn sh-b" data-variant="bare" data-act="share-open">Open</button>`}</div></div>`);
+    parts.push(`<div class="sh-field" title="${esc(m.shareUrl)}"><span class="sh-url">${esc(m.shareUrl.replace(/^https:\/\//, ""))}</span><button type="button" class="pe-btn sh-copy" data-variant="bare" data-act="share-copy" aria-label="Copy link">${copied ? `${ICONS.check}<span role="status">Copied</span>` : ICONS.copy}</button></div>`);
   }
   if (canShareFiles(m)) {
-    parts.push(`<div class="sh-blk"><b>Save or share the files</b><p>Your AI saves this property's reports to your Naevus room for it, then shares the ones you pick, on your terms. Needs the Naevus connector in this chat.</p><div class="sh-btns"><button type="button" class="pe-btn sh-b${m.shareUrl ? "" : " sh-pri"}" data-variant="bare" data-act="share-naevus">Ask my AI to do it</button></div></div>`);
+    parts.push(`<div class="sh-blk"><button type="button" class="pe-btn sh-b" data-variant="bare" data-act="share-naevus">Make a data room</button><p>Your AI saves this property's reports to a Naevus room you can share. Needs the Naevus connector.</p></div>`);
   }
   if (shareNote) parts.push(`<p class="sh-note" role="status">${esc(shareNote)}</p>`);
   return `<div class="sh">${parts.join("")}</div>`;
@@ -897,11 +898,16 @@ document.addEventListener("click", (e) => {
   if (handle3d(el)) return;
   switch (el.dataset.act) {
     case "layers": sheet = sheet === "layers" ? null : "layers"; askingDetails = false; render(); break;
-    case "share": sheet = sheet === "share" ? null : "share"; shareNote = null; askingDetails = false; render(); break;
-    case "share-open": host.openLink(model.shareUrl ?? null); break;
+    case "share": sheet = sheet === "share" ? null : "share"; shareNote = null; copied = false; askingDetails = false; render(); break;
     case "share-copy": {
       const url = model.shareUrl ?? "";
-      const done = (ok: boolean) => { shareNote = ok ? "Link copied." : `Copy this link: ${url}`; render(); };
+      const done = (ok: boolean) => {
+        copied = ok;
+        shareNote = ok ? null : `Copy this link: ${url}`;
+        window.clearTimeout(copiedTimer);
+        if (ok) copiedTimer = window.setTimeout(() => { copied = false; render(); }, 2000);
+        render();
+      };
       // a sandboxed frame without clipboard-write shows the link to copy instead of raising a policy error
       const policy = (document as unknown as { featurePolicy?: { allowsFeature(f: string): boolean } }).featurePolicy;
       if (navigator.clipboard?.writeText && policy?.allowsFeature("clipboard-write") !== false) navigator.clipboard.writeText(url).then(() => done(true), () => done(false));
