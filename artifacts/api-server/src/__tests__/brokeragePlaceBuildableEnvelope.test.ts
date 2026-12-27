@@ -464,6 +464,22 @@ function ledgerDistrict(
   });
 }
 
+/** The whole-lot answer (Nick 12-23): the outline is the envelope, labelled, nothing invented, the setback check not judged. */
+function expectWholeLot(res: { status: number; body: any }) {
+  expect(res.status).toBe(200);
+  expect(res.body.status).toBe("ok");
+  expect(res.body.envelopeBasis).toBe("whole_lot_no_setbacks_on_record");
+  expect(res.body.envelopeLabel).toBe("Whole lot: no setbacks on record");
+  expect(res.body.setbackCheck).toBe("not judged");
+  expect(res.body.setbacks).toBeNull();
+  const f = res.body.payload.geojson.features;
+  expect(f).toHaveLength(1);
+  expect(f[0].geometry.type).toBe("Polygon");
+  expect(f[0].properties.setbacks).toBeNull();
+  expect(res.body.payload.empty).toBe(false);
+  expect(res.body.buildableAreaSqFt).toBeGreaterThan(0);
+}
+
 function ledgerSetbacksRefused(reason: string) {
   loadSetbacksFactForServeMock.mockResolvedValue({
     state: "refused",
@@ -506,11 +522,9 @@ describe("POST /place/buildable-envelope", () => {
       sourceVintage: null,
     });
     const res = await post({ address: "1209 Main St, Bastrop, TX 78602" });
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe("declined");
-    expect(res.body.reason).toBe(sentence);
-    expect(res.body.declineReason).toBe("not-applicable");
-    expect(res.body.declineReason).not.toBe("no-zoning-stamp");
+    // Nick 12-23: no setbacks on record is the WHOLE LOT, not a decline.
+    expectWholeLot(res);
+    expect(res.body.declineReason).toBeUndefined();
   });
 
   it("derives SF-1 from the ledger when the GIS stamp is null", async () => {
@@ -655,13 +669,8 @@ describe("POST /place/buildable-envelope — parcel_node_id schema + city-less s
       address: "195 Wainee Dr, Bastrop, TX 78602",
       parcel_node_id: "48021:35772",
     });
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe("declined");
-    expect(res.body.reason).toBe(
-      "unincorporated parcel: the county does not zone land outside city limits",
-    );
-    expect(res.body.declineReason).not.toBe("no-zoning-stamp");
-    expect(res.body.setbacks).toBeUndefined();
+    expectWholeLot(res); // an unzoned (county) parcel has no setbacks on record: whole lot, no district invented
+    expect(res.body.payload.parcel.zoningCode).toBeNull();
   });
 });
 
@@ -877,11 +886,7 @@ describe("POST /place/buildable-envelope — P-373 identity wins over the point"
     });
     const res = await postWith({ parcel_node_id: "48055:40428" });
 
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe("declined");
-    expect(res.body.reason).toBe("no zoning layer yet for this city");
-    expect(res.body.declineReason).toBe("absent-verified");
-    expect(res.body.setbacks).toBeUndefined();
+    expectWholeLot(res);
     expect(res.body.parcel_node_id).toBe("48055:40428");
   });
 });
@@ -1965,8 +1970,7 @@ describe("POST /place/buildable-envelope: zoning is never both empty and on file
 
     const res = await postWith({ parcel_node_id: "48021:34105" });
 
-    expect(res.body.status).toBe("declined");
-    expect(res.body.reason).toBe(sentence);
+    expectWholeLot(res);
     expect(res.body.payload.parcel.zoningCode).toBeNull();
     expect(res.body.payload.parcel.zoningCodeSource).toBeNull();
   });
