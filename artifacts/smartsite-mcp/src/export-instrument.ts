@@ -211,7 +211,8 @@ export async function executeExportInstrument(
   const call = async (name: string, a: Record<string, unknown>): Promise<HauskaMcpToolResult | "threw"> => {
     try {
       return await callTool(config, name, a);
-    } catch {
+    } catch (e) {
+      console.warn(`[export] ${name} threw for ${args.parcelNodeId}: ${e instanceof Error ? e.message.slice(0, 300) : "unknown"}`);
       return "threw";
     }
   };
@@ -237,7 +238,11 @@ export async function executeExportInstrument(
   if (args.kind === "terrain") {
     const refreshed = await call(`refresh_parcel_${upstreamKind}_export`, { ...baseArgs, format: spec.upstream });
     if (refreshed === "threw") return exportFailedResult(args.kind, "service_unreachable");
-    if (refreshed.isError) return exportFailedResult(args.kind, terrainFailureReason(refreshed.data));
+    if (refreshed.isError) {
+      // the server's log only: the customer gets the plain cause
+      console.warn(`[export] terrain refresh refused for ${args.parcelNodeId}: ${JSON.stringify(refreshed.data ?? "").slice(0, 400)}`);
+      return exportFailedResult(args.kind, terrainFailureReason(refreshed.data));
+    }
     const d = upstreamData(refreshed.data);
     // the file (or, past the inline cap, its ref and download path) came with the refresh: no second hop
     const dl = rec(d.download);

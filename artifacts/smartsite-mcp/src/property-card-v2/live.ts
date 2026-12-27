@@ -235,34 +235,121 @@ const siteModelCache = new Map<string, { at: number; text: string }>();
 
 /** Terrain builds asked by cards with no paid study (anonymous included): a few a minute, one at a time per lot. */
 const BUILDS_PER_MINUTE = 10;
-const builds: number[] = [];
-const building = new Map<string, Promise<Buffer | null>>();
+/** A prewarm stops short of the limit, so a person who taps 3D still gets a build. */
+const PREWARMS_STOP_AT = 7;
+/** How long a site_model call waits on a build before it answers "preparing". */
+const BUILD_WAIT_MS = 5_000;
+/** After the upstream call gave up waiting, how long the engine is still given before a new build is asked. */
+const UPSTREAM_WAIT_MS = 2 * 60_000;
+/** A failed build is answered from memory this long, so a card that is polling hears it instead of starting again. */
+const FAILED_HOLD_MS = 30_000;
+const PREWARM_HOLD_MS = 10 * 60_000;
 
-async function terrainModel(parcelId: string, limited: boolean): Promise<Buffer | null> {
-  const have = await terrainGlb(parcelId);
-  if (have) return have;
+export const TERRAIN_PREPARING = "Building the 3D model\u2026";
+export const TERRAIN_NOT_AVAILABLE = "The 3D model is not available for this lot.";
+export const TERRAIN_FAILED = "The 3D model could not be built just now. Try again in a minute.";
+
+type Terrain =
+  | { state: "ready"; glb: Buffer }
+  | { state: "preparing"; limited?: boolean }
+  /** permanent: there is no terrain source for this lot, so asking again will not help. */
+  | { state: "failed"; permanent: boolean };
+
+const builds: number[] = [];
+const building = new Map<string, Promise<Terrain>>();
+const upstreamBusy = new Map<string, number>();
+const failures = new Map<string, { at: number; permanent: boolean }>();
+const prewarmed = new Map<string, number>();
+
+/**
+ * One terrain export. It never charges: executeExportInstrument is called directly, outside the charge wrapper
+ * (runSmartsiteTool). It reports a refusal in its result rather than by throwing, so the result is read and logged.
+ */
+async function buildTerrain(parcelId: string): Promise<Terrain> {
+  const started = Date.now();
+  let body: Json = {};
+  try {
+    body = bodyOf(await executeExportInstrument({ kind: "terrain", parcelNodeId: parcelId, format: "glb" }));
+  } catch (e) {
+    body = { cause: e instanceof Error ? e.message.slice(0, 200) : "threw" };
+  }
+  const glb = await terrainGlb(parcelId);
+  if (glb) return { state: "ready", glb };
+  // the engine may still be drawing after the call to it gave up
+  const stillWorking = body.status === "in_progress" || body.cause === "timed_out";
+  const cause = String(body.cause ?? (body.status === "ok" ? "built_but_not_downloadable" : (body.reason ?? body.status ?? "unknown")));
+  console.warn(`[card-v2] terrain build without a model ${JSON.stringify({ parcelId, cause, ms: Date.now() - started })}`);
+  if (stillWorking) {
+    upstreamBusy.set(parcelId, Date.now() + UPSTREAM_WAIT_MS);
+    return { state: "preparing" };
+  }
+  const permanent = cause === "no_elevation_data";
+  failures.set(parcelId, { at: Date.now(), permanent });
+  if (failures.size > 500) failures.delete(failures.keys().next().value!);
+  return { state: "failed", permanent };
+}
+
+function within(run: Promise<Terrain>, ms: number): Promise<Terrain> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve({ state: "preparing" }), ms);
+    run.then(
+      (v) => (clearTimeout(timer), resolve(v)),
+      (e) => (clearTimeout(timer), reject(e)),
+    );
+  });
+}
+
+/** The lot's terrain model, building it when needed. perMinute null: not rate limited (a paid study). */
+async function terrainModel(parcelId: string, perMinute: number | null, waitMs = BUILD_WAIT_MS): Promise<Terrain> {
   const running = building.get(parcelId);
-  if (running) return running;
-  if (limited) {
+  if (running) return within(running, waitMs);
+  const have = await terrainGlb(parcelId);
+  if (have) {
+    upstreamBusy.delete(parcelId);
+    failures.delete(parcelId);
+    return { state: "ready", glb: have };
+  }
+  // another call may have started the build while this one was reading
+  const started = building.get(parcelId);
+  if (started) return within(started, waitMs);
+  if ((upstreamBusy.get(parcelId) ?? 0) > Date.now()) return { state: "preparing" };
+  upstreamBusy.delete(parcelId);
+  const failed = failures.get(parcelId);
+  if (failed && Date.now() - failed.at < FAILED_HOLD_MS) return { state: "failed", permanent: failed.permanent };
+  if (perMinute !== null) {
     const now = Date.now();
     while (builds.length && now - builds[0]! > 60_000) builds.shift();
-    if (builds.length >= BUILDS_PER_MINUTE) return null;
+    // over the limit: the card keeps asking, and the build starts when there is room
+    if (builds.length >= perMinute) return { state: "preparing", limited: true };
     builds.push(now);
   }
-  // not built yet: the terrain export builds synchronously (pricing for terrain is decided at the end; not charged here)
-  const run = (async () => {
-    await executeExportInstrument({ kind: "terrain", parcelNodeId: parcelId, format: "glb" }).catch(() => null);
-    return terrainGlb(parcelId);
-  })().finally(() => building.delete(parcelId));
+  const run = buildTerrain(parcelId).finally(() => building.delete(parcelId));
   building.set(parcelId, run);
-  return run;
+  return within(run, waitMs);
+}
+
+/** Starts the terrain build when a card opens, so it is under way before anyone taps 3D. Never waited on, never charges. */
+export function prewarmTerrain(parcelId: string): void {
+  if (Date.now() - (prewarmed.get(parcelId) ?? -Infinity) < PREWARM_HOLD_MS) return;
+  prewarmed.delete(parcelId);
+  prewarmed.set(parcelId, Date.now());
+  if (prewarmed.size > 500) prewarmed.delete(prewarmed.keys().next().value!);
+  void terrainModel(parcelId, PREWARMS_STOP_AT, 0).then(
+    (t) => {
+      // not started (over the limit): the next open may try again
+      if (t.state === "preparing" && t.limited) prewarmed.delete(parcelId);
+    },
+    () => prewarmed.delete(parcelId),
+  );
 }
 
 /**
  * The 3D model package (site-model.ts). With the study: the water, flow and floor. Bare: ground and surroundings
  * only, lined up on the public card's outline. The two are cached apart, so a bare read can never return water.
  */
-async function siteModelText(parcelId: string, offset: number, bare: boolean): Promise<{ text: string } | { message: string }> {
+type SiteModelText = { text: string } | { message: string; preparing?: boolean; retry?: boolean };
+
+async function siteModelText(parcelId: string, offset: number, bare: boolean): Promise<SiteModelText> {
   const key = `${bare ? "bare" : "study"}:${parcelId}`;
   const hit = siteModelCache.get(key);
   if (hit && (offset > 0 || Date.now() - hit.at < FLOOD_MAP_CACHE_MS)) return { text: hit.text };
@@ -276,10 +363,14 @@ async function siteModelText(parcelId: string, offset: number, bare: boolean): P
       ring = lotRing(read.card.outline);
       address = read.card.address ?? "";
     }
-    if (!ring) return { message: "The terrain model is not available for this lot." };
+    if (!ring) return { message: TERRAIN_NOT_AVAILABLE };
   }
-  const glb = await terrainModel(parcelId, bare);
-  if (!glb) return { message: "The terrain model is not ready for this lot yet." };
+  const terrain = await terrainModel(parcelId, bare ? BUILDS_PER_MINUTE : null);
+  if (terrain.state === "preparing") return { message: TERRAIN_PREPARING, preparing: true };
+  if (terrain.state === "failed") {
+    return terrain.permanent ? { message: TERRAIN_NOT_AVAILABLE, retry: false } : { message: TERRAIN_FAILED, retry: true };
+  }
+  const glb = terrain.glb;
   const anchor = rec(rec(rec(study).data).study ?? study);
   if (!bare && typeof anchor.address === "string") address = anchor.address;
   const built = await buildSiteModel(parcelId, address, study, glb, { bare, ring });
@@ -293,8 +384,12 @@ async function siteModelText(parcelId: string, offset: number, bare: boolean): P
 /** One chunk of the model. overlay false: bare. An overlay with no study to read falls back to bare. Never charges. */
 export async function siteModelChunk(parcelId: string, offset: number, overlay: boolean): Promise<ToolResult> {
   let got = await siteModelText(parcelId, offset, !overlay);
-  if (overlay && "message" in got) got = await siteModelText(parcelId, offset, true);
-  if ("message" in got) return cardResult({ parcelId, state: "unknown", message: got.message }, got.message);
+  // no study to draw: the bare ground. A build in flight is the same build either way, so it is not asked twice.
+  if (overlay && "message" in got && !got.preparing) got = await siteModelText(parcelId, offset, true);
+  if ("message" in got) {
+    const state = got.preparing ? "preparing" : "unknown";
+    return cardResult({ parcelId, state, message: got.message, ...(got.retry === false ? { retry: false } : {}) }, got.message);
+  }
   const chunk = chunkSiteModel(parcelId, got.text, offset);
   return cardResult(chunk, `Terrain model: ${chunk.total} characters.`);
 }
@@ -345,6 +440,7 @@ export function liveBackend(): CardV2Backend {
       }
       const picked = pickParcel(body);
       if (!picked.ok) return picked;
+      prewarmTerrain(picked.id);
       const [paid, acct, floodAreas] = await Promise.all([
         paidStudies(auth.userId, auth.devRole === true, picked.id),
         account(auth.userId, auth.devRole === true),
