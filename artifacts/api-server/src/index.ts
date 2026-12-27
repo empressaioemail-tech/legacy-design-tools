@@ -161,7 +161,8 @@ try {
 }
 
 // Fail-fast on misconfigured Hauska substrate env (QA-17): when
-// HAUSKA_SUBSTRATE_MODE=mcp we require HAUSKA_MCP_URL and HAUSKA_MCP_KEY
+// HAUSKA_SUBSTRATE_MODE=retrieval (or its retired alias mcp) we require the
+// retrieval URL and key
 // (the Code Library's live-catalog read path). Mock mode is the default
 // and boots clean with no env config. Same try/catch + process.exit(1)
 // pattern as above because pino + the background sweepers are already

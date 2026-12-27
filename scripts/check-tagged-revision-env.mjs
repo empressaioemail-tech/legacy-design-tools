@@ -12,8 +12,8 @@
  *     cloud-run-deploy-smartsite-mcp.yml run it live (exit code fails the job) after canary deploy
  *     and again after the traffic shift, because a variable ADDED by the new revision is invisible
  *     to the comparison until traffic moves.
- *   - hauska-engine-api, hauska-retrieval-api, hauska-mcp-server: hauska-engine carries NO deploy
- *     workflow and NO deploy cloudbuild for these three services. Their deploy path is
+ *   - hauska-engine-api, hauska-retrieval-api: hauska-engine carries NO deploy
+ *     workflow and NO deploy cloudbuild for these two services. Their deploy path is
  *     tools/deploy-cloud-run-service.mjs (P-279): it runs the hand `gcloud run deploy` verbatim and
  *     then runs THIS check against the service that deploy touched, propagating this file's own
  *     exit code unchanged. A deploy that does not go through that wrapper is unobserved by anything
@@ -28,7 +28,7 @@
  * WHAT BYPASSES IT — named here because the answer is never "nothing":
  *   1. A manual `gcloud run deploy <svc> --tag=<tag>` that does not go through the deploy path
  *      above — tools/deploy-cloud-run-service.mjs in this repo, the deploy workflows in
- *      legacy-design-tools. Nothing in this repo can see that command; for the three hauska-engine
+ *      legacy-design-tools. Nothing in this repo can see that command; for the two hauska-engine
  *      services a hand command that skips the wrapper is unobserved, which is why the wrapper is
  *      the documented deploy command and not an optional extra.
  *   2. Any deploy path, workflow or cloudbuild that does not call this check — including a deploy
@@ -70,18 +70,17 @@ export const EXIT = { PASS: 0, FAIL: 1, REFUSE: 2, USAGE: 3 };
 
 /**
  * A credential-bearing NAME. Auth/secret variables are the class this row names.
- * Deliberately NOT matched: a bare `_URL`/plain endpoint such as HAUSKA_ENGINE_API_URL or
- * HAUSKA_MCP_BASE_URL — failing on ordinary configuration drift is how a gate becomes
+ * Deliberately NOT matched: a bare `_URL`/plain endpoint such as HAUSKA_ENGINE_API_URL —
+ * failing on ordinary configuration drift is how a gate becomes
  * permanently red, which DEV_PROCESS 2.0 forbids. Secret-backed variables are caught by
  * secretRef regardless of their name.
  */
 const CREDENTIAL_NAME_RE = /(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|_KEY$|SERVICE_KEY)/i;
 
-/** The five services this row covers. Project and region are read from the live describe. */
+/** The four services this row covers. Project and region are read from the live describe. */
 export const COVERED_SERVICES = [
   { project: "hauska-prod-497015", region: "us-central1", service: "hauska-engine-api" },
   { project: "hauska-prod-497015", region: "us-central1", service: "hauska-retrieval-api" },
-  { project: "hauska-prod-497015", region: "us-central1", service: "hauska-mcp-server" },
   { project: "legacy-design-tools-prod", region: "us-central1", service: "cortex-api" },
   { project: "legacy-design-tools-prod", region: "us-central1", service: "smartsite-mcp" },
 ];
@@ -391,7 +390,7 @@ export function selftest() {
 
 const USAGE = `check-tagged-revision-env — P-279
 
-  --covered                          check all five covered services (${COVERED_SERVICES.map((c) => c.service).join(", ")})
+  --covered                          check all four covered services (${COVERED_SERVICES.map((c) => c.service).join(", ")})
   --service <name>                   check one service (repeatable); needs --project and --region
   --project <id> --region <id>       target for --service
   --from-fixture <dir>               evaluate <dir>/service.json + <dir>/revisions.json instead of gcloud

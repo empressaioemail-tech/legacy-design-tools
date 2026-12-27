@@ -6,31 +6,31 @@
  * Picks an implementation off `HAUSKA_SUBSTRATE_MODE`:
  *   - `mock` (default): returns a hermetic fixture catalog so dev/CI run
  *     without a live substrate or an authenticated key.
- *   - `mcp`: calls the deployed Hauska MCP server's `list_jurisdictions`
- *     tool over the Model Context Protocol Streamable HTTP transport,
- *     authenticated with a Cortex product key in the `X-Hauska-Key`
- *     header. Throws at first use if either env var is missing.
+ *   - `retrieval`: reads `GET /jurisdictions` on the Hauska retrieval API,
+ *     the same service and credentials the one-door readers in this package
+ *     already use (`HAUSKA_RETRIEVAL_API_URL` / `RETRIEVAL_API_URL` /
+ *     `BRIEF_RETRIEVAL_API_URL`, and `HAUSKA_RETRIEVAL_API_KEY` /
+ *     `RETRIEVAL_API_KEY` / `BRIEF_RETRIEVAL_API_KEY`). Throws at boot if
+ *     either is missing.
+ *   - `mcp`: the retired name for `retrieval`. hauska-mcp-server is gone
+ *     (Nick, 2026-12-23); the value is still accepted so a deploy that still
+ *     sets it keeps reading the catalog, but it now reads the retrieval API
+ *     and needs the retrieval URL and key, not `HAUSKA_MCP_URL` /
+ *     `HAUSKA_MCP_KEY`.
  *
- * Why the MCP server and not the hauska-engine retrieval API directly:
- * QA-17's dispatch recommended it, and doc 28 (MCP-first product design)
- * makes it the principle — Cortex consumes the same MCP surface external
- * agents use rather than reaching past it. It is also where the ADR-017
- * `accessPolicy` visibility partition lives: `list_jurisdictions`
- * forwards a per-tier `accessPolicies` filter to the engine, so an
- * authenticated Cortex key sees the `platform-internal` jurisdictions
- * (Bastrop County, Elgin, Hutto) while an unauthenticated caller sees
- * only the `public-free` ones. See `44_mcp_cortex_architecture_map.md`
- * and `50_hauska_mcp_server.md` in the doc repo.
- *
- * This is the framework-proving first pass: it proves the cortex-api →
- * Hauska-substrate wiring end to end. `mock` mode keeps CI green; the
- * operator flips `HAUSKA_SUBSTRATE_MODE=mcp` with a minted product key
- * for the live end-to-end verification.
+ * Why this is a faithful replacement: hauska-mcp-server's `list_jurisdictions`
+ * tool was a pass-through to retrieval-api `GET /jurisdictions`
+ * (`quality_bar_only: false` sent no `qualityBarOnly`; an authenticated key
+ * sent no `accessPolicies` filter), then wrapped the rows in an envelope. The
+ * ADR-017 `accessPolicy` partition is applied by retrieval-api itself: with
+ * no `accessPolicies` parameter a bearer-authenticated caller sees every
+ * jurisdiction, including the `platform-internal` ones (Bastrop County,
+ * Elgin, Hutto). The rows have the same shape either way
+ * (`JurisdictionStatusSnapshot`), so only the envelope unwrap went away.
  */
 
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { logger } from "./logger";
+import { retrievalBaseUrlFromEnv, RETRIEVAL_BASE_URL_ENV_NAMES } from "./retrievalEndpoint";
 
 /**
  * ADR-017 atom access tier, per `@empressaio/atom-contract@^1.1.0`. The
@@ -75,11 +75,11 @@ export interface SubstrateJurisdiction {
 
 export interface SubstrateCatalog {
   /**
-   * `mcp` when the catalog came live from the Hauska MCP server;
+   * `retrieval` when the catalog came live from the Hauska retrieval API;
    * `mock` for the hermetic fixture. Surfaced so the UI (and an
    * operator verifying QA-17) can tell a real call from the fixture.
    */
-  source: "mcp" | "mock";
+  source: "retrieval" | "mock";
   jurisdictions: SubstrateJurisdiction[];
   /** Full catalog size before optional `states` / `keys` / `q` filter (v3). */
   total?: number;
@@ -89,9 +89,9 @@ export interface SubstrateCatalog {
 
 /**
  * Surfaced verbatim by the route as `code`. `substrate_unreachable` is
- * operator-actionable (URL wrong, server down, key rejected at connect);
- * `substrate_rejected` means the MCP tool itself returned an error
- * envelope; `substrate_invalid_response` means a 200 came back in a
+ * operator-actionable (URL wrong, server down, timeout); `substrate_rejected`
+ * means the retrieval API answered with a non-2xx status (key rejected,
+ * upstream 5xx); `substrate_invalid_response` means a 200 came back in a
  * shape we don't trust.
  */
 export class SubstrateError extends Error {
@@ -122,7 +122,7 @@ export interface HauskaSubstrateClient {
  * Code Library to list once cortex-api is wired to the substrate — two
  * `public-free`, three `platform-internal`. Atom counts are illustrative
  * fixtures (Hutto's 1716 matches the QA-10 UDC ingest; the rest are
- * representative). REAL counts come from `mcp` mode against the live
+ * representative). REAL counts come from `retrieval` mode against the live
  * substrate — `mock` mode exists to prove the wiring and the UI without
  * a minted product key.
  */
@@ -197,15 +197,10 @@ export class MockHauskaSubstrateClient implements HauskaSubstrateClient {
 }
 
 // ---------------------------------------------------------------------------
-// MCP client
+// Retrieval client
 // ---------------------------------------------------------------------------
 
-/**
- * The `list_jurisdictions` tool wraps the engine payload in the
- * atom-shape envelope (`atom-shape.ts` in hauska-mcp-server): the
- * jurisdiction list lives under `data.jurisdictions`. Each row is a
- * `JurisdictionStatusSnapshot`.
- */
+/** One row of `GET /jurisdictions` — a `JurisdictionStatusSnapshot`. */
 interface RawSnapshot {
   jurisdictionTenant?: unknown;
   jurisdictionName?: unknown;
@@ -214,12 +209,6 @@ interface RawSnapshot {
   qualityBar?: unknown;
   driftStatus?: unknown;
   lastRefreshedAt?: unknown;
-}
-
-/** Minimal view of an MCP `tools/call` result — see `@modelcontextprotocol/sdk`. */
-interface ToolCallResult {
-  content?: Array<{ type?: string; text?: string }>;
-  isError?: boolean;
 }
 
 function snapshotToJurisdiction(raw: RawSnapshot): SubstrateJurisdiction | null {
@@ -250,50 +239,18 @@ function snapshotToJurisdiction(raw: RawSnapshot): SubstrateJurisdiction | null 
 }
 
 /**
- * Parse an MCP `list_jurisdictions` tool result into substrate
- * jurisdictions. Exported for direct unit testing without a live server.
- *
- * The result carries one text content block holding the JSON-stringified
- * atom-shape envelope `{ data: { jurisdictions: [...] }, atoms, meta }`.
+ * Parse a retrieval-api `GET /jurisdictions` body (`{ jurisdictions: [...] }`)
+ * into substrate jurisdictions. Exported for direct unit testing without a
+ * live server.
  */
-export function parseListJurisdictionsResult(
-  result: ToolCallResult,
-): SubstrateJurisdiction[] {
-  const text = result.content?.find((c) => c.type === "text")?.text;
-  if (!text) {
-    throw new SubstrateError(
-      "substrate_invalid_response",
-      "list_jurisdictions returned no text content block",
-    );
-  }
-  // A tool-level error comes back with isError=true and a plain-string
-  // message rather than the envelope JSON.
-  if (result.isError) {
-    throw new SubstrateError(
-      "substrate_rejected",
-      `list_jurisdictions tool error: ${text.slice(0, 300)}`,
-    );
-  }
-
-  let envelope: unknown;
-  try {
-    envelope = JSON.parse(text);
-  } catch {
-    throw new SubstrateError(
-      "substrate_invalid_response",
-      `list_jurisdictions returned non-JSON content: ${text.slice(0, 200)}`,
-    );
-  }
-
-  const data = (envelope as { data?: unknown } | null)?.data;
-  const rows = (data as { jurisdictions?: unknown } | null)?.jurisdictions;
+export function parseJurisdictionsBody(body: unknown): SubstrateJurisdiction[] {
+  const rows = (body as { jurisdictions?: unknown } | null)?.jurisdictions;
   if (!Array.isArray(rows)) {
     throw new SubstrateError(
       "substrate_invalid_response",
-      "list_jurisdictions envelope is missing data.jurisdictions[]",
+      "GET /jurisdictions body is missing jurisdictions[]",
     );
   }
-
   const out: SubstrateJurisdiction[] = [];
   for (const row of rows) {
     const j = snapshotToJurisdiction((row ?? {}) as RawSnapshot);
@@ -302,93 +259,85 @@ export function parseListJurisdictionsResult(
   return out;
 }
 
-export interface McpHauskaSubstrateClientOptions {
-  /** Full MCP endpoint URL including the `/mcp` path. */
-  url: string;
-  /** Cortex product key, sent as the `X-Hauska-Key` header. */
+/** The retrieval API key, by the same names the one-door readers accept. */
+export function retrievalApiKeyFromEnv(): string | undefined {
+  return (
+    process.env.HAUSKA_RETRIEVAL_API_KEY?.trim() ||
+    process.env.RETRIEVAL_API_KEY?.trim() ||
+    process.env.BRIEF_RETRIEVAL_API_KEY?.trim() ||
+    undefined
+  );
+}
+
+export interface RetrievalHauskaSubstrateClientOptions {
+  /** Retrieval API origin (no trailing slash needed). */
+  baseUrl: string;
+  /** Retrieval API key, sent as `Authorization: Bearer`. */
   key: string;
-  /** Overall connect+call budget. Default 15 s. */
+  /** Overall request budget. Default 15 s. */
   timeoutMs?: number;
+  /** Injected for tests. */
+  fetchImpl?: typeof fetch;
 }
 
 /**
- * Production client. Connects to the Hauska MCP server with the official
- * `@modelcontextprotocol/sdk` client — the same client an external agent
- * uses, so Cortex genuinely dogfoods the public surface — and calls the
- * `list_jurisdictions` tool. The stateless server builds a fresh
- * transport per request; the SDK handles the initialize handshake and
- * the Streamable HTTP framing. Mirrors `examples/catalog-agent` in the
- * hauska-mcp-server repo.
+ * Production client: `GET {retrieval}/jurisdictions` with a bearer key.
+ * No `accessPolicies` filter is sent, so the caller sees every tier — what
+ * the Cortex product key saw through hauska-mcp-server.
  */
-export class McpHauskaSubstrateClient implements HauskaSubstrateClient {
+export class RetrievalHauskaSubstrateClient implements HauskaSubstrateClient {
   private readonly timeoutMs: number;
 
-  constructor(private readonly opts: McpHauskaSubstrateClientOptions) {
+  constructor(private readonly opts: RetrievalHauskaSubstrateClientOptions) {
     this.timeoutMs = opts.timeoutMs ?? 15_000;
   }
 
   async listJurisdictions(): Promise<SubstrateCatalog> {
-    const transport = new StreamableHTTPClientTransport(new URL(this.opts.url), {
-      requestInit: { headers: { "X-Hauska-Key": this.opts.key } },
-    });
-    const client = new Client({ name: "cortex-api", version: "0.1.0" });
-
+    const doFetch = this.opts.fetchImpl ?? fetch;
+    const url = `${this.opts.baseUrl.replace(/\/+$/, "")}/jurisdictions`;
+    let res: Response;
     try {
-      const jurisdictions = await withTimeout(
-        this.timeoutMs,
-        (async () => {
-          await client.connect(transport);
-          const result = (await client.callTool({
-            name: "list_jurisdictions",
-            arguments: { quality_bar_only: false },
-          })) as ToolCallResult;
-          return parseListJurisdictionsResult(result);
-        })(),
-      );
-      logger.info(
-        { mode: "mcp", count: jurisdictions.length },
-        "hauska substrate: list_jurisdictions ok",
-      );
-      return { source: "mcp", jurisdictions };
+      res = await doFetch(url, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${this.opts.key}`,
+          Accept: "application/json",
+        },
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
     } catch (err) {
-      if (err instanceof SubstrateError) throw err;
-      // connect() / callTool() failures (server down, bad URL, key
-      // rejected, transport error) all collapse to "unreachable" — the
+      // Server down, bad URL, timeout, transport error: the
       // operator-actionable bucket.
       throw new SubstrateError(
         "substrate_unreachable",
-        `Hauska MCP server request failed: ${
+        `Hauska retrieval request failed: ${
           err instanceof Error ? err.message : String(err)
         }`,
       );
-    } finally {
-      // Best-effort close; a failed close must not mask the real error.
-      await client.close().catch(() => {});
     }
-  }
-}
-
-function withTimeout<T>(ms: number, work: Promise<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(
-        new SubstrateError(
-          "substrate_unreachable",
-          `Hauska MCP server did not respond within ${ms} ms`,
-        ),
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      throw new SubstrateError(
+        "substrate_rejected",
+        `GET /jurisdictions answered ${res.status}: ${text.slice(0, 300)}`,
       );
-    }, ms);
-    work.then(
-      (v) => {
-        clearTimeout(timer);
-        resolve(v);
-      },
-      (e) => {
-        clearTimeout(timer);
-        reject(e);
-      },
+    }
+    let body: unknown;
+    try {
+      body = await res.json();
+    } catch {
+      throw new SubstrateError(
+        "substrate_invalid_response",
+        "GET /jurisdictions returned a non-JSON body",
+      );
+    }
+    const jurisdictions = parseJurisdictionsBody(body);
+    logger.info(
+      { mode: "retrieval", count: jurisdictions.length },
+      "hauska substrate: GET /jurisdictions ok",
     );
-  });
+    return { source: "retrieval", jurisdictions };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -434,11 +383,11 @@ export function clearHauskaSubstrateCatalogCache(): void {
   catalogCache = null;
 }
 
-/** Operator QA — substrate mode + cache snapshot (no MCP round-trip). */
+/** Operator QA — substrate mode + cache snapshot (no retrieval round-trip). */
 export function getSubstrateHealthSnapshot(): {
   mode: string;
-  mcpUrlConfigured: boolean;
-  mcpKeyConfigured: boolean;
+  retrievalUrlConfigured: boolean;
+  retrievalKeyConfigured: boolean;
   cacheAgeMs: number | null;
   cachedJurisdictionCount: number | null;
   cachedSource: SubstrateCatalog["source"] | null;
@@ -446,8 +395,8 @@ export function getSubstrateHealthSnapshot(): {
   const mode = (process.env.HAUSKA_SUBSTRATE_MODE ?? "mock").toLowerCase();
   return {
     mode,
-    mcpUrlConfigured: Boolean(process.env.HAUSKA_MCP_URL?.trim()),
-    mcpKeyConfigured: Boolean(process.env.HAUSKA_MCP_KEY?.trim()),
+    retrievalUrlConfigured: Boolean(retrievalBaseUrlFromEnv()),
+    retrievalKeyConfigured: Boolean(retrievalApiKeyFromEnv()),
     cacheAgeMs: catalogCache
       ? Date.now() - catalogCache.fetchedAt
       : null,
@@ -471,23 +420,40 @@ export function setHauskaSubstrateClient(
   cachedFromEnv = client === null;
 }
 
+/** `retrieval`, or its retired alias `mcp`. */
+function isRetrievalMode(mode: string): boolean {
+  return mode === "retrieval" || mode === "mcp";
+}
+
+function requireRetrievalEnv(mode: string): { baseUrl: string; key: string } {
+  const baseUrl = retrievalBaseUrlFromEnv();
+  const key = retrievalApiKeyFromEnv();
+  if (!baseUrl || !key) {
+    throw new Error(
+      `HAUSKA_SUBSTRATE_MODE=${mode} requires a retrieval URL (one of ${RETRIEVAL_BASE_URL_ENV_NAMES.join(", ")}) ` +
+        "and a retrieval key (HAUSKA_RETRIEVAL_API_KEY or RETRIEVAL_API_KEY) to be set",
+    );
+  }
+  return { baseUrl, key };
+}
+
 function buildFromEnv(): HauskaSubstrateClient {
   const mode = (process.env.HAUSKA_SUBSTRATE_MODE ?? "mock").toLowerCase();
-  if (mode === "mcp") {
-    const url = process.env.HAUSKA_MCP_URL;
-    const key = process.env.HAUSKA_MCP_KEY;
-    if (!url || !key) {
-      throw new Error(
-        "HAUSKA_SUBSTRATE_MODE=mcp requires HAUSKA_MCP_URL and HAUSKA_MCP_KEY to be set",
+  if (isRetrievalMode(mode)) {
+    const { baseUrl, key } = requireRetrievalEnv(mode);
+    if (mode === "mcp") {
+      logger.warn(
+        { mode },
+        "HAUSKA_SUBSTRATE_MODE=mcp is retired (hauska-mcp-server is gone); reading the retrieval API. Set HAUSKA_SUBSTRATE_MODE=retrieval.",
       );
     }
-    logger.info({ mode: "mcp", url }, "Hauska substrate client wired in MCP mode");
-    return new McpHauskaSubstrateClient({ url, key });
+    logger.info({ mode: "retrieval" }, "Hauska substrate client wired in retrieval mode");
+    return new RetrievalHauskaSubstrateClient({ baseUrl, key });
   }
   if (mode !== "mock") {
     logger.warn(
       { mode },
-      "HAUSKA_SUBSTRATE_MODE is not 'mcp' or 'mock' — falling back to mock client",
+      "HAUSKA_SUBSTRATE_MODE is not 'retrieval' or 'mock' — falling back to mock client",
     );
   }
   logger.info({ mode: "mock" }, "Hauska substrate client wired in mock mode");
@@ -495,22 +461,16 @@ function buildFromEnv(): HauskaSubstrateClient {
 }
 
 /**
- * Boot-time fail-fast: when HAUSKA_SUBSTRATE_MODE=mcp, refuse to start
- * unless HAUSKA_MCP_URL and HAUSKA_MCP_KEY are both set. Called from the
- * server entrypoint so a misconfigured deploy surfaces at boot rather
- * than at the first Code Library request. Mock mode (the default) boots
- * clean with no env config.
+ * Boot-time fail-fast: when HAUSKA_SUBSTRATE_MODE=retrieval (or the retired
+ * alias `mcp`), refuse to start unless the retrieval URL and key are both
+ * set. Called from the server entrypoint so a misconfigured deploy surfaces
+ * at boot rather than at the first Code Library request. Mock mode (the
+ * default) boots clean with no env config.
  */
 export function validateHauskaSubstrateEnvAtBoot(): void {
   const mode = (process.env.HAUSKA_SUBSTRATE_MODE ?? "mock").toLowerCase();
-  if (mode !== "mcp") return;
-  const url = process.env.HAUSKA_MCP_URL;
-  const key = process.env.HAUSKA_MCP_KEY;
-  if (!url || !key) {
-    throw new Error(
-      "HAUSKA_SUBSTRATE_MODE=mcp requires HAUSKA_MCP_URL and HAUSKA_MCP_KEY to be set",
-    );
-  }
+  if (!isRetrievalMode(mode)) return;
+  requireRetrievalEnv(mode);
 }
 
 /** Test-only: tells you whether the cached client came from the env factory. */
