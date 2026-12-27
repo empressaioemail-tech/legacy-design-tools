@@ -35,8 +35,12 @@ export function createHost(events: HostEvents) {
   let lastOutput: unknown;
   const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   const local = localHost();
+  const framed = window.parent !== window;
   const post = (msg: unknown) => {
-    if (!local) window.parent.postMessage(msg, "*");
+    // With an in-page host (the card host page), requests are answered locally, but notifications (size-changed,
+    // the resize message) still go to the page that frames the card, so it can size the frame.
+    const isNotification = !!msg && typeof msg === "object" && !("id" in (msg as object));
+    if (!local || (framed && isNotification)) window.parent.postMessage(msg, "*");
   };
 
   function request(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
