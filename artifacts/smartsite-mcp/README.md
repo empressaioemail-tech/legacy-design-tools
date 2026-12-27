@@ -38,7 +38,8 @@ The property card as its own page, for a public link and for a Naevus envelope. 
 | `POST <page URL>/call` | The page's own `tools/call`. `site_model` for that page's parcel only; everything else is 403. |
 
 - Only Texas parcel ids. Facts come from the public parcel page on `smartsite.cloud` (`SMARTSITE_PUBLIC_SITE_URL` overrides), so its display rights apply; setbacks are left off.
-- No sign-in, no cookies, nothing that charges. `Content-Security-Policy: frame-ancestors https://naevus.io https://*.naevus.io`, `X-Content-Type-Options: nosniff`. Public pages cache 5 minutes; keyed pages are `no-store`, so a revoked key (410) stops at once.
+- No sign-in, no cookies, nothing that charges. `Content-Security-Policy: frame-ancestors https://naevus.io https://*.naevus.io https://smartsite.cloud https://www.smartsite.cloud`, `X-Content-Type-Options: nosniff`. Keyed pages are `no-store`, so a revoked key (410) stops at once.
+- `?frame=envelope` (on `/card/p` or `/card/k`): channel `envelope`, view only (never the parcel page's lot bar), and **no** `frame-ancestors`. The Naevus envelope page is sandboxed without `allow-same-origin`, so its origin is opaque and no `frame-ancestors` value can match it. Ruled by Nick 12-27.
 - The page works in `<iframe sandbox="allow-scripts">`. Add `allow="clipboard-write"` for the Copy link button to copy; without it the link is shown to copy by hand.
 - Share keys: `create_card_link`, `list_card_links`, `revoke_card_link` (signed in, on `/mcp`). Only the key's SHA-256 is stored; the link is shown once. A study key shows the engine's current study for that parcel.
 - A bare terrain model that is not built yet is built on request, at most 10 builds a minute per instance.

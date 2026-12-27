@@ -5,6 +5,10 @@
  *                                         Smart Site's own parcel page) adds hostPage: the lot bar, studies ask to sign in
  *   GET  /card/k/<key>[?frame=envelope]   a share-key card: public view plus that key's study overlay;
  *                                         channel "envelope" with frame=envelope (set by the Naevus envelope), else "public"
+ *   ?frame=envelope (on /p or /k): view-only, never the page's lot bar, and NO frame-ancestors. The Naevus envelope page
+ *   runs in a CSP sandbox without allow-same-origin, so its origin is opaque and no frame-ancestors value can match it.
+ *   These answers carry no sign-in, cookie, form or paid action (Nick ruled 12-27: both /p and /k, as Naevus asked).
+ *   Every other request keeps the frame-ancestors list.
  *   GET  (same URLs)?format=text          a facts summary of at most 8 KB (X-Max-Bytes); Accept: text/plain
  *                                         also works. The edge cache (Cloudflare) ignores Vary: Accept, so only
  *                                         ?format=text is shared-cached; negotiated answers are private.
@@ -122,6 +126,8 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
 
   router.get("/:kind(p|k)/:ref", async (req, res) => {
     commonHeaders(res);
+    const envelope = req.query.frame === "envelope";
+    if (envelope) res.removeHeader("Content-Security-Policy");
     res.setHeader("Vary", "Accept");
     try {
       const t = await target(req);
@@ -146,9 +152,10 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
         return;
       }
 
-      const channel = t.keyed && req.query.frame === "envelope" ? "envelope" : "public";
+      const channel = envelope ? "envelope" : "public";
       const floodAreas = await deps.floodAreas(card.center).catch(() => []);
-      const hostPage = !t.keyed && req.query.in === "page";
+      // The page's lot bar and sign-in never render inside an envelope.
+      const hostPage = !t.keyed && !envelope && req.query.in === "page";
       const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage });
       const ref = (req.params as { kind: string; ref: string });
       const html = hostedCardPage(deps.cardHtml(), payload, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`);
