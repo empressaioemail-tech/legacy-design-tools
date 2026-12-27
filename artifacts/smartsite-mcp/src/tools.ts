@@ -29,6 +29,7 @@ import {
   LISTED_EXPORT_KINDS,
   normalizeExportKind,
   type ExportKind,
+  exportFailedResult,
 } from "./export-instrument.js";
 import { resolveExportFormat } from "./export-formats.js";
 import { executeFloodDrainageExport } from "./flood-drainage-export.js";
@@ -2036,13 +2037,17 @@ export async function runSmartsiteTool(
       }
       if (kind === "siteplan" || kind === "terrain") {
         return ensureDeclaredError(withExportHandoff(
-          await executeExportInstrument({
-            parcelNodeId,
-            kind,
-            callerTier: "public-paid",
-            format: (args as { format?: string }).format,
-            proposedBuilding: buildingArg(args),
-          }),
+          await executeExportInstrument(
+            {
+              parcelNodeId,
+              kind,
+              callerTier: "public-paid",
+              format: (args as { format?: string }).format,
+              proposedBuilding: buildingArg(args),
+            },
+            // a terrain build that fails after "being prepared" was answered gives this call's charge back
+            { onLateFailure: () => void settleToolCharge({ userId: auth.userId, charge: charged.charge, result: exportFailedResult(kind, "drawing_failed") }) },
+          ),
         ));
       }
       return ensureDeclaredError(upstreamExportKindUnknown());

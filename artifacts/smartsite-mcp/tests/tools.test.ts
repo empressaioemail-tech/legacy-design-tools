@@ -1991,6 +1991,7 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
       const url = new URL(String(input));
       urls.push(`${init?.method ?? "GET"} ${url.host}${url.pathname}${url.search}`);
       expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer gate-token-for-tests");
+      if (url.pathname.endsWith("/terrain-export")) return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
       if (url.pathname.endsWith("/terrain-export/refresh")) {
         return new Response(JSON.stringify({ atom: {}, artifacts: {} }), { status: 200 });
       }
@@ -2023,6 +2024,7 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
       },
     });
     expect(urls).toEqual([
+      "GET engine.test/v1/property-nodes/48021%3A34137/terrain-export",
       "POST engine.test/v1/property-nodes/48021%3A34137/terrain-export/refresh",
       "GET engine.test/v1/property-nodes/48021%3A34137/terrain-export/download?format=glb",
     ]);
