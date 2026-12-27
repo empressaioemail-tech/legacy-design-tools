@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
 const charges = vi.hoisted(() => ({ calls: [] as string[] }));
 vi.mock("../src/credits.js", async (importOriginal) => {
@@ -20,14 +21,14 @@ vi.mock("../src/credits.js", async (importOriginal) => {
 
 import { buildSmartsiteMcpServer } from "../src/app.js";
 import { LISTED_TOOLS } from "../src/constants.js";
-import { SMARTSITE_INSTRUCTIONS } from "../src/voice.js";
+import { SMARTSITE_INSTRUCTIONS, SMARTSITE_INSTRUCTIONS_ONE_CARD } from "../src/voice.js";
 import { runWithAuth } from "../src/request-context.js";
 import { liveBackend } from "../src/property-card-v2/live.js";
 import { createPreviewApp, PreviewRefusedError, previewBackend, PREVIEW_STUDY_MS } from "../src/property-card-v2/preview.js";
-import { PROPERTY_CARD_V2_TOOLS } from "../src/property-card-v2/register.js";
+import { PROPERTY_CARD_V2_TOOLS, registerPropertyCardV2 } from "../src/property-card-v2/register.js";
 import { PROPERTY_CARD_V2_URI } from "../src/property-card-v2/resource.js";
 import { pickParcel } from "../src/property-card-v2/open-outcome.js";
-import { chunkPdf, REPORT_CHUNK_BYTES } from "../src/property-card-v2/shape.js";
+import { chunkPdf, REPORT_CHUNK_BYTES, study } from "../src/property-card-v2/shape.js";
 
 // These suites start servers and build card payloads; under a loaded CI runner some take over 5 s.
 vi.setConfig({ testTimeout: 20_000 });
@@ -63,13 +64,13 @@ describe("property card v2: the flag", () => {
     vi.stubEnv("SMARTSITE_PROPERTY_CARD_V2", "1");
     const client = await connected();
     const tools = (await client.listTools()).tools;
-    expect(tools.map((t) => t.name).sort()).toEqual([...LISTED_TOOLS.map((t) => t.name), ...PROPERTY_CARD_V2_TOOLS].sort());
+    expect(tools.map((t) => t.name).sort()).toEqual([...LISTED_TOOLS.map((t) => t.name), ...PROPERTY_CARD_V2_TOOLS, "compare_parcels"].sort());
     const appOnly = tools
       .filter((t) => (t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility?.join() === "app")
       .map((t) => t.name)
       .sort();
     expect(appOnly).toEqual(["climate_facts", "flood_map", "get_report", "licensed_item", "property_details", "run_study", "site_model", "study_status", "terrain_file"]);
-    expect(client.getInstructions()!.startsWith(SMARTSITE_INSTRUCTIONS)).toBe(true);
+    expect(client.getInstructions()!.startsWith(SMARTSITE_INSTRUCTIONS_ONE_CARD)).toBe(true);
     const res = await client.readResource({ uri: PROPERTY_CARD_V2_URI });
     const content = res.contents[0] as { mimeType: string; text: string; _meta: { ui: { csp: { resourceDomains: string[] } } } };
     expect(content.mimeType).toBe("text/html;profile=mcp-app");
@@ -121,6 +122,46 @@ describe("property card v2: preview", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("property card v2: what open_property tells the model", () => {
+  it("carries the study states the card shows, with no price or credits link, and leaves the card data alone", async () => {
+    const readyAt = "2026-12-26T15:00:00Z";
+    const preview = previewBackend({ pdfDir: null, baseUrl: "http://localhost:8788" });
+    const server = new McpServer({ name: "t", version: "0" });
+    registerPropertyCardV2(
+      server,
+      {
+        ...preview,
+        // As live.ts opens a card: a paid study is "unknown" until study_status reads it.
+        async open(query) {
+          const out = await preview.open(query);
+          if (!out.ok) return out;
+          out.payload.studies = [study("siteplan", "not_started"), study("feasibility", "unknown", { paid: true }), study("flood", "unknown", { paid: true })];
+          out.payload.account.creditsUrl = "https://credits.test.invalid";
+          return out;
+        },
+        async studyStatus(parcelId) {
+          const studies = [study("siteplan", "not_started"), study("feasibility", "preparing", { paid: true }), study("flood", "ready", { paid: true, readyAt })];
+          return { content: [], structuredContent: { parcelId, studies }, isError: false };
+        },
+      },
+      { resourceMeta: {}, autoStart: false },
+    );
+    const client = new Client({ name: "t", version: "0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(b), client.connect(a)]);
+    const res = await client.callTool({ name: "open_property", arguments: { query: "1305 Fayette St, Bastrop" } });
+    const text = (res.content as Array<{ text: string }>)[0]!.text;
+    expect(JSON.parse(text).studies).toEqual([
+      { kind: "siteplan", state: "not_started" },
+      { kind: "feasibility", state: "preparing" },
+      { kind: "flood", state: "ready", readyAt },
+    ]);
+    expect(text).not.toMatch(/creditsUrl|credits\.test|priceLabel|\$/);
+    const card = res.structuredContent as { studies: Array<{ state: string }> };
+    expect(card.studies.map((s) => s.state)).toEqual(["not_started", "unknown", "unknown"]);
   });
 });
 
