@@ -22,7 +22,8 @@ import { hostedCardPage } from "./page.js";
 import type { PublicCard, PublicCardRead } from "./public-card.js";
 import { PUBLIC_PARCEL_ID_RE } from "./public-parcel-url.js";
 
-export const CARD_FRAME_ANCESTORS = "https://naevus.io https://*.naevus.io";
+/** Naevus envelopes, and Smart Site's own public parcel pages (hauska-map frames /card/p). */
+export const CARD_FRAME_ANCESTORS = "https://naevus.io https://*.naevus.io https://smartsite.cloud https://www.smartsite.cloud";
 
 /** The only tools a hosted card page may call. Never a paid action, a study run, a report or a licensed item. */
 export const CARD_PAGE_TOOLS: ReadonlySet<string> = new Set(["site_model"]);

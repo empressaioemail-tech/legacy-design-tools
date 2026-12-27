@@ -85,7 +85,7 @@ const call = (base: string, path: string, name: string, args: Record<string, unk
   fetch(`${base}${path}/call`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ name, arguments: args }) });
 
 function expectCardHeaders(res: Response) {
-  expect(res.headers.get("content-security-policy")).toBe("frame-ancestors https://naevus.io https://*.naevus.io");
+  expect(res.headers.get("content-security-policy")).toBe("frame-ancestors https://naevus.io https://*.naevus.io https://smartsite.cloud https://www.smartsite.cloud");
   expect(res.headers.get("x-content-type-options")).toBe("nosniff");
   expect(res.headers.get("set-cookie")).toBeNull();
   expect(res.headers.get("x-frame-options")).toBeNull();
