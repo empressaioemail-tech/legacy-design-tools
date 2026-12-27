@@ -1,0 +1,420 @@
+/**
+ * The dedicated card host (/card/...), its share keys, the bare site model, shareUrl and the export fingerprints.
+ * Everything runs over fakes: no database, no engine, no network. Names and places are made up.
+ */
+import { createHash } from "node:crypto";
+
+import express from "express";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { CARD_TEXT_MAX_BYTES, cardFactsText } from "../src/card-host/facts-text.js";
+import { registerCardKeyTools, type CardKeyToolDeps } from "../src/card-host/key-tools.js";
+import { CARD_KEY_RE, hashCardKey, mintCardKey, type CardKeyStore, type CardShareKey } from "../src/card-host/keys.js";
+import { lotRing, parsePublicPage, type PublicCard } from "../src/card-host/public-card.js";
+import { publicParcelUrl } from "../src/card-host/public-parcel-url.js";
+import { registerCardHost, type CardHostDeps } from "../src/card-host/routes.js";
+import { parseProperty, placeLabel } from "../src/card-v2/contract.js";
+import { executeExportInstrument } from "../src/export-instrument.js";
+import { sha256OfBody } from "../src/file-hash.js";
+import { buildSiteModel } from "../src/property-card-v2/site-model.js";
+import { siteModelChunk } from "../src/property-card-v2/live.js";
+import { runWithAuth } from "../src/request-context.js";
+import { withHttpServer } from "./http-helper.js";
+
+const PARCEL = "48021:11111";
+const RING: [number, number][] = [[-97.3, 30.1], [-97.299, 30.1], [-97.299, 30.101], [-97.3, 30.101], [-97.3, 30.1]];
+const CARD_HTML = "<!doctype html><html><head><title>Smart Site property</title></head><body><main id=card></main></body></html>";
+
+const CARD: PublicCard = {
+  parcelId: PARCEL,
+  address: "100 SAMPLE CREEK DR, BASTROP, TX 78602",
+  county: "Bastrop",
+  city: "BASTROP",
+  acres: 1.5,
+  zoning: "SF-1",
+  floodZone: "X",
+  center: [-97.2995, 30.1005],
+  outline: { type: "Polygon", coordinates: [RING] },
+  facts: [{ group: "Facts on record", rows: [{ label: "Land use", value: "Single family", state: "ok" }] }],
+  summary: "A made-up lot.",
+  credits: ["Sample credit."],
+  canonicalUrl: "https://smartsite.cloud/tx/bastrop/bastrop/100-sample-creek-dr-48021_11111",
+};
+
+function fakeStore(): CardKeyStore & { rows: CardShareKey[] } {
+  const rows: CardShareKey[] = [];
+  return {
+    rows,
+    async insert(r) { rows.push({ ...r }); },
+    async listByOwner(owner) { return rows.filter((r) => r.ownerUserId === owner); },
+    async findByHash(h) { return rows.find((r) => r.keyHash === h) ?? null; },
+    async revoke(owner, id, at) {
+      const r = rows.find((x) => x.id === id && x.ownerUserId === owner && !x.revokedAt);
+      if (r) r.revokedAt = at;
+      return !!r;
+    },
+  };
+}
+
+function fakeDeps(over: Partial<CardHostDeps> = {}) {
+  const calls: Array<{ parcelId: string; overlay: boolean }> = [];
+  const keys = fakeStore();
+  const deps: CardHostDeps = {
+    publicCard: async (id) => (id === PARCEL ? { ok: true, card: CARD } : { ok: false, reason: "not_found" }),
+    floodAreas: async () => [],
+    siteModel: async (parcelId, _offset, overlay) => {
+      calls.push({ parcelId, overlay });
+      return { content: [{ type: "text", text: "ok" }], structuredContent: { overlay } };
+    },
+    studyHeadline: async () => ({ storms: [{ years: 100, inches: 12.5, deepestFt: 2.1, pondedSqFt: 900 }], floorFt: 420.5, catchmentAcres: 7 }),
+    keys,
+    cardHtml: () => CARD_HTML,
+    ...over,
+  };
+  return { deps, calls, keys };
+}
+
+function appWith(deps: CardHostDeps) {
+  const app = express();
+  registerCardHost(app, deps);
+  return app;
+}
+
+const call = (base: string, path: string, name: string, args: Record<string, unknown> = { parcelId: PARCEL }) =>
+  fetch(`${base}${path}/call`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ name, arguments: args }) });
+
+function expectCardHeaders(res: Response) {
+  expect(res.headers.get("content-security-policy")).toBe("frame-ancestors https://naevus.io https://*.naevus.io https://smartsite.cloud https://www.smartsite.cloud");
+  expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(res.headers.get("set-cookie")).toBeNull();
+  expect(res.headers.get("x-frame-options")).toBeNull();
+}
+
+describe("card host: pages and headers", () => {
+  it("serves the public card with the framing, sniffing, cache and no-cookie headers", async () => {
+    const { deps, keys } = fakeDeps();
+    const { key } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: false });
+    await withHttpServer(appWith(deps), async (base) => {
+      const pub = await fetch(`${base}/card/p/${PARCEL}`);
+      expect(pub.status).toBe(200);
+      expectCardHeaders(pub);
+      expect(pub.headers.get("cache-control")).toBe("public, max-age=300");
+      expect(pub.headers.get("content-type")).toContain("text/html");
+      const html = await pub.text();
+      expect(html).toContain("__ssCardHost");
+      expect(html).toContain('"channel":"public"');
+      expect(html).toContain(`"shareUrl":"${CARD.canonicalUrl}"`);
+
+      const keyed = await fetch(`${base}/card/k/${key}?frame=envelope`);
+      expectCardHeaders(keyed);
+      expect(keyed.headers.get("cache-control")).toBe("private, no-store");
+      expect(await keyed.text()).toContain('"channel":"envelope"');
+      expect(await (await fetch(`${base}/card/k/${key}`)).text()).toContain('"channel":"public"');
+      // the envelope flag does nothing on the public path
+      expect(await (await fetch(`${base}/card/p/${PARCEL}?frame=envelope`)).text()).toContain('"channel":"public"');
+
+      const missing = await fetch(`${base}/card/p/48021:99999`);
+      expect(missing.status).toBe(404);
+      expectCardHeaders(missing);
+      expect(missing.headers.get("cache-control")).toBe("no-store");
+    });
+  });
+
+  it("answers 503 when the card bundle is not built", async () => {
+    const { PLACEHOLDER_HTML } = await import("../src/property-card-v2/resource.js");
+    const { deps } = fakeDeps({ cardHtml: () => PLACEHOLDER_HTML });
+    await withHttpServer(appWith(deps), async (base) => {
+      expect((await fetch(`${base}/card/p/${PARCEL}`)).status).toBe(503);
+    });
+  });
+
+  it("escapes payload text placed in the page script and title", async () => {
+    const bad = { ...CARD, address: '</script><img src=x onerror=1> "A" ST, BASTROP, TX 78602', summary: "</script>" };
+    const { deps } = fakeDeps({ publicCard: async () => ({ ok: true, card: bad }) });
+    await withHttpServer(appWith(deps), async (base) => {
+      const html = await (await fetch(`${base}/card/p/${PARCEL}`)).text();
+      expect(html).not.toContain("</script><img");
+      expect(html.match(/<\/script>/g)).toHaveLength(1);
+    });
+  });
+});
+
+describe("card host: the page's tools", () => {
+  it("offers only the site model; paid tools and everything else are refused without running", async () => {
+    const { deps, calls } = fakeDeps();
+    await withHttpServer(appWith(deps), async (base) => {
+      for (const name of ["run_study", "get_report", "licensed_item", "property_details", "terrain_file", "study_status", "flood_map", "climate_facts", "open_property", "get_smart_site", "__proto__"]) {
+        const res = await call(base, `/card/p/${PARCEL}`, name);
+        expect(res.status, name).toBe(403);
+        expect(res.headers.get("set-cookie")).toBeNull();
+      }
+      expect(calls).toEqual([]);
+      const other = await call(base, `/card/p/${PARCEL}`, "site_model", { parcelId: "48021:22222" });
+      expect(other.status).toBe(403);
+      expect(calls).toEqual([]);
+      const ok = await call(base, `/card/p/${PARCEL}`, "site_model");
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get("access-control-allow-origin")).toBe("*");
+      expect(calls).toEqual([{ parcelId: PARCEL, overlay: false }]);
+    });
+  });
+
+  it("gives the study overlay only to a key that carries it", async () => {
+    const { deps, calls, keys } = fakeDeps();
+    const bare = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: false });
+    const full = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: true });
+    await withHttpServer(appWith(deps), async (base) => {
+      await call(base, `/card/k/${bare.key}`, "site_model");
+      await call(base, `/card/k/${full.key}`, "site_model");
+    });
+    expect(calls.map((c) => c.overlay)).toEqual([false, true]);
+  });
+});
+
+describe("card host: plain text", () => {
+  it("states its size cap and carries study figures only for a study key", async () => {
+    const { deps, keys } = fakeDeps();
+    const full = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: true });
+    await withHttpServer(appWith(deps), async (base) => {
+      const res = await fetch(`${base}/card/p/${PARCEL}`, { headers: { Accept: "text/plain" } });
+      expectCardHeaders(res);
+      expect(res.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+      expect(res.headers.get("x-max-bytes")).toBe("8192");
+      expect(res.headers.get("vary")).toBe("Accept");
+      const text = await res.text();
+      for (const want of ["Address: 100 SAMPLE CREEK DR", "County: Bastrop", "Acres: 1.5", "Zoning: SF-1", "FEMA flood zone: X", "Land use: Single family", CARD.canonicalUrl]) expect(text).toContain(want);
+      expect(text).not.toContain("storm");
+      const keyed = await (await fetch(`${base}/card/k/${full.key}`, { headers: { Accept: "text/plain" } })).text();
+      expect(keyed).toContain("100-year storm, 12.5 in");
+      expect(keyed).toContain("Suggested floor: 420.5 ft");
+    });
+  });
+
+  it("never exceeds the cap", () => {
+    const rows = Array.from({ length: 500 }, (_, i) => ({ label: `Fact ${i}`, value: "é".repeat(60), state: "ok" as const }));
+    const text = cardFactsText({ ...CARD, facts: [{ group: "g", rows }] }, null);
+    expect(Buffer.byteLength(text, "utf8")).toBeLessThanOrEqual(CARD_TEXT_MAX_BYTES);
+    expect(text).toContain("(cut to the size limit)");
+  });
+});
+
+describe("card share keys", () => {
+  it("stores the hash only, and a revoked link stops at once", async () => {
+    const { deps, keys } = fakeDeps();
+    const { key, row } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: true });
+    expect(key).toMatch(CARD_KEY_RE);
+    expect(row.keyHash).toBe(hashCardKey(key));
+    expect(JSON.stringify(keys.rows)).not.toContain(key);
+    await withHttpServer(appWith(deps), async (base) => {
+      expect((await fetch(`${base}/card/k/${key}`)).status).toBe(200);
+      expect(await keys.revoke("someone-else", row.id, new Date())).toBe(false);
+      expect((await fetch(`${base}/card/k/${key}`)).status).toBe(200);
+      expect(await keys.revoke("u1", row.id, new Date())).toBe(true);
+      for (const res of [await fetch(`${base}/card/k/${key}`), await fetch(`${base}/card/k/${key}`, { headers: { Accept: "text/plain" } }), await call(base, `/card/k/${key}`, "site_model")]) {
+        expect(res.status).toBe(410);
+        expectCardHeaders(res);
+      }
+      expect((await fetch(`${base}/card/k/ck_${"a".repeat(43)}`)).status).toBe(404);
+      expect((await fetch(`${base}/card/k/short`)).status).toBe(404);
+    });
+  });
+
+  it("tools make, list and revoke the signed-in owner's links only", async () => {
+    const keys = fakeStore();
+    const deps: CardKeyToolDeps = { keys, studyPaid: async (u) => u === "paid-user", parcelExists: async (id) => (id === PARCEL ? "yes" : "no") };
+    const server = new McpServer({ name: "t", version: "0" });
+    registerCardKeyTools(server, deps);
+    type Handler = (args: unknown, extra: unknown) => Promise<{ content: { text: string }[]; isError?: boolean }>;
+    const tools = (server as unknown as { _registeredTools: Record<string, { handler: Handler }> })._registeredTools;
+    const as = (userId: string, name: string, args: Record<string, unknown>) =>
+      runWithAuth({ userId, email: null, devRole: false }, async () => {
+        const out = await tools[name]!.handler(args, {});
+        return { ...(JSON.parse(out.content[0]!.text) as Record<string, any>), isError: out.isError === true };
+      });
+
+    expect((await as("u1", "create_card_link", { parcelId: "48021:22222" })).status).toBe("not_found");
+    expect((await as("u1", "create_card_link", { parcelId: PARCEL, includeStudy: true })).status).toBe("study_not_run");
+    expect(keys.rows).toHaveLength(0);
+    expect((await as("paid-user", "create_card_link", { parcelId: PARCEL, includeStudy: true })).includeStudy).toBe(true);
+    const made = await as("u1", "create_card_link", { parcelId: PARCEL });
+    expect(made.url).toMatch(/^https:\/\/mcp\.smartsite\.cloud\/card\/k\/ck_/);
+    expect(made.envelopeUrl).toBe(`${made.url}?frame=envelope`);
+    const listed = await as("u1", "list_card_links", {});
+    expect(listed.links).toHaveLength(1);
+    expect(JSON.stringify(listed)).not.toContain(made.url.split("/").pop());
+    expect((await as("paid-user", "revoke_card_link", { id: made.id })).status).toBe("not_found");
+    expect((await as("u1", "revoke_card_link", { id: made.id })).status).toBe("ok");
+    expect((await as("u1", "list_card_links", {})).links[0].revokedAt).toBeTruthy();
+    await expect(tools.list_card_links!.handler({}, {})).rejects.toThrow();
+  });
+});
+
+/** A 3 x 3 terrain GLB over about 96 x 111 m, the shape the engine's export has. */
+function glb(): Buffer {
+  const pos: number[] = [];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) pos.push(c * 48, (2 - r) * 55.5, 100 + r + c);
+  const idx: number[] = [];
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 2; c++) { const a = r * 3 + c; idx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4); }
+  const pb = Buffer.from(new Float32Array(pos).buffer), ib = Buffer.from(new Uint32Array(idx).buffer);
+  const bin = Buffer.concat([pb, ib]);
+  let jb = Buffer.from(JSON.stringify({
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+    bufferViews: [{ byteOffset: 0, byteStride: 12 }, { byteOffset: pb.length }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 9 }, { bufferView: 1, componentType: 5125, count: idx.length }],
+  }));
+  if (jb.length % 4) jb = Buffer.concat([jb, Buffer.alloc(4 - (jb.length % 4), 0x20)]);
+  const head = Buffer.alloc(20);
+  head.writeUInt32LE(0x46546c67, 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + jb.length + bin.length, 8);
+  head.writeUInt32LE(jb.length, 12); head.writeUInt32LE(0x4e4f534a, 16);
+  const bh = Buffer.alloc(8); bh.writeUInt32LE(bin.length, 0); bh.writeUInt32LE(0x004e4942, 4);
+  return Buffer.concat([head, jb, bh, bin]);
+}
+
+const lotPoly = { type: "Polygon", coordinates: [RING] };
+const floats = (n: number, v: number) => Buffer.from(new Float32Array(n).fill(v).buffer).toString("base64");
+const STUDY = {
+  data: {
+    study: {
+      address: "100 SAMPLE CREEK DR, BASTROP, TX 78602",
+      parcelRingWgs84: RING,
+      catchmentGeoJson: { type: "FeatureCollection", features: [{ type: "Feature", geometry: lotPoly, properties: {} }] },
+      drainageZonesGeoJson: { type: "FeatureCollection", features: [{ type: "Feature", geometry: lotPoly, properties: { concentration: 1 } }] },
+      flowPaths: [{ coordinates: [[-97.2998, 30.1002], [-97.2992, 30.1008]], strength: 1 }],
+      flowExits: [{ lng: -97.299, lat: 30.1, bearingDeg: 90 }],
+      reportExtras: { floor: { suggestedFt: 420, pondingFt: 1 }, elevation: { lowFt: 1, highFt: 2 } },
+      stats: { catchmentAreaSqFt: 43560 },
+      wow: {
+        modelGrid: { bbox: { westLng: -97.302, eastLng: -97.297, southLat: 30.098, northLat: 30.103 }, width: 20, height: 20, elevationBase64: floats(400, 101) },
+        stormFrames: [{ returnPeriodYears: 100, depthInches: 12.5, deepestWaterFeet: 2, pondingDepthBase64: floats(400, 1), rainfallResultGeoJson: { type: "FeatureCollection", features: [{ type: "Feature", geometry: lotPoly }] } }],
+      },
+    },
+  },
+};
+
+function expectNoWater(m: Record<string, any>) {
+  expect(m.storms).toEqual([]);
+  expect(m.zones).toEqual([]);
+  expect(m.paths).toEqual([]);
+  expect(m.exits).toEqual([]);
+  expect(m.context.wet).toEqual([]);
+  expect(m.context.catchment).toEqual([]);
+  for (const k of ["floorFt", "floorBasis", "pondingAtLowFt", "catchmentAcres", "soil", "curveNumber"]) expect(m.facts[k], k).toBeNull();
+}
+
+describe("bare site model", () => {
+  it("is ground and surroundings only, whatever the study holds", async () => {
+    const full = await buildSiteModel(PARCEL, "100 Sample", STUDY, glb());
+    const bare = await buildSiteModel(PARCEL, "100 Sample", STUDY, glb(), { bare: true });
+    if (!full.ok || !bare.ok) throw new Error("not built");
+    expect(JSON.parse(full.json).storms).toHaveLength(1);
+    const m = JSON.parse(bare.json);
+    expectNoWater(m);
+    expect(m.glb.length).toBeGreaterThan(0);
+    expect(m.context.elev.length).toBeGreaterThan(0);
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is cached apart from the study model, so a public read after an owner's never carries water", async () => {
+    const env = { u: process.env.HAUSKA_ENGINE_API_URL, k: process.env.HAUSKA_ENGINE_API_KEY, s: process.env.SMARTSITE_PUBLIC_SITE_URL };
+    process.env.HAUSKA_ENGINE_API_URL = "https://engine.test.invalid";
+    process.env.HAUSKA_ENGINE_API_KEY = "test";
+    process.env.SMARTSITE_PUBLIC_SITE_URL = "https://site.test.invalid";
+    const page = `<script id="parcel-page-data" type="application/json">${JSON.stringify({ parcelNodeId: PARCEL, canonicalUrl: CARD.canonicalUrl, card: { address: CARD.address, countyName: "Bastrop", tiles: [], groups: [], map: { center: { lat: 30.1005, lng: -97.2995 }, outline: { geojson: lotPoly } } } })}</script>`;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL) => {
+      const url = String(input);
+      if (url.startsWith("https://site.test.invalid")) return new Response(page);
+      if (url.includes("/flood-drainage/study")) return Response.json(STUDY);
+      if (url.includes("/terrain-export/download")) return new Response(new Uint8Array(glb()));
+      return new Response("", { status: 404 });
+    }));
+    try {
+      const read = async (overlay: boolean) => {
+        const out = (await siteModelChunk(PARCEL, 0, overlay)).structuredContent as { chunk: string };
+        return JSON.parse(out.chunk) as Record<string, any>;
+      };
+      expect((await read(true)).storms).toHaveLength(1);
+      expectNoWater(await read(false));
+    } finally {
+      for (const [k, v] of [["HAUSKA_ENGINE_API_URL", env.u], ["HAUSKA_ENGINE_API_KEY", env.k], ["SMARTSITE_PUBLIC_SITE_URL", env.s]] as const) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
+});
+
+describe("shareUrl, public page data and the room label", () => {
+  it("builds the public page URL in the pages' own format", () => {
+    expect(publicParcelUrl({ parcelId: "48021:72821", county: "Bastrop County", address: "380 WOODLANDS DR, BASTROP, TX 78602" })).toBe(
+      "https://smartsite.cloud/tx/bastrop/bastrop/380-woodlands-dr-48021_72821",
+    );
+    expect(publicParcelUrl({ parcelId: "48453:1", county: null, address: null })).toBe("https://smartsite.cloud/tx/texas/other/parcel-48453_1");
+    expect(publicParcelUrl({ parcelId: "12086:1", county: "Miami-Dade", address: null })).toBeNull();
+  });
+
+  it("reads the public page and keeps setbacks, drainage and sign-in actions off the card", () => {
+    const html = `<script id="parcel-page-data" type="application/json">${JSON.stringify({
+      parcelNodeId: PARCEL,
+      canonicalUrl: CARD.canonicalUrl,
+      card: {
+        address: CARD.address,
+        countyName: "Bastrop",
+        tiles: [{ label: "Zoning", value: "SF-1" }, { label: "Flood", value: "Zone X" }, { label: "Lot", value: "6.48 acres · 282,268 sq ft" }, { label: "Setbacks", value: "10 ft" }],
+        groups: [{ title: "g", rows: [{ label: "Drainage", value: "x" }, { label: "Land use", value: "Single family" }] }],
+        map: { center: { lat: 30.1, lng: -97.3 }, outline: { geojson: lotPoly } },
+      },
+      actions: [{ href: "https://smartsite.cloud/sign-in" }],
+    })}</script>`;
+    const card = parsePublicPage(html, PARCEL)!;
+    expect(card).toMatchObject({ acres: 6.48, zoning: "SF-1", floodZone: "X", center: [-97.3, 30.1], city: "BASTROP" });
+    expect(JSON.stringify(card)).not.toMatch(/Setbacks|Drainage|sign-in/);
+    expect(lotRing(card.outline)).toHaveLength(5);
+    expect(parsePublicPage(html, "48021:22222")).toBeNull();
+    expect(parsePublicPage("<html></html>", PARCEL)).toBeNull();
+  });
+
+  it('names a property "street, city, state"', () => {
+    expect(placeLabel({ id: PARCEL, address: "380 WOODLANDS DR, BASTROP, TX 78602", city: "BASTROP" })).toBe("380 Woodlands Dr, Bastrop, TX");
+    expect(placeLabel({ id: PARCEL, address: "1204 US 290 W, Elgin, TX 78621", city: "Elgin" })).toBe("1204 US 290 W, Elgin, TX");
+    expect(placeLabel({ id: PARCEL, address: PARCEL, city: "" })).toBe(PARCEL);
+    const m = parseProperty({ v: 2, parcel: { id: PARCEL, address: CARD.address, city: "BASTROP" }, channel: "public" })!;
+    expect(placeLabel(m.parcel)).toBe("100 Sample Creek Dr, Bastrop, TX");
+  });
+});
+
+describe("export fingerprints", () => {
+  it("hashes a streamed body", async () => {
+    expect(await sha256OfBody(new Response("%PDF-1.7 x"))).toBe(createHash("sha256").update("%PDF-1.7 x").digest("hex"));
+    expect(await sha256OfBody(new Response(""))).toBeNull();
+  });
+
+  it("puts expectedSha256 and our media type on a linked terrain file", async () => {
+    const prev = process.env.SMARTSITE_FILE_LINK_SECRET;
+    process.env.SMARTSITE_FILE_LINK_SECRET = "test-secret";
+    const bytes = Buffer.from("solid ground");
+    const hex = createHash("sha256").update(bytes).digest("hex");
+    const run = (download: Record<string, unknown>) =>
+      executeExportInstrument(
+        { parcelNodeId: PARCEL, kind: "terrain", format: "glb" },
+        {
+          loadConfig: () => ({ baseUrl: "https://x.test.invalid" }) as never,
+          probeHealth: async () => ({ state: "ok", latency_ms: 1 }) as never,
+          callTool: async () => ({ isError: false, data: { data: { download: { contentType: "application/octet-stream", ...download } } } }) as never,
+          hashLinked: async () => hex,
+        },
+      );
+    try {
+      for (const download of [{ base64: bytes.toString("base64") }, { ref: "stored" }]) {
+        const out = JSON.parse((await run(download)).content[0]!.text as string).download;
+        expect(out.url).toContain("/files/");
+        expect(out.expectedSha256).toBe(hex);
+        expect(out.contentType).toBe("model/gltf-binary");
+      }
+    } finally {
+      if (prev === undefined) delete process.env.SMARTSITE_FILE_LINK_SECRET;
+      else process.env.SMARTSITE_FILE_LINK_SECRET = prev;
+    }
+  });
+});

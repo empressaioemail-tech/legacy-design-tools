@@ -245,6 +245,7 @@ describe("lib/db schema integration", () => {
         // this account. Sorts after `pe_activation_events` and before
         // `pe_chat_message_counts` (`_ai` < `_ch`) per `ORDER BY tablename`.
         "pe_ai_connections",
+        "pe_card_share_keys",
         "pe_chat_message_counts",
         // P-413 — lifecycle outbox. Sorts after `pe_chat_message_counts`
         // and before `pe_magic_link_tokens` (`pe_l` < `pe_m`).

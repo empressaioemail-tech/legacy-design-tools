@@ -1416,6 +1416,20 @@ CREATE TABLE @@SCHEMA@@.pe_ai_connections (
 );
 
 
+-- Name: pe_card_share_keys; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE @@SCHEMA@@.pe_card_share_keys (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    owner_user_id text NOT NULL,
+    parcel_node_id text NOT NULL,
+    key_hash text NOT NULL,
+    key_prefix text NOT NULL,
+    include_study boolean DEFAULT false NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    revoked_at timestamp with time zone
+);
+
+
 -- Name: pe_chat_message_counts; Type: TABLE; Schema: public; Owner: -
 
 CREATE TABLE @@SCHEMA@@.pe_chat_message_counts (
@@ -3540,6 +3554,12 @@ ALTER TABLE ONLY @@SCHEMA@@.pe_activation_events
     ADD CONSTRAINT pe_activation_events_pkey PRIMARY KEY (id);
 
 
+-- Name: pe_card_share_keys pe_card_share_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.pe_card_share_keys
+    ADD CONSTRAINT pe_card_share_keys_pkey PRIMARY KEY (id);
+
+
 -- Name: pe_chat_message_counts pe_chat_message_counts_owner_user_id_parcel_node_id_pk; Type: CONSTRAINT; Schema: public; Owner: -
 
 ALTER TABLE ONLY @@SCHEMA@@.pe_chat_message_counts
@@ -4711,6 +4731,16 @@ CREATE UNIQUE INDEX pe_ai_connections_owner_client_uidx ON @@SCHEMA@@.pe_ai_conn
 -- Name: pe_ai_connections_owner_idx; Type: INDEX; Schema: public; Owner: -
 
 CREATE INDEX pe_ai_connections_owner_idx ON @@SCHEMA@@.pe_ai_connections USING btree (owner_user_id);
+
+
+-- Name: pe_card_share_keys_key_hash_uidx; Type: INDEX; Schema: public; Owner: -
+
+CREATE UNIQUE INDEX pe_card_share_keys_key_hash_uidx ON @@SCHEMA@@.pe_card_share_keys USING btree (key_hash);
+
+
+-- Name: pe_card_share_keys_owner_created_idx; Type: INDEX; Schema: public; Owner: -
+
+CREATE INDEX pe_card_share_keys_owner_created_idx ON @@SCHEMA@@.pe_card_share_keys USING btree (owner_user_id, created_at);
 
 
 -- Name: pe_lifecycle_outbox_due_idx; Type: INDEX; Schema: public; Owner: -

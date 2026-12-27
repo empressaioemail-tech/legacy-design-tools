@@ -1,0 +1,174 @@
+/**
+ * The dedicated card host.
+ *
+ *   GET  /card/p/<parcelId>               the public card (signed out, no study), channel "public"
+ *   GET  /card/k/<key>[?frame=envelope]   a share-key card: public view plus that key's study overlay;
+ *                                         channel "envelope" with frame=envelope (set by the Naevus envelope), else "public"
+ *   GET  (same URLs, Accept: text/plain)  a facts summary of at most 8 KB (X-Max-Bytes)
+ *   POST (same URLs)/call                 the in-page host's tools/call; site_model only
+ *
+ * No sign-in, no cookies, nothing that charges. Framable by Naevus only.
+ */
+
+import express, { type Express, type Request, type Response } from "express";
+
+import { GROUND_TILE_URL_TEMPLATE } from "../card/panel-lib.js";
+import type { CardV2FloodArea, CardV2Payload } from "../property-card-v2-contract.js";
+import { MAP_ATTRIBUTION, bboxOf } from "../property-card-v2/shape.js";
+import type { ToolResult } from "../tools-types.js";
+import { CARD_TEXT_MAX_BYTES, cardFactsText, type StudyHeadline } from "./facts-text.js";
+import { lookupCardKey, type CardKeyStore } from "./keys.js";
+import { hostedCardPage } from "./page.js";
+import type { PublicCard, PublicCardRead } from "./public-card.js";
+import { PUBLIC_PARCEL_ID_RE } from "./public-parcel-url.js";
+
+/** Naevus envelopes, and Smart Site's own public parcel pages (hauska-map frames /card/p). */
+export const CARD_FRAME_ANCESTORS = "https://naevus.io https://*.naevus.io https://smartsite.cloud https://www.smartsite.cloud";
+
+/** The only tools a hosted card page may call. Never a paid action, a study run, a report or a licensed item. */
+export const CARD_PAGE_TOOLS: ReadonlySet<string> = new Set(["site_model"]);
+
+export type CardHostDeps = {
+  publicCard(parcelId: string): Promise<PublicCardRead>;
+  floodAreas(center: [number, number] | null): Promise<CardV2FloodArea[]>;
+  /** A chunk of the terrain model. overlay false: bare ground, never water. */
+  siteModel(parcelId: string, offset: number, overlay: boolean): Promise<ToolResult>;
+  studyHeadline(parcelId: string): Promise<StudyHeadline | null>;
+  keys: CardKeyStore;
+  cardHtml(): string;
+  aerialTemplate?: string;
+};
+
+export function cardPagePayload(
+  card: PublicCard,
+  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string },
+): CardV2Payload {
+  return {
+    v: 2,
+    parcel: {
+      id: card.parcelId,
+      address: card.address,
+      city: card.city,
+      county: card.county,
+      acres: card.acres,
+      zoning: card.zoning,
+      center: card.center,
+      bbox: bboxOf(card.outline, card.center),
+      outline: card.outline,
+    },
+    flood: { zone: card.floodZone, readAt: null, share: null },
+    summary: card.summary,
+    facts: card.facts,
+    studies: [],
+    map: {
+      tiles: { aerial: opts.aerialTemplate ?? GROUND_TILE_URL_TEMPLATE, parcels: null, flood: null },
+      attribution: MAP_ATTRIBUTION,
+      floodAreas: opts.floodAreas,
+    },
+    account: { signedIn: false, canRun: false, creditsUrl: null },
+    preview: false,
+    shareUrl: card.canonicalUrl,
+    channel: opts.channel,
+    ...(opts.studyShared ? { studyShared: true } : {}),
+  };
+}
+
+type Target =
+  | { ok: true; parcelId: string; overlay: boolean; keyed: boolean }
+  | { ok: false; status: number; error: string };
+
+function commonHeaders(res: Response): void {
+  res.setHeader("Content-Security-Policy", `frame-ancestors ${CARD_FRAME_ANCESTORS}`);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-Robots-Tag", "noindex");
+}
+
+function refuse(res: Response, status: number, error: string): void {
+  res.setHeader("Cache-Control", "no-store");
+  res.status(status).type("text/plain").send(error + "\n");
+}
+
+export function registerCardHost(app: Express, deps: CardHostDeps): void {
+  const router = express.Router();
+
+  async function target(req: Request): Promise<Target> {
+    const { kind, ref } = req.params as { kind: string; ref: string };
+    if (kind === "p") {
+      return PUBLIC_PARCEL_ID_RE.test(ref)
+        ? { ok: true, parcelId: ref, overlay: false, keyed: false }
+        : { ok: false, status: 404, error: "card_not_found" };
+    }
+    const found = await lookupCardKey(deps.keys, ref);
+    if (found.state === "revoked") return { ok: false, status: 410, error: "card_link_revoked" };
+    if (found.state === "unknown") return { ok: false, status: 404, error: "card_link_not_found" };
+    return { ok: true, parcelId: found.row.parcelNodeId, overlay: found.row.includeStudy, keyed: true };
+  }
+
+  router.get("/:kind(p|k)/:ref", async (req, res) => {
+    commonHeaders(res);
+    res.setHeader("Vary", "Accept");
+    try {
+      const t = await target(req);
+      if (!t.ok) return refuse(res, t.status, t.error);
+      const read = await deps.publicCard(t.parcelId);
+      if (!read.ok) {
+        return read.reason === "not_found" ? refuse(res, 404, "card_not_found") : refuse(res, 503, "card_unavailable");
+      }
+      const card = read.card;
+      // A keyed card is never cached: a revoked link stops at once.
+      const cache = t.keyed ? "private, no-store" : "public, max-age=300";
+
+      if (req.accepts(["text/html", "text/plain"]) === "text/plain") {
+        const study = t.overlay ? await deps.studyHeadline(t.parcelId).catch(() => null) : null;
+        res.setHeader("Cache-Control", cache);
+        res.setHeader("X-Max-Bytes", String(CARD_TEXT_MAX_BYTES));
+        res.type("text/plain; charset=utf-8").send(cardFactsText(card, study));
+        return;
+      }
+
+      const channel = t.keyed && req.query.frame === "envelope" ? "envelope" : "public";
+      const floodAreas = await deps.floodAreas(card.center).catch(() => []);
+      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate });
+      const ref = (req.params as { kind: string; ref: string });
+      const html = hostedCardPage(deps.cardHtml(), payload, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`);
+      if (!html) return refuse(res, 503, "card_not_built");
+      res.setHeader("Cache-Control", cache);
+      res.type("text/html; charset=utf-8").send(html);
+    } catch {
+      refuse(res, 503, "card_unavailable");
+    }
+  });
+
+  // The page may run with an opaque origin (sandbox without allow-same-origin), so the answer allows any origin.
+  // It carries no cookie or credential; text/plain keeps the request simple (no preflight).
+  router.post("/:kind(p|k)/:ref/call", express.text({ type: () => true, limit: "2kb" }), async (req, res) => {
+    commonHeaders(res);
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cache-Control", "no-store");
+    const say = (status: number, message: string) =>
+      res.status(status).json({ content: [{ type: "text", text: message }], isError: true });
+    let body: { name?: unknown; arguments?: unknown };
+    try {
+      body = JSON.parse(typeof req.body === "string" ? req.body : JSON.stringify(req.body)) as typeof body;
+    } catch {
+      return void say(400, "bad_request");
+    }
+    if (typeof body?.name !== "string" || !CARD_PAGE_TOOLS.has(body.name)) return void say(403, "tool_not_offered_on_this_page");
+    try {
+      const t = await target(req);
+      if (!t.ok) return void say(t.status, t.error);
+      const args = (body.arguments ?? {}) as { parcelId?: unknown; offset?: unknown };
+      if (args.parcelId !== t.parcelId) return void say(403, "parcel_not_on_this_page");
+      const offset = Number.isInteger(args.offset) && (args.offset as number) >= 0 ? (args.offset as number) : 0;
+      // Only a parcel the public card serves (the served-county gate and the page's own 404 apply).
+      const read = await deps.publicCard(t.parcelId);
+      if (!read.ok) return void say(read.reason === "not_found" ? 404 : 503, "card_unavailable");
+      res.json(await deps.siteModel(t.parcelId, offset, t.overlay));
+    } catch {
+      say(503, "card_unavailable");
+    }
+  });
+
+  app.use("/card", router);
+}

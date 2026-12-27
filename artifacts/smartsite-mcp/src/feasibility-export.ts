@@ -60,6 +60,7 @@
  * actual age without guessing.
  */
 
+import { sha256OfBody } from "./file-hash.js";
 import type { ToolResult } from "./tools-types.js";
 import {
   buildEngineGateHeaders,
@@ -414,7 +415,7 @@ async function downloadReady(
   const link = mintFileLink("feasibility", parcelNodeId);
   if (link) {
     const lengthHeader = Number(downloadRes.headers.get("content-length"));
-    await downloadRes.body?.cancel().catch(() => undefined);
+    const expectedSha256 = await sha256OfBody(downloadRes);
     const linkedGeneratedAt = downloadRes.headers.get("x-feasibility-generated-at") ?? knownCompletedAt ?? undefined;
     return {
       content: [
@@ -431,6 +432,7 @@ async function downloadReady(
               contentType: "application/pdf",
               url: link.url,
               expiresAt: link.expiresAt,
+              ...(expectedSha256 ? { expectedSha256 } : {}),
               ...(Number.isFinite(lengthHeader) && lengthHeader > 0 ? { byteCount: lengthHeader } : {}),
             },
             pageCount: result?.pageCount,

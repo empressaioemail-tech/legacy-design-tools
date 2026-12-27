@@ -18,6 +18,7 @@ import {
   ownerDisplayFrom,
   US_SURVEY_FOOT_M,
 } from "../card/panel-lib.js";
+import { publicParcelUrl } from "../card-host/public-parcel-url.js";
 import type {
   CardV2FactGroup,
   CardV2FactState,
@@ -208,6 +209,7 @@ export function buildCardPayload(input: {
     account: input.account,
     preview: input.preview,
     channel: "chat",
+    shareUrl: publicParcelUrl({ parcelId: id, county, address }),
   };
 }
 
@@ -338,7 +340,7 @@ export function fullFacts(data: Json): { facts: CardV2FactGroup[]; acres: number
 export function chunkPdf(
   bytes: Buffer,
   offset: number,
-  meta: { parcelId: string; kind: CardV2StudyKind; fileName: string; url: string | null },
+  meta: { parcelId: string; kind: CardV2StudyKind; fileName: string; url: string | null; expectedSha256?: string },
 ): CardV2ReportChunk {
   const start = Math.min(Math.max(0, Math.trunc(offset)), bytes.length);
   const end = Math.min(start + REPORT_CHUNK_BYTES, bytes.length);
@@ -352,5 +354,6 @@ export function chunkPdf(
     next: end < bytes.length ? end : null,
     fileName: meta.fileName,
     url: meta.url,
+    ...(meta.expectedSha256 ? { expectedSha256: meta.expectedSha256 } : {}),
   };
 }

@@ -35,7 +35,10 @@ import {
   oauthProtectedResourceMetadata,
 } from "./oauth-metadata.js";
 import { registerTools } from "./tools.js";
-import { propertyCardV2Autostart, propertyCardV2Enabled } from "./property-card-v2/flags.js";
+import { cardHostEnabled, propertyCardV2Autostart, propertyCardV2Enabled } from "./property-card-v2/flags.js";
+import { registerCardKeyTools } from "./card-host/key-tools.js";
+import { liveCardHostDeps, liveCardKeyToolDeps } from "./card-host/live-deps.js";
+import { registerCardHost, type CardHostDeps } from "./card-host/routes.js";
 import { liveBackend, liveResourceMeta } from "./property-card-v2/live.js";
 import { PROPERTY_CARD_V2_INSTRUCTIONS, registerPropertyCardV2 } from "./property-card-v2/register.js";
 import {
@@ -77,6 +80,7 @@ export function buildSmartsiteMcpServer(): McpServer {
   if (cardV2) {
     registerPropertyCardV2(mcpServer, liveBackend(), { resourceMeta: liveResourceMeta(), autoStart: propertyCardV2Autostart() });
   }
+  if (cardHostEnabled()) registerCardKeyTools(mcpServer, liveCardKeyToolDeps());
   return mcpServer;
 }
 
@@ -217,6 +221,8 @@ function textJsonBody(limit: string): express.RequestHandler[] {
 
 export type CreateSmartsiteMcpAppOptions = {
   authConfig?: AuthConfig;
+  /** Test seam: the card host over fakes. Absent: live, and only with SMARTSITE_CARD_HOST on. */
+  cardHost?: CardHostDeps;
 };
 
 export function createSmartsiteMcpApp(
@@ -306,7 +312,25 @@ export function createSmartsiteMcpApp(
         );
         const len = upstream.headers.get("content-length");
         if (len) res.setHeader("Content-Length", len);
-        Readable.fromWeb(upstream.body as never).pipe(res);
+        const body = Readable.fromWeb(upstream.body as never);
+        // a PDF link serves a PDF or nothing: look at the first bytes before any header goes out
+        if (route.contentType === "application/pdf") {
+          const first = await new Promise<Buffer | null>((resolve, reject) => {
+            body.once("data", (c: Buffer) => (body.pause(), resolve(Buffer.from(c))));
+            body.once("end", () => resolve(null));
+            body.once("error", reject);
+          });
+          if (!first || !"%PDF".startsWith(first.subarray(0, 4).toString("latin1"))) {
+            body.destroy();
+            res.removeHeader("Content-Length");
+            res.removeHeader("Content-Disposition");
+            res.removeHeader("Content-Type");
+            res.status(502).json({ error: "file_unavailable" });
+            return;
+          }
+          res.write(first);
+        }
+        body.pipe(res);
       } catch {
         res.status(502).json({ error: "file_unavailable" });
       }
@@ -343,8 +367,13 @@ export function createSmartsiteMcpApp(
     }
     res.setHeader("Content-Type", "application/geo+json");
     res.setHeader("Content-Disposition", `attachment; filename="flood-and-drainage-zones-${verified.parcelNodeId.replace(/[^0-9A-Za-z_-]/g, "_")}.geojson"`);
-    res.send(JSON.stringify(buildFloodZonesGeoJson(read.study)));
+    // bytes, so the media type goes out as written (no charset added)
+    res.send(Buffer.from(JSON.stringify(buildFloodZonesGeoJson(read.study)), "utf8"));
   });
+
+  // The dedicated card host: public and share-key property cards (card-host/routes.ts).
+  const cardHost = options.cardHost ?? (cardHostEnabled() ? liveCardHostDeps() : null);
+  if (cardHost) registerCardHost(app, cardHost);
 
   // Round 3: aerial tiles from our own origin (the token stays on the server).
   registerTileProxy(app);

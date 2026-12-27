@@ -35,6 +35,7 @@ export const studies = [
 
 export const property = {
   v: 2,
+  channel: "chat",
   parcel: {
     id: record.parcelNodeId,
     address: "1305 Fayette St, Bastrop, TX 78602",
