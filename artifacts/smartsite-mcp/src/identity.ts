@@ -41,6 +41,11 @@ async function getPeEntitlementRow(userId: string): Promise<PeEntitlementRow> {
   };
 }
 
+/** An operator account is never charged (the same flag the signed-in connector reads). */
+export async function isOperatorAccount(userId: string): Promise<boolean> {
+  return (await getPeEntitlementRow(userId)).devRole;
+}
+
 export async function resolveSmartsiteUserFromClaims(
   claims: IdentityClaims,
 ): Promise<

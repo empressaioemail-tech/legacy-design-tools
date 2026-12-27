@@ -1,6 +1,6 @@
 /**
  * Share keys: an opaque random key an owner mints for ONE parcel (and, if asked, its paid flood study). It opens only
- * that card's public view and study overlay at /card/k/<key>; it never stands for an account or a paid action.
+ * that card's view (public, plus the study overlay and the full read's public-record facts when the row says so) at /card/k/<key>; it never stands for an account or a paid action.
  * Only the SHA-256 of the key is stored (the same rule as room invite links); the key itself is shown once.
  */
 
@@ -15,6 +15,8 @@ export type CardShareKey = {
   includeStudy: boolean;
   createdAt: Date;
   revokedAt: Date | null;
+  /** The link also carries the full read, while its owner's payment for it is current (full-read.ts). */
+  includeFullRead: boolean;
 };
 
 export type CardKeyStore = {
@@ -39,12 +41,13 @@ export function cardKeyUrl(key: string): string {
 
 export async function mintCardKey(
   store: CardKeyStore,
-  input: { ownerUserId: string; parcelNodeId: string; includeStudy: boolean },
+  input: { ownerUserId: string; parcelNodeId: string; includeStudy: boolean; includeFullRead?: boolean },
 ): Promise<{ key: string; row: CardShareKey }> {
   const key = `ck_${randomBytes(32).toString("base64url")}`;
   const row: CardShareKey = {
     id: randomUUID(),
     ...input,
+    includeFullRead: input.includeFullRead === true,
     keyHash: hashCardKey(key),
     keyPrefix: key.slice(0, 9),
     createdAt: new Date(),

@@ -1426,7 +1426,8 @@ CREATE TABLE @@SCHEMA@@.pe_card_share_keys (
     key_prefix text NOT NULL,
     include_study boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    revoked_at timestamp with time zone
+    revoked_at timestamp with time zone,
+    include_full_read boolean DEFAULT false NOT NULL
 );
 
 

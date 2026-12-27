@@ -13,6 +13,8 @@ export type CardKeyToolDeps = {
   keys: CardKeyStore;
   /** Whether this user has paid for this parcel's flood study now; false when it cannot be read. */
   studyPaid(userId: string, devRole: boolean, parcelId: string): Promise<boolean>;
+  /** Whether this user has paid for this parcel's full read now; false when it cannot be read. */
+  fullReadPaid(userId: string, devRole: boolean, parcelId: string): Promise<boolean>;
   /** Whether the public card can serve this parcel. */
   parcelExists(parcelId: string): Promise<"yes" | "no" | "unknown">;
 };
@@ -29,7 +31,7 @@ export function registerCardKeyTools(server: McpServer, deps: CardKeyToolDeps): 
     {
       title: "Make a property card link",
       description:
-        "Make a revocable link to one property's card: the public card, plus the flood study's water on the 3D view when includeStudy is true (the study must already be run). Anyone with the link sees that card only. The link is shown once. Only when the user asks to share or put the card somewhere, including a data room or package: give this link to Naevus (build_property_room if offered, otherwise as a link in the property's room); never download, save or paste the page.",
+        "Make a revocable link to one property's card: the public card, plus the flood study's water on the 3D view when includeStudy is true (the study must already be run). Anyone with the link sees that card only. When the user has paid for the property's full read, the link also carries its public-record facts for as long as that payment is current, including zoning, setbacks, utilities, county appraisal values and the owner's name (includesFullRead says so); tell the user that. The link is shown once. Only when the user asks to share or put the card somewhere, including a data room or package: give this link to Naevus build_property_room; if that is not offered, find or create the property's room in Naevus and call import_from_url with this link (it becomes a live card document). Never download, paste or re-encode the page.",
       inputSchema: z.object({ parcelId: z.string().regex(PUBLIC_PARCEL_ID_RE), includeStudy: z.boolean().optional() }).strict(),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
@@ -49,8 +51,9 @@ export function registerCardKeyTools(server: McpServer, deps: CardKeyToolDeps): 
       if (active >= MAX_ACTIVE_KEYS) {
         return answer({ status: "too_many", message: `You have ${active} live card links. Revoke one first.` }, true);
       }
-      const { key, row } = await mintCardKey(deps.keys, { ownerUserId: auth.userId, parcelNodeId: parcelId, includeStudy: includeStudy === true });
-      return answer({ status: "ok", id: row.id, parcelId, includeStudy: row.includeStudy, url: cardKeyUrl(key), envelopeUrl: `${cardKeyUrl(key)}?frame=envelope`, ...cardFileFields(parcelId, row.id) });
+      const includeFullRead = await deps.fullReadPaid(auth.userId, auth.devRole === true, parcelId);
+      const { key, row } = await mintCardKey(deps.keys, { ownerUserId: auth.userId, parcelNodeId: parcelId, includeStudy: includeStudy === true, includeFullRead });
+      return answer({ status: "ok", id: row.id, parcelId, includeStudy: row.includeStudy, includesFullRead: row.includeFullRead, url: cardKeyUrl(key), envelopeUrl: `${cardKeyUrl(key)}?frame=envelope`, ...cardFileFields(parcelId, row.id) });
     },
   );
 
@@ -69,6 +72,7 @@ export function registerCardKeyTools(server: McpServer, deps: CardKeyToolDeps): 
         parcelId: k.parcelNodeId,
         startsWith: k.keyPrefix,
         includeStudy: k.includeStudy,
+        includesFullRead: k.includeFullRead,
         createdAt: k.createdAt.toISOString(),
         revokedAt: k.revokedAt ? k.revokedAt.toISOString() : null,
       }));
