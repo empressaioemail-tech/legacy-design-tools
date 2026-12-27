@@ -21,6 +21,7 @@ import {
   cardParts, creditNotice, dateLabel, parseFacts, parseProperty, parseStudies, parseStudy, placeLabel, street, toolPayload, viewOnly,
 } from "./contract.js";
 import { copyText } from "./copy.js";
+import { createFallback } from "./fallback.js";
 import { createHost, localHost } from "./host.js";
 import { ICONS } from "./icons.js";
 import { createMap, type StudyLayers } from "./map.js";
@@ -175,11 +176,16 @@ const map = createMap($("map"), {
   },
 });
 
+const fallback = createFallback((html) => { $("boot").innerHTML = html; });
+
 const host = createHost({
   toolResult: (result) => {
     const next = parseProperty(toolPayload(result).data);
-    if (next) load(next);
+    if (!next) return fallback.undrawable(result);
+    fallback.drawn();
+    load(next);
   },
+  toolInput: (args) => fallback.input(args),
   theme: (t) => root.setAttribute("data-theme", t),
   displayMode: (mode) => {
     displayMode = mode;
@@ -901,6 +907,14 @@ function closeSheet() {
 
 document.addEventListener("click", (e) => {
   const el = (e.target as Element).closest<HTMLButtonElement>("[data-act]");
+  // The fallback's link works before any property: through the host when there is one, else as a plain link.
+  if (el?.dataset.act === "open-public") {
+    if (host.canOpenLinks()) {
+      e.preventDefault();
+      host.openLink(el.getAttribute("href"));
+    }
+    return;
+  }
   if (!el || !model) return;
   const kind = el.dataset.kind as StudyKind;
   if (el.dataset.act === "more" && model.hostPage) {

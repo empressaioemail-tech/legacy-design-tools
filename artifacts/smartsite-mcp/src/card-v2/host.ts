@@ -6,6 +6,7 @@ import { httpsUrl, rec } from "./contract.js";
 
 export type HostEvents = {
   toolResult(result: unknown): void;
+  toolInput(args: unknown): void;
   theme(theme: "light" | "dark"): void;
   displayMode(mode: string): void;
   insets(i: { top: number; right: number; bottom: number; left: number }): void;
@@ -14,6 +15,7 @@ export type HostEvents = {
 type OpenAi = {
   theme?: string;
   displayMode?: string;
+  toolInput?: unknown;
   toolOutput?: unknown;
   callTool?: (name: string, args: unknown) => Promise<unknown>;
   openExternal?: (o: { href: string }) => void;
@@ -27,12 +29,17 @@ type LocalHost = { initialResult: unknown; request(method: string, params: unkno
 export const localHost = (): LocalHost | undefined => (window as unknown as { __ssCardHost?: LocalHost }).__ssCardHost;
 
 const CALL_TIMEOUT_MS = 90_000;
+/** How long the card waits on ui/initialize before going on without the answer. */
+export const INIT_WAIT_MS = 2500;
+/** How long a late ui/initialize answer is still taken. */
+const INIT_TIMEOUT_MS = 60_000;
 
 export function createHost(events: HostEvents) {
   let nextId = 1;
   let connected = false;
   let caps: Record<string, unknown> = {};
   let lastOutput: unknown;
+  let lastInput: unknown;
   const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
   const local = localHost();
   const framed = window.parent !== window;
@@ -71,6 +78,10 @@ export function createHost(events: HostEvents) {
     const oa = openai();
     if (!oa) return;
     context({ theme: oa.theme, displayMode: oa.displayMode });
+    if (oa.toolInput && oa.toolInput !== lastInput) {
+      lastInput = oa.toolInput;
+      events.toolInput(oa.toolInput);
+    }
     if (oa.toolOutput && oa.toolOutput !== lastOutput) {
       lastOutput = oa.toolOutput;
       events.toolResult({ structuredContent: oa.toolOutput });
@@ -90,24 +101,43 @@ export function createHost(events: HostEvents) {
       return;
     }
     if (d.method === "ui/notifications/tool-result") events.toolResult(d.params);
+    else if (d.method === "ui/notifications/tool-input") events.toolInput(rec(d.params)?.arguments);
     else if (d.method === "ui/notifications/host-context-changed") context(rec(d.params));
     else if (d.id !== undefined && (d.method === "ping" || d.method === "ui/resource-teardown")) post({ jsonrpc: "2.0", id: d.id, result: {} });
   });
   window.addEventListener("openai:set_globals", globals);
 
-  const ready = request(
+  // A host sends the tool result only after `initialized`. A slow answer to ui/initialize must not cost the card
+  // that message, so it goes out after the short wait either way, and a late answer is still read.
+  let announced = false;
+  const announce = () => {
+    if (announced) return;
+    announced = true;
+    post({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+  };
+  const handshake = request(
     "ui/initialize",
     { protocolVersion: "2026-01-26", appInfo: { name: "SmartSitePropertyCard", version: "2" }, appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] } },
-    2500,
+    INIT_TIMEOUT_MS,
   ).then(
     (result) => {
       connected = true;
       caps = rec(rec(result)?.hostCapabilities) ?? {};
       context(rec(rec(result)?.hostContext));
-      post({ jsonrpc: "2.0", method: "ui/notifications/initialized" });
+      announce();
     },
     () => undefined,
   );
+  const ready = new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      announce();
+      resolve();
+    }, INIT_WAIT_MS);
+    void handshake.then(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
   globals();
   if (local) void ready.then(() => events.toolResult(local.initialResult));
 
@@ -119,6 +149,8 @@ export function createHost(events: HostEvents) {
       if (!connected && oa?.callTool) return oa.callTool(name, args);
       return request("tools/call", { name, arguments: args }, CALL_TIMEOUT_MS);
     },
+    /** Whether openLink reaches a host; without one, a plain link in the card is the better way out. */
+    canOpenLinks: (): boolean => connected || !!openai()?.openExternal,
     openLink(url: string | null, askPage = false): void {
       const href = httpsUrl(url);
       if (!href) return;
