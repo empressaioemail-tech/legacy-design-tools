@@ -1,0 +1,133 @@
+/**
+ * Writes the four site-facts/1 sample documents for the Hauska reader, produced by the REAL builder from SYNTHETIC records.
+ * Nothing here is a real parcel, owner or address. Run from artifacts/api-server:
+ *   npx tsx src/lib/siteFacts/fixtures/makeSamples.ts <outDir>
+ * Each file is the canonical JSON text (site-facts-canonical-json/1) of the document INCLUDING its sha256 key, so the bytes on disk
+ * are exactly the bytes that were hashed (plus the sha256 member). Verify: parse, drop sha256, canonicalize, SHA-256, compare.
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import type { OneDoorFact, OneDoorRecord } from "../../oneDoor/oneDoorReaderClient";
+import { buildSiteFacts } from "../build";
+import { canonicalJson, siteFactsSha256 } from "../canonical";
+import type { LonLat } from "../geometry";
+
+const A = 6_378_137;
+const E2 = 0.006694379990141316;
+const LON0 = -97.74;
+const LAT0 = 30.27;
+const FT = 0.3048;
+const s = Math.sin((LAT0 * Math.PI) / 180);
+const Wd = 1 - E2 * s * s;
+const Rm = (A * (1 - E2)) / Math.pow(Wd, 1.5);
+const Rn = A / Math.sqrt(Wd);
+const lonlat = (x: number, y: number): LonLat => [LON0 + ((x / (Rn * Math.cos((LAT0 * Math.PI) / 180))) * 180) / Math.PI, LAT0 + ((y / Rm) * 180) / Math.PI];
+
+const SRC = { adapter: "synthetic-sample", vintage: "2026", asOf: "2026-12-01T00:00:00Z" };
+const fact = (state: OneDoorFact["state"], value?: unknown, extra: Partial<OneDoorFact> = {}): OneDoorFact => ({
+  state,
+  ...(state === "value" ? { value } : {}),
+  words: state === "value" ? "" : "Not on the county record",
+  source: SRC,
+  ...extra,
+});
+const V = (v: unknown) => fact("value", v);
+const held = () => fact("held", undefined, { detail: { code: "SETBACK_TABLE_ABSENT" } });
+
+const w = 50 * FT;
+const h = 100 * FT;
+const CORNERS: Array<[number, number]> = [[-w, -h], [w, -h], [w, h], [-w, h]];
+const ring = CORNERS.map(([x, y]) => lonlat(x, y));
+const geometry = V({
+  geometry: { type: "Polygon", coordinates: [[...ring, ring[0]!]] },
+  placementPoint: { lng: LON0, lat: LAT0 },
+  partCount: 1,
+  areaSqM: 100 * FT * 200 * FT,
+});
+
+function edge(i: number, role: string | null, road: string | null, setbackFeet: number | null) {
+  const a = CORNERS[i]!;
+  const b = CORNERS[(i + 1) % 4]!;
+  return {
+    entityId: `48453:sample:boundary:${i}`,
+    entityType: "property-boundary-edge",
+    edgeIndex: i,
+    role,
+    adjacencyKind: role === "front" || role === "side_corner" ? "ROW" : "neighbor-parcel",
+    facingRoad: road ? { roadNodeId: road, classification: "local", provenance: "synthetic", osmHighwayTag: null, streetName: `Sample Street ${road.slice(-1)}`, streetNameSource: "synthetic", streetNameAsOf: "2026-12-01" } : null,
+    frontBasis: role === "front" ? "street-centreline" : null,
+    setback: setbackFeet === null ? null : { feet: setbackFeet, provenance: "synthetic-table" },
+    interior: { ringCcw: true, centroidInside: true, inwardNormal: null, edgeEndpoints: [[a[0], a[1]], [b[0], b[1]]] },
+    propertyLineTags: { bearing: null, distanceFeet: null, provenance: null },
+    status: "active",
+  };
+}
+
+function record(over: Record<string, OneDoorFact | undefined> = {}, mode: "on" | "off" = "on"): OneDoorRecord {
+  const facts: Record<string, OneDoorFact> = {
+    situsAddress: V("100 SAMPLE ST"),
+    situsCity: V("SAMPLETOWN"),
+    situsState: V("TX"),
+    situsZip: V("78000"),
+    countyName: V("Sample County"),
+    parcelGeometry: geometry,
+    lotArea: V({ sqft: 20000, acres: 0.4591, method: "parcel-shape", display: "0.46 acres" }),
+    lotDimensions: V({ shortSideFt: 100, longSideFt: 200, rectangularity: 1, irregular: false, partCount: 1, method: "parcel-shape-bounding-rectangle" }),
+    setbackFrontFt: held(),
+    setbackSideFt: held(),
+    setbackRearFt: held(),
+    setbackCornerFt: held(),
+    buildableAreaSqFt: V(20000),
+    envelopeBasis: V("whole_lot_no_setbacks_on_record"),
+    boundaryEdges: V([edge(0, "front", "road:1", null), edge(1, "side", null, null), edge(2, "rear", null, null), edge(3, "side", null, null)]),
+    zoningDistrict: V("R-1"),
+    cityLimits: V("Sampletown"),
+    flood: V([{ zone: "X", subtype: "AREA OF MINIMAL FLOOD HAZARD", isSfha: false, floodway: false, bfe: null, areaShare: 1, overlap: "single" }]),
+    ...over,
+  };
+  for (const k of Object.keys(facts)) if (facts[k] === undefined) delete facts[k];
+  return { parcelNodeId: "48453:sample", countyFips: "48453", mode, readAt: "2026-12-23T00:00:00Z", facts };
+}
+
+const now = () => new Date("2026-12-23T12:00:00Z");
+const conditionalFront = V({
+  kind: "conditional",
+  branches: [
+    { condition: "2 stories or fewer", label: "Low", citation: "Sample ordinance Sec. 1", front: { value: 25, text: "25 ft" } },
+    { condition: "height over 35 ft", label: "Tall", citation: "Sample ordinance Sec. 2", front: { value: 40, text: "40 ft" } },
+  ],
+});
+
+const samples: Record<string, OneDoorRecord> = {
+  "whole-lot.json": record(),
+  "setbacks-conditional.json": record({
+    setbackFrontFt: conditionalFront,
+    setbackSideFt: V(7.5),
+    setbackRearFt: V(10),
+    setbackCornerFt: V(15),
+    buildableAreaSqFt: undefined,
+    envelopeBasis: undefined,
+    boundaryEdges: V([edge(0, "front", "road:1", 25), edge(1, "side", null, 7.5), edge(2, "rear", null, 10), edge(3, "side", null, 7.5)]),
+  }),
+  "corner-lot.json": record({
+    setbackFrontFt: V(25),
+    setbackSideFt: V(7.5),
+    setbackRearFt: V(10),
+    setbackCornerFt: V(15),
+    buildableAreaSqFt: undefined,
+    envelopeBasis: undefined,
+    boundaryEdges: V([edge(0, "front", "road:1", 25), edge(1, "side_corner", "road:2", 15), edge(2, "front", "road:3", 25), edge(3, "side", null, 7.5)]),
+  }),
+  "door-off.json": record({}, "off"),
+};
+
+const out = process.argv[2];
+if (!out) throw new Error("usage: makeSamples.ts <outDir>");
+mkdirSync(out, { recursive: true });
+for (const [name, rec] of Object.entries(samples)) {
+  const doc = buildSiteFacts(rec, { now }) as unknown as Record<string, unknown>;
+  if (doc.sha256 !== siteFactsSha256(doc)) throw new Error(`${name}: sha256 does not match`);
+  writeFileSync(join(out, name), canonicalJson(doc) + "\n", "utf8");
+  console.log(name, doc.sha256);
+}
