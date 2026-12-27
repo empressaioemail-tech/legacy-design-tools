@@ -280,7 +280,7 @@ function render3d() {
     const bits = [f.lowFt !== null && f.highFt !== null ? `<b>Ground ${f.lowFt}–${f.highFt} ft</b>` : "<b>Terrain model</b>"];
     if (f.meanSlopePct !== null) bits.push(`average slope ${f.meanSlopePct}%`);
     if (f.floorFt !== null) bits.push(`suggested floor ${f.floorFt} ft`);
-    if (v.hasContext && v.over.context && f.catchmentAcres !== null) bits.push(`${f.catchmentAcres} acres drain through the lot`);
+    if (v.hasContext && v.over.context && f.catchmentAcres !== null) bits.push(`${f.catchmentAcres} acres drain onto the lot`);
     bits.push(`<span class="m3-hint">tap the ground to read it</span>`);
     lines.push(bits.join(" · "));
   }
