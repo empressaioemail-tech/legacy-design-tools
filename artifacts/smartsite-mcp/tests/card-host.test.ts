@@ -321,6 +321,9 @@ describe("card share keys", () => {
     const made = await as("u1", "create_card_link", { parcelId: PARCEL });
     expect(made.url).toMatch(/^https:\/\/mcp\.smartsite\.cloud\/card\/k\/ck_/);
     expect(made.envelopeUrl).toBe(`${made.url}?frame=envelope`);
+    // the Naevus handoff: the key's own id is the read id; the card is a page, so it has no sha256
+    expect(made).toMatchObject({ readId: made.id, parcelId: PARCEL, contentType: "text/html", fileName: `property-card-${PARCEL.replace(":", "_")}.html` });
+    expect(made.expectedSha256).toBeUndefined();
     const listed = await as("u1", "list_card_links", {});
     expect(listed.links).toHaveLength(1);
     expect(JSON.stringify(listed)).not.toContain(made.url.split("/").pop());

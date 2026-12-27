@@ -2068,6 +2068,8 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
       kind: "terrain",
       parcelNodeId: "48021:34137",
       requestedFormat: "glb",
+      // the Naevus handoff: the run the file came from (here the bytes themselves; upstream named none)
+      readId: "terrain:48021:34137:sha256-6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d",
       download: {
         format: "glb",
         contentType: "model/gltf-binary",

@@ -372,6 +372,8 @@ async function downloadReady(
    * download response carries no X-Feasibility-Generated-At header (e.g.
    * an older engine deploy) — the last status read's own completedAt. */
   knownCompletedAt?: string,
+  /** The engine job that made the file, when the status read names it. */
+  jobRef?: string,
 ): Promise<ToolResult> {
   let downloadRes: Response;
   const t = timeoutSignal(DOWNLOAD_TIMEOUT_MS);
@@ -443,6 +445,7 @@ async function downloadReady(
             openItemCount: result?.openItemCount,
             narrativeIsDeterministicSkeleton: result?.narrativeIsDeterministicSkeleton,
             ...(linkedGeneratedAt ? { generatedAt: linkedGeneratedAt } : {}),
+            ...(jobRef ? { jobRef } : {}),
           }),
         },
       ],
@@ -483,6 +486,7 @@ async function downloadReady(
           openItemCount: result?.openItemCount,
           narrativeIsDeterministicSkeleton: result?.narrativeIsDeterministicSkeleton,
           ...(generatedAt ? { generatedAt } : {}),
+          ...(jobRef ? { jobRef } : {}),
         }),
       },
     ],
@@ -594,7 +598,7 @@ export async function executeFeasibilityExport(
     if (current.entitlement && current.entitlement.granted === false) {
       return engineUpgradeRequiredResult(args.entitlement);
     }
-    return downloadReady(args.parcelNodeId, parcelPath, headers, config, fetchImpl, current.result, current.completedAt);
+    return downloadReady(args.parcelNodeId, parcelPath, headers, config, fetchImpl, current.result, current.completedAt, current.jobRef);
   }
   if (current.state === "failed") {
     return declaredResult({

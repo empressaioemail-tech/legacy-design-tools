@@ -41,6 +41,8 @@ import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlan
 import { B1, b1ConfigFromEnv } from "./naevus-b1.js";
 import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
+import { trimModelText } from "./model-record.js";
+import { withExportHandoff, withReadId } from "./naevus-handoff.js";
 import { beginToolCharge, settleToolCharge } from "./credits.js";
 import {
   COVERAGE_CHECK_UNAVAILABLE_DISPLAY,
@@ -1015,7 +1017,9 @@ function attachStandingVocabBlock(
       ? { ...tiered, content: tiered.content.filter((part) => part.type !== "resource_link") }
       : tiered;
     // Codes stay in structuredContent; the text the assistant reads carries one plain sentence.
-    return plainifyResult(ensureStructuredContent(forHost, [STANDING_VOCAB_CONTENT_PART.text]));
+    const finished = plainifyResult(ensureStructuredContent(forHost, [STANDING_VOCAB_CONTENT_PART.text]));
+    // The AI's text drops boundary shapes; structuredContent, which the cards draw from, keeps them.
+    return toolName === "get_smart_site" ? trimModelText(withReadId(finished), hostSession.clientName) : finished;
   };
 }
 
@@ -1850,7 +1854,7 @@ export async function runSmartsiteTool(
       // run is given back by the wrapper. The X-ray is retired: it has no price
       // and is not available as a file.
       if (kind === "feasibility") {
-        return ensureDeclaredError(
+        return ensureDeclaredError(withExportHandoff(
           await executeFeasibilityExport({
             parcelNodeId,
             callerTier: "public-paid",
@@ -1858,10 +1862,10 @@ export async function runSmartsiteTool(
             entitlement,
             resolveDescriptor,
           }),
-        );
+        ));
       }
       if (kind === "flood") {
-        return ensureDeclaredError(
+        return ensureDeclaredError(withExportHandoff(
           await executeFloodDrainageExport({
             parcelNodeId,
             callerTier: "public-paid",
@@ -1870,17 +1874,17 @@ export async function runSmartsiteTool(
             resolveDescriptor,
             proposedBuilding: buildingArg(args),
           }),
-        );
+        ));
       }
       if (kind === "siteplan" || kind === "terrain") {
-        return ensureDeclaredError(
+        return ensureDeclaredError(withExportHandoff(
           await executeExportInstrument({
             parcelNodeId,
             kind,
             format: (args as { format?: string }).format,
             proposedBuilding: buildingArg(args),
           }),
-        );
+        ));
       }
       return ensureDeclaredError(upstreamExportKindUnknown());
     }

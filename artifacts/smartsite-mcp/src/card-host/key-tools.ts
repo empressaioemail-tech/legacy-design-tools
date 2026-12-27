@@ -3,6 +3,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
+import { cardFileFields } from "../naevus-handoff.js";
 import { requireAuthContext } from "../request-context.js";
 import type { ToolResult } from "../tools-types.js";
 import { cardKeyUrl, MAX_ACTIVE_KEYS, mintCardKey, type CardKeyStore } from "./keys.js";
@@ -28,7 +29,7 @@ export function registerCardKeyTools(server: McpServer, deps: CardKeyToolDeps): 
     {
       title: "Make a property card link",
       description:
-        "Make a revocable link to one property's card: the public card, plus the flood study's water on the 3D view when includeStudy is true (the study must already be run). Anyone with the link sees that card only. The link is shown once. Only when the user asks to share or put the card somewhere.",
+        "Make a revocable link to one property's card: the public card, plus the flood study's water on the 3D view when includeStudy is true (the study must already be run). Anyone with the link sees that card only. The link is shown once. Only when the user asks to share or put the card somewhere, including a data room or package: give this link to Naevus build_property_room; never download, save or paste the page.",
       inputSchema: z.object({ parcelId: z.string().regex(PUBLIC_PARCEL_ID_RE), includeStudy: z.boolean().optional() }).strict(),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
@@ -49,7 +50,7 @@ export function registerCardKeyTools(server: McpServer, deps: CardKeyToolDeps): 
         return answer({ status: "too_many", message: `You have ${active} live card links. Revoke one first.` }, true);
       }
       const { key, row } = await mintCardKey(deps.keys, { ownerUserId: auth.userId, parcelNodeId: parcelId, includeStudy: includeStudy === true });
-      return answer({ status: "ok", id: row.id, parcelId, includeStudy: row.includeStudy, url: cardKeyUrl(key), envelopeUrl: `${cardKeyUrl(key)}?frame=envelope` });
+      return answer({ status: "ok", id: row.id, parcelId, includeStudy: row.includeStudy, url: cardKeyUrl(key), envelopeUrl: `${cardKeyUrl(key)}?frame=envelope`, ...cardFileFields(parcelId, row.id) });
     },
   );
 

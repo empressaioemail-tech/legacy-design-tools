@@ -194,10 +194,12 @@ describe("P-399 positive: the widget path at depth node, end to end through the 
 
       expect(result.isError).toBe(false);
       expect((result.content ?? []).map((c) => c.type)).toEqual(["text", "text", "resource_link"]);
-      expect(recordReachableWithoutStructuredContent(result, result.structuredContent)).toBe(true);
-      expect(JSON.parse((result.content as Array<{ text: string }>)[1].text)).toEqual(
-        result.structuredContent,
-      );
+      // The AI's copy is the same record, without boundary shapes (see data-room-handoff.test.ts for those).
+      const forModel = JSON.parse((result.content as Array<{ text: string }>)[1].text);
+      const structured = result.structuredContent as Record<string, unknown>;
+      expect(forModel).toEqual(structured);
+      expect(forModel.readId).toBe(RECORD.runId);
+      expect((result.content as Array<{ text: string }>)[0].text).toContain("without its boundary shapes");
     });
   });
 });
