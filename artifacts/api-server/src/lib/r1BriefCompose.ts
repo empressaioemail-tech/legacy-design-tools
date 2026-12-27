@@ -747,6 +747,7 @@ export function composeZoningBriefSectionFromParcelRecord(
       district: fact.district,
       jurisdictionKey: fact.jurisdictionKey,
       provenance: fact.provenance,
+      ...(fact.layerDate ? { layerDate: fact.layerDate } : {}),
     };
     const citations = urlsFrom(data);
     return withCitationPosture({

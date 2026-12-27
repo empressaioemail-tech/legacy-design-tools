@@ -257,7 +257,7 @@ export function composeSmartSiteStub(input: {
   const landUseRecovered = (asRecord(root.provenance)?.landUseAddressRecovered ?? false) === true;
   const values = compactStubValues({
     zoning:
-      zoningFact && zoningFact.state === "present" ? (zoningDisplay(zoningFact.district) ?? undefined) : undefined,
+      zoningFact && zoningFact.state === "present" ? (zoningDisplay(zoningFact.district, zoningFact.layerDate) ?? undefined) : undefined,
     landUse:
       !landUseRecovered && landUseFact && landUseFact.state === "present"
         ? (landUseDisplay(landUseFact.landUseLabel) ?? undefined)

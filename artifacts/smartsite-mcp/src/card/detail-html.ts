@@ -2,6 +2,7 @@
  * P-466 / P-449. Fullscreen deeper view. Draws the ring, the envelope geom,
  * and the flood overlay the result already carries. Does not derive an envelope.
  */
+import { withZoningDate } from "../zoning-date.js";
 import { markerHtml } from "./answer-first-html.js";
 import {
   type BriefSection,
@@ -68,7 +69,7 @@ function sectionValue(s: BriefSection): string {
   if (s.paint !== "present" || !s.data) return displayState(s.paint);
   const d = s.data;
   if (s.oneDoorState && s.id === "land-use") return oneDoorLandUseValue(d) || displayState(s.paint);
-  if (s.id === "zoning" && typeof d.district === "string") return d.district;
+  if (s.id === "zoning" && typeof d.district === "string") return withZoningDate(d.district, d);
   if (s.id === "flood" && typeof d.floodZone === "string") return `Zone ${String(d.floodZone).toUpperCase()}`;
   if (s.id === "land-use") return landUseCustomerName(d) || displayState(s.paint);
   if (s.id === "setbacks-envelope") {

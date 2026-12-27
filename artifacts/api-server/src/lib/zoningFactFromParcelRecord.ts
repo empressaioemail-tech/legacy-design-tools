@@ -38,6 +38,7 @@
 
 import { loadParcelRecordCell } from "./parcelRecordCellRead";
 import { parseParcelNodeId } from "./parcelNodeId";
+import { storedLayerDate } from "./zoningLayerDate";
 import { districtConfidenceFromLabel, districtConfidenceFromSource, type DistrictConfidence } from "./districtConfidence";
 
 export const ZONING_FACT_SOURCE = "zoning-fact-parcel-record" as const;
@@ -64,6 +65,8 @@ export type ZoningFactPresent = {
   evaluatedAt: string | null;
   /** The stamp's confidence in the district. Omitted when no zoningConfidence cell exists (treated as confirmed). */
   districtConfidence?: DistrictConfidence;
+  /** The city layer's own date, written on the cell for a stale layer only. Omitted when the cell states none. */
+  layerDate?: string;
 };
 
 export type ZoningFactAbsent = {
@@ -203,6 +206,7 @@ export async function zoningFactFromParcelRecord(parcelNodeId: string): Promise<
   // No confidence on the cell: the cell's SOURCE decides. An enumerated official layer is confirmed; anything
   // else (traced-file:*, unknown, missing) is review, never confirmed.
   const districtConfidence = ownConfidence ?? districtConfidenceFromSource(cell.raw?.source);
+  const layerDate = storedLayerDate(cell.raw?.layerDate);
   return {
     state: "present",
     source: ZONING_FACT_SOURCE,
@@ -214,5 +218,6 @@ export async function zoningFactFromParcelRecord(parcelNodeId: string): Promise<
     sourceVintage: cell.vintage || null,
     evaluatedAt: cell.vintage || null,
     ...(districtConfidence ? { districtConfidence } : {}),
+    ...(layerDate ? { layerDate } : {}),
   };
 }
