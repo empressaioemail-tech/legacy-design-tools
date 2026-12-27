@@ -25,7 +25,7 @@ import { PLAN_FIT_ORIGIN } from "../card/answer-first-html.js";
 import type { CardV2FactGroup, CardV2FloodArea, CardV2Payload, CardV2Study } from "../property-card-v2-contract.js";
 import { MAP_ATTRIBUTION, bboxOf } from "../property-card-v2/shape.js";
 import type { ToolResult } from "../tools-types.js";
-import { withFullRead } from "./full-read.js";
+import { fullValue, withFullRead } from "./full-read.js";
 import { CARD_TEXT_MAX_BYTES, cardFactsText, type StudyHeadline } from "./facts-text.js";
 import { lookupCardKey, type CardKeyStore } from "./keys.js";
 import { hostedCardPage } from "./page.js";
@@ -73,7 +73,7 @@ export function cardPagePayload(
       city: card.city,
       county: card.county,
       acres: card.acres,
-      zoning: card.zoning,
+      zoning: (opts.fullRead && fullValue(opts.fullRead, "Zoning")) || card.zoning,
       center: card.center,
       bbox: bboxOf(card.outline, card.center),
       outline: card.outline,

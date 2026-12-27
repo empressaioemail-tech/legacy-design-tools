@@ -1,7 +1,7 @@
 /** The card as short plain text (Accept: text/plain). Naevus reads it once when it seals an envelope. */
 
 import type { CardV2FactGroup } from "../property-card-v2-contract.js";
-import { withFullRead } from "./full-read.js";
+import { fullValue, withFullRead } from "./full-read.js";
 import type { PublicCard } from "./public-card.js";
 
 export const CARD_TEXT_MAX_BYTES = 8 * 1024;
@@ -15,27 +15,38 @@ export type StudyHeadline = {
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
 export function cardFactsText(card: PublicCard, study: StudyHeadline | null, fullRead: CardV2FactGroup[] | null = null): string {
-  const zoning = fullRead?.flatMap((g) => g.rows).find((r) => r.label === "Zoning")?.value ?? card.zoning;
+  // With the full read, the header states its zoning and flood zone, so neither is listed again below.
+  const zoning = fullRead
+    ? (fullValue(fullRead, "Zoning") ?? card.zoning ?? "not on record")
+    : (card.zoning ?? "not published on the public card");
+  const floodZone = (fullRead && fullValue(fullRead, "Flood zone")?.replace(/^Zone (\S+)$/, "$1")) || card.floodZone;
   const lines = [
     "Smart Site property card",
     `Address: ${card.address ?? "not on record"}`,
     `County: ${card.county ?? "not on record"}`,
     `Acres: ${card.acres ?? "not on record"}`,
-    `Zoning: ${zoning ?? "not published on the public card"}`,
-    `FEMA flood zone: ${card.floodZone ?? "not on record"}`,
+    `Zoning: ${zoning}`,
+    `FEMA flood zone: ${floodZone ?? "not on record"}`,
     `Public page: ${card.canonicalUrl}`,
   ];
   const listed = new Set(["Address", "County", "Zoning", "Parcel ID"]);
-  // Public rows the full read restates are listed once, under the full read.
-  const restated = new Set(fullRead?.flatMap((g) => g.rows.map((r) => r.label)) ?? []);
-  const publicFacts = fullRead ? withFullRead(card.facts, fullRead).filter((g) => !fullRead.some((f) => f.group === g.group)) : card.facts;
-  const facts = publicFacts.flatMap((g) => g.rows).filter((r) => r.value && !listed.has(r.label) && !restated.has(r.label));
+  if (fullRead) {
+    listed.add("Flood zone");
+    if (floodZone) listed.add("Flood");
+  }
+  // The public lot row only repeats the Acres line.
+  const repeatsAcres = (r: { label: string; value: string | null }) =>
+    fullRead !== null && card.acres !== null && (r.label === "Lot" || r.label === "Acreage") && /^[\d.,]+ acres?$/i.test(r.value ?? "");
+  const merged = fullRead ? withFullRead(card.facts, fullRead) : card.facts;
+  const fromFull = new Set<CardV2FactGroup["rows"][number]>(fullRead?.flatMap((g) => g.rows) ?? []);
+  const rows = merged.flatMap((g) => g.rows).filter((r) => r.value && !listed.has(r.label));
+  const facts = rows.filter((r) => !fromFull.has(r) && !repeatsAcres(r));
   lines.push(`Parcel ID: ${card.parcelId}`);
   if (facts.length) lines.push("", "Public facts:", ...facts.map((r) => `- ${r.label}: ${r.value}`));
-  const shared = fullRead?.flatMap((g) => g.rows).filter((r) => r.value && r.label !== "Zoning") ?? [];
-  if (shared.length) lines.push("", "Full record (shared by the owner):", ...shared.map((r) => `- ${r.label}: ${r.value}`));
+  const shared = rows.filter((r) => fromFull.has(r));
+  if (shared.length) lines.push("", "Full record (from the Smart Site full read):", ...shared.map((r) => `- ${r.label}: ${r.value}`));
   if (study) {
-    lines.push("", "Flood and drainage study (shared by the owner):");
+    lines.push("", "Flood and drainage study:");
     for (const s of study.storms) {
       lines.push(`- ${s.years}-year storm, ${s.inches} in of rain: water stands on ${s.pondedSqFt} sq ft, up to ${s.deepestFt} ft deep`);
     }
