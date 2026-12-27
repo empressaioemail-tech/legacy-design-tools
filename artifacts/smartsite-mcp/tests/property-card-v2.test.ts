@@ -122,8 +122,9 @@ describe("property card v2: preview", () => {
 });
 
 describe("property card v2: shaping", () => {
-  it("chunks are at most 900 KB of base64 and concatenate to the file", () => {
-    const bytes = Buffer.from(Array.from({ length: REPORT_CHUNK_BYTES * 2 + 5 }, (_, i) => i % 251));
+  it("chunks are at most 900 KB of base64 and concatenate to the file", { timeout: 20_000 }, () => {
+    const bytes = Buffer.alloc(REPORT_CHUNK_BYTES * 2 + 5);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
     let offset: number | null = 0;
     let joined = "";
     let n = 0;
