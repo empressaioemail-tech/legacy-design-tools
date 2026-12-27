@@ -33,13 +33,20 @@ export type FileLinkKind =
   | "site-context-document"
   | "site-context-terrain"
   | "site-context-mesh"
-  | "site-context-orthophoto";
+  | "site-context-orthophoto"
+  // get_site_facts: the served site-facts/1 bytes, kept by engine-api.
+  | "site-facts-document";
 
 /** Files Hauska reads later, outside a chat turn: signed for 30 days instead of the 15-minute default. */
 export const LONG_LINK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 function secret(): string | null {
   return process.env.SMARTSITE_FILE_LINK_SECRET?.trim() || null;
+}
+
+/** True when a link secret is set, so there is something to sign with. */
+export function fileLinksConfigured(): boolean {
+  return secret() !== null;
 }
 
 function publicBase(): string {

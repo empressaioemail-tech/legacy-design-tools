@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 import { buildEngineGateHeaders, loadEngineApiConfig } from "./engine-client.js";
 import { FEASIBILITY_PACKAGE_ID } from "./feasibility-export.js";
 import { buildFloodZonesGeoJson, FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_CSV_FORMAT, FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID, readFloodStudy } from "./flood-drainage-export.js";
-import { engineStreamRoutes, siteContextRoutes } from "./export-link-routes.js";
+import { engineStreamRoutes, siteContextRoutes, siteFactsRoutes } from "./export-link-routes.js";
 import { verifyFileLink } from "./file-links.js";
 import { sha256Hex } from "./file-hash.js";
 import { mountHauskaKeys, type HauskaKeysOptions } from "./hauska-keys/index.js";
@@ -305,6 +305,8 @@ export function createSmartsiteMcpApp(
     ...engineStreamRoutes(),
     // site-context/1 parts (hauska-engine #698).
     ...siteContextRoutes(),
+    // get_site_facts: the served site-facts/1 document.
+    ...siteFactsRoutes(),
   ] as const;
   for (const route of FILE_ROUTES) {
     app.get(`/files/${route.kind}/:token`, async (req, res) => {
@@ -313,8 +315,11 @@ export function createSmartsiteMcpApp(
         res.status(verified.refused === "expired" ? 410 : 403).json({ error: "file_link_" + verified.refused });
         return;
       }
-      // A site-context part is named by its engine store ref, which only a signed link carries.
-      if (route.kind.startsWith("site-context-") && !verified.ref) {
+      // A site-context part is named by its engine store ref, which only a signed link carries; a site-facts link also carries the hash.
+      if (
+        (route.kind.startsWith("site-context-") && !verified.ref) ||
+        (route.kind === "site-facts-document" && (!verified.ref || !verified.sha256))
+      ) {
         res.status(403).json({ error: "file_link_invalid" });
         return;
       }
