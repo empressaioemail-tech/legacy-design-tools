@@ -75,6 +75,7 @@ describe("property card v2: the flag", () => {
     const content = res.contents[0] as { mimeType: string; text: string; _meta: { ui: { csp: { resourceDomains: string[] } } } };
     expect(content.mimeType).toBe("text/html;profile=mcp-app");
     expect(content._meta.ui.csp.resourceDomains).toContain("https://mcp.smartsite.cloud");
+    expect((content._meta.ui as { permissions?: unknown }).permissions).toEqual({ clipboardWrite: {} });
   });
 });
 

@@ -8,9 +8,23 @@ const sheet = app.slice(app.indexOf("function shareHtml("), app.indexOf("functio
 
 describe("card v2: share sheet", () => {
   it("has the copy icon button inside the link field", () => {
-    expect(sheet).toMatch(/class="sh-field"[^`]*data-act="share-copy" aria-label="Copy link">\$\{copied \? `\$\{ICONS\.check\}<span role="status">Copied<\/span>` : ICONS\.copy\}/);
+    expect(sheet).toMatch(/class="sh-field\$\{copyFailed [^`]*`?[\s\S]*?data-act="share-copy" aria-label="Copy link">\$\{copied \? `\$\{ICONS\.check\}<span role="status">Copied<\/span>` : ICONS\.copy\}/);
     expect(ICONS.copy).toContain('width="20"');
     expect(ICONS.check).toContain('width="20"');
+  });
+
+  it("shows Copied for 2 s when either way copies", () => {
+    expect(app).toContain('void copyText(model.shareUrl ?? "").then((ok) => {');
+    expect(app).toContain("copied = ok;");
+    expect(app).toContain("copiedTimer = window.setTimeout(() => { copied = false; render(); }, 2000)");
+  });
+
+  it("when nothing copies, selects the link in the field and says to press and hold", () => {
+    expect(app).toContain('shareNote = ok ? null : "Press and hold the link to copy it.";');
+    expect(app).toContain("window.getSelection()?.selectAllChildren(link)");
+    expect(sheet).toContain('class="sh-field${copyFailed ? " sh-manual" : ""}"');
+    expect(app).toContain(".sh-manual .sh-url { user-select: all;");
+    expect(app).not.toContain("Copy this link");
   });
 
   it("has one Make a data room button that asks the AI", () => {
