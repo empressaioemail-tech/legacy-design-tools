@@ -7,6 +7,8 @@
  * use DESCRIPTION (a bare county code is never a value), and "Zone X" for flood.
  */
 
+import { zoningDateNote } from "./zoningLayerDate";
+
 export type SmartSiteStubValues = {
   zoning?: string;
   landUse?: string;
@@ -17,8 +19,10 @@ function str(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-export function zoningDisplay(district: unknown): string | null {
-  return str(district);
+export function zoningDisplay(district: unknown, layerDate?: unknown): string | null {
+  const code = str(district);
+  const note = zoningDateNote(layerDate);
+  return code && note ? `${code}, ${note}` : code;
 }
 
 export function landUseDisplay(description: unknown): string | null {

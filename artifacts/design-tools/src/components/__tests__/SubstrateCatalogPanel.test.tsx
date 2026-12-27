@@ -104,7 +104,7 @@ describe("SubstrateCatalogPanel", () => {
       "fetch",
       vi.fn(async () => ({
         ok: true,
-        json: async () => ({ ...CATALOG, source: "mcp" }),
+        json: async () => ({ ...CATALOG, source: "retrieval" }),
       })),
     );
     render(<SubstrateCatalogPanel />);

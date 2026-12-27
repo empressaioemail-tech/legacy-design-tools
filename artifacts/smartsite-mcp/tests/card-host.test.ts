@@ -482,19 +482,24 @@ describe("export fingerprints", () => {
     process.env.SMARTSITE_FILE_LINK_SECRET = "test-secret";
     const bytes = Buffer.from("solid ground");
     const hex = createHash("sha256").update(bytes).digest("hex");
-    const run = (download: Record<string, unknown>) =>
+    // inline: the engine answers the bytes; linked only: a declared size past the inline cap, so they are not read
+    const run = (linkOnly: boolean) =>
       executeExportInstrument(
-        { parcelNodeId: PARCEL, kind: "terrain", format: "glb" },
+        { parcelNodeId: PARCEL, kind: "terrain", format: "glb", callerTier: "public-paid" },
         {
-          loadConfig: () => ({ baseUrl: "https://x.test.invalid" }) as never,
-          probeHealth: async () => ({ state: "ok", latency_ms: 1 }) as never,
-          callTool: async () => ({ isError: false, data: { data: { download: { contentType: "application/octet-stream", ...download } } } }) as never,
+          loadConfig: () => ({ baseUrl: "https://x.test.invalid", gateToken: "g" }),
+          fetchImpl: (async (input: string | URL) =>
+            String(input).endsWith("/refresh")
+              ? Response.json({})
+              : new Response(bytes, {
+                  headers: { "content-type": "application/octet-stream", ...(linkOnly ? { "content-length": String(1024 * 1024) } : {}) },
+                })) as typeof fetch,
           hashLinked: async () => hex,
         },
       );
     try {
-      for (const download of [{ base64: bytes.toString("base64") }, { ref: "stored" }]) {
-        const out = JSON.parse((await run(download)).content[0]!.text as string).download;
+      for (const linkOnly of [false, true]) {
+        const out = JSON.parse((await run(linkOnly)).content[0]!.text as string).download;
         expect(out.url).toContain("/files/");
         expect(out.expectedSha256).toBe(hex);
         expect(out.contentType).toBe("model/gltf-binary");

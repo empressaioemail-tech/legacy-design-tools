@@ -13,7 +13,8 @@ describe("P-87 item 17 health split", () => {
     process.env.WORKOS_CLIENT_ID = "client_test";
     process.env.WORKOS_ISSUER = "https://authkit.test";
     process.env.WORKOS_JWKS_URI = "https://authkit.test/jwks";
-    process.env.HAUSKA_MCP_BASE_URL = "https://hauska-mcp.test";
+    process.env.HAUSKA_ENGINE_API_URL = "https://engine.test";
+    process.env.HAUSKA_ENGINE_API_KEY = "gate-token-for-tests";
     delete process.env.SMARTSITE_MCP_DEV_MODE;
   });
 
@@ -64,11 +65,11 @@ describe("P-87 item 17 health split", () => {
     });
   });
 
-  it("GET /health stays ok when Hauska MCP probe would fail", async () => {
+  it("GET /health stays ok when the engine-api probe would fail", async () => {
     const originalFetch = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
-      if (url.includes("hauska-mcp.test")) {
+      if (url.includes("engine.test")) {
         throw new Error("ECONNREFUSED");
       }
       return originalFetch(input, init);
@@ -98,11 +99,11 @@ describe("P-87 item 17 health split", () => {
     });
   });
 
-  it("GET /health/dependencies reports Hauska MCP down separately", async () => {
+  it("GET /health/dependencies reports engine-api down separately", async () => {
     const originalFetch = globalThis.fetch;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
-      if (url.includes("hauska-mcp.test")) {
+      if (url.includes("engine.test")) {
         throw new Error("ECONNREFUSED");
       }
       return originalFetch(input, init);
@@ -122,13 +123,14 @@ describe("P-87 item 17 health split", () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.service).toBe("smartsite-mcp-dependencies");
-      expect(body.dependencies.hauska_mcp.state).toBe("down");
-      expect(body.dependencies.hauska_mcp.detail).toContain("ECONNREFUSED");
+      expect(body.dependencies.engine_api.state).toBe("down");
+      expect(body.dependencies.engine_api.detail).toContain("ECONNREFUSED");
     });
   });
 
-  it("GET /health/dependencies marks Hauska skipped when unset", async () => {
-    delete process.env.HAUSKA_MCP_BASE_URL;
+  it("GET /health/dependencies marks engine-api skipped when unset", async () => {
+    delete process.env.HAUSKA_ENGINE_API_URL;
+    delete process.env.ENGINE_API_URL;
 
     const app = createSmartsiteMcpApp({
       authConfig: {
@@ -142,7 +144,7 @@ describe("P-87 item 17 health split", () => {
     await withHttpServer(app, async (base) => {
       const res = await fetch(`${base}/health/dependencies`);
       const body = await res.json();
-      expect(body.dependencies.hauska_mcp.state).toBe("skipped");
+      expect(body.dependencies.engine_api.state).toBe("skipped");
     });
   });
 });

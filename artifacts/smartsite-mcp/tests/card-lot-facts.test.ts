@@ -31,6 +31,7 @@ const DIMS = {
   polygonFt: [[0, 0], [80, 0], [80, 140], [0, 140]],
   fitRectFt: { x0: 0, y0: 0, x1: 80, y1: 139.9 },
   basis: "modelled from setbacks",
+  envelopeBasis: "setbacks",
   status: "modelled",
 };
 const withDims = (extra: Record<string, unknown> = {}) => {
@@ -181,7 +182,7 @@ describe("wire: unentitled callers, whitelist, vacant gating", () => {
   });
   it("FALSIFIER: the dimensions block is rebuilt from a whitelist; unknown keys never pass through", () => {
     const out = sanitizeExternalDraw(draw({ envelopeDimensions: { ...DIMS, ownerName: "X", secret: 1, nested: { a: 1 } } })) as Record<string, any>;
-    expect(Object.keys(out.envelopeDimensions).sort()).toEqual(["basis", "fitRectFt", "frontEdgeBearingDeg", "frontFacingBearingDeg", "maxDepthFt", "maxWidthFt", "polygonFt", "status"]);
+    expect(Object.keys(out.envelopeDimensions).sort()).toEqual(["basis", "envelopeBasis", "fitRectFt", "frontEdgeBearingDeg", "frontFacingBearingDeg", "maxDepthFt", "maxWidthFt", "polygonFt", "status"]);
     expect(JSON.stringify(out)).not.toMatch(/ownerName|secret|nested/);
   });
   it("a malformed polygon or fit rectangle is left out; the figures stand", () => {
@@ -196,5 +197,66 @@ describe("card grid at 390px: an odd last tile spans the row", () => {
   it("FALSIFIER: the served stylesheet makes the odd last .ss-tile span both columns, so seven rows leave no empty half-cell", () => {
     const css = readFileSync(new URL("../src/mcp-app.ts", import.meta.url), "utf8");
     expect(css).toContain(".ss-tiles>.ss-tile:last-child:nth-child(odd){grid-column:1/-1}");
+  });
+});
+
+/** Nick 12-23: with no setbacks on record the envelope is the whole lot. Every test here fails on origin/main. */
+describe("whole-lot envelope (no setbacks on record)", () => {
+  const WHOLE = {
+    ...DIMS,
+    basis: "whole lot, no setbacks on record",
+    envelopeBasis: "whole_lot_no_setbacks_on_record",
+  };
+  const SENTENCE = "No setbacks are on record for this parcel; the envelope is the whole lot.";
+  const draw = (extra: Record<string, unknown> = {}) => ({ node: "48021:34049", kind: "parcel", label: "x", overlays: [], ...extra }) as Record<string, unknown>;
+
+  it("the wire serves the whole-lot dimensions with envelopeBasis and the plain sentence", () => {
+    const out = sanitizeExternalDraw(draw({ envelopeDimensions: WHOLE })) as Record<string, any>;
+    expect(out.envelopeDimensions.envelopeBasis).toBe("whole_lot_no_setbacks_on_record");
+    expect(out.envelopeDimensions.note).toBe(SENTENCE);
+    expect(out.envelopeDimensions.basis).toBe("whole lot, no setbacks on record");
+  });
+  it("a whole-lot basis string beside the setbacks envelopeBasis is refused (the two never mix)", () => {
+    const out = sanitizeExternalDraw(draw({ envelopeDimensions: { ...WHOLE, envelopeBasis: "setbacks" } })) as Record<string, any>;
+    expect(out.envelopeDimensions).toBeUndefined();
+  });
+  it("the envelope summary serves the lot area only for the whole-lot basis, and a public owner gets none", () => {
+    const env = { envelopeBasis: "whole_lot_no_setbacks_on_record", note: "x", buildableAreaSqFt: 20000 };
+    const out = sanitizeExternalDraw(draw({ envelope: env })) as Record<string, any>;
+    expect(out.envelope).toEqual({ envelopeBasis: "whole_lot_no_setbacks_on_record", label: "Whole lot: no setbacks on record", note: SENTENCE, buildableAreaSqFt: 20000 });
+    expect(out.derivedFigures.allows).toContain("envelope.buildableAreaSqFt");
+    const setbacks = sanitizeExternalDraw(draw({ envelope: { envelopeBasis: "setbacks", buildableAreaSqFt: 9999 } })) as Record<string, any>;
+    expect(setbacks.envelope).toEqual({ envelopeBasis: "setbacks" });
+    expect(JSON.stringify(setbacks.derivedFigures)).toBe(JSON.stringify(DERIVED_FIGURES_POLICY));
+    const pub = sanitizeExternalDraw(draw({ envelope: env }), { publicOwner: true }) as Record<string, any>;
+    expect(pub.envelope).toBeUndefined();
+  });
+  it("the card row says the whole lot and that no setbacks are on record", () => {
+    const r = jarrell({ ring: true });
+    r.draw = { ...r.draw, envelopeDimensions: WHOLE };
+    const { card } = render(r);
+    expect(row(card, "Buildable area")?.value).toBe("80 ft x 139 ft (modelled, not a survey)");
+    expect(JSON.stringify(card)).toContain("No setbacks are on record for this parcel; the envelope is the whole lot.");
+  });
+  it("the overlay's display text is the plain sentence, not the machine token", () => {
+    const out = sanitizeExternalDraw(
+      draw({ overlays: [{ id: "envelope", label: "x", draw: "inset-fill", state: "present", basis: "whole_lot_no_setbacks_on_record", geom: [[0, 0], [1, 0], [1, 1], [0, 0]] }] }),
+    ) as Record<string, any>;
+    expect(out.overlays[0].basisDisplayText).toBe("Whole lot: no setbacks on record");
+  });
+  it("the draw envelope summary serves the printed label, with the sentence as the note", () => {
+    const out = sanitizeExternalDraw(draw({ envelope: { envelopeBasis: "whole_lot_no_setbacks_on_record", buildableAreaSqFt: 20000 } })) as Record<string, any>;
+    expect(out.envelope.label).toBe("Whole lot: no setbacks on record");
+    expect(out.envelope.note).toBe(SENTENCE);
+  });
+  it("a setback check against a whole-lot envelope reads 'not judged', never a pass", () => {
+    const r = jarrell({ ring: true });
+    const sections = (r.brief.sections as any[]).filter((x) => x.id !== "setbacks-envelope");
+    sections.push({ id: "setbacks-envelope", title: "Setbacks", disposition: "present", data: { frontFt: null, sideFt: null, rearFt: null, cornerFt: null, district: null, envelopeBasis: "whole_lot_no_setbacks_on_record", envelopeNote: SENTENCE }, citations: [] });
+    const withSec = { ...r, brief: { ...r.brief, sections } };
+    const { card } = render(withSec);
+    const fact = row(card, "Setbacks") as { value: string; state?: string } | undefined;
+    expect(fact?.value).toMatch(/^Not judged/);
+    expect(fact?.state).toBe("absent");
   });
 });

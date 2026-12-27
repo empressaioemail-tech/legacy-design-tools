@@ -2,6 +2,7 @@
  * P-466 / P-449. Fullscreen deeper view. Draws the ring, the envelope geom,
  * and the flood overlay the result already carries. Does not derive an envelope.
  */
+import { withZoningDate } from "../zoning-date.js";
 import { markerHtml } from "./answer-first-html.js";
 import {
   type BriefSection,
@@ -68,10 +69,14 @@ function sectionValue(s: BriefSection): string {
   if (s.paint !== "present" || !s.data) return displayState(s.paint);
   const d = s.data;
   if (s.oneDoorState && s.id === "land-use") return oneDoorLandUseValue(d) || displayState(s.paint);
-  if (s.id === "zoning" && typeof d.district === "string") return d.district;
+  if (s.id === "zoning" && typeof d.district === "string") return withZoningDate(d.district, d);
   if (s.id === "flood" && typeof d.floodZone === "string") return `Zone ${String(d.floodZone).toUpperCase()}`;
   if (s.id === "land-use") return landUseCustomerName(d) || displayState(s.paint);
   if (s.id === "setbacks-envelope") {
+    /* Nick 12-23: no setbacks on record. The envelope is the whole lot, and the card says so. */
+    if (d.envelopeBasis === "whole_lot_no_setbacks_on_record") {
+      return "Whole lot: no setbacks on record. Setback check: not judged. " + (typeof d.envelopeNote === "string" && d.envelopeNote ? d.envelopeNote : "No setbacks are on record for this parcel; the envelope is the whole lot.");
+    }
     const part = (k: string, word: string) =>
       typeof d[k] === "number" && Number.isFinite(d[k] as number) ? `${d[k]} ft ${word}` : "";
     const bits = [part("frontFt", "front"), part("sideFt", "side"), part("rearFt", "rear"), part("cornerFt", "corner")].filter(Boolean);

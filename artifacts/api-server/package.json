@@ -23,7 +23,6 @@
     "@empressaio/setback-corpus": "^1.2.0",
     "@empressaio/cortex-client": "workspace:*",
     "@workspace/codes-sources": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.29.0",
     "@workspace/adapters": "workspace:*",
     "@workspace/api-zod": "workspace:*",
     "@workspace/atoms-l-surface": "workspace:*",

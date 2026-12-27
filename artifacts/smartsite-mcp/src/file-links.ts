@@ -25,7 +25,18 @@ export type FileLinkKind =
   | "terrain-dxf-contour"
   | "terrain-dxf-surface"
   | "terrain-ifc"
-  | "terrain-pdf";
+  | "terrain-pdf"
+  // flood-study/1 (contract 7.9): the document and the waterSurface values file named inside it.
+  | "flood-study"
+  | "flood-study-grid"
+  // site-context/1 (contract 7.9 Ask 3): the document and its parts.
+  | "site-context-document"
+  | "site-context-terrain"
+  | "site-context-mesh"
+  | "site-context-orthophoto";
+
+/** Files Hauska reads later, outside a chat turn: signed for 30 days instead of the 15-minute default. */
+export const LONG_LINK_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 function secret(): string | null {
   return process.env.SMARTSITE_FILE_LINK_SECRET?.trim() || null;
@@ -45,13 +56,16 @@ export function mintFileLink(
   nowMs: number = Date.now(),
   /** A with-building run: its 16-hex footprintKey (site plan) or scenarioKey (flood). Absent = the plain file, link bytes unchanged. */
   variant?: string,
+  /** ttlMs: how long the link lives (default 15 minutes). ref: an opaque engine store reference (site-context parts), signed into the link. */
+  extra: { ttlMs?: number; ref?: string } = {},
 ): { url: string; expiresAt: string } | null {
   const key = secret();
   if (!key) return null;
-  const exp = nowMs + FILE_LINK_TTL_MS;
-  const payload = Buffer.from(
-    JSON.stringify(variant ? { k: kind, p: parcelNodeId, e: exp, v: variant } : { k: kind, p: parcelNodeId, e: exp }),
-  ).toString("base64url");
+  const exp = nowMs + (extra.ttlMs ?? FILE_LINK_TTL_MS);
+  const body: Record<string, unknown> = { k: kind, p: parcelNodeId, e: exp };
+  if (variant) body.v = variant;
+  if (extra.ref) body.r = extra.ref;
+  const payload = Buffer.from(JSON.stringify(body)).toString("base64url");
   return {
     url: `${publicBase()}/files/${kind}/${payload}.${sign(key, payload)}`,
     expiresAt: new Date(exp).toISOString(),
@@ -62,7 +76,7 @@ export function verifyFileLink(
   kind: FileLinkKind,
   token: string,
   nowMs: number = Date.now(),
-): { parcelNodeId: string; variant?: string } | { refused: "unsigned" | "expired" | "invalid" } {
+): { parcelNodeId: string; variant?: string; ref?: string } | { refused: "unsigned" | "expired" | "invalid" } {
   const key = secret();
   if (!key) return { refused: "unsigned" };
   const [payload, sig] = token.split(".");
@@ -70,7 +84,7 @@ export function verifyFileLink(
   const expected = Buffer.from(sign(key, payload));
   const got = Buffer.from(sig);
   if (expected.length !== got.length || !timingSafeEqual(expected, got)) return { refused: "invalid" };
-  let body: { k?: unknown; p?: unknown; e?: unknown; v?: unknown };
+  let body: { k?: unknown; p?: unknown; e?: unknown; v?: unknown; r?: unknown };
   try {
     body = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
   } catch {
@@ -79,5 +93,10 @@ export function verifyFileLink(
   if (body.k !== kind || typeof body.p !== "string" || typeof body.e !== "number") return { refused: "invalid" };
   if (body.e < nowMs) return { refused: "expired" };
   if (body.v !== undefined && (typeof body.v !== "string" || !/^[0-9a-f]{16}$/.test(body.v))) return { refused: "invalid" };
-  return typeof body.v === "string" ? { parcelNodeId: body.p, variant: body.v } : { parcelNodeId: body.p };
+  if (body.r !== undefined && (typeof body.r !== "string" || body.r.length === 0 || body.r.length > 1000)) return { refused: "invalid" };
+  return {
+    parcelNodeId: body.p,
+    ...(typeof body.v === "string" ? { variant: body.v } : {}),
+    ...(typeof body.r === "string" ? { ref: body.r } : {}),
+  };
 }

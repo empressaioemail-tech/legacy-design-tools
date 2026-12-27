@@ -28,6 +28,7 @@ import {
   type OneDoorRecord,
   type OneDoorState,
 } from "./oneDoorReaderClient";
+import { storedLayerDate } from "../zoningLayerDate";
 import type {
   OneDoorShadowDiffRow,
   OneDoorShownAnswer,
@@ -250,6 +251,8 @@ export function composeOneDoorBriefSections(record: OneDoorRecord): OneDoorBrief
       disposition: dispositionForOneDoorState(fact.state),
       oneDoor: { rail: spec.primary, state: fact.state, words: fact.words, source: fact.source },
     };
+    const layerDate = spec.id === "zoning" ? storedLayerDate(fact.detail?.layerDate) : null;
+    if (layerDate && section.data) section.data.layerDate = layerDate;
     if (fact.state !== "value") section.reason = fact.words;
     out.push(section);
   }

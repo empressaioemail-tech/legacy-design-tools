@@ -18,6 +18,7 @@ import {
   ownerDisplayFrom,
   US_SURVEY_FOOT_M,
 } from "../card/panel-lib.js";
+import { withZoningDate } from "../zoning-date.js";
 import { publicParcelUrl } from "../card-host/public-parcel-url.js";
 import type {
   CardV2FactGroup,
@@ -275,11 +276,16 @@ export function fullFacts(data: Json): { facts: CardV2FactGroup[]; acres: number
     {
       group: "Zoning and setbacks",
       rows: [
-        row("Zoning", zoning.district, missing("zoning")),
-        row("Front setback", feet(setbacks.frontFt), missing("setbacks-envelope")),
-        row("Side setback", feet(setbacks.sideFt), missing("setbacks-envelope")),
-        row("Rear setback", feet(setbacks.rearFt), missing("setbacks-envelope")),
-        row("Corner setback", feet(setbacks.cornerFt), missing("setbacks-envelope")),
+        row("Zoning", str(zoning.district) ? withZoningDate(str(zoning.district)!, zoning) : null, missing("zoning")),
+        // No setbacks on record: the envelope is the whole lot, said once instead of four empty rows.
+        ...(setbacks.envelopeBasis === "whole_lot_no_setbacks_on_record"
+          ? [row("Setbacks", "Not judged. Whole lot: no setbacks on record")]
+          : [
+              row("Front setback", feet(setbacks.frontFt), missing("setbacks-envelope")),
+              row("Side setback", feet(setbacks.sideFt), missing("setbacks-envelope")),
+              row("Rear setback", feet(setbacks.rearFt), missing("setbacks-envelope")),
+              row("Corner setback", feet(setbacks.cornerFt), missing("setbacks-envelope")),
+            ]),
         factRow("Max height", data.maxHeightFtFact, feet(rec(data.maxHeightFtFact).feet)),
         row("Land use", landUseCustomerName(landUse), missing("land-use")),
       ],

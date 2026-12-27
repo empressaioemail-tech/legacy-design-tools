@@ -9,6 +9,7 @@ import {
 } from "./cortex-client.js";
 import { canSeePaidLookup, snapshotFromAuth } from "./entitlement.js";
 import { customerBriefReason } from "./customer-brief-reason.js";
+import { withZoningDate } from "./zoning-date.js";
 import { landUseCustomerName } from "./card/panel-lib.js";
 import {
   ANCHOR_TIMEOUT_MS,
@@ -31,6 +32,7 @@ import {
 } from "./export-instrument.js";
 import { resolveExportFormat } from "./export-formats.js";
 import { executeFloodDrainageExport } from "./flood-drainage-export.js";
+import { executeSiteContextExport } from "./site-context-export.js";
 import {
   checkProposedBuilding,
   PROPOSED_BUILDING_REFUSAL_MESSAGE,
@@ -41,6 +43,7 @@ import { COMPARE_TOOL, ONE_CARD_TEXT_TOOLS, TEXT_ONLY_CARD_CONTRACT, textOnlyDes
 import { propertyCardV2Enabled } from "./property-card-v2/flags.js";
 import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs } from "./place-my-plan.js";
 import { B1, b1ConfigFromEnv } from "./naevus-b1.js";
+import { saveSiteFactsFile } from "./site-facts-file.js";
 import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
 import { trimModelText } from "./model-record.js";
@@ -270,7 +273,7 @@ const EXPORT_INSTRUMENT_SCHEMA = z.object({
     .max(40)
     .optional()
     .describe(
-      "The file format, in plain words. Site plan: pdf (default), dxf, ifc. Terrain: glb (default), dxf-contour, dxf-surface, ifc, pdf (the contour sheet). Flood: pdf (default), csv, geojson. Feasibility: pdf. One run covers every format of that study for 30 days.",
+      "The file format, in plain words. Site plan: pdf (default), dxf, ifc. Terrain: glb (default), dxf-contour, dxf-surface, ifc, pdf (the contour sheet). Flood: pdf (default), csv, geojson, flood-study (the versioned JSON document for a drafting app). Feasibility: pdf. Site context (kind sitecontext): site-context, the versioned document for a 3D window with its terrain, mesh and aerial files. One run covers every format of that study for 30 days.",
     ),
   address: z
     .string()
@@ -498,6 +501,7 @@ const EXPORT_FEATURE_NAMES: Record<ExportKind, string> = {
   terrain: "The Terrain export",
   feasibility: "The Feasibility study",
   siteplan: "The Site plan export",
+  sitecontext: "The Site context",
 };
 
 /** Unreachable while the schema only admits listed kinds; declared rather than silent. */
@@ -922,6 +926,14 @@ function inputSchemaFor(name: SmartsiteToolName) {
           turnDeg: z.number().finite().optional(),
         })
         .strict();
+    case "get_site_facts":
+      return z
+        .object({
+          parcelNodeId: z.string().min(1).max(60),
+          saveToRoom: z.boolean().optional(),
+          job: z.string().min(1).max(120).optional(),
+        })
+        .strict();
     case "get_smart_site":
       return z.object({
         parcelNodeId: z.union([
@@ -1100,8 +1112,12 @@ function briefSectionValue(section: BriefSection): string {
   const d = section.data;
   switch (section.id) {
     case "zoning":
-      return mono(d.district ?? "?");
+      return withZoningDate(mono(d.district ?? "?"), d);
     case "setbacks-envelope":
+      /* Nick 12-23: no setbacks on record. Say so plainly; never print empty dashes as if a table existed. */
+      if (d.envelopeBasis === "whole_lot_no_setbacks_on_record") {
+        return "Whole lot: no setbacks on record. Setback check: not judged. " + (typeof d.envelopeNote === "string" && d.envelopeNote ? d.envelopeNote : "No setbacks are on record for this parcel; the envelope is the whole lot.");
+      }
       return mono(`${d.frontFt ?? "-"}/${d.sideFt ?? "-"}/${d.rearFt ?? "-"}/${d.cornerFt ?? "-"} ft (F/S/R/C)`);
     case "flood":
       return mono(`${d.floodZone ?? "?"}${d.floodway ? " (floodway)" : ""}`);
@@ -1170,7 +1186,9 @@ export function shapeSmartSiteNodeResult(rawText: string, opts: { textOnly?: boo
   const countyName = onRecord.countyName;
   const zoningSection = sections.find((s) => s.id === "zoning");
   const zoningDistrict =
-    zoningSection?.disposition === "present" ? (zoningSection.data?.district as string) : null;
+    zoningSection?.disposition === "present" && zoningSection.data?.district
+      ? withZoningDate(zoningSection.data.district as string, zoningSection.data)
+      : null;
 
   const proseParts: string[] = [];
   proseParts.push(
@@ -1834,6 +1852,40 @@ export async function runSmartsiteTool(
         };
       });
     }
+    case "get_site_facts": {
+      const { parcelNodeId, saveToRoom, job } = args as { parcelNodeId: string; saveToRoom?: boolean; job?: string };
+      const id = parcelNodeId.trim();
+      // The lookup for this property was charged (or already paid inside its 30 days) before this ran; the
+      // server-side route charges the same ledger entry, so it never charges twice.
+      return withCortex(async (config) => {
+        const res = await cortexFetch(config, `/api/property-explorer/v1/research/site-facts`, {
+          method: "POST",
+          userId: auth.userId,
+          body: JSON.stringify({ parcelNodeId: id }),
+        });
+        const body = await res.text();
+        if (!res.ok) {
+          const declared = mapGetSmartSiteNonOk(res.status, body, [id]);
+          if (declared === null) return upstreamErrorResult(res.status, body);
+          return { content: [{ type: "text" as const, text: declared }], isError: false };
+        }
+        // The document stays the first content item, byte for byte (its sha256 still checks). The file form is a
+        // second item, only when asked: the same bytes filed in the lot's room, free, re-readable with no new lookup.
+        if (saveToRoom === true) {
+          const cfg = b1ConfigFromEnv();
+          const file = await saveSiteFactsFile({ documentText: body, userId: auth.userId, ...(job ? { job } : {}) }, { b1: cfg ? new B1(cfg) : null });
+          return {
+            content: [
+              { type: "text" as const, text: body },
+              { type: "text" as const, text: JSON.stringify({ siteFactsFile: file }) },
+            ],
+            isError: false,
+            skipStandingVocab: true,
+          };
+        }
+        return { content: [{ type: "text" as const, text: body }], isError: false, skipStandingVocab: true };
+      });
+    }
     case "list_my_properties": {
       const raw = args as Record<string, unknown>;
       if (Object.prototype.hasOwnProperty.call(raw, "screenId")) {
@@ -1876,15 +1928,9 @@ export async function runSmartsiteTool(
         };
       });
     }
-    // P-110: re-armed. The three rulings P-109 left open are closed
-    // (A-096): there is no upstream "brief" export kind, so it is
-    // refused before any config load or network call, never proxied;
-    // the upstream shape is two-hop refresh-then-download, per format,
-    // now spoken as real MCP JSON-RPC (POST /mcp) instead of the
-    // never-existent POST /tools/export_instrument REST route; and the
-    // upstream tools' SDK metering is absorbed on Legacy Group ATX's
-    // side via this server's own HAUSKA_MCP_SERVICE_KEY (operator
-    // ruling, not a new billing mechanism ΓÇö see export-instrument.ts).
+    // export_instrument: site plan and terrain call engine-api directly, the
+    // same way flood and feasibility do (export-instrument.ts). There is no
+    // hauska-mcp-server hop. There is no "brief" export kind.
     //
     // Reports (dossier, site plan, terrain) clear on this report's own credit
     // charge, which also opens that parcel's lookup. No plan tier or
@@ -1962,11 +2008,38 @@ export async function runSmartsiteTool(
           }),
         ));
       }
+      if (kind === "sitecontext") {
+        // The same read as get_site_facts (one lookup, charged by the server route once per property per 30 days).
+        return ensureDeclaredError(withExportHandoff(
+          await executeSiteContextExport({
+            parcelNodeId,
+            readSiteFacts: async () => {
+              const got = await withCortex(async (config) => {
+                const res = await cortexFetch(config, `/api/property-explorer/v1/research/site-facts`, {
+                  method: "POST",
+                  userId: auth.userId,
+                  body: JSON.stringify({ parcelNodeId: parcelNodeId.trim() }),
+                });
+                const body = await res.text();
+                if (!res.ok) {
+                  const declared = mapGetSmartSiteNonOk(res.status, body, [parcelNodeId.trim()]);
+                  if (declared === null) return upstreamErrorResult(res.status, body);
+                  return { content: [{ type: "text" as const, text: declared }], isError: true };
+                }
+                return { content: [{ type: "text" as const, text: body }], isError: false };
+              });
+              const first = got.content[0];
+              return got.isError || first?.type !== "text" ? { ok: false as const, result: got } : { ok: true as const, text: first.text };
+            },
+          }),
+        ));
+      }
       if (kind === "siteplan" || kind === "terrain") {
         return ensureDeclaredError(withExportHandoff(
           await executeExportInstrument({
             parcelNodeId,
             kind,
+            callerTier: "public-paid",
             format: (args as { format?: string }).format,
             proposedBuilding: buildingArg(args),
           }),

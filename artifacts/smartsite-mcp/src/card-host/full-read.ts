@@ -23,7 +23,7 @@ const READ_TIMEOUT_MS = 8_000;
 /** Every row a link may carry, by group. A row the full read gains later is not carried until it is added here. */
 export const CARRIED: Readonly<Record<string, readonly string[]>> = {
   Property: ["City limits"],
-  "Zoning and setbacks": ["Zoning", "Front setback", "Side setback", "Rear setback", "Corner setback", "Max height", "Land use"],
+  "Zoning and setbacks": ["Zoning", "Setbacks", "Front setback", "Side setback", "Rear setback", "Corner setback", "Max height", "Land use"],
   "Flood and drainage": ["Flood zone", "Floodway", "Base flood elevation", "Read at", "Drainage"],
   Utilities: ["Water", "Sewer", "Electric"],
   "Structure and district": ["Year built", "Living area", "School district"],

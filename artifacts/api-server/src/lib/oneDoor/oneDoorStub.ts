@@ -67,7 +67,7 @@ export function composeOneDoorSmartSiteStub(
   const landUse = oneDoorRailState(record, STUB_PRIMARY_RAIL.landUse);
   const flood = oneDoorRailState(record, STUB_PRIMARY_RAIL.flood);
   const values = compactStubValues({
-    ...(zoning === "present" ? { zoning: zoningDisplay(valueOf(record, "zoningDistrict")) ?? undefined } : {}),
+    ...(zoning === "present" ? { zoning: zoningDisplay(valueOf(record, "zoningDistrict"), record.facts.zoningDistrict?.detail?.layerDate) ?? undefined } : {}),
     ...(landUse === "present" ? { landUse: landUseDisplay(valueOf(record, "landUseDescription")) ?? undefined } : {}),
     ...(flood === "present" ? { flood: oneDoorFloodDisplay(record) ?? undefined } : {}),
   });

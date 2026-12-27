@@ -19,7 +19,6 @@ import { engineStreamRoutes } from "../export-link-routes.js";
 import { FEASIBILITY_PACKAGE_ID } from "../feasibility-export.js";
 import { mintFileLink } from "../file-links.js";
 import { FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID } from "../flood-drainage-export.js";
-import { callHauskaMcpTool, loadHauskaMcpConfig } from "../hauska-client.js";
 import { probeCspDomains, resourceCspDomains } from "../mcp-app.js";
 import { applyCreditRefusalWording } from "../plan-refusal.js";
 import { requireAuthContext } from "../request-context.js";
@@ -146,20 +145,9 @@ async function engineGet(kind: CardV2StudyKind, parcelId: string, download: bool
 /** The job's own status: a read, never a refresh. */
 async function jobState(kind: CardV2StudyKind, parcelId: string): Promise<{ state: CardV2StudyState; readyAt: string | null }> {
   let body: Json | null = null;
-  if (kind === "siteplan") {
-    const config = loadHauskaMcpConfig();
-    if (config) {
-      try {
-        const st = await callHauskaMcpTool(config, "check_parcel_site_plan_export_status", { parcel_node_id: parcelId });
-        if (!st.isError) body = rec(upstreamData(st.data));
-      } catch {
-        body = null;
-      }
-    }
-  } else {
-    const res = await engineGet(kind, parcelId, false);
-    if (res?.ok) body = rec(await res.json().catch(() => null));
-  }
+  const res = await engineGet(kind, parcelId, false);
+  if (res?.ok) body = rec(await res.json().catch(() => null));
+  if (kind === "siteplan" && body) body = rec(upstreamData(body));
   const word = body?.state;
   const state: CardV2StudyState =
     word === "ready" ? "ready"
@@ -270,7 +258,7 @@ async function buildTerrain(parcelId: string): Promise<Terrain> {
   const started = Date.now();
   let body: Json = {};
   try {
-    body = bodyOf(await executeExportInstrument({ kind: "terrain", parcelNodeId: parcelId, format: "glb" }));
+    body = bodyOf(await executeExportInstrument({ kind: "terrain", parcelNodeId: parcelId, format: "glb", callerTier: "public-paid" }));
   } catch (e) {
     body = { cause: e instanceof Error ? e.message.slice(0, 200) : "threw" };
   }

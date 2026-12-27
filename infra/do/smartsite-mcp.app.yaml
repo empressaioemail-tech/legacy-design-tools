@@ -77,22 +77,21 @@ services:
       failure_threshold: 3
 
     envs:
-      # ---- SECRET, BY NAME ONLY (5; the operator's vault holders fill these) ----
+      # ---- SECRET, BY NAME ONLY (4; the operator's vault holders fill these) ----
       # DATABASE_URL is the UNPOOLED `_DIRECT` endpoint, not the pooler, for the
       # same reason as cortex: the pooled string was injected read-only on
       # 2026-08-31 (register section 3) and this service writes.
       - { key: DATABASE_URL, scope: RUN_TIME, type: SECRET }
       - { key: HAUSKA_ENGINE_API_KEY, scope: RUN_TIME, type: SECRET }
-      # HAUSKA_MCP_SERVICE_KEY is its OWN value, not the engine key and not
-      # SERVICE_API_KEY (register 2.1, D-30). The four-way split
-      # (ENGINE_API_GATE_TOKEN / RETRIEVAL_API_KEY / SERVICE_API_KEY /
-      # HAUSKA_MCP_SERVICE_KEY) is four distinct values; two variables sharing one
-      # value in a new spec is P-405 returning.
+      # Site plan and terrain exports now call engine-api directly, as flood and
+      # feasibility do (2026-12-23 ruling): HAUSKA_ENGINE_API_KEY covers all four, and
+      # HAUSKA_MCP_SERVICE_KEY / HAUSKA_MCP_BASE_URL are retired (nothing reads them).
+      # The split of ENGINE_API_GATE_TOKEN / RETRIEVAL_API_KEY / SERVICE_API_KEY stays
+      # distinct values; two variables sharing one value in a new spec is P-405 returning.
       # P-462. Public pk token, URL-restricted. Vault item MAPBOX_CARD_TOKEN.
       # Allow https://claudemcpcontent.com and https://smartsite.cloud.
       # Unset refuses boot. The card does not fall back to Esri. Never an sk token.
       - { key: MAPBOX_CARD_TOKEN, scope: RUN_TIME, type: SECRET }
-      - { key: HAUSKA_MCP_SERVICE_KEY, scope: RUN_TIME, type: SECRET }
       - { key: SERVICE_API_KEY, scope: RUN_TIME, type: SECRET }
       - { key: WORKOS_CLIENT_ID, scope: RUN_TIME, type: SECRET }
 
@@ -118,19 +117,18 @@ services:
       #
       #   (PARCEL_TILES_ORIGIN committed above — P-421 / P-428.)
       #
-      #   HAUSKA_ENGINE_API_URL <- D-4 (engine droplet).
-      #   HAUSKA_MCP_BASE_URL   <- D-7 (hauska-mcp-server on App Platform). Both
-      #                            variables' old values were Cloud Run hosts on
-      #                            the dead estate; they are not retyped here, so
-      #                            a `*.run.app` grep on this repo stays clean and
-      #                            any future hit is a real value rather than a
-      #                            note about one.
+      #   HAUSKA_ENGINE_API_URL <- D-4 (engine droplet). The old value was a Cloud
+      #                            Run host on the dead estate; it is not retyped
+      #                            here, so a `*.run.app` grep on this repo stays
+      #                            clean. All four export kinds (flood, feasibility,
+      #                            site plan, terrain) read it, and
+      #                            HAUSKA_ENGINE_API_KEY, now that site plan and
+      #                            terrain no longer go through hauska-mcp-server.
       #
-      # Both of the last two have a PROPOSED name in OPS-25 D-25 —
-      # `engine.hauska.dev` and `mcp.hauska.dev` — and it is deliberately NOT used
-      # here. D-25's own text calls them "Proposed names (D-16 ratifies)", D-7
-      # records `mcp.hauska.dev` as still NXDOMAIN at 2026-09-18, and the
-      # restoration register names neither (it names only `api.empressa.io` and
+      # It has a PROPOSED name in OPS-25 D-25 —
+      # `engine.hauska.dev` — and it is deliberately NOT used
+      # here. D-25's own text calls them "Proposed names (D-16 ratifies)", the
+      # restoration register does not name it (it names only `api.empressa.io` and
       # `mcp.smartsite.cloud`). The capture-derived draft carries them as
       # "RESOLVED via stable hostnames (OPS-25 D-25)"; that draft is an input, not
       # authority, and a spec that pins an unratified name gets a DNS failure that

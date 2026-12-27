@@ -7,6 +7,7 @@
 import { adMatchFromHeaders } from "../lib/peAdMatch";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod/v4";
+import { readSiteFacts } from "../lib/siteFacts/serve";
 import { and, desc, eq } from "drizzle-orm";
 import { db, peSavedProperties, peShareGrants, peWorkbenchState } from "@workspace/db";
 import {
@@ -76,6 +77,7 @@ import {
   oneDoorSitusLabel,
   ONE_DOOR_SURFACE_RAILS,
 } from "../lib/oneDoor/oneDoorSurfaces";
+import { mergeLiveFacts, readOneDoorLiveFacts } from "../lib/oneDoor/oneDoorLiveFacts";
 import { loadFloodHazardFactForServe } from "../lib/floodHazardFactServeCutover";
 import { loadParcelRecordFloodFact } from "../lib/parcelRecordFactRead";
 import { loadZoningFactForServe } from "../lib/zoningFactServeCutover";
@@ -562,15 +564,21 @@ async function assembleNodeBriefOneDoor(
       boundary,
       readerGeometry,
     });
+    const composed = composeOneDoorBriefBody({
+      runId: buildR1RunId(parcelNodeId, record.readAt),
+      parcelNodeId,
+      record,
+      draw: (draw as Record<string, unknown> | undefined) ?? null,
+    });
+    // Soil and climate are live-only on the record; the full read fills them from the reader's
+    // separate /live-facts (USDA representative / NOAA nearest-station), keyed by the placement
+    // point. Additive and isolated: a failure here changes only those two facts.
+    const livePoint = placement.queryPoint;
+    const live = livePoint ? await readOneDoorLiveFacts(livePoint) : ({ kind: "skip" } as const);
     return {
       kind: "body",
-      body: composeOneDoorBriefBody({
-        runId: buildR1RunId(parcelNodeId, record.readAt),
-        parcelNodeId,
-        record,
-        draw: (draw as Record<string, unknown> | undefined) ?? null,
-      }),
-      noStore: recordHasFailedFact(record),
+      body: mergeLiveFacts(composed, live),
+      noStore: recordHasFailedFact(record) || (live.kind === "facts" && Object.values(live.facts).some((f) => f?.state === "failed")),
     };
   }
   // The legacy /record reads run as the END USER too (#525 withholds the
@@ -1491,6 +1499,7 @@ async function chargeBriefLookup(
   req: Request,
   res: Response,
   parcelNodeId: string,
+  note = "research/brief",
 ): Promise<{ giveBack: () => Promise<void> } | null> {
   const owner = resolvePeOwnerUserId(req);
   if (!owner) {
@@ -1500,7 +1509,7 @@ async function chargeBriefLookup(
   const ref = `lookup:${parcelNodeId}:brief:${randomUUID()}`;
   const paid = await chargeOrRefuse(
     res,
-    { owner, action: "lookup", parcelNodeId, ref, note: "research/brief" },
+    { owner, action: "lookup", parcelNodeId, ref, note },
     () => hasPeDevPaidBypass(owner),
   );
   if (!paid) return null;
@@ -1510,6 +1519,47 @@ async function chargeBriefLookup(
     },
   };
 }
+
+/**
+ * site-facts/1 (the Hauska facts document): the property lookup, same price and same 30-day window as the full
+ * read (`chargeBriefLookup`, one ledger), built only from the one-door record. A document that is not served
+ * gives the charge back.
+ */
+router.post(
+  "/property-explorer/v1/research/site-facts",
+  requirePeAuthenticated,
+  async (req: Request, res: Response) => {
+    const parsed = z.object({ parcelNodeId: z.string().min(1) }).strict().safeParse(req.body ?? {});
+    if (!parsed.success || !isValidParcelNodeId(parsed.data.parcelNodeId)) {
+      res.status(400).json({ error: "invalid_parcel_node_id" });
+      return;
+    }
+    const parcelNodeId = parsed.data.parcelNodeId;
+    if (await refuseUnservedNode(res, parcelNodeId, { parcelNodeId })) return;
+    const lookup = await chargeBriefLookup(req, res, parcelNodeId, "research/site-facts");
+    if (!lookup) return;
+    let read: Awaited<ReturnType<typeof readSiteFacts>>;
+    try {
+      read = await readSiteFacts(parcelNodeId);
+    } catch (err) {
+      await lookup.giveBack();
+      throw err;
+    }
+    if (read.kind === "parcel-not-found") {
+      await lookup.giveBack();
+      res.status(404).json({ error: "parcel_not_found", parcelNodeId, parcelExists: false });
+      return;
+    }
+    if (read.kind === "unavailable") {
+      await lookup.giveBack();
+      res.setHeader("Cache-Control", "no-store");
+      res.status(503).json({ error: "site_facts_unavailable", parcelNodeId, reason: read.reason });
+      return;
+    }
+    res.setHeader("Cache-Control", "no-store");
+    res.json(read.document);
+  },
+);
 
 router.post(
   "/property-explorer/v1/research/brief",
