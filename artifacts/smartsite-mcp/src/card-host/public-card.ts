@@ -135,6 +135,20 @@ export async function readPublicCard(
   }
 }
 
+/**
+ * The acreage the public card shows (the county roll's figure, never outline area), for a free lookup that carries
+ * none. Null when the public card has none, or does not answer within the wait: a lookup is not held up for it.
+ */
+export async function publicAcres(parcelId: string, waitMs = 5_000): Promise<number | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((done) => {
+    timer = setTimeout(done, waitMs, null);
+  });
+  const read = await Promise.race([readPublicCard(parcelId), late]);
+  clearTimeout(timer);
+  return read?.ok ? read.card.acres : null;
+}
+
 /** The outer ring of the largest polygon, [lon, lat]; null when there is no outline. */
 export function lotRing(outline: CardV2Outline | null): [number, number][] | null {
   if (!outline) return null;
