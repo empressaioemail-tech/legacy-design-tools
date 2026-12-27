@@ -56,8 +56,11 @@ export function mintFileLink(
   nowMs: number = Date.now(),
   /** A with-building run: its 16-hex footprintKey (site plan) or scenarioKey (flood). Absent = the plain file, link bytes unchanged. */
   variant?: string,
-  /** ttlMs: how long the link lives (default 15 minutes). ref: an opaque engine store reference (site-context parts), signed into the link. */
-  extra: { ttlMs?: number; ref?: string } = {},
+  /**
+   * ttlMs: how long the link lives (default 15 minutes). ref: an opaque engine store reference (site-context parts, a kept
+   * flood-study file), signed into the link. sha256: the hash handed out with the link; the route serves those bytes or nothing.
+   */
+  extra: { ttlMs?: number; ref?: string; sha256?: string } = {},
 ): { url: string; expiresAt: string } | null {
   const key = secret();
   if (!key) return null;
@@ -65,6 +68,7 @@ export function mintFileLink(
   const body: Record<string, unknown> = { k: kind, p: parcelNodeId, e: exp };
   if (variant) body.v = variant;
   if (extra.ref) body.r = extra.ref;
+  if (extra.sha256) body.h = extra.sha256;
   const payload = Buffer.from(JSON.stringify(body)).toString("base64url");
   return {
     url: `${publicBase()}/files/${kind}/${payload}.${sign(key, payload)}`,
@@ -76,7 +80,7 @@ export function verifyFileLink(
   kind: FileLinkKind,
   token: string,
   nowMs: number = Date.now(),
-): { parcelNodeId: string; variant?: string; ref?: string } | { refused: "unsigned" | "expired" | "invalid" } {
+): { parcelNodeId: string; variant?: string; ref?: string; sha256?: string } | { refused: "unsigned" | "expired" | "invalid" } {
   const key = secret();
   if (!key) return { refused: "unsigned" };
   const [payload, sig] = token.split(".");
@@ -84,7 +88,7 @@ export function verifyFileLink(
   const expected = Buffer.from(sign(key, payload));
   const got = Buffer.from(sig);
   if (expected.length !== got.length || !timingSafeEqual(expected, got)) return { refused: "invalid" };
-  let body: { k?: unknown; p?: unknown; e?: unknown; v?: unknown; r?: unknown };
+  let body: { k?: unknown; p?: unknown; e?: unknown; v?: unknown; r?: unknown; h?: unknown };
   try {
     body = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
   } catch {
@@ -94,9 +98,11 @@ export function verifyFileLink(
   if (body.e < nowMs) return { refused: "expired" };
   if (body.v !== undefined && (typeof body.v !== "string" || !/^[0-9a-f]{16}$/.test(body.v))) return { refused: "invalid" };
   if (body.r !== undefined && (typeof body.r !== "string" || body.r.length === 0 || body.r.length > 1000)) return { refused: "invalid" };
+  if (body.h !== undefined && (typeof body.h !== "string" || !/^[0-9a-f]{64}$/.test(body.h))) return { refused: "invalid" };
   return {
     parcelNodeId: body.p,
     ...(typeof body.v === "string" ? { variant: body.v } : {}),
     ...(typeof body.r === "string" ? { ref: body.r } : {}),
+    ...(typeof body.h === "string" ? { sha256: body.h } : {}),
   };
 }

@@ -231,6 +231,19 @@ describe("smartsite-mcp tool honesty", () => {
     });
   });
 
+  it("tools/list carries what a drafting app needs: get_site_facts, kind sitecontext and format flood-study", async () => {
+    await withTestClient(async (client) => {
+      const { tools } = await client.listTools();
+      expect(tools.map((t) => t.name)).toContain("get_site_facts");
+      const exp = tools.find((t) => t.name === "export_instrument")!;
+      const props = exp.inputSchema.properties as Record<string, { enum?: string[]; description?: string }>;
+      expect(props.kind!.enum).toContain("sitecontext");
+      expect(props.format!.description).toContain("flood-study");
+      expect(props.format!.description).toContain("site-context");
+      expect(exp.description).toContain("Site context");
+    });
+  });
+
   it("export_instrument with_building: a kind that cannot draw a building, or rooms off, is refused before any charge or fetch", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
       throw new Error("unexpected fetch");
@@ -2070,6 +2083,27 @@ describe("P-91 v3 V2: standing vocabulary block and resource", () => {
       const first = JSON.parse((result.content?.[0] as { text: string }).text);
       expect(first).toMatchObject({ status: "degraded", reason: plainSentenceForCode("upstream_timeout") });
     });
+  });
+
+  it("export_instrument results do not repeat the vocabulary block", async () => {
+    const env = { u: process.env.HAUSKA_ENGINE_API_URL, k: process.env.HAUSKA_ENGINE_API_KEY };
+    process.env.HAUSKA_ENGINE_API_URL = "https://engine.test";
+    process.env.HAUSKA_ENGINE_API_KEY = "gate-key";
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ state: "ready", completedAt: new Date().toISOString(), data: { study: {} } }), { status: 200 }));
+    mockCortexFetch.mockResolvedValue(new Response("{}", { status: 200 }));
+    try {
+      await withTestClient(async (client) => {
+        const result = await client.callTool({ name: "export_instrument", arguments: { parcelNodeId: "48021:34137", kind: "flood", format: "geojson" } });
+        expect(result.isError).toBeFalsy();
+        expect(JSON.stringify(result.content)).not.toContain("smartSiteVocabulary");
+      });
+    } finally {
+      spy.mockRestore();
+      for (const [name, value] of [["HAUSKA_ENGINE_API_URL", env.u], ["HAUSKA_ENGINE_API_KEY", env.k]] as const) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 
   it("an error result carries no vocabulary block (fix register B4)", async () => {

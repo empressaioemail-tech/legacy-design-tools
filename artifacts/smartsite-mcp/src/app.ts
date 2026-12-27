@@ -9,6 +9,7 @@ import { FEASIBILITY_PACKAGE_ID } from "./feasibility-export.js";
 import { buildFloodZonesGeoJson, FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_CSV_FORMAT, FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID, readFloodStudy } from "./flood-drainage-export.js";
 import { engineStreamRoutes, siteContextRoutes } from "./export-link-routes.js";
 import { verifyFileLink } from "./file-links.js";
+import { sha256Hex } from "./file-hash.js";
 import { mountHauskaKeys, type HauskaKeysOptions } from "./hauska-keys/index.js";
 import { registerTileProxy } from "./tile-proxy.js";
 import { SMARTSITE_INSTRUCTIONS, SMARTSITE_INSTRUCTIONS_ONE_CARD } from "./voice.js";
@@ -284,7 +285,8 @@ export function createSmartsiteMcpApp(
     {
       // flood-study/1 (contract 7.9): the document, and the waterSurface values file it names. Same gate package as the rest of the flood study.
       kind: "flood-study",
-      enginePath: (id: string, _variant?: string, _ref?: string) => `/v1/property-nodes/${encodeURIComponent(id)}/flood-drainage/download?format=json-flood-study-1`,
+      enginePath: (id: string, _variant?: string, ref?: string) =>
+        `/v1/property-nodes/${encodeURIComponent(id)}/flood-drainage/download?format=json-flood-study-1${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`,
       packageId: FLOOD_DRAINAGE_PACKAGE_ID,
       credentialId: FLOOD_DRAINAGE_CREDENTIAL_ID as string | undefined,
       contentType: "application/json",
@@ -292,7 +294,8 @@ export function createSmartsiteMcpApp(
     },
     {
       kind: "flood-study-grid",
-      enginePath: (id: string, _variant?: string, _ref?: string) => `/v1/property-nodes/${encodeURIComponent(id)}/flood-drainage/download?format=bin-flood-study-1-grid`,
+      enginePath: (id: string, _variant?: string, ref?: string) =>
+        `/v1/property-nodes/${encodeURIComponent(id)}/flood-drainage/download?format=bin-flood-study-1-grid${ref ? `&ref=${encodeURIComponent(ref)}` : ""}`,
       packageId: FLOOD_DRAINAGE_PACKAGE_ID,
       credentialId: FLOOD_DRAINAGE_CREDENTIAL_ID as string | undefined,
       contentType: "application/octet-stream",
@@ -332,11 +335,22 @@ export function createSmartsiteMcpApp(
           res.status(upstream.status === 410 ? 410 : 502).json({ error: "file_unavailable", upstreamStatus: upstream.status });
           return;
         }
+        // A link handed out with a hash (flood-study/1) serves those bytes or nothing: the file is read whole and checked first.
+        const checked = verified.sha256 ? Buffer.from(await upstream.arrayBuffer()) : null;
+        if (checked && sha256Hex(checked) !== verified.sha256) {
+          res.status(409).json({ error: "file_unavailable", message: "This file has been remade since the link was made. Ask for the export again." });
+          return;
+        }
         res.setHeader("Content-Type", route.contentType);
         res.setHeader(
           "Content-Disposition",
           `attachment; filename="${route.filename(verified.parcelNodeId.replace(/[^0-9A-Za-z_-]/g, "_"))}"`,
         );
+        if (checked) {
+          res.setHeader("Content-Length", String(checked.length));
+          res.end(checked);
+          return;
+        }
         const len = upstream.headers.get("content-length");
         if (len) res.setHeader("Content-Length", len);
         const body = Readable.fromWeb(upstream.body as never);

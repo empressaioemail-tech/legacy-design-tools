@@ -515,6 +515,10 @@ async function deliverZones(
 /**
  * flood-study/1 (contract 7.9): the document, plus the waterSurface values file it names, each by reference (a signed 30-day link).
  * The document's sha256 is the engine's own and does not depend on the links; Hauska keeps (id, sha256, kind).
+ *
+ * The three hashes: floodStudy.sha256 = download.documentSha256 = the document's embedded `sha256` (canonical JSON without that
+ * key, contract 7.7); download.sha256 = expectedSha256 = the file's bytes. Each link also carries the hash it was handed out with
+ * and, when the engine kept the file, its store ref, so a later fetch serves those bytes (app.ts) and never different ones.
  */
 async function deliverFloodStudy(
   spec: FormatSpec,
@@ -557,7 +561,10 @@ async function deliverFloodStudy(
     return unavailable("The flood study document came back unreadable. Try again in a minute.", "flood_study_unreadable");
   }
   const bytes = Buffer.from(text, "utf8");
-  const docLink = mintFileLink("flood-study", parcelNodeId, undefined, undefined, { ttlMs: LONG_LINK_TTL_MS });
+  const fileSha = sha256Hex(bytes);
+  const docRef = res.headers.get("x-flood-study-ref") ?? undefined;
+  const gridRef = res.headers.get("x-flood-study-grid-ref") ?? undefined;
+  const docLink = mintFileLink("flood-study", parcelNodeId, undefined, undefined, { ttlMs: LONG_LINK_TTL_MS, ref: docRef, sha256: fileSha });
   const study = asRecord(asRecord(doc.study).value);
   const ws = asRecord(doc.waterSurface);
   const file = asRecord(asRecord(ws.value).file);
@@ -565,7 +572,11 @@ async function deliverFloodStudy(
   // site-facts 7.9.3: file references are { fileName, contentType, byteLength, sha256 }; `name` is the pre-7.9.3 key.
   const gridFileName = typeof file.fileName === "string" ? file.fileName : typeof file.name === "string" ? file.name : undefined;
   if (gridFileName !== undefined && typeof file.sha256 === "string" && typeof file.byteLength === "number") {
-    const gridLink = mintFileLink("flood-study-grid", parcelNodeId, undefined, undefined, { ttlMs: LONG_LINK_TTL_MS });
+    const gridLink = mintFileLink("flood-study-grid", parcelNodeId, undefined, undefined, {
+      ttlMs: LONG_LINK_TTL_MS,
+      ref: gridRef,
+      ...(/^[0-9a-f]{64}$/.test(file.sha256) ? { sha256: file.sha256 } : {}),
+    });
     gridDownload = {
       fileName: gridFileName,
       contentType: "application/octet-stream",
@@ -599,11 +610,11 @@ async function deliverFloodStudy(
             contentType: spec.contentType,
             fileName: exportFileName(spec, parcelNodeId),
             byteCount: bytes.length,
-            sha256: createHash("sha256").update(bytes).digest("hex"),
+            sha256: fileSha,
             documentSha256: doc.sha256 ?? null,
             // expectedSha256 is the served file's own hash (what an importer checks), not the document's canonical one.
             ...(docLink
-              ? { url: docLink.url, expiresAt: docLink.expiresAt, expectedSha256: createHash("sha256").update(bytes).digest("hex") }
+              ? { url: docLink.url, expiresAt: docLink.expiresAt, expectedSha256: fileSha }
               : { base64: bytes.toString("base64") }),
           },
           ...(gridDownload ? { waterSurfaceFile: gridDownload } : {}),

@@ -1028,6 +1028,9 @@ type HandlerResult = ToolResult & {
 };
 type ToolHandler = (args: Record<string, unknown>) => Promise<HandlerResult>;
 
+/** File and data-document results carry no board tokens, so the ~10,000-character block is not repeated on them. */
+const NO_STANDING_VOCAB_TOOLS: readonly SmartsiteToolName[] = ["export_instrument", "get_site_facts"];
+
 /**
  * V2 (P-91 v3), payload half, standing-block leg. Every tool result gets
  * one extra content entry: the vocabulary lookup block, byte-identical on
@@ -1046,7 +1049,8 @@ function attachStandingVocabBlock(
   return async (args) => {
     const auth = requireAuthContext();
     const hostSession = hostSessionFromAuth(auth);
-    const { skipStandingVocab, ...handled } = await handler(args);
+    const { skipStandingVocab: composed, ...handled } = await handler(args);
+    const skipStandingVocab = composed || NO_STANDING_VOCAB_TOOLS.includes(toolName);
     const result = applyCreditRefusalWording(handled);
     let shaped = result;
     // The vocabulary block explains result tokens; an error result has none (fix register B4).

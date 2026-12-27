@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FILE_LINK_TTL_MS, LONG_LINK_TTL_MS, mintFileLink, verifyFileLink } from "../src/file-links.js";
 import { executeFloodDrainageExport } from "../src/flood-drainage-export.js";
-import { executeSiteContextExport } from "../src/site-context-export.js";
+import { executeSiteContextExport, forgetSiteContextBuilds } from "../src/site-context-export.js";
 import { siteContextRoutes } from "../src/export-link-routes.js";
 import { withExportHandoff } from "../src/naevus-handoff.js";
+import { createSmartsiteMcpApp } from "../src/app.js";
+import { withHttpServer } from "./http-helper.js";
 
 const CONFIG = { baseUrl: "https://engine.test", gateToken: "gate-key" };
 const PARCEL = "48453:sample";
@@ -14,6 +16,7 @@ const parse = (r: { content: { text: string }[] }) => JSON.parse(r.content[0]!.t
 const tokenOf = (url: string) => url.split("/").pop()!;
 
 beforeEach(() => {
+  forgetSiteContextBuilds();
   process.env.SMARTSITE_FILE_LINK_SECRET = "test-secret";
 });
 afterEach(() => {
@@ -84,7 +87,7 @@ describe("export_instrument flood format flood-study", () => {
     expect(b.download.documentSha256).toBe(DOC.sha256);
     expect(b.waterSurfaceFile).toMatchObject({ fileName: "g.f32", byteCount: 8, byteLength: 8, sha256: GRID_SHA, encoding: "float32le-raw-rowmajor-southfirst" });
     expect(b.waterSurfaceFile.url).toMatch(/\/files\/flood-study-grid\//);
-    expect(verifyFileLink("flood-study-grid", tokenOf(b.waterSurfaceFile.url))).toEqual({ parcelNodeId: PARCEL });
+    expect(verifyFileLink("flood-study-grid", tokenOf(b.waterSurfaceFile.url))).toEqual({ parcelNodeId: PARCEL, sha256: GRID_SHA });
     // the links are NOT in the hashed document: the document the engine served is unchanged
     expect(JSON.stringify(DOC)).not.toContain("/files/");
     expect(Date.parse(b.download.expiresAt) - Date.now()).toBeGreaterThan(29 * 24 * 3600_000);
@@ -230,5 +233,105 @@ describe("the data-room handoff fields on the two by-reference kinds", () => {
       { loadConfig: () => CONFIG, fetchImpl: scEngine().fetchImpl },
     );
     expect(parse(r).download).toBeUndefined();
+  });
+});
+
+describe("flood-study/1 links are pinned to what was handed out", () => {
+  it("the link carries the engine's store ref and the file's hash; every export of one study agrees", async () => {
+    const e = floodEngine();
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await e.fetchImpl(input, init);
+      if (!String(input).includes("json-flood-study-1")) return res;
+      return new Response(await res.text(), { headers: { "x-flood-study-ref": "spaces://b/doc", "x-flood-study-grid-ref": "spaces://b/grid" } });
+    }) as typeof fetch;
+    const args = { parcelNodeId: PARCEL, callerTier: "public-paid" as const, format: "flood-study" };
+    const a = parse(await executeFloodDrainageExport(args, { ...FAST, fetchImpl }));
+    const b = parse(await executeFloodDrainageExport(args, { ...FAST, fetchImpl }));
+    const fileSha = createHash("sha256").update(JSON.stringify(DOC)).digest("hex");
+    for (const x of [a, b]) {
+      expect([x.download.sha256, x.download.expectedSha256]).toEqual([fileSha, fileSha]);
+      expect([x.download.documentSha256, x.floodStudy.sha256]).toEqual([DOC.sha256, DOC.sha256]);
+    }
+    expect(verifyFileLink("flood-study", tokenOf(a.download.url))).toEqual({ parcelNodeId: PARCEL, ref: "spaces://b/doc", sha256: fileSha });
+    expect(verifyFileLink("flood-study-grid", tokenOf(a.waterSurfaceFile.url))).toEqual({ parcelNodeId: PARCEL, ref: "spaces://b/grid", sha256: GRID_SHA });
+  });
+
+  it("the download route asks the engine for that ref and serves only bytes with that hash", async () => {
+    process.env.HAUSKA_ENGINE_API_URL = CONFIG.baseUrl;
+    process.env.HAUSKA_ENGINE_API_KEY = CONFIG.gateToken;
+    const real = globalThis.fetch;
+    let served = "the bytes handed out";
+    const asked: string[] = [];
+    const sha = createHash("sha256").update(served).digest("hex");
+    try {
+      await withHttpServer(createSmartsiteMcpApp(), async (origin) => {
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+          if (!String(input).startsWith(CONFIG.baseUrl)) return real(input, init);
+          asked.push(String(input));
+          return new Response(served);
+        });
+        const link = mintFileLink("flood-study", PARCEL, Date.now(), undefined, { ref: "spaces://b/doc", sha256: sha })!;
+        const url = `${origin}${new URL(link.url).pathname}`;
+        const ok = await fetch(url);
+        expect([ok.status, await ok.text()]).toEqual([200, "the bytes handed out"]);
+        expect(asked[0]).toContain("format=json-flood-study-1&ref=spaces%3A%2F%2Fb%2Fdoc");
+        served = "other bytes";
+        expect((await fetch(url)).status).toBe(409);
+      });
+    } finally {
+      vi.restoreAllMocks();
+      delete process.env.HAUSKA_ENGINE_API_URL;
+      delete process.env.HAUSKA_ENGINE_API_KEY;
+    }
+  });
+});
+
+describe("export_instrument kind sitecontext, a slow or flaky engine", () => {
+  const args = { parcelNodeId: PARCEL, readSiteFacts: async () => ({ ok: true as const, text: FACTS }) };
+  const file = (part: string) => ({ part, ref: `mem://${part}`, fileName: `f.${part}`, contentType: "x", byteLength: 1, sha256: "a".repeat(64) });
+  const answer = (parts: string[], lost: Record<string, string> = {}) =>
+    new Response(
+      JSON.stringify({
+        document: { schema: "site-context/1", sha256: SC_DOC_SHA, ...Object.fromEntries(Object.entries(lost).map(([p, reason]) => [p, { status: "not_on_record", reason }])) },
+        documentFile: file("document"),
+        files: ["document", ...parts].map(file),
+      }),
+      { status: 201 },
+    );
+  const ALL = ["terrain", "mesh", "orthophoto"];
+
+  it("answers in_progress past the budget; a repeat ask joins the same build and gets every part", async () => {
+    let calls = 0;
+    let finish!: (r: Response) => void;
+    const fetchImpl = (async () => {
+      calls += 1;
+      return new Promise<Response>((r) => (finish = r));
+    }) as typeof fetch;
+    const deps = { loadConfig: () => CONFIG, fetchImpl, budgetMs: 5 };
+    const first = parse(await executeSiteContextExport(args, deps));
+    expect(first).toMatchObject({ status: "in_progress", kind: "sitecontext" });
+    expect(parse(await executeSiteContextExport(args, deps)).status).toBe("in_progress");
+    finish(answer(ALL));
+    const done = parse(await executeSiteContextExport(args, deps));
+    expect(done.files.map((f: any) => f.part)).toEqual(["document", ...ALL]);
+    expect(done.parts).toEqual(ALL.map((part) => ({ part, status: "on_record" })));
+    expect(parse(await executeSiteContextExport(args, deps)).documentSha256).toBe(done.documentSha256);
+    expect(calls).toBe(1);
+  });
+
+  it("composes again when a part was lost to a passing failure", async () => {
+    let calls = 0;
+    const fetchImpl = (async () => (++calls === 1 ? answer(["orthophoto"], { terrain: "the 3DEP read failed this run: 3DEP identify HTTP 502" }) : answer(ALL))) as typeof fetch;
+    const b = parse(await executeSiteContextExport(args, { loadConfig: () => CONFIG, fetchImpl }));
+    expect(calls).toBe(2);
+    expect(b.parts.every((p: any) => p.status === "on_record")).toBe(true);
+  });
+
+  it("a part that still cannot be read is listed with its reason, never dropped", async () => {
+    const reason = "the NAIP read failed this run: NAIP service HTTP 504";
+    const fetchImpl = (async () => answer(["terrain", "mesh"], { orthophoto: reason })) as typeof fetch;
+    const b = parse(await executeSiteContextExport(args, { loadConfig: () => CONFIG, fetchImpl }));
+    expect(b.status).toBe("ok");
+    expect(b.parts).toContainEqual({ part: "orthophoto", status: "not_on_record", reason });
   });
 });
