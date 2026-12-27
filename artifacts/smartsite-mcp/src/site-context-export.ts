@@ -6,6 +6,10 @@
  * to author site-context/1, and hand each file back by reference: one signed 30-day link per part (document, terrain heights, optional
  * mesh, orthophoto). The links are not inside the hashed document, so the document's sha256 never depends on them. Nothing here
  * invents a value: a refusal from the engine or a not_on_record site-facts frame is returned as it is.
+ *
+ * The engine composes synchronously from live USGS and USDA services and can take longer than a host waits for a tool (66 s
+ * measured). So the build is held here: a call that outlasts its budget answers "being prepared", a repeat ask joins the same
+ * build and gets the same document. Every part is listed in `parts`, a missing one with the reason.
  */
 import type { ToolResult } from "./tools-types.js";
 import { buildEngineGateHeaders, loadEngineApiConfig, type EngineApiConfig } from "./engine-client.js";
@@ -15,7 +19,19 @@ import { SITE_CONTEXT_CREDENTIAL_ID, SITE_CONTEXT_PACKAGE_ID } from "./export-li
 
 const TOOL = "export_instrument";
 const KIND = "sitecontext";
-const REFRESH_TIMEOUT_MS = 55_000;
+/** How long one tool call waits (the site-facts read included) before it answers "being prepared". */
+const CALL_BUDGET_MS = 25_000;
+const BUILD_TIMEOUT_MS = 5 * 60_000;
+const POLL_AFTER_MS = 30_000;
+/** A finished build with every part answers repeat asks for this long (same document, same sha256). */
+const KEEP_COMPLETE_MS = 30 * 60_000;
+/** A build missing a part to a passing failure, or a failed build, waits this long for its caller to come back... */
+const KEEP_UNCOLLECTED_MS = 10 * 60_000;
+/** ...and once handed over is dropped after this, so a later ask draws it again. */
+const KEEP_PARTIAL_MS = 60_000;
+/** The engine's words for a read that failed this time and may work next time. */
+const PASSING_REASON = /failed this run|HTTP (429|5\d\d)|timed? ?out/i;
+const PARTS = ["terrain", "mesh", "orthophoto"] as const;
 
 const PART_KIND: Record<string, FileLinkKind> = {
   document: "site-context-document",
@@ -40,12 +56,101 @@ export type SiteContextExportArgs = {
   readSiteFacts: () => Promise<SiteFactsBody>;
   includeMesh?: boolean;
 };
-export type SiteContextExportDeps = { loadConfig?: () => EngineApiConfig | null; fetchImpl?: typeof fetch };
+export type SiteContextExportDeps = {
+  loadConfig?: () => EngineApiConfig | null;
+  fetchImpl?: typeof fetch;
+  /** Test-only: the call budget and the clock. */
+  budgetMs?: number;
+  now?: () => number;
+};
+
+type Built = { ok: true; body: Record<string, unknown>; partial: boolean } | { ok: false; result: ToolResult };
+type Held = { run: Promise<Built>; expiresAt: number | null };
+/** Builds under way or just finished, per engine, lot and outline. In memory: a restart just draws again. */
+const builds = new Map<string, Held>();
+/** Test-only: forget every held build. */
+export const forgetSiteContextBuilds = () => builds.clear();
+
+/** The parts of an engine answer, each with its own status from the document. */
+function partsOf(body: Record<string, unknown>): { part: string; status: "on_record" | "not_on_record"; reason?: string }[] {
+  const document = asRecord(body.document);
+  const listed = new Set((Array.isArray(body.files) ? body.files : []).map((f) => asRecord(f).part));
+  return PARTS.map((part) => {
+    const inDocument = asRecord(document[part]);
+    if (listed.has(part)) return { part, status: "on_record" as const };
+    const reason = typeof inDocument.reason === "string" ? inDocument.reason : "no file came back for this part on this run";
+    return { part, status: "not_on_record" as const, reason };
+  });
+}
+
+/** A part lost to a passing failure (not one the sources simply do not have). */
+const lostPart = (body: Record<string, unknown>) => partsOf(body).some((p) => p.status === "not_on_record" && PASSING_REASON.test(p.reason ?? ""));
+const onRecordCount = (body: Record<string, unknown>) => partsOf(body).filter((p) => p.status === "on_record").length;
+
+/** One engine compose, asked a second time when it cannot be reached or a part was lost to a passing failure. */
+async function compose(url: string, init: RequestInit, fetchImpl: typeof fetch): Promise<Built> {
+  let best: Record<string, unknown> | null = null;
+  let failure: ToolResult | null = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let res: Response;
+    try {
+      res = await fetchImpl(url, { ...init, signal: AbortSignal.timeout(BUILD_TIMEOUT_MS) });
+    } catch (err) {
+      const aborted = (err as { name?: string } | null)?.name === "TimeoutError" || (err as { name?: string } | null)?.name === "AbortError";
+      failure = declared("error", aborted ? "engine_timeout" : "engine_unreachable", "Site context could not be made just now. Try again in a minute.");
+      if (aborted) break;
+      continue;
+    }
+    const body = asRecord(await res.json().catch(() => ({})));
+    if (!res.ok) {
+      failure = declared("error", typeof body.error === "string" ? body.error : "site_context_failed", "Site context could not be made for this property. Nothing was added to it.", {
+        ...(typeof body.message === "string" ? { engineMessage: body.message } : {}),
+      });
+      if (res.status >= 500) continue;
+      break;
+    }
+    if (!best || onRecordCount(body) > onRecordCount(best)) best = body;
+    if (!lostPart(best)) break;
+  }
+  return best ? { ok: true, body: best, partial: lostPart(best) } : { ok: false, result: failure! };
+}
+
+function inProgress(): ToolResult {
+  return {
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          status: "in_progress",
+          tool: TOOL,
+          kind: KIND,
+          state: "running",
+          pollAfterMs: POLL_AFTER_MS,
+          message: "Site context is being prepared (terrain, mesh and aerial image). Ask for it again with the same parcelNodeId in a minute and the finished files will be returned; asking again does not start it over or charge again.",
+        }),
+      },
+    ],
+    isError: false,
+  };
+}
+
+/** The promise's value, or null when it is still running after `ms`. */
+function within<T>(run: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    run.then(
+      (v) => (clearTimeout(timer), resolve(v)),
+      (e) => (clearTimeout(timer), reject(e)),
+    );
+  });
+}
 
 export async function executeSiteContextExport(args: SiteContextExportArgs, deps: SiteContextExportDeps = {}): Promise<ToolResult> {
   const config = (deps.loadConfig ?? loadEngineApiConfig)();
   if (!config) return declared("degraded", "engine_api_not_configured", "Site context is temporarily unavailable. Everything else still works. Try again in a minute.");
   const fetchImpl = deps.fetchImpl ?? fetch;
+  const now = deps.now ?? Date.now;
+  const started = now();
 
   const facts = await args.readSiteFacts();
   if (!facts.ok) return facts.result;
@@ -70,28 +175,39 @@ export async function executeSiteContextExport(args: SiteContextExportArgs, deps
     );
   }
 
-  let res: Response;
-  try {
-    res = await fetchImpl(`${config.baseUrl}/v1/property-nodes/${encodeURIComponent(args.parcelNodeId)}/site-context-1/refresh`, {
+  const url = `${config.baseUrl}/v1/property-nodes/${encodeURIComponent(args.parcelNodeId)}/site-context-1/refresh`;
+  const payload = JSON.stringify({ referencePoint: { lon, lat }, lotRing: ring, ...(args.includeMesh ? { includeMesh: true } : {}) });
+  const key = `${url}|${payload}`;
+  for (const [k, held] of builds) if (held.expiresAt !== null && held.expiresAt <= now()) builds.delete(k);
+  let held = builds.get(key);
+  if (!held) {
+    const init: RequestInit = {
       method: "POST",
       headers: {
         Authorization: `Bearer ${config.gateToken}`,
         "content-type": "application/json",
         ...buildEngineGateHeaders({ packageId: SITE_CONTEXT_PACKAGE_ID, callerTier: "public-paid", credentialId: SITE_CONTEXT_CREDENTIAL_ID }),
       },
-      body: JSON.stringify({ referencePoint: { lon, lat }, lotRing: ring, ...(args.includeMesh ? { includeMesh: true } : {}) }),
-      signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
-    });
-  } catch (err) {
-    const aborted = (err as { name?: string } | null)?.name === "TimeoutError" || (err as { name?: string } | null)?.name === "AbortError";
-    return declared("error", aborted ? "engine_timeout" : "engine_unreachable", "Site context could not be made just now. Try again in a minute.");
+      body: payload,
+    };
+    const fresh: Held = { run: compose(url, init, fetchImpl), expiresAt: null };
+    void fresh.run.then(
+      (built) => (fresh.expiresAt = now() + (built.ok && !built.partial ? KEEP_COMPLETE_MS : KEEP_UNCOLLECTED_MS)),
+      () => builds.delete(key),
+    );
+    builds.set(key, fresh);
+    if (builds.size > 200) builds.delete(builds.keys().next().value!);
+    held = fresh;
   }
-  const body = asRecord(await res.json().catch(() => ({})));
-  if (!res.ok) {
-    return declared("error", typeof body.error === "string" ? body.error : "site_context_failed", "Site context could not be made for this property. Nothing was added to it.", {
-      ...(typeof body.message === "string" ? { engineMessage: body.message } : {}),
-    });
+  const built = await within(held.run, Math.max(0, (deps.budgetMs ?? CALL_BUDGET_MS) - (now() - started)));
+  if (!built) return inProgress();
+  // A failure is told once; a result with a lost part answers briefly, then a new ask draws it again.
+  if (!built.ok) {
+    builds.delete(key);
+    return built.result;
   }
+  if (built.partial) held.expiresAt = Math.min(held.expiresAt ?? Infinity, now() + KEEP_PARTIAL_MS);
+  const body = built.body;
 
   const document = asRecord(body.document);
   const specName = formatsFor("sitecontext")[0]!;
@@ -142,6 +258,8 @@ export async function executeSiteContextExport(args: SiteContextExportArgs, deps
           siteContext: { schema: document.schema ?? null, parcelId: document.parcelId ?? null, sha256: document.sha256 ?? null },
           // One link per part, valid 30 days. They are not part of the document, so its sha256 does not depend on them.
           files,
+          // Every part the document can carry, with its status: a part with no file says why.
+          parts: partsOf(body),
           documentSha256: document.sha256 ?? null,
           ...(download ? { download } : {}),
         }),
