@@ -141,6 +141,7 @@ describe("property card v2: what open_property tells the model", () => {
           if (!out.ok) return out;
           out.payload.studies = [study("siteplan", "not_started"), study("feasibility", "unknown", { paid: true }), study("flood", "unknown", { paid: true })];
           out.payload.account.creditsUrl = "https://credits.test.invalid";
+          out.payload.preview = false; // a live open
           return out;
         },
         async studyStatus(parcelId) {
@@ -163,6 +164,8 @@ describe("property card v2: what open_property tells the model", () => {
     expect(text).not.toMatch(/creditsUrl|credits\.test|priceLabel|\$/);
     const card = res.structuredContent as { studies: Array<{ state: string }> };
     expect(card.studies.map((s) => s.state)).toEqual(["not_started", "unknown", "unknown"]);
+    // The public card page, for a host that cannot draw the card (Grok, 12-27).
+    expect(JSON.parse(text).cardPageLink).toBe(`https://mcp.smartsite.cloud/card/p/${JSON.parse(text).parcelId}`);
   });
 });
 

@@ -65,6 +65,23 @@ describe("card v2: fallback when the host delivers no property", () => {
     expect(shown).toEqual([]);
   });
 
+  it("a property result the card failed to draw links the public card at once", () => {
+    const { shown, fallback } = run();
+    fallback.failed({ structuredContent: { parcel: { id: ID } } });
+    expect(shown.at(-1)).toContain("This card did not load in this chat.");
+    expect(shown.at(-1)).toContain(`href="${URL_}"`);
+  });
+
+  it("is armed, with the host listening, before the map is built (Grok, 12-27: a map that throws left it spinning)", () => {
+    const app = readFileSync(new URL("../src/card-v2/app.ts", import.meta.url), "utf8");
+    const map = app.indexOf("const map = createMap(");
+    expect(app.indexOf("const fallback = createFallback(")).toBeLessThan(map);
+    expect(app.indexOf("const host = createHost(")).toBeLessThan(map);
+    // A result handed over while the host is made (ChatGPT toolOutput) is drawn only once the module has run.
+    expect(app.indexOf("queueMicrotask(")).toBeGreaterThan(map);
+    expect(app).toContain("fallback.failed(result);");
+  });
+
   it("takes one parcel id only, never an address, a candidate list or markup", () => {
     expect(parcelIdFrom({ structuredContent: { parcel: { id: ID } } })).toBe(ID);
     expect(parcelIdFrom(textOnly)).toBe(ID);
