@@ -70,3 +70,21 @@ export function siteContextRoutes(): EngineStreamRoute[] {
     filename: (id: string) => `site-context-1-${id}.${part}.${ext}`,
   }));
 }
+
+export const SITE_FACTS_PACKAGE_ID = "site-facts-1";
+export const SITE_FACTS_CREDENTIAL_ID = "smartsite-mcp-site-facts";
+
+/** get_site_facts: the served site-facts/1 bytes, streamed from engine-api's site-facts-1 download route. Ref signed into the link. */
+export function siteFactsRoutes(): EngineStreamRoute[] {
+  return [
+    {
+      kind: "site-facts-document",
+      enginePath: (id: string, _variant?: string, ref?: string) =>
+        `/v1/property-nodes/${encodeURIComponent(id)}/site-facts-1/download?ref=${encodeURIComponent(ref ?? "")}`,
+      packageId: SITE_FACTS_PACKAGE_ID,
+      credentialId: SITE_FACTS_CREDENTIAL_ID,
+      contentType: "application/json",
+      filename: (id: string) => `site-facts-1-${id}.json`,
+    },
+  ];
+}

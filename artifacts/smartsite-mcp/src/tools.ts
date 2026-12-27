@@ -45,6 +45,7 @@ import { propertyCardV2Enabled } from "./property-card-v2/flags.js";
 import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs } from "./place-my-plan.js";
 import { B1, b1ConfigFromEnv } from "./naevus-b1.js";
 import { saveSiteFactsFile } from "./site-facts-file.js";
+import { siteFactsDownloadLink } from "./site-facts-link.js";
 import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
 import { trimModelText } from "./model-record.js";
@@ -1896,21 +1897,24 @@ export async function runSmartsiteTool(
           if (declared === null) return upstreamErrorResult(res.status, body);
           return { content: [{ type: "text" as const, text: declared }], isError: false };
         }
-        // The document stays the first content item, byte for byte (its sha256 still checks). The file form is a
-        // second item, only when asked: the same bytes filed in the lot's room, free, re-readable with no new lookup.
+        // The document stays the first content item, byte for byte (its sha256 still checks). Second: a download link to
+        // those same bytes with their sha256, or why there is none. Third, only when asked: the bytes filed in the lot's
+        // room, free, re-readable with no new lookup.
+        const link = { type: "text" as const, text: JSON.stringify(await siteFactsDownloadLink(body)) };
         if (saveToRoom === true) {
           const cfg = b1ConfigFromEnv();
           const file = await saveSiteFactsFile({ documentText: body, userId: auth.userId, ...(job ? { job } : {}) }, { b1: cfg ? new B1(cfg) : null });
           return {
             content: [
               { type: "text" as const, text: body },
+              link,
               { type: "text" as const, text: JSON.stringify({ siteFactsFile: file }) },
             ],
             isError: false,
             skipStandingVocab: true,
           };
         }
-        return { content: [{ type: "text" as const, text: body }], isError: false, skipStandingVocab: true };
+        return { content: [{ type: "text" as const, text: body }, link], isError: false, skipStandingVocab: true };
       });
     }
     case "list_my_properties": {
