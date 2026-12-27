@@ -1,10 +1,10 @@
 import { isAuthConfigured, loadAuthConfig, type AuthConfig } from "./auth.js";
 import { LISTED_TOOLS, SERVER_NAME, SERVER_VERSION } from "./constants.js";
 import {
-  loadHauskaMcpConfig,
-  probeHauskaMcpHealth,
-  type HauskaDepHealth,
-} from "./hauska-client.js";
+  loadEngineApiConfig,
+  probeEngineApiHealth,
+  type EngineDepHealth,
+} from "./engine-client.js";
 
 export type HealthReport = {
   status: "ok" | "degraded";
@@ -14,14 +14,14 @@ export type HealthReport = {
   authConfigured: boolean;
   cortexConfigured: boolean;
   revision: string;
-  /** Smart Site liveness only; Hauska MCP is on GET /health/dependencies. */
+  /** Smart Site liveness only; engine-api is on GET /health/dependencies. */
   failureDomain: "smartsite-mcp";
 };
 
 export type DependenciesHealthReport = {
   service: "smartsite-mcp-dependencies";
   dependencies: {
-    hauska_mcp: HauskaDepHealth;
+    engine_api: EngineDepHealth;
   };
 };
 
@@ -53,11 +53,10 @@ export function buildHealthReport(
 }
 
 export async function buildDependenciesHealthReport(): Promise<DependenciesHealthReport> {
-  const hauskaConfig = loadHauskaMcpConfig();
-  const hauska_mcp = await probeHauskaMcpHealth(hauskaConfig);
+  const engine_api = await probeEngineApiHealth(loadEngineApiConfig());
   return {
     service: "smartsite-mcp-dependencies",
-    dependencies: { hauska_mcp },
+    dependencies: { engine_api },
   };
 }
 

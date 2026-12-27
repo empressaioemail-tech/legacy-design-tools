@@ -32,7 +32,7 @@ export function parcelFacetsPath(parcelNodeId: string): string {
 }
 
 /**
- * Matches PROBE_TIMEOUT_MS in hauska-client.ts, the package's existing bound
+ * Matches PROBE_TIMEOUT_MS in engine-client.ts, the package's existing bound
  * for an optional side call whose latency must not roll into the primary
  * path. The anchor request is issued with the brief and joined after it, so
  * the panel waits max(brief, this), and this bound is the whole reason a hung

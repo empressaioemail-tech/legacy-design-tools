@@ -75,7 +75,7 @@ describe("prewarm", () => {
     expect(opened.ok).toBe(true);
     await vi.advanceTimersByTimeAsync(0);
     expect(engine.exportTerrain).toHaveBeenCalledTimes(1);
-    expect(engine.exportTerrain).toHaveBeenCalledWith({ kind: "terrain", parcelNodeId: id, format: "glb" });
+    expect(engine.exportTerrain).toHaveBeenCalledWith({ kind: "terrain", parcelNodeId: id, format: "glb", callerTier: "public-paid" });
     // only find_parcel went through the charge wrapper
     expect(engine.tool.mock.calls.map((c) => c[0])).toEqual(["find_parcel"]);
 

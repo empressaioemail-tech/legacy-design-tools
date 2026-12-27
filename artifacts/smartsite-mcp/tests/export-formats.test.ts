@@ -5,6 +5,8 @@ import { buildFloodZonesGeoJson, executeFloodDrainageExport } from "../src/flood
 import { formatsFor, resolveExportFormat } from "../src/export-formats.js";
 import { engineStreamRoutes } from "../src/export-link-routes.js";
 import { verifyFileLink } from "../src/file-links.js";
+import { engineRig } from "./export-engine-rig.js";
+import { engineRig } from "./export-engine-rig.js";
 
 // The REAL credits module (the shared setup stubs it for the tool tests).
 const credits = await vi.importActual<typeof import("../src/credits.js")>("../src/credits.js");
@@ -21,24 +23,7 @@ const T0 = Date.parse("2026-12-13T19:06:15Z");
 const env = (data: Record<string, unknown>) => ({ data, atoms: [], readContract: { kind: "catalog" }, meta: {} });
 const b64 = (s: string) => Buffer.from(s).toString("base64");
 
-function rig(answers: Record<string, Array<{ data: unknown; isError?: boolean }>>) {
-  const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
-  let t = T0;
-  const deps = {
-    loadConfig: () => ({ baseUrl: "https://hauska-mcp.test", serviceKey: "k" }),
-    probeHealth: async () => ({ state: "ok" as const, latency_ms: 4, detail: "HTTP 200" }),
-    callTool: async (_c: unknown, name: string, args: Record<string, unknown>) => {
-      calls.push({ name, args });
-      const q = answers[name];
-      if (!q || q.length === 0) throw new Error(`unexpected call ${name}`);
-      const next = q.length > 1 ? q.shift()! : q[0]!;
-      return { data: next.data as Record<string, unknown>, isError: next.isError === true };
-    },
-    sleep: async (ms: number) => { t += ms; },
-    now: () => t,
-  };
-  return { deps, calls, names: () => calls.map((c) => c.name) };
-}
+const rig = (answers: Parameters<typeof engineRig>[0]) => engineRig(answers, T0);
 const parse = (r: { content: { text: string }[] }) => JSON.parse(r.content[0]!.text);
 
 describe("format words per kind", () => {
@@ -99,7 +84,7 @@ describe("site plan formats (one async job builds all three; download names the 
         check_parcel_site_plan_export_status: [fresh()],
         download_parcel_site_plan_export: [{ data: env({ parcelNodeId: PID, download: { format: upstream, contentType: type, base64: b64("FILE-" + word), byteCount: 8 } }) }],
       });
-      const res = await executeExportInstrument({ parcelNodeId: PID, kind: "siteplan", format: word }, r.deps);
+      const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "siteplan", format: word }, r.deps);
       expect(res.isError).toBe(false);
       const out = parse(res);
       expect(out).toMatchObject({ status: "ok", requestedFormat: word, download: { format: upstream, contentType: type, byteCount: 8, fileName: `site-plan-48053_22871.${ext}` } });
@@ -117,7 +102,7 @@ describe("site plan formats (one async job builds all three; download names the 
       check_parcel_site_plan_export_status: [fresh()],
       download_parcel_site_plan_export: [{ data: env({ parcelNodeId: PID, download: { format: "dxf-site-plan", contentType: "application/dxf", base64: b64("DXF-BYTES"), byteCount: 9 } }) }],
     });
-    const out = parse(await executeExportInstrument({ parcelNodeId: PID, kind: "siteplan", format: "dxf" }, r.deps));
+    const out = parse(await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "siteplan", format: "dxf" }, r.deps));
     expect(out.download.base64).toBeUndefined();
     expect(out.download).toMatchObject({ byteCount: 9, contentType: "application/dxf", fileName: "site-plan-48053_22871.dxf", format: "dxf-site-plan" });
     expect(out.download.sha256).toMatch(/^[0-9a-f]{64}$/);
@@ -137,47 +122,48 @@ describe("site plan formats (one async job builds all three; download names the 
         { data: env({ download: { format: "ifc-site-plan", contentType: "application/x-step", base64: b64("I"), byteCount: 1 } }) },
       ],
     });
-    await executeExportInstrument({ parcelNodeId: PID, kind: "siteplan", format: "pdf" }, r.deps);
-    await executeExportInstrument({ parcelNodeId: PID, kind: "siteplan", format: "ifc" }, r.deps);
+    await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "siteplan", format: "pdf" }, r.deps);
+    await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "siteplan", format: "ifc" }, r.deps);
     expect(r.names().filter((n) => n.startsWith("refresh_"))).toEqual([]);
     expect(r.calls.filter((c) => c.name.startsWith("download_")).map((c) => c.args.format)).toEqual(["pdf-site-plan", "ifc-site-plan"]);
   });
 });
 
-describe("terrain formats (refresh builds the one format asked, synchronously)", () => {
+describe("terrain formats (refresh builds it synchronously, then the one format asked is downloaded)", () => {
   for (const [word, upstream, ext] of [
     ["glb", "glb", "glb"],
     ["dxf-contour", "dxf-contour", "dxf"],
     ["dxf-surface", "dxf-3dface", "dxf"],
     ["ifc", "ifc", "ifc"],
   ] as const) {
-    it(`${word}: refresh is asked for ${upstream} and the inline file comes back`, async () => {
+    it(`${word}: the refresh builds the terrain, then ${upstream} is downloaded and the file comes back`, async () => {
       const r = rig({
-        refresh_parcel_terrain_export: [{ data: env({ parcelNodeId: PID, atom: {}, artifacts: {}, download: { format: upstream, contentType: "x/y", base64: b64("T-" + word), byteCount: 5 } }) }],
+        refresh_parcel_terrain_export: [{ data: env({ parcelNodeId: PID, atom: {}, artifacts: {} }) }], download_parcel_terrain_export: [{ data: env({ download: { format: upstream, contentType: "x/y", base64: b64("T-" + word), byteCount: 5 } }) }],
       });
-      const out = parse(await executeExportInstrument({ parcelNodeId: PID, kind: "terrain", format: word }, r.deps));
+      const out = parse(await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "terrain", format: word }, r.deps));
       expect(out).toMatchObject({ status: "ok", requestedFormat: word, download: { format: upstream } });
       expect(out.download.fileName.endsWith("." + ext)).toBe(true);
       expect(Buffer.from(out.download.base64, "base64").toString()).toBe("T-" + word);
-      expect(r.calls[0]!.args).toEqual({ parcel_node_id: PID, format: upstream });
+      expect(r.names()).toEqual(["refresh_parcel_terrain_export", "download_parcel_terrain_export"]);
+      expect(r.calls[1]!.args).toEqual({ parcel_node_id: PID, format: upstream });
     });
   }
 
   it("dxf-contour and dxf-surface get different file names", async () => {
     const names: string[] = [];
     for (const word of ["dxf-contour", "dxf-surface"]) {
-      const r = rig({ refresh_parcel_terrain_export: [{ data: env({ download: { base64: b64("x"), byteCount: 1 } }) }] });
-      names.push(parse(await executeExportInstrument({ parcelNodeId: PID, kind: "terrain", format: word }, r.deps)).download.fileName);
+      const r = rig({ refresh_parcel_terrain_export: [{ data: env({ parcelNodeId: PID, atom: {}, artifacts: {} }) }], download_parcel_terrain_export: [{ data: env({ download: { base64: b64("x"), byteCount: 1 } }) }] });
+      names.push(parse(await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "terrain", format: word }, r.deps)).download.fileName);
     }
     expect(names).toEqual(["terrain-contours-48053_22871.dxf", "terrain-surface-48053_22871.dxf"]);
   });
 
-  it("past the inline cap upstream gives only a ref and downloadPath: that becomes a link with the size", async () => {
+  it("past the inline cap the engine reports only the size: that becomes a link with the size, and the bytes are not read", async () => {
     process.env.SMARTSITE_FILE_LINK_SECRET = "test-secret";
     const r = rig({
-      refresh_parcel_terrain_export: [{ data: env({ parcelNodeId: PID, atom: {}, artifacts: {}, download: { format: "ifc", contentType: "application/x-step", ref: "r1", byteCount: 5_000_000, downloadPath: `/v1/property-nodes/${PID}/terrain-export/download?format=ifc` } }) }],
+      refresh_parcel_terrain_export: [{ data: env({ parcelNodeId: PID, atom: {}, artifacts: {} }) }], download_parcel_terrain_export: [{ data: env({ download: { format: "ifc", contentType: "application/x-step", ref: "r1", byteCount: 5_000_000, downloadPath: `/v1/property-nodes/${PID}/terrain-export/download?format=ifc` } }) }],
     });
-    const res = await executeExportInstrument({ parcelNodeId: PID, kind: "terrain", format: "ifc" }, r.deps);
+    const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "terrain", format: "ifc" }, r.deps);
     expect(res.isError).toBe(false);
     const out = parse(res);
     expect(out.download).toMatchObject({ byteCount: 5_000_000, format: "ifc", fileName: "terrain-48053_22871.ifc" });
@@ -189,19 +175,19 @@ describe("terrain formats (refresh builds the one format asked, synchronously)",
 
   it("a too-large file with links not configured is a declared failure (given back), not an empty ok", async () => {
     const r = rig({
-      refresh_parcel_terrain_export: [{ data: env({ download: { format: "ifc", ref: "r1", byteCount: 5_000_000, downloadPath: "/x" } }) }],
+      refresh_parcel_terrain_export: [{ data: env({ parcelNodeId: PID, atom: {}, artifacts: {} }) }], download_parcel_terrain_export: [{ data: env({ download: { format: "ifc", ref: "r1", byteCount: 5_000_000, downloadPath: "/x" } }) }],
     });
-    const res = await executeExportInstrument({ parcelNodeId: PID, kind: "terrain", format: "ifc" }, r.deps);
+    const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "terrain", format: "ifc" }, r.deps);
     expect(res.isError).toBe(true);
     expect(parse(res)).toMatchObject({ reason: "export_failed", cause: "too_large" });
   });
 
-  it("no inline file on the refresh falls to the download hop with the same format", async () => {
+  it("the download names the engine format of the word asked", async () => {
     const r = rig({
       refresh_parcel_terrain_export: [{ data: env({ parcelNodeId: PID, atom: {}, artifacts: {} }) }],
       download_parcel_terrain_export: [{ data: env({ download: { format: "dxf-3dface", contentType: "application/dxf", base64: b64("D"), byteCount: 1 } }) }],
     });
-    const out = parse(await executeExportInstrument({ parcelNodeId: PID, kind: "terrain", format: "dxf-surface" }, r.deps));
+    const out = parse(await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "terrain", format: "dxf-surface" }, r.deps));
     expect(out.status).toBe("ok");
     expect(r.calls.at(-1)!.args).toEqual({ parcel_node_id: PID, format: "dxf-3dface" });
   });
@@ -398,8 +384,8 @@ describe("billing: format never changes the charge (decision F1)", () => {
   });
 
   it("a too-large file with no link is a failed result, so its charge is given back", async () => {
-    const r = rig({ refresh_parcel_terrain_export: [{ data: env({ download: { ref: "r", downloadPath: "/x", byteCount: 9e6 } }) }] });
-    const res = await executeExportInstrument({ parcelNodeId: PID, kind: "terrain", format: "glb" }, r.deps);
+    const r = rig({ refresh_parcel_terrain_export: [{ data: env({ parcelNodeId: PID, atom: {}, artifacts: {} }) }], download_parcel_terrain_export: [{ data: env({ download: { ref: "r", downloadPath: "/x", byteCount: 9e6 } }) }] });
+    const res = await executeExportInstrument({ parcelNodeId: PID, callerTier: "public-paid", kind: "terrain", format: "glb" }, r.deps);
     expect(res.isError).toBe(true);
   });
 });

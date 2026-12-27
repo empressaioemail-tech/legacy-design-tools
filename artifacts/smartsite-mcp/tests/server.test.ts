@@ -36,13 +36,13 @@ describe("smartsite-mcp HTTP surface", () => {
     });
   });
 
-  it("GET /health/dependencies exposes Hauska MCP separately", async () => {
+  it("GET /health/dependencies exposes engine-api separately", async () => {
     await withHttpServer(app, async (base) => {
       const res = await fetch(`${base}/health/dependencies`);
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.service).toBe("smartsite-mcp-dependencies");
-      expect(body.dependencies).toHaveProperty("hauska_mcp");
+      expect(body.dependencies).toHaveProperty("engine_api");
     });
   });
 
