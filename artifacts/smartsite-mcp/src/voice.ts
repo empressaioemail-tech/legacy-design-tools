@@ -39,3 +39,18 @@ Data room
 - If there is no link, or Naevus is not connected or will not take one, give the user what links there are and say so in one sentence.
 
 Coverage: Texas counties on record; outside that, say Smart Site does not cover the place yet.`;
+
+/** The lines that name the old single-property card, and what they say when open_property is the one card (flag on). */
+const ONE_CARD_LINES: ReadonlyArray<readonly [string, string]> = [
+  ["The inline card shows the map and the headline facts; do not repeat or describe it.", "When a card is shown, do not repeat or describe it."],
+  [
+    "- One address or property: find_parcel finds it (candidates and the card). When",
+    "- One property to look at: open_property. find_parcel is for picking among candidates and finding a parcel id; it and get_smart_site answer in text, and the card is open_property. When",
+  ],
+  [
+    "Several parcel ids to compare: get_smart_site with the list and the full read (depth \"node\"); the card shows them as a grid.",
+    "Several parcel ids to compare: compare_parcels with the ids; the card shows them as a grid.",
+  ],
+];
+
+export const SMARTSITE_INSTRUCTIONS_ONE_CARD = ONE_CARD_LINES.reduce((text, [from, to]) => text.replace(from, to), SMARTSITE_INSTRUCTIONS);

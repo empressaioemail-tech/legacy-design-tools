@@ -26,6 +26,7 @@ import { createMap, type StudyLayers } from "./map.js";
 import { showPdf, type PdfView } from "./viewer.js";
 import { MORE_CSS, MORE_ICON, createMore } from "./more.js";
 import { createModel3d, modelLegend, type Model3d, type ModelBase, type ModelData, type ModelOver, type ModelProbe } from "./model3d.js";
+import { loadSiteModel } from "./site-model-load.js";
 
 const POLL_MS = 5000;
 const POLL_LIMIT_MS = 6 * 60 * 1000;
@@ -36,7 +37,7 @@ const V3D_CSS = `
 #v3d { position: absolute; inset: 0 0 108px 0; z-index: 4; background: var(--ss-sunken); }
 #card:not(.is-full) #v3d { inset: 0; }
 .v3d-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
-.v3d-msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ss-text-2); font-size: var(--ss-fs-14); }
+.v3d-msg { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 16px; text-align: center; color: var(--ss-text-2); font-size: var(--ss-fs-14); }
 .v3d-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 12; display: grid; gap: 6px; justify-items: start; pointer-events: none; }
 #card.is-full .v3d-bar { bottom: 120px; }
 .v3d-bar > * { pointer-events: auto; }
@@ -55,15 +56,15 @@ const V3D_CSS = `
 .m3-files { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
 #card .pe-btn.m3-file { height: 36px; padding: 0 14px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 var(--ss-fs-13, 13px)/1 var(--ss-font); }
 .m3-note { margin: 4px 0 0; color: var(--ss-text-2); font-size: var(--ss-fs-12); }
-.sh { display: grid; gap: 14px; padding: 4px 2px 6px; }
-.sh-blk b { display: block; font-size: 15px; margin-bottom: 2px; }
-.sh-blk p { margin: 0 0 8px; color: var(--ss-text-2); font-size: 14px; line-height: 1.45; }
-.sh-url { font-size: 13px; padding: 8px 12px; border-radius: var(--ss-r-full); background: var(--ss-sunk, rgba(127,127,127,.12)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 8px; }
+.sh { display: grid; gap: 14px; padding: 4px 14px 10px; }
+.sh-blk p { margin: 8px 0 0; color: var(--ss-text-2); font-size: 13px; line-height: 1.45; }
+.sh-field { display: flex; align-items: center; gap: 4px; padding: 2px 2px 2px 12px; border-radius: var(--ss-r-8); background: var(--ss-sunk, rgba(127,127,127,.12)); }
+.sh-url { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#card .pe-btn.sh-copy { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; min-width: 40px; padding: 0 10px; border: 0; border-radius: var(--ss-r-8); background: transparent; color: var(--ss-accent); font: 600 13px/1 var(--ss-font); }
 .sh-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 #card .pe-btn.sh-b { height: 40px; padding: 0 16px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 14px/1 var(--ss-font); }
 #card .pe-btn.sh-b.sh-pri { background: var(--ss-accent); border-color: transparent; color: var(--ss-on-accent, #fff); }
-.sh { padding: 4px 14px 10px; }
-#sheet, #sheet .cs, .sh-blk { min-width: 0; max-width: 100%; box-sizing: border-box; }
+#sheet, #sheet .cs, .sh-blk, .sh-field { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .sh-note { margin: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--ss-text-2); }
 #card .pe-btn.v3d-z { box-sizing: border-box; display: grid; place-items: center; width: var(--ss-hit); height: var(--ss-hit); border-radius: var(--ss-r-full); background: var(--ss-panel); color: var(--ss-text); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); font: 600 18px/1 var(--ss-font); padding: 0; }
 .ss-pub:empty { display: none; }
@@ -213,35 +214,39 @@ function renderMore() {
 
 let view3d: Model3d | null = null;
 let site3d: ModelData | null = null;
-let site3dBusy = false;
+/** The property whose model is being loaded. */
+let site3dBusy: string | null = null;
 let site3dError: string | null = null;
+let site3dNote: string | null = null;
+let site3dRetry = false;
 let show3d = false;
 let probe: ModelProbe | null = null;
 const STORM_LABEL = (y: number) => `${y}-yr`;
 async function load3d() {
-  if (site3d || site3dBusy) return;
-  site3dBusy = true;
-  site3dError = null;
+  if (site3d || site3dBusy === modelKey) return;
   const owner = modelKey;
+  site3dBusy = owner;
+  site3dError = null;
+  site3dNote = null;
+  site3dRetry = false;
   render();
-  try {
-    let text = "";
-    let offset = 0;
-    for (let i = 0; i < 60; i++) {
-      const { data } = await call("site_model", { offset });
-      if (owner !== modelKey) return;
-      if (data?.state !== "ready" || typeof data.chunk !== "string") throw new Error(typeof data?.message === "string" ? data.message : "The terrain model is not ready for this lot yet.");
-      text += data.chunk;
-      if (typeof data.next !== "number") break;
-      offset = data.next;
-    }
-    site3d = JSON.parse(text) as ModelData;
-  } catch (e) {
-    site3dError = e instanceof Error ? e.message : "The terrain model is not ready for this lot yet.";
-  } finally {
-    site3dBusy = false;
-    render();
+  const out = await loadSiteModel(async (offset) => (await call("site_model", { offset })).data, {
+    // closing the 3D view or opening another property stops the asking
+    alive: () => owner === modelKey && show3d,
+    onPreparing: (message) => {
+      site3dNote = message;
+      render();
+    },
+  });
+  if (site3dBusy !== owner) return;
+  site3dBusy = null;
+  if (owner !== modelKey || !out) return;
+  if (out.ok) site3d = out.model as ModelData;
+  else {
+    site3dError = out.message;
+    site3dRetry = out.retry;
   }
+  render();
 }
 const fmtFt = (x: number) => `${x.toFixed(1)} ft`;
 function render3d() {
@@ -261,7 +266,8 @@ function render3d() {
     view3d = createModel3d(box, site3d, { dark, onChange: () => { const n = document.getElementById("v3d-n-i"); if (n && view3d) n.style.transform = `rotate(${(-view3d.heading * 180) / Math.PI}deg)`; }, onProbe: (p) => { probe = p; render3d(); } });
   }
   if (!view3d) {
-    box.innerHTML = `<div class="v3d-msg">${esc(site3dError ?? "Opening the terrain model…")}</div>`;
+    const again = site3dError && site3dRetry ? `<button type="button" class="pe-btn" data-act="v3d-retry">Try again</button>` : "";
+    box.innerHTML = `<div class="v3d-msg" role="status"><span>${esc(site3dError ?? site3dNote ?? "Opening the terrain model…")}</span>${again}</div>`;
     bar.hidden = true;
     return;
   }
@@ -314,6 +320,7 @@ function handle3d(el: HTMLElement): boolean {
       if (sheet === "layers") sheet = null;
       render();
       return true;
+    case "v3d-retry": void load3d(); return true;
     case "v3d-storm": view3d?.setStorm(Number(el.dataset.i)); if (probe) probe = null, view3d?.clearProbe(); render3d(); return true;
     case "v3d-unprobe": probe = null; view3d?.clearProbe(); render3d(); return true;
     case "v3d-n": view3d?.north(); return true;
@@ -516,6 +523,9 @@ function studyBody(kind: StudyKind): string {
 }
 
 let shareNote: string | null = null;
+/** The copy icon shows a check and "Copied" for 2 s after the link is copied. */
+let copied = false;
+let copiedTimer: number | undefined;
 /** Two kinds of share: the free card, a link for anyone; and, in an AI chat, the files, which the AI saves and shares through Naevus. */
 function canShareFiles(m: PropertyModel): boolean {
   return m.channel === "chat" && m.account.signedIn;
@@ -523,10 +533,10 @@ function canShareFiles(m: PropertyModel): boolean {
 function shareHtml(m: PropertyModel): string {
   const parts: string[] = [];
   if (m.shareUrl) {
-    parts.push(`<div class="sh-blk"><b>Share this card</b><p>Anyone can open it, no account needed: the map, the lot, the facts and the 3D terrain.</p><div class="sh-url" title="${esc(m.shareUrl)}">${esc(m.shareUrl.replace(/^https:\/\//, ""))}</div><div class="sh-btns"><button type="button" class="pe-btn sh-b sh-pri" data-variant="bare" data-act="share-copy">Copy link</button>${localHost() ? "" : `<button type="button" class="pe-btn sh-b" data-variant="bare" data-act="share-open">Open</button>`}</div></div>`);
+    parts.push(`<div class="sh-field" title="${esc(m.shareUrl)}"><span class="sh-url">${esc(m.shareUrl.replace(/^https:\/\//, ""))}</span><button type="button" class="pe-btn sh-copy" data-variant="bare" data-act="share-copy" aria-label="Copy link">${copied ? `${ICONS.check}<span role="status">Copied</span>` : ICONS.copy}</button></div>`);
   }
   if (canShareFiles(m)) {
-    parts.push(`<div class="sh-blk"><b>Save or share the files</b><p>Your AI saves this property's reports to your Naevus room for it, then shares the ones you pick, on your terms. Needs the Naevus connector in this chat.</p><div class="sh-btns"><button type="button" class="pe-btn sh-b${m.shareUrl ? "" : " sh-pri"}" data-variant="bare" data-act="share-naevus">Ask my AI to do it</button></div></div>`);
+    parts.push(`<div class="sh-blk"><div class="sh-btns"><button type="button" class="pe-btn sh-b sh-pri" data-variant="bare" data-act="share-naevus">Make a data room</button></div><p>Your AI saves this property's reports to a Naevus room you can share. Needs the Naevus connector.</p></div>`);
   }
   if (shareNote) parts.push(`<p class="sh-note" role="status">${esc(shareNote)}</p>`);
   return `<div class="sh">${parts.join("")}</div>`;
@@ -897,11 +907,16 @@ document.addEventListener("click", (e) => {
   if (handle3d(el)) return;
   switch (el.dataset.act) {
     case "layers": sheet = sheet === "layers" ? null : "layers"; askingDetails = false; render(); break;
-    case "share": sheet = sheet === "share" ? null : "share"; shareNote = null; askingDetails = false; render(); break;
-    case "share-open": host.openLink(model.shareUrl ?? null); break;
+    case "share": sheet = sheet === "share" ? null : "share"; shareNote = null; copied = false; askingDetails = false; render(); break;
     case "share-copy": {
       const url = model.shareUrl ?? "";
-      const done = (ok: boolean) => { shareNote = ok ? "Link copied." : `Copy this link: ${url}`; render(); };
+      const done = (ok: boolean) => {
+        copied = ok;
+        shareNote = ok ? null : `Copy this link: ${url}`;
+        window.clearTimeout(copiedTimer);
+        if (ok) copiedTimer = window.setTimeout(() => { copied = false; render(); }, 2000);
+        render();
+      };
       // a sandboxed frame without clipboard-write shows the link to copy instead of raising a policy error
       const policy = (document as unknown as { featurePolicy?: { allowsFeature(f: string): boolean } }).featurePolicy;
       if (navigator.clipboard?.writeText && policy?.allowsFeature("clipboard-write") !== false) navigator.clipboard.writeText(url).then(() => done(true), () => done(false));
@@ -911,7 +926,7 @@ document.addEventListener("click", (e) => {
     case "share-naevus": {
       const label = placeLabel(model.parcel);
       const text = `Save the Smart Site reports for ${label} to my Naevus room for this property, then help me share the ones I pick.`;
-      void host.sendMessage(text).then((ok) => { shareNote = ok ? "Sent to your AI in the chat." : `Ask your AI: "${text}"`; render(); });
+      void host.sendMessage(text).then((ok) => { shareNote = ok ? "Your AI is making the room." : `Ask your AI: "${text}"`; render(); });
       break;
     }
     case "locate": map.fit(); break;

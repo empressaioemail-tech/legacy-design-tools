@@ -58,6 +58,8 @@ export const APP_HOST_TOOLS = [
   "find_parcels",
   "find_nearest_parcels",
   "place_my_plan",
+  // Registered only with property card v2 on: get_smart_site's compare grid as its own tool (one-card.ts).
+  "compare_parcels",
 ] as const;
 
 export const RAILS = [
