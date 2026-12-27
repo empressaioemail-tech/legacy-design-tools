@@ -11,6 +11,9 @@ import {
 } from "./hauska-client.js";
 import { exportFileName, resolveExportFormat, type FormatSpec } from "./export-formats.js";
 import { mintFileLink } from "./file-links.js";
+import { buildEngineGateHeaders, loadEngineApiConfig } from "./engine-client.js";
+import { engineStreamRoutes } from "./export-link-routes.js";
+import { sha256OfBody } from "./file-hash.js";
 import { checkProposedBuilding, type ProposedBuildingInput } from "./proposed-building-input.js";
 
 /**
@@ -109,7 +112,28 @@ export type ExportInstrumentDeps = {
   ) => Promise<HauskaMcpToolResult>;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** SHA-256 of a linked file whose bytes did not come inline; null when it cannot be read. */
+  hashLinked?: (spec: FormatSpec, parcelNodeId: string, footprintKey?: string) => Promise<string | null>;
 };
+
+/** Reads the file from the same engine route the download link streams. */
+async function hashFromEngine(spec: FormatSpec, parcelNodeId: string, footprintKey?: string): Promise<string | null> {
+  const config = loadEngineApiConfig();
+  const route = engineStreamRoutes().find((r) => r.kind === spec.linkKind);
+  if (!config || !route) return null;
+  try {
+    const res = await fetch(`${config.baseUrl}${route.enginePath(parcelNodeId, footprintKey)}`, {
+      headers: {
+        Authorization: `Bearer ${config.gateToken}`,
+        ...buildEngineGateHeaders({ packageId: route.packageId, callerTier: "public-paid", credentialId: route.credentialId }),
+      },
+      signal: AbortSignal.timeout(20_000),
+    });
+    return res.ok ? await sha256OfBody(res) : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Whole-call wall time: every poll and sleep is capped at what is left, so the call ends well inside a host's tool
@@ -196,7 +220,18 @@ export async function executeExportInstrument(
     if (got === "threw" || got.isError) return exportFailedResult(args.kind, "download_failed");
     const d = upstreamData(got.data);
     if (d.state === "queued" || d.state === "running") return exportInProgress(args.kind, d.state, d.pollAfterMs);
-    return fileOrFailure(args.kind, spec, args.parcelNodeId, d, footprintKey);
+    return withLinkedHash(fileOrFailure(args.kind, spec, args.parcelNodeId, d, footprintKey));
+  };
+  // a file that came as a link only is read once here for its fingerprint
+  const withLinkedHash = async (result: ToolResult): Promise<ToolResult> => {
+    if (result.isError) return result;
+    const first = result.content[0] as { type: "text"; text: string };
+    const body = rec(JSON.parse(first.text));
+    const dl = rec(body.download);
+    if (dl.expectedSha256 || typeof dl.url !== "string" || !spec.linkKind) return result;
+    const hash = await (deps.hashLinked ?? hashFromEngine)(spec, args.parcelNodeId, footprintKey);
+    if (!hash) return result;
+    return { ...result, content: [{ type: "text", text: JSON.stringify({ ...body, download: { ...dl, expectedSha256: hash } }) }] };
   };
 
   if (args.kind === "terrain") {
@@ -206,7 +241,7 @@ export async function executeExportInstrument(
     const d = upstreamData(refreshed.data);
     // the file (or, past the inline cap, its ref and download path) came with the refresh: no second hop
     const dl = rec(d.download);
-    if (dl.base64 || dl.url || dl.ref || dl.downloadPath) return fileOrFailure(args.kind, spec, args.parcelNodeId, d);
+    if (dl.base64 || dl.url || dl.ref || dl.downloadPath) return withLinkedHash(fileOrFailure(args.kind, spec, args.parcelNodeId, d));
     return download();
   }
 
@@ -348,6 +383,7 @@ function fileOrFailure(kind: UpstreamExportKind, spec: FormatSpec, parcelNodeId:
     dl.byteCount = bytes.length;
     dl.sha256 = createHash("sha256").update(bytes).digest("hex");
     if (link) {
+      dl.expectedSha256 = dl.sha256;
       delete dl.base64;
       dl.url = link.url;
       dl.expiresAt = link.expiresAt;
@@ -361,7 +397,8 @@ function fileOrFailure(kind: UpstreamExportKind, spec: FormatSpec, parcelNodeId:
     if (size !== undefined && Number.isFinite(size) && size > 0) dl.byteCount = size;
   }
   dl.format = typeof dl.format === "string" ? dl.format : spec.upstream;
-  dl.contentType = typeof dl.contentType === "string" ? dl.contentType : spec.contentType;
+  // ours, never upstream's: an importer matches the media type exactly and octet-stream is not one
+  dl.contentType = spec.contentType;
   dl.fileName = exportFileName(spec, parcelNodeId);
   return { content: [{ type: "text", text: JSON.stringify({ ...shaped, requestedFormat: spec.word, download: dl }) }], isError: false };
 }

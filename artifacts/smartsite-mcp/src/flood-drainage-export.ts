@@ -30,6 +30,7 @@
  * exactly as feasibility does.
  */
 
+import { sha256Hex, sha256OfBody } from "./file-hash.js";
 import type { ToolResult } from "./tools-types.js";
 import {
   buildEngineGateHeaders,
@@ -308,7 +309,7 @@ async function downloadReady(
   const link = spec.linkKind ? mintFileLink(spec.linkKind, parcelNodeId, undefined, scenario) : null;
   if (link) {
     const length = Number(res.headers.get("content-length"));
-    await res.body?.cancel().catch(() => undefined);
+    const expectedSha256 = await sha256OfBody(res);
     return {
       content: [
         {
@@ -321,6 +322,7 @@ async function downloadReady(
               fileName,
               url: link.url,
               expiresAt: link.expiresAt,
+              ...(expectedSha256 ? { expectedSha256 } : {}),
               ...(Number.isFinite(length) && length > 0 ? { byteCount: length } : {}),
             },
             ...(csv ? { dataCsv: csvDownload(parcelNodeId, csv, scenario) } : {}),
@@ -364,7 +366,7 @@ async function probeDataCsv(
   fetchImpl: typeof fetch,
   timeoutMs: number,
   scenario?: string,
-): Promise<string | null> {
+): Promise<Buffer | null> {
   const t = timeoutSignal(timeoutMs);
   try {
     const res = await fetchImpl(`${config.baseUrl}${path}/download?format=${FLOOD_DRAINAGE_CSV_FORMAT}${scenario ? `&scenario=${scenario}` : ""}`, { headers, signal: t.signal });
@@ -372,7 +374,7 @@ async function probeDataCsv(
       await res.body?.cancel().catch(() => undefined);
       return null;
     }
-    return await res.text();
+    return Buffer.from(await res.arrayBuffer());
   } catch {
     return null;
   } finally {
@@ -381,10 +383,12 @@ async function probeDataCsv(
 }
 
 /** A short-lived link when links are configured, else the CSV text inline (one row per figure, so small). */
-function csvDownload(parcelNodeId: string, text: string, scenario?: string): Record<string, unknown> {
+function csvDownload(parcelNodeId: string, bytes: Buffer, scenario?: string): Record<string, unknown> {
   const link = mintFileLink("flood-data", parcelNodeId, undefined, scenario);
-  const base = { format: FLOOD_DRAINAGE_CSV_FORMAT, contentType: "text/csv", byteCount: Buffer.byteLength(text, "utf8") };
-  return link ? { ...base, url: link.url, expiresAt: link.expiresAt } : { ...base, csv: text };
+  const base = { format: FLOOD_DRAINAGE_CSV_FORMAT, contentType: "text/csv", byteCount: bytes.length };
+  return link
+    ? { ...base, url: link.url, expiresAt: link.expiresAt, expectedSha256: sha256Hex(bytes) }
+    : { ...base, csv: new TextDecoder().decode(bytes) };
 }
 
 /** What the engine's study read gives back: the study object, or the engine's own refusal with its body. */
@@ -491,7 +495,9 @@ async function deliverZones(
             fileName: exportFileName(spec, parcelNodeId),
             byteCount: bytes.length,
             sha256: createHash("sha256").update(bytes).digest("hex"),
-            ...(link ? { url: link.url, expiresAt: link.expiresAt } : { base64: bytes.toString("base64") }),
+            ...(link
+              ? { url: link.url, expiresAt: link.expiresAt, expectedSha256: createHash("sha256").update(bytes).digest("hex") }
+              : { base64: bytes.toString("base64") }),
           },
         }),
       },
