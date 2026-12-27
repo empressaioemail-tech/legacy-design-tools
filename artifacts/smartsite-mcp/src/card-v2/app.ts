@@ -162,6 +162,53 @@ document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening th
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const card = $("card");
 
+// Armed before anything else is built: a map or draw that throws in a host (Grok, 12-27) must still end in the link.
+const fallback = createFallback((html) => {
+  $("ui").hidden = true;
+  $("boot").hidden = false;
+  $("boot").innerHTML = html;
+});
+
+/** Set once the card is built. A result that comes sooner (ChatGPT hands toolOutput over as the host is made) waits for it. */
+let booted = false;
+let early: { result: unknown } | null = null;
+function takeResult(result: unknown) {
+  const next = parseProperty(toolPayload(result).data);
+  if (!next) return fallback.undrawable(result);
+  try {
+    load(next);
+    fallback.drawn();
+  } catch (err) {
+    console.error("smart site card: draw failed", err);
+    fallback.failed(result);
+  }
+}
+
+const host = createHost({
+  toolResult: (result) => {
+    if (booted) return takeResult(result);
+    early = { result };
+    fallback.input(result); // its parcel, for the link if the map never builds
+  },
+  toolInput: (args) => fallback.input(args),
+  theme: (t) => root.setAttribute("data-theme", t),
+  displayMode: (mode) => {
+    displayMode = mode;
+    card.classList.toggle("is-full", mode === "fullscreen");
+    $("reader-full").textContent = mode === "fullscreen" ? "Exit full screen" : "Full screen";
+    try {
+      render();
+      fitHost();
+      requestAnimationFrame(() => view?.relayout());
+    } catch {
+      /* not drawn yet, or the draw failed: the fallback says so */
+    }
+  },
+  insets: (i) => {
+    for (const [k, v] of Object.entries(i)) card.style.setProperty("--inset-" + k, v + "px");
+  },
+});
+
 const map = createMap($("map"), {
   fullscreen: () => displayMode === "fullscreen",
   covered: () => {
@@ -175,29 +222,13 @@ const map = createMap($("map"), {
     if (model) $("btn-locate").hidden = !moved || model.parcel.center === null || (sheet !== null && sheet !== "layers" && displayMode === "fullscreen");
   },
 });
-
-const fallback = createFallback((html) => { $("boot").innerHTML = html; });
-
-const host = createHost({
-  toolResult: (result) => {
-    const next = parseProperty(toolPayload(result).data);
-    if (!next) return fallback.undrawable(result);
-    fallback.drawn();
-    load(next);
-  },
-  toolInput: (args) => fallback.input(args),
-  theme: (t) => root.setAttribute("data-theme", t),
-  displayMode: (mode) => {
-    displayMode = mode;
-    card.classList.toggle("is-full", mode === "fullscreen");
-    $("reader-full").textContent = mode === "fullscreen" ? "Exit full screen" : "Full screen";
-    render();
-    fitHost();
-    requestAnimationFrame(() => view?.relayout());
-  },
-  insets: (i) => {
-    for (const [k, v] of Object.entries(i)) card.style.setProperty("--inset-" + k, v + "px");
-  },
+// load() uses state declared further down, so a held result is drawn once the whole module has run.
+queueMicrotask(() => {
+  booted = true;
+  if (!early) return;
+  const { result } = early;
+  early = null;
+  takeResult(result);
 });
 
 function fitHost() {

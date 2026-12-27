@@ -63,6 +63,12 @@ export function createFallback(show: (html: string) => void) {
       answered = true;
       paint();
     },
+    /** A property result the card failed to draw (the map or the draw threw): link the public card now. */
+    failed(result: unknown): void {
+      parcelId = parcelIdFrom(result) ?? parcelId;
+      answered = false;
+      paint();
+    },
     drawn(): void {
       loaded = true;
       clearTimeout(timer);
