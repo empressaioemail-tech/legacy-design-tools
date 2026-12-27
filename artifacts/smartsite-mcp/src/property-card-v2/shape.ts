@@ -155,7 +155,7 @@ function railRow(label: string, rail: unknown, value: unknown, presentNoValue: C
 }
 
 /** The facts the free lookup already carries, nothing more. */
-export function freeFacts(body: Json, id: string, address: string | null): CardV2FactGroup[] {
+export function freeFacts(body: Json, id: string, address: string | null, acres: number | null = null): CardV2FactGroup[] {
   const values = rec(body.values);
   return [
     {
@@ -165,6 +165,7 @@ export function freeFacts(body: Json, id: string, address: string | null): CardV
     {
       group: "Land",
       rows: [
+        ...(acres === null ? [] : [row("Acreage", `${acres.toFixed(2)} acres`)]),
         railRow("Zoning", body.zoning, values.zoning, "ok"),
         railRow("Land use", body.landUse, values.landUse, "not_on_record"),
         railRow("Flood", body.flood, values.flood, "ok"),
@@ -192,7 +193,7 @@ export function buildCardPayload(input: {
   const center: [number, number] | null = anchor ? [anchor.lon, anchor.lat] : null;
   const outline = outlineFromDraw(body.draw, anchor);
   const zoning = str(values.zoning);
-  // The free lookup carries no acreage today; used if it ever does, never computed from the outline.
+  // find_parcel puts the public card's acreage on the hit; never computed from the outline.
   const acres = num(rec(body.acreage).value) ?? num(body.acres) ?? num(hit.acres);
   const county = countyOfId(id);
   const summary =
@@ -203,7 +204,7 @@ export function buildCardPayload(input: {
     parcel: { id, address, city: cityOf(address), county, acres, zoning, center, bbox: bboxOf(outline, center), outline },
     flood: floodFromValue(values.flood),
     summary,
-    facts: freeFacts(body, id, address),
+    facts: freeFacts(body, id, address, acres),
     studies: input.studies,
     map: { tiles: input.tiles, attribution: MAP_ATTRIBUTION, floodAreas: input.floodAreas ?? [] },
     account: input.account,
