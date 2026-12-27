@@ -7,7 +7,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import { APP_MIME } from "../card/panel-lib.js";
-import type { CardV2Payload, CardV2RunStudy, CardV2StudyKind } from "../property-card-v2-contract.js";
+import type { CardV2Payload, CardV2RunStudy, CardV2Study, CardV2StudyKind } from "../property-card-v2-contract.js";
 import type { ToolResult } from "../tools-types.js";
 import { SMARTSITE_VOICE_LINE } from "../voice.js";
 import { cardV2Html, PROPERTY_CARD_V2_URI } from "./resource.js";
@@ -41,7 +41,8 @@ export const PROPERTY_CARD_V2_TOOLS = ["open_property", "property_details", "run
 export const PROPERTY_CARD_V2_INSTRUCTIONS = `
 
 Property card (open_property)
-- When the user wants to open, see or look at one property, call open_property with the address or parcel id. Lead with one sentence; the card does the rest (map, facts, Site plan, Feasibility, Flood, Details). Do not repeat what the card shows, and do not offer a paid read or study.`;
+- When the user wants to open, see or look at one property, call open_property with the address or parcel id. Lead with one sentence; the card does the rest (map, facts, Site plan, Feasibility, Flood, Details). Do not repeat what the card shows, and do not offer a paid read or study.
+- open_property's studies list is what the card shows. When a study is ready, say it is ready on the card; never call it not available, even if a fact row says so (the flood study is the Flood and Drainage study, so it covers drainage).`;
 
 const CARD_ONLY = "Used by the property card; do not call it yourself.";
 
@@ -52,6 +53,28 @@ export function cardResult(data: object, text: string): ToolResult {
     structuredContent: data as Record<string, unknown>,
     isError: false,
   };
+}
+
+/**
+ * The study states for the model's text: kind, state, ready date, never prices or links. A live open leaves a paid study
+ * "unknown" until the card asks study_status, so the same free read is made here or the model cannot say what the card says.
+ */
+async function studiesForModel(backend: CardV2Backend, payload: CardV2Payload) {
+  let studies = payload.studies;
+  // A null price on an unknown study: paid for, state not read yet.
+  if (studies.some((s) => s.state === "unknown" && s.priceLabel === null)) {
+    try {
+      const read = (await backend.studyStatus(payload.parcel.id)).structuredContent as { studies?: CardV2Study[] } | undefined;
+      studies = read?.studies ?? studies;
+    } catch {
+      /* stays unknown; the card asks again */
+    }
+  }
+  return studies.map(({ kind, state, readyAt }) => ({
+    kind,
+    state: payload.account.signedIn ? state : "sign_in_needed",
+    ...(readyAt ? { readyAt } : {}),
+  }));
 }
 
 export function registerPropertyCardV2(
@@ -94,6 +117,7 @@ export function registerPropertyCardV2(
         address: payload.parcel.address,
         summary: payload.summary,
         facts: payload.facts,
+        studies: await studiesForModel(backend, payload),
         answerGuidance: SMARTSITE_VOICE_LINE,
         ...(payload.preview ? { preview: "PREVIEW: fixture data, not a live read." } : {}),
       };
