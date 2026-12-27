@@ -10,7 +10,7 @@ import { buildFloodZonesGeoJson, FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_CS
 import { engineStreamRoutes } from "./export-link-routes.js";
 import { verifyFileLink } from "./file-links.js";
 import { registerTileProxy } from "./tile-proxy.js";
-import { SMARTSITE_INSTRUCTIONS } from "./voice.js";
+import { SMARTSITE_INSTRUCTIONS, SMARTSITE_INSTRUCTIONS_ONE_CARD } from "./voice.js";
 
 import {
   buildMcpAuthMiddleware,
@@ -74,7 +74,7 @@ export function serverImplementation(): {
 export function buildSmartsiteMcpServer(): McpServer {
   const cardV2 = propertyCardV2Enabled();
   const mcpServer = new McpServer(serverImplementation(), {
-    instructions: cardV2 ? SMARTSITE_INSTRUCTIONS + PROPERTY_CARD_V2_INSTRUCTIONS : SMARTSITE_INSTRUCTIONS,
+    instructions: cardV2 ? SMARTSITE_INSTRUCTIONS_ONE_CARD + PROPERTY_CARD_V2_INSTRUCTIONS : SMARTSITE_INSTRUCTIONS,
   });
   registerTools(mcpServer);
   if (cardV2) {

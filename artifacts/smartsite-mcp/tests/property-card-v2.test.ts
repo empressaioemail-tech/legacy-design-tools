@@ -21,7 +21,7 @@ vi.mock("../src/credits.js", async (importOriginal) => {
 
 import { buildSmartsiteMcpServer } from "../src/app.js";
 import { LISTED_TOOLS } from "../src/constants.js";
-import { SMARTSITE_INSTRUCTIONS } from "../src/voice.js";
+import { SMARTSITE_INSTRUCTIONS, SMARTSITE_INSTRUCTIONS_ONE_CARD } from "../src/voice.js";
 import { runWithAuth } from "../src/request-context.js";
 import { liveBackend } from "../src/property-card-v2/live.js";
 import { createPreviewApp, PreviewRefusedError, previewBackend, PREVIEW_STUDY_MS } from "../src/property-card-v2/preview.js";
@@ -64,13 +64,13 @@ describe("property card v2: the flag", () => {
     vi.stubEnv("SMARTSITE_PROPERTY_CARD_V2", "1");
     const client = await connected();
     const tools = (await client.listTools()).tools;
-    expect(tools.map((t) => t.name).sort()).toEqual([...LISTED_TOOLS.map((t) => t.name), ...PROPERTY_CARD_V2_TOOLS].sort());
+    expect(tools.map((t) => t.name).sort()).toEqual([...LISTED_TOOLS.map((t) => t.name), ...PROPERTY_CARD_V2_TOOLS, "compare_parcels"].sort());
     const appOnly = tools
       .filter((t) => (t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility?.join() === "app")
       .map((t) => t.name)
       .sort();
     expect(appOnly).toEqual(["climate_facts", "flood_map", "get_report", "licensed_item", "property_details", "run_study", "site_model", "study_status", "terrain_file"]);
-    expect(client.getInstructions()!.startsWith(SMARTSITE_INSTRUCTIONS)).toBe(true);
+    expect(client.getInstructions()!.startsWith(SMARTSITE_INSTRUCTIONS_ONE_CARD)).toBe(true);
     const res = await client.readResource({ uri: PROPERTY_CARD_V2_URI });
     const content = res.contents[0] as { mimeType: string; text: string; _meta: { ui: { csp: { resourceDomains: string[] } } } };
     expect(content.mimeType).toBe("text/html;profile=mcp-app");
