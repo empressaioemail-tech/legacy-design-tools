@@ -17,8 +17,8 @@
  *     shape only guesses the frontage, and a swapped width and depth would put a plan on the lot the wrong way round.
  *     Only the `road` signal states a front edge firmly enough to size a plan against.
  *   - no edge is labelled front, or either ring is unusable.
- * The envelope itself only exists when a ruled setback table resolved (the caller's `modelled` outcome), so this
- * module never runs for a parcel with no table on record.
+ * 12-23 ruling: the envelope exists from a ruled setback table, OR, with no setbacks on record, as the whole lot
+ * (`envelopeBasis: whole_lot_no_setbacks_on_record`, the parcel outline passed as `envelopeRing`).
  *
  * Area stays withheld everywhere (DERIVED_FIGURES_POLICY denies `buildable_area`); this module returns no area.
  */
@@ -26,6 +26,17 @@ import { metersToFeet, projectRing, type Ring } from "./geometry";
 import type { EdgeLabelingResult } from "./edgeLabeling";
 
 export const ENVELOPE_DIMENSIONS_BASIS = "modelled from setbacks" as const;
+/** Nick 12-23: with no setbacks on record the envelope is the whole lot. Never default setbacks. */
+export const ENVELOPE_DIMENSIONS_BASIS_WHOLE_LOT = "whole lot, no setbacks on record" as const;
+/** `envelopeBasis` values: how the envelope was made. */
+export const ENVELOPE_BASIS_SETBACKS = "setbacks" as const;
+export const ENVELOPE_BASIS_WHOLE_LOT = "whole_lot_no_setbacks_on_record" as const;
+export type EnvelopeBasis = typeof ENVELOPE_BASIS_SETBACKS | typeof ENVELOPE_BASIS_WHOLE_LOT;
+/** The printed label wherever the whole-lot envelope is shown (owner spec 12-23). */
+export const ENVELOPE_LABEL_WHOLE_LOT = "Whole lot: no setbacks on record" as const;
+/** The plain sentence the card and the full read say when the envelope is the whole lot. */
+export const WHOLE_LOT_NO_SETBACKS_SENTENCE =
+  "No setbacks are on record for this parcel; the envelope is the whole lot.";
 
 export interface EnvelopeDimensions {
   maxWidthFt: number;
@@ -38,7 +49,11 @@ export interface EnvelopeDimensions {
   polygonFt: [number, number][];
   /** The inscribed rectangle the width and depth describe, in the SAME frame as polygonFt: place plans inside this, not the bounding box. */
   fitRectFt: { x0: number; y0: number; x1: number; y1: number };
-  basis: typeof ENVELOPE_DIMENSIONS_BASIS;
+  basis: typeof ENVELOPE_DIMENSIONS_BASIS | typeof ENVELOPE_DIMENSIONS_BASIS_WHOLE_LOT;
+  /** `setbacks` when computed from setbacks; `whole_lot_no_setbacks_on_record` when the envelope is the parcel outline. */
+  envelopeBasis: EnvelopeBasis;
+  /** Whole-lot basis only: the printed label. */
+  label?: typeof ENVELOPE_LABEL_WHOLE_LOT;
   status: "modelled";
 }
 
@@ -184,8 +199,11 @@ export function computeEnvelopeDimensions(args: {
   /** The envelope polygon, lng/lat. */
   envelopeRing: Ring;
   labeling: Pick<EdgeLabelingResult, "edges" | "signal">;
+  /** Default `setbacks`. `whole_lot_no_setbacks_on_record` when `envelopeRing` is the parcel outline itself. */
+  envelopeBasis?: EnvelopeBasis;
 }): EnvelopeDimensions | null {
   const { cleanedRing, envelopeRing, labeling } = args;
+  const envelopeBasis: EnvelopeBasis = args.envelopeBasis ?? ENVELOPE_BASIS_SETBACKS;
   if (labeling.signal !== "road") return null;
   if (cleanedRing.length > MAX_RING_VERTICES || envelopeRing.length > MAX_RING_VERTICES) return null;
   const proj = projectRing(cleanedRing);
@@ -259,7 +277,9 @@ export function computeEnvelopeDimensions(args: {
     frontFacingBearingDeg: roundTenth((bearing + 90) % 360),
     polygonFt: pts.map(([x, y]) => [roundTenth(x), roundTenth(y)] as P),
     fitRectFt: { x0: fx0, y0: fy0, x1: roundTenth(fx0 + width), y1: roundTenth(fy0 + depth) },
-    basis: ENVELOPE_DIMENSIONS_BASIS,
+    basis: envelopeBasis === ENVELOPE_BASIS_WHOLE_LOT ? ENVELOPE_DIMENSIONS_BASIS_WHOLE_LOT : ENVELOPE_DIMENSIONS_BASIS,
+    envelopeBasis,
+    ...(envelopeBasis === ENVELOPE_BASIS_WHOLE_LOT ? { label: ENVELOPE_LABEL_WHOLE_LOT } : {}),
     status: "modelled",
   };
 }
