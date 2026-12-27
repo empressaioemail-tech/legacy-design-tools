@@ -1,0 +1,160 @@
+{
+  "state": "value",
+  "words": "",
+  "source": {
+    "adapter": "noaa:climate-normals",
+    "vintage": "1991-2020",
+    "asOf": "2026-12-23T12:00:00.000Z"
+  },
+  "value": {
+    "normalsPeriod": "1991-2020",
+    "station": {
+      "id": "USC00410950",
+      "name": "BOQUILLAS RS, TX US",
+      "latitude": 29.1853,
+      "longitude": -102.9622,
+      "elevationMeters": 566.3,
+      "distanceKm": 18.65,
+      "distanceMiles": 11.59
+    },
+    "annual": {
+      "heatingDegreeDaysBase65F": 1529.9,
+      "coolingDegreeDaysBase65F": 3665.4,
+      "precipitationInches": 8.68,
+      "meanTempF": 70.8
+    },
+    "monthly": [
+      {
+        "month": 1,
+        "meanTempF": 49.9,
+        "maxTempF": 70.2,
+        "minTempF": 29.6,
+        "precipitationInches": 0.41,
+        "heatingDegreeDaysBase65F": 468,
+        "coolingDegreeDaysBase65F": 0.1,
+        "dewPointF": null
+      },
+      {
+        "month": 2,
+        "meanTempF": 56,
+        "maxTempF": 75.9,
+        "minTempF": 36.1,
+        "precipitationInches": 0.41,
+        "heatingDegreeDaysBase65F": 260.9,
+        "coolingDegreeDaysBase65F": 8.9,
+        "dewPointF": null
+      },
+      {
+        "month": 3,
+        "meanTempF": 64.6,
+        "maxTempF": 84.5,
+        "minTempF": 44.7,
+        "precipitationInches": 0.27,
+        "heatingDegreeDaysBase65F": 96.8,
+        "coolingDegreeDaysBase65F": 84.4,
+        "dewPointF": null
+      },
+      {
+        "month": 4,
+        "meanTempF": 72.5,
+        "maxTempF": 92.8,
+        "minTempF": 52.1,
+        "precipitationInches": 0.35,
+        "heatingDegreeDaysBase65F": 20.9,
+        "coolingDegreeDaysBase65F": 244.4,
+        "dewPointF": null
+      },
+      {
+        "month": 5,
+        "meanTempF": 81.8,
+        "maxTempF": 100.1,
+        "minTempF": 63.4,
+        "precipitationInches": 1.04,
+        "heatingDegreeDaysBase65F": 0.3,
+        "coolingDegreeDaysBase65F": 519.5,
+        "dewPointF": null
+      },
+      {
+        "month": 6,
+        "meanTempF": 88.4,
+        "maxTempF": 104.8,
+        "minTempF": 71.9,
+        "precipitationInches": 1.32,
+        "heatingDegreeDaysBase65F": 0,
+        "coolingDegreeDaysBase65F": 700.2,
+        "dewPointF": null
+      },
+      {
+        "month": 7,
+        "meanTempF": 87.4,
+        "maxTempF": 102.8,
+        "minTempF": 72,
+        "precipitationInches": 1.45,
+        "heatingDegreeDaysBase65F": 0,
+        "coolingDegreeDaysBase65F": 694.4,
+        "dewPointF": null
+      },
+      {
+        "month": 8,
+        "meanTempF": 86.4,
+        "maxTempF": 101.6,
+        "minTempF": 71.2,
+        "precipitationInches": 0.86,
+        "heatingDegreeDaysBase65F": 0,
+        "coolingDegreeDaysBase65F": 663.2,
+        "dewPointF": null
+      },
+      {
+        "month": 9,
+        "meanTempF": 81.1,
+        "maxTempF": 96.8,
+        "minTempF": 65.5,
+        "precipitationInches": 0.67,
+        "heatingDegreeDaysBase65F": 2.2,
+        "coolingDegreeDaysBase65F": 486.6,
+        "dewPointF": null
+      },
+      {
+        "month": 10,
+        "meanTempF": 71.6,
+        "maxTempF": 89.3,
+        "minTempF": 54,
+        "precipitationInches": 0.95,
+        "heatingDegreeDaysBase65F": 26.6,
+        "coolingDegreeDaysBase65F": 232.6,
+        "dewPointF": null
+      },
+      {
+        "month": 11,
+        "meanTempF": 59.3,
+        "maxTempF": 77.9,
+        "minTempF": 40.6,
+        "precipitationInches": 0.65,
+        "heatingDegreeDaysBase65F": 202.8,
+        "coolingDegreeDaysBase65F": 30.4,
+        "dewPointF": null
+      },
+      {
+        "month": 12,
+        "meanTempF": 50.5,
+        "maxTempF": 69.8,
+        "minTempF": 31.1,
+        "precipitationInches": 0.3,
+        "heatingDegreeDaysBase65F": 451.3,
+        "coolingDegreeDaysBase65F": 0.5,
+        "dewPointF": null
+      }
+    ],
+    "dewPoint": {
+      "available": false,
+      "reason": "NCEI publishes dew point only in its hourly normals, and this station has none (hourly normals exist for first-order stations only). No NOAA ISD station with a complete monthly dew point is within 75 miles either.",
+      "source": "normals-hourly-1991-2020 HLY-DEWP-NORMAL, mean of the hourly normals in each month"
+    },
+    "dewPointSource": null,
+    "designConditions": null,
+    "designConditionsReason": "No NOAA ISD station with enough complete hourly years is within 75 miles of this location."
+  },
+  "detail": {
+    "sourceLabel": "NOAA nearest-station climate normals 1991-2020, not interpolated to the site"
+  }
+}

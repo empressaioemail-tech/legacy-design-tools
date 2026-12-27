@@ -60,7 +60,7 @@ export const SITE_FACTS_FIELD_NAMES = [
   "maxHeightFt",
   "utilityService",
   "septicOssf",
-  // reserved keys. noaaClimateNormals is served when the live-facts route carries it (12-23); the rest are always not_on_record in v1
+  // reserved keys. noaaClimateNormals and ashraeDesignConditions are served when the live-facts route carries them (12-23, 12-24); the rest are always not_on_record in v1
   "noaaClimateNormals",
   "ashraeDesignConditions",
   "asce7WindSpeed",
@@ -75,7 +75,6 @@ export const SITE_FACTS_ALWAYS_NOT_ON_RECORD: readonly SiteFactsFieldName[] = [
   "soilCohesionC",
   "soilFrictionAnglePhi",
   "soilUnitWeightGamma",
-  "ashraeDesignConditions",
   "asce7WindSpeed",
   "atlas14RainfallIntensity5minAnd1hr",
   "groundTemperature",
