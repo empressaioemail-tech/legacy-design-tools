@@ -4,6 +4,10 @@
  * list, the job status, the finished file) and never call the charge routes.
  */
 
+import { createHash } from "node:crypto";
+
+import type { StudyHeadline } from "../card-host/facts-text.js";
+import { lotRing, readPublicCard } from "../card-host/public-card.js";
 import { GROUND_TILE_URL_TEMPLATE } from "../card/panel-lib.js";
 import { cortexFetch, loadCortexClientConfig } from "../cortex-client.js";
 import { REPORT_KIND_ACTION } from "@workspace/db/smartsite-credits";
@@ -229,26 +233,90 @@ async function floodStudy(parcelId: string): Promise<unknown | null> {
 
 const siteModelCache = new Map<string, { at: number; text: string }>();
 
-/** The 3D model package (site-model.ts); builds the terrain export first when the engine has none for this lot. */
-async function siteModelText(parcelId: string, offset: number): Promise<{ text: string } | { message: string }> {
-  const hit = siteModelCache.get(parcelId);
+/** Terrain builds asked by cards with no paid study (anonymous included): a few a minute, one at a time per lot. */
+const BUILDS_PER_MINUTE = 10;
+const builds: number[] = [];
+const building = new Map<string, Promise<Buffer | null>>();
+
+async function terrainModel(parcelId: string, limited: boolean): Promise<Buffer | null> {
+  const have = await terrainGlb(parcelId);
+  if (have) return have;
+  const running = building.get(parcelId);
+  if (running) return running;
+  if (limited) {
+    const now = Date.now();
+    while (builds.length && now - builds[0]! > 60_000) builds.shift();
+    if (builds.length >= BUILDS_PER_MINUTE) return null;
+    builds.push(now);
+  }
+  // not built yet: the terrain export builds synchronously (pricing for terrain is decided at the end; not charged here)
+  const run = (async () => {
+    await executeExportInstrument({ kind: "terrain", parcelNodeId: parcelId, format: "glb" }).catch(() => null);
+    return terrainGlb(parcelId);
+  })().finally(() => building.delete(parcelId));
+  building.set(parcelId, run);
+  return run;
+}
+
+/**
+ * The 3D model package (site-model.ts). With the study: the water, flow and floor. Bare: ground and surroundings
+ * only, lined up on the public card's outline. The two are cached apart, so a bare read can never return water.
+ */
+async function siteModelText(parcelId: string, offset: number, bare: boolean): Promise<{ text: string } | { message: string }> {
+  const key = `${bare ? "bare" : "study"}:${parcelId}`;
+  const hit = siteModelCache.get(key);
   if (hit && (offset > 0 || Date.now() - hit.at < FLOOD_MAP_CACHE_MS)) return { text: hit.text };
   const study = await floodStudy(parcelId);
-  if (!study) return { message: "The flood study for this lot could not be read just now." };
-  let glb = await terrainGlb(parcelId);
-  if (!glb) {
-    // not built yet: the terrain export builds synchronously (pricing for terrain is decided at the end; not charged here)
-    await executeExportInstrument({ kind: "terrain", parcelNodeId: parcelId, format: "glb" }).catch(() => null);
-    glb = await terrainGlb(parcelId);
+  if (!study && !bare) return { message: "The flood study for this lot could not be read just now." };
+  let ring: [number, number][] | null = null;
+  let address = "";
+  if (bare) {
+    const read = await readPublicCard(parcelId);
+    if (read.ok) {
+      ring = lotRing(read.card.outline);
+      address = read.card.address ?? "";
+    }
+    if (!ring) return { message: "The terrain model is not available for this lot." };
   }
+  const glb = await terrainModel(parcelId, bare);
   if (!glb) return { message: "The terrain model is not ready for this lot yet." };
   const anchor = rec(rec(rec(study).data).study ?? study);
-  const built = await buildSiteModel(parcelId, typeof anchor.address === "string" ? anchor.address : "", study, glb);
+  if (!bare && typeof anchor.address === "string") address = anchor.address;
+  const built = await buildSiteModel(parcelId, address, study, glb, { bare, ring });
   if (!built.ok) return { message: built.message };
-  siteModelCache.delete(parcelId);
-  siteModelCache.set(parcelId, { at: Date.now(), text: built.json });
-  if (siteModelCache.size > 8) siteModelCache.delete(siteModelCache.keys().next().value!);
+  siteModelCache.delete(key);
+  siteModelCache.set(key, { at: Date.now(), text: built.json });
+  if (siteModelCache.size > 16) siteModelCache.delete(siteModelCache.keys().next().value!);
   return { text: built.json };
+}
+
+/** One chunk of the model. overlay false: bare. An overlay with no study to read falls back to bare. Never charges. */
+export async function siteModelChunk(parcelId: string, offset: number, overlay: boolean): Promise<ToolResult> {
+  let got = await siteModelText(parcelId, offset, !overlay);
+  if (overlay && "message" in got) got = await siteModelText(parcelId, offset, true);
+  if ("message" in got) return cardResult({ parcelId, state: "unknown", message: got.message }, got.message);
+  const chunk = chunkSiteModel(parcelId, got.text, offset);
+  return cardResult(chunk, `Terrain model: ${chunk.total} characters.`);
+}
+
+/** The study's headline figures for the plain-text card. Null when there is no study to read. */
+export async function studyHeadline(parcelId: string): Promise<StudyHeadline | null> {
+  const study = await floodStudy(parcelId);
+  if (!study) return null;
+  const s = rec(rec(rec(study).data).study ?? study);
+  const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const frames = rec(s.wow).stormFrames;
+  const area = n(rec(s.stats).catchmentAreaSqFt);
+  return {
+    storms: (Array.isArray(frames) ? frames : []).map(rec).map((f) => ({
+      years: n(f.returnPeriodYears) ?? 0,
+      inches: n(f.depthInches) ?? 0,
+      deepestFt: Math.round((n(f.deepestWaterFeet) ?? 0) * 10) / 10,
+      pondedSqFt: Math.round(n(f.pondedAreaSqFt) ?? 0),
+    })),
+    floorFt: n(rec(rec(s.reportExtras).floor).suggestedFt),
+    catchmentAcres: area === null ? null : Math.round((area / 43560) * 10) / 10,
+  };
 }
 
 /** The study's drawable layers as one JSON string; null when the engine has no study to give. */
@@ -363,6 +431,7 @@ export function liveBackend(): CardV2Backend {
         kind,
         fileName: exportFileName(spec, parcelId),
         url: spec.linkKind ? (mintFileLink(spec.linkKind, parcelId)?.url ?? null) : null,
+        expectedSha256: createHash("sha256").update(bytes).digest("hex"),
       });
       return cardResult(chunk, `${chunk.fileName}: ${chunk.total} bytes.`);
     },
@@ -384,14 +453,9 @@ export function liveBackend(): CardV2Backend {
 
     async siteModel(parcelId, offset) {
       const auth = requireAuthContext();
-      const state = (s: CardV2StudyState, message: string) => cardResult({ parcelId, state: s, message }, message);
       const paid = await paidStudies(auth.userId, auth.devRole === true, parcelId);
-      if (!paid) return state("unknown", "The terrain model could not be checked just now.");
-      if (!paid.has("flood")) return state("not_started", "Run the flood study to see the terrain model with its water.");
-      const got = await siteModelText(parcelId, offset);
-      if ("message" in got) return state("unknown", got.message);
-      const chunk = chunkSiteModel(parcelId, got.text, offset);
-      return cardResult(chunk, `Terrain model: ${chunk.total} characters.`);
+      // Not paid for (or not checkable): the bare ground, never the water.
+      return siteModelChunk(parcelId, offset, paid?.has("flood") === true);
     },
 
     async terrainFile(parcelId, format) {
@@ -405,8 +469,9 @@ export function liveBackend(): CardV2Backend {
       const url = spec.linkKind ? (mintFileLink(spec.linkKind, parcelId)?.url ?? null) : null;
       if (!bytes) return cardResult({ parcelId, message: "The file is not ready yet. Try again in a minute." }, "Not ready.");
       // past about 6 MB a chat host may refuse the message: hand the link instead
-      if (bytes.length > 6 * 1024 * 1024) return cardResult({ parcelId, fileName, url, mime: spec.contentType, message: url ? null : "The file is too large to send here." }, fileName);
-      return cardResult({ parcelId, format, fileName, mime: spec.contentType, base64: bytes.toString("base64"), url }, `${fileName}: ${bytes.length} bytes.`);
+      const expectedSha256 = createHash("sha256").update(bytes).digest("hex");
+      if (bytes.length > 6 * 1024 * 1024) return cardResult({ parcelId, fileName, url, expectedSha256, mime: spec.contentType, message: url ? null : "The file is too large to send here." }, fileName);
+      return cardResult({ parcelId, format, fileName, mime: spec.contentType, base64: bytes.toString("base64"), url, expectedSha256 }, `${fileName}: ${bytes.length} bytes.`);
     },
 
     async licensedItem(parcelId, item) {

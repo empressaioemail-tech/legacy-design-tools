@@ -1,0 +1,31 @@
+/** The card host over the live server: the public page read, FEMA areas, the engine terrain and study, the key table. */
+
+import { floodAreasNear } from "../property-card-v2/flood-areas.js";
+import { paidStudies, siteModelChunk, studyHeadline } from "../property-card-v2/live.js";
+import { cardV2Html } from "../property-card-v2/resource.js";
+import type { CardKeyToolDeps } from "./key-tools.js";
+import { dbCardKeyStore } from "./keys-db.js";
+import { readPublicCard } from "./public-card.js";
+import type { CardHostDeps } from "./routes.js";
+
+export function liveCardHostDeps(): CardHostDeps {
+  return {
+    publicCard: (id) => readPublicCard(id),
+    floodAreas: floodAreasNear,
+    siteModel: (id, offset, overlay) => siteModelChunk(id, offset, overlay),
+    studyHeadline,
+    keys: dbCardKeyStore(),
+    cardHtml: cardV2Html,
+  };
+}
+
+export function liveCardKeyToolDeps(): CardKeyToolDeps {
+  return {
+    keys: dbCardKeyStore(),
+    studyPaid: async (userId, devRole, parcelId) => (await paidStudies(userId, devRole, parcelId))?.has("flood") === true,
+    parcelExists: async (parcelId) => {
+      const read = await readPublicCard(parcelId);
+      return read.ok ? "yes" : read.reason === "not_found" ? "no" : "unknown";
+    },
+  };
+}

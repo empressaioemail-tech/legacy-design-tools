@@ -18,9 +18,9 @@ import inter from "./phone-css/fonts/InterVariable-latin.woff2";
 import { assembleReport, decodeBase64, type ReportFile } from "./chunks.js";
 import {
   STUDY_KINDS, STUDY_NAMES, type CreditNotice, type FactGroup, type PropertyModel, type StudyKind, type StudyState,
-  creditNotice, dateLabel, parseFacts, parseProperty, parseStudies, parseStudy, street, toolPayload,
+  creditNotice, dateLabel, parseFacts, parseProperty, parseStudies, parseStudy, placeLabel, street, toolPayload, viewOnly,
 } from "./contract.js";
-import { createHost } from "./host.js";
+import { createHost, localHost } from "./host.js";
 import { ICONS } from "./icons.js";
 import { createMap, type StudyLayers } from "./map.js";
 import { showPdf, type PdfView } from "./viewer.js";
@@ -63,8 +63,14 @@ const V3D_CSS = `
 #card .pe-btn.sh-b { height: 40px; padding: 0 16px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 14px/1 var(--ss-font); }
 #card .pe-btn.sh-b.sh-pri { background: var(--ss-accent); border-color: transparent; color: var(--ss-on-accent, #fff); }
 .sh { padding: 4px 14px 10px; }
-.sh-note { margin: 0; font-size: 13px; color: var(--ss-text-2); }
+#sheet, #sheet .cs, .sh-blk { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.sh-note { margin: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--ss-text-2); }
 #card .pe-btn.v3d-z { box-sizing: border-box; display: grid; place-items: center; width: var(--ss-hit); height: var(--ss-hit); border-radius: var(--ss-r-full); background: var(--ss-panel); color: var(--ss-text); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); font: 600 18px/1 var(--ss-font); padding: 0; }
+.ss-pub:empty { display: none; }
+.ss-pub { border-top: 1px solid var(--ss-line); background: var(--ss-panel); padding: 12px 0; }
+.ss-pub h1 { margin: 0; padding: 0 var(--ss-sp-4); font-size: var(--ss-fs-20); line-height: var(--ss-lh-20); }
+.ss-pub p { margin: 4px 0; padding: 0 var(--ss-sp-4); color: var(--ss-text-2); font-size: var(--ss-fs-14); }
+.ss-pub .v2c { padding: 0 var(--ss-sp-4); }
 .cs-l3 { padding: 0 var(--ss-sp-4) var(--ss-sp-3); font-size: var(--ss-fs-14); }
 .cs-l3 h5 { margin: 8px 0 2px; font-size: var(--ss-fs-12); letter-spacing: .06em; text-transform: uppercase; color: var(--ss-text-2); }
 `;
@@ -135,6 +141,7 @@ document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening th
 <div id="sheet"></div>
 </div>
 <nav class="v2-rail" id="rail" aria-label="Selected parcel"></nav>
+<div class="ss-pub" id="pub"></div>
 <div id="morerow"></div>
 <div id="ask"></div>
 <div id="below"></div>
@@ -277,7 +284,7 @@ function render3d() {
     bits.push(`<span class="m3-hint">tap the ground to read it</span>`);
     lines.push(bits.join(" · "));
   }
-  if (!v.hasWater) {
+  if (!v.hasWater && !viewOnly(model!.channel)) {
     lines.push(`<span class="m3-hint">Water, flow paths and the suggested floor come with the flood study.</span>`);
   } else if (v.over.water) {
     const s = v.storms[v.storm];
@@ -297,7 +304,7 @@ function layers3dHtml(): string {
   return `<div class="cs-l3"><h5>Ground</h5>${radio("elev", "Elevation colours")}${radio("slope", "Slope")}${v.hasAerial ? radio("aerial", "Aerial photo") : ""}${radio("clay", "Plain model")}
 <h5>On top</h5>${check("contours", "Contours, 1 ft (labelled every 5 ft)")}${v.hasWater ? check("water", "Standing water (pick a storm)") : ""}${v.hasPaths ? check("paths", "Flow paths and exits") : ""}${v.hasZones ? check("zones", "Where water gathers") : ""}${v.facts.floorFt !== null ? check("floor", `Suggested floor, ${v.facts.floorFt} ft`) : ""}${check("buildings", "Buildings (blocks)")}${check("lot", "Lot line")}${check("dim", "Shade outside the lot")}${v.hasContext ? check("context", "Surrounding ground and where water comes from") : ""}
 <h5>Height</h5>${ex(1, "True scale")}${ex(2, "Stretched ×2")}${ex(3, "Stretched ×3")}
-<h5>Take the model</h5><div class="m3-files"><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="glb">GLB · 3D model</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-surface">DXF · surface</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-contour">DXF · contours</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="ifc">IFC</button></div><p class="m3-note">The same model you see here. Opens in Revit, Rhino, SketchUp, Civil 3D or AutoCAD.</p></div>`;
+${viewOnly(model!.channel) ? "" : `<h5>Take the model</h5><div class="m3-files"><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="glb">GLB · 3D model</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-surface">DXF · surface</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-contour">DXF · contours</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="ifc">IFC</button></div><p class="m3-note">The same model you see here. Opens in Revit, Rhino, SketchUp, Civil 3D or AutoCAD.</p>`}</div>`;
 }
 function handle3d(el: HTMLElement): boolean {
   switch (el.dataset.act) {
@@ -317,6 +324,7 @@ function handle3d(el: HTMLElement): boolean {
   }
   return false;
 }
+const FILE_TYPES: Record<string, string> = { glb: "model/gltf-binary", "dxf-surface": "application/dxf", "dxf-contour": "application/dxf", ifc: "application/x-step" };
 async function takeFile(format: string) {
   const { data } = await call("terrain_file", { format });
   if (data?.base64 && data?.fileName) {
@@ -324,7 +332,7 @@ async function takeFile(format: string) {
     const bin = atob(b64);
     const u = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
-    host.download(u, data.fileName as string, () => b64, typeof data.mime === "string" ? data.mime : "application/octet-stream");
+    host.download(u, data.fileName as string, () => b64, typeof data.mime === "string" ? data.mime : FILE_TYPES[format] ?? "model/gltf-binary");
   } else if (typeof data?.url === "string") {
     host.openLink(data.url);
   } else if (typeof data?.message === "string") {
@@ -396,14 +404,24 @@ function render() {
   // Full screen: the layers sheet takes the bar's place (phone). In the chat it opens below the bar.
   $("rail").hidden = sheet === "layers" && displayMode === "fullscreen";
   $("btn-layers").setAttribute("aria-pressed", String(sheet === "layers"));
-  // Inside a Naevus envelope: public facts and the viewer only. No studies, sign-in, record or share (Naevus's terms).
+  // A hosted card page (public, or inside a Naevus envelope): public facts and the viewer only. No studies, sign-in or
+  // record; inside an envelope no share either (Naevus's terms).
   const env = model.channel === "envelope";
-  if (env) { $("rail").hidden = true; $("morerow").hidden = true; }
+  const viewer = viewOnly(model.channel);
+  if (viewer) { $("rail").hidden = true; $("morerow").hidden = true; }
+  renderPublic();
   $("btn-share").hidden = env || !(model.shareUrl || canShareFiles(model));
   $("btn-share").setAttribute("aria-pressed", String(sheet === "share"));
   fitHost();
 }
 
+
+function renderPublic() {
+  const m = model!;
+  const el = $("pub");
+  if (!viewOnly(m.channel) || displayMode === "fullscreen") { el.innerHTML = ""; return; }
+  el.innerHTML = `<h1>${esc(street(m.parcel.address))}</h1>${m.summary ? `<p>${esc(m.summary)}</p>` : ""}${m.studyShared ? "<p>A flood study is included: open 3D to see the water.</p>" : ""}<div class="v2c">${factSections(m.facts, false)}<p class="v2c-caveat">Derived from public records. Not a boundary survey and not for the legal record.</p></div>`;
+}
 
 function renderRail() {
   const m = model!;
@@ -497,7 +515,7 @@ function canShareFiles(m: PropertyModel): boolean {
 function shareHtml(m: PropertyModel): string {
   const parts: string[] = [];
   if (m.shareUrl) {
-    parts.push(`<div class="sh-blk"><b>Share this card</b><p>Anyone can open it, no account needed: the map, the lot, the facts and the 3D terrain.</p><div class="sh-url" title="${esc(m.shareUrl)}">${esc(m.shareUrl.replace(/^https:\/\//, ""))}</div><div class="sh-btns"><button type="button" class="pe-btn sh-b sh-pri" data-variant="bare" data-act="share-copy">Copy link</button><button type="button" class="pe-btn sh-b" data-variant="bare" data-act="share-open">Open</button></div></div>`);
+    parts.push(`<div class="sh-blk"><b>Share this card</b><p>Anyone can open it, no account needed: the map, the lot, the facts and the 3D terrain.</p><div class="sh-url" title="${esc(m.shareUrl)}">${esc(m.shareUrl.replace(/^https:\/\//, ""))}</div><div class="sh-btns"><button type="button" class="pe-btn sh-b sh-pri" data-variant="bare" data-act="share-copy">Copy link</button>${localHost() ? "" : `<button type="button" class="pe-btn sh-b" data-variant="bare" data-act="share-open">Open</button>`}</div></div>`);
   }
   if (canShareFiles(m)) {
     parts.push(`<div class="sh-blk"><b>Save or share the files</b><p>Your AI saves this property's reports to your Naevus room for it, then shares the ones you pick, on your terms. Needs the Naevus connector in this chat.</p><div class="sh-btns"><button type="button" class="pe-btn sh-b${m.shareUrl ? "" : " sh-pri"}" data-variant="bare" data-act="share-naevus">Ask my AI to do it</button></div></div>`);
@@ -865,13 +883,14 @@ document.addEventListener("click", (e) => {
     case "share-copy": {
       const url = model.shareUrl ?? "";
       const done = (ok: boolean) => { shareNote = ok ? "Link copied." : `Copy this link: ${url}`; render(); };
-      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(() => done(true), () => done(false));
+      // a sandboxed frame without clipboard-write shows the link to copy instead of raising a policy error
+      const policy = (document as unknown as { featurePolicy?: { allowsFeature(f: string): boolean } }).featurePolicy;
+      if (navigator.clipboard?.writeText && policy?.allowsFeature("clipboard-write") !== false) navigator.clipboard.writeText(url).then(() => done(true), () => done(false));
       else done(false);
       break;
     }
     case "share-naevus": {
-      const p = model.parcel;
-      const label = [p.address?.split(",")[0], p.city, "TX"].filter(Boolean).join(", ") || p.id;
+      const label = placeLabel(model.parcel);
       const text = `Save the Smart Site reports for ${label} to my Naevus room for this property, then help me share the ones I pick.`;
       void host.sendMessage(text).then((ok) => { shareNote = ok ? "Sent to your AI in the chat." : `Ask your AI: "${text}"`; render(); });
       break;
@@ -936,5 +955,6 @@ document.addEventListener("change", (e) => {
 window.addEventListener("resize", () => fitHost());
 new ResizeObserver(() => fitHost()).observe(card);
 // The card never scrolls itself in the chat; the conversation scrolls.
-window.addEventListener("scroll", () => { if (displayMode !== "fullscreen" && window.scrollY) window.scrollTo(0, 0); });
+// A hosted page is its own document and scrolls like one.
+window.addEventListener("scroll", () => { if (!localHost() && displayMode !== "fullscreen" && window.scrollY) window.scrollTo(0, 0); });
 void host.ready.then(() => fitHost());

@@ -22,6 +22,10 @@ type OpenAi = {
 };
 const openai = (): OpenAi | undefined => (window as unknown as { openai?: OpenAi }).openai;
 
+/** The in-page host of the hosted card pages (card-host/page.ts): the card talks to it, not to a parent frame. */
+type LocalHost = { initialResult: unknown; request(method: string, params: unknown): Promise<unknown> };
+export const localHost = (): LocalHost | undefined => (window as unknown as { __ssCardHost?: LocalHost }).__ssCardHost;
+
 const CALL_TIMEOUT_MS = 90_000;
 
 export function createHost(events: HostEvents) {
@@ -30,9 +34,13 @@ export function createHost(events: HostEvents) {
   let caps: Record<string, unknown> = {};
   let lastOutput: unknown;
   const waiting = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
-  const post = (msg: unknown) => window.parent.postMessage(msg, "*");
+  const local = localHost();
+  const post = (msg: unknown) => {
+    if (!local) window.parent.postMessage(msg, "*");
+  };
 
   function request(method: string, params: unknown, timeoutMs: number): Promise<unknown> {
+    if (local) return local.request(method, params);
     const id = nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -97,6 +105,7 @@ export function createHost(events: HostEvents) {
     () => undefined,
   );
   globals();
+  if (local) void ready.then(() => events.toolResult(local.initialResult));
 
   return {
     ready,
@@ -108,10 +117,16 @@ export function createHost(events: HostEvents) {
     },
     openLink(url: string | null): void {
       const href = httpsUrl(url);
-      if (!href) return;
+      if (!href || local) return; // a hosted page never opens windows or moves the frame
       const oa = openai();
       if (oa?.openExternal) oa.openExternal({ href });
-      else request("ui/open-link", { url: href }, 10_000).catch(() => window.open(href, "_blank", "noopener"));
+      else request("ui/open-link", { url: href }, 10_000).catch(() => {
+        try {
+          window.open(href, "_blank", "noopener");
+        } catch {
+          /* a sandbox without popups */
+        }
+      });
     },
     /** Puts a message in the chat as the user, for the AI to act on. False when the host cannot. */
     async sendMessage(text: string): Promise<boolean> {

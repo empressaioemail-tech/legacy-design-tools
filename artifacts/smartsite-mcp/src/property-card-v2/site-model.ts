@@ -191,21 +191,28 @@ export async function buildSiteModel(
   address: string,
   study: unknown,
   glb: Buffer,
+  /**
+   * bare: the ground and its surroundings only. No storms, water, wet cells, flow paths, exits, catchment or floor,
+   * whatever the study holds; the study may be null. ring: the lot outline when the study is not there to give it.
+   */
+  opts: { bare?: boolean; ring?: Ring | null } = {},
 ): Promise<{ ok: true; json: string } | { ok: false; message: string }> {
+  const bare = opts.bare === true;
   const s = rec(rec(rec(study).data).study ?? study);
   const grid = glbGrid(glb);
   if (!grid) return { ok: false, message: "The terrain model could not be read." };
-  const ring = arr(s.parcelRingWgs84).map((p) => [Number(arr(p)[0]), Number(arr(p)[1])] as [number, number]).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
-  if (ring.length < 4) return { ok: false, message: "The flood study has no lot outline to line the model up with." };
+  const ring = opts.ring ?? arr(s.parcelRingWgs84).map((p) => [Number(arr(p)[0]), Number(arr(p)[1])] as [number, number]).filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+  if (ring.length < 4) return { ok: false, message: "There is no lot outline to line the model up with." };
   const W = grid.maxX - grid.minX, H = grid.maxY - grid.minY;
   const frame = frameFor(ring, W, H);
   const L = (lon: number, lat: number) => toLocal(frame, lon, lat);
   const g = { nx: grid.nx, ny: grid.ny, minX: grid.minX, minY: grid.minY, maxY: grid.maxY, cell: W / (grid.nx - 1), cellY: H / (grid.ny - 1) };
-  const layers = floodMapLayers(study);
+  const layers = bare ? null : floodMapLayers(study);
   const wow = rec(s.wow);
+  const frames = bare ? [] : arr(wow.stormFrames);
 
   // standing water per storm, on the model
-  const storms = arr(wow.stormFrames).map((raw) => {
+  const storms = frames.map((raw) => {
     const f = rec(raw);
     const mask = new Uint8Array(grid.nx * grid.ny);
     for (const ft of arr(rec(f.rainfallResultGeoJson).features)) for (const poly of ringsOf(rec(ft).geometry)) fillMask(mask, poly.map((r) => r.map(([x, y]) => L(x, y))), g);
@@ -237,7 +244,7 @@ export async function buildSiteModel(
     if (nx > 2 && ny > 2) {
       const sub = new Float32Array(nx * ny);
       for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++) sub[r * nx + c] = elev[(r0 + r) * cw + c0 + c]!;
-      const wet = arr(wow.stormFrames).map((raw) => {
+      const wet = frames.map((raw) => {
         const d = f32(rec(raw).pondingDepthBase64);
         const m = new Uint8Array(nx * ny);
         if (d && d.length === cw * ch) for (let r = 0; r < ny; r++) for (let c = 0; c < nx; c++) if (d[(r0 + r) * cw + c0 + c]! > 0.025) m[r * nx + c] = 1;
@@ -259,11 +266,13 @@ export async function buildSiteModel(
 
   const zones = (layers?.zones ?? []).flatMap((z) => ringsOf(z.geometry).map((poly) => ({ c: z.concentration, rings: poly.map((r) => r.map(([x, y]) => L(x, y))) })));
   const paths = (layers?.flowPaths ?? []).map((p) => ({ s: p.strength, pts: arr(p.coordinates).map((c) => L(Number(arr(c)[0]), Number(arr(c)[1]))).filter(inCtx) })).filter((p) => p.pts.length > 1);
-  const exits = arr(s.flowExits).map((e) => { const [x, y] = L(Number(rec(e).lng), Number(rec(e).lat)); return { x, y, bearing: num(rec(e).bearingDeg) ?? 0, to: typeof rec(e).receivingAddress === "string" ? String(rec(e).receivingAddress).replace(/\s+,/g, ",").trim() : null }; });
+  const exits = arr(bare ? [] : s.flowExits).map((e) => { const [x, y] = L(Number(rec(e).lng), Number(rec(e).lat)); return { x, y, bearing: num(rec(e).bearingDeg) ?? 0, to: typeof rec(e).receivingAddress === "string" ? String(rec(e).receivingAddress).replace(/\s+,/g, ",").trim() : null }; });
   const buildings = arr(rec(s.buildings).rings)
     .map((r) => arr(r).map((c) => L(Number(arr(c)[0]), Number(arr(c)[1]))))
     .filter((r) => r.length > 2 && r.some(inCtx));
-  const ex = rec(s.reportExtras), el = rec(ex.elevation), fl = rec(ex.floor), st = rec(s.stats);
+  // bare: the only ground figures are the heights the model itself holds
+  const toFt = (m: number) => Math.round((m / 0.3048) * 10) / 10;
+  const ex = rec(s.reportExtras), el = bare ? { lowFt: toFt(grid.minZ), highFt: toFt(grid.maxZ) } : rec(ex.elevation), fl = bare ? {} : rec(ex.floor), st = bare ? {} : rec(s.stats);
   const facts = {
     lowFt: num(el.lowFt), highFt: num(el.highFt), meanSlopePct: num(el.meanSlopePct), maxSlopePct: num(el.maxSlopePct),
     floorFt: num(fl.suggestedFt), floorBasis: typeof fl.basis === "string" ? fl.basis : null, pondingAtLowFt: num(fl.pondingFt), marginFt: num(fl.marginFt),
@@ -292,7 +301,9 @@ export async function buildSiteModel(
     facts,
     tiles: lotTiles,
     context: context ? { ...context, tiles: ctxTiles } : null,
-    sources: "Ground: Smart Site terrain model (USGS 3DEP). Water, flow and floor: Smart Site flood study. Aerial: Mapbox.",
+    sources: bare
+      ? "Ground: Smart Site terrain model (USGS 3DEP). Aerial: Mapbox."
+      : "Ground: Smart Site terrain model (USGS 3DEP). Water, flow and floor: Smart Site flood study. Aerial: Mapbox.",
   };
   return { ok: true, json: JSON.stringify(out) };
 }

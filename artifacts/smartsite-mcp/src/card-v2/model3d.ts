@@ -487,6 +487,7 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
         if (wet(a) && wet(b) && wet(c) && off(a) && off(b) && off(c)) out.push(a, b, c);
       }
       ctxWaterGeo.setIndex(out);
+      ctxWaterGeo.computeVertexNormals(); // without normals the lit water draws near black
     };
     // catchment edge: all the ground that drains through the lot
     for (const ring of C.catchment) {

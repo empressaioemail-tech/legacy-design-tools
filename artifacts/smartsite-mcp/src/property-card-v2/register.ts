@@ -168,7 +168,7 @@ export function registerPropertyCardV2(
     "site_model",
     {
       title: "Terrain model",
-      description: `${CARD_ONLY} The lot's terrain model with the flood study's water, flow and floor, and the surrounding ground, in chunks. Never charges.`,
+      description: `${CARD_ONLY} The lot's terrain model and the surrounding ground, in chunks; with the flood study's water, flow and floor when it has been paid for. Never charges.`,
       inputSchema: z.object({ parcelId, offset: z.number().int().min(0).optional() }).strict(),
       annotations: { readOnlyHint: true },
       _meta: appMeta,

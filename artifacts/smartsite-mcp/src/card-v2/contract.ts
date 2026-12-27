@@ -41,6 +41,8 @@ export type PropertyModel = {
   shareUrl: string | null;
   /** "chat": an AI app, which can save and share files through Naevus. */
   channel: "chat" | "web" | "public" | "envelope";
+  /** A share-key card carrying the flood study's overlay. */
+  studyShared: boolean;
   /** Optional server text for the price of the full record; the card never writes an amount itself. */
   detailsPriceLabel: string | null;
   preview: boolean;
@@ -151,6 +153,7 @@ export function parseProperty(sc: unknown): PropertyModel | null {
     account: { signedIn: account.signedIn === true, canRun: account.canRun === true, creditsUrl: httpsUrl(account.creditsUrl) },
     detailsPriceLabel: str(r.detailsPriceLabel),
     preview: r.preview === true,
+    studyShared: r.studyShared === true,
     shareUrl: httpsUrl(r.shareUrl),
     channel: r.channel === "chat" || r.channel === "web" || r.channel === "envelope" ? r.channel : "public",
   };
@@ -198,6 +201,27 @@ export function creditNotice(data: Rec | null, fallbackUrl: string | null): Cred
 
 export function street(address: string): string {
   return address.split(",")[0]!.trim();
+}
+
+/** The hosted pages' channels: public facts and the viewer only; no sign-in, studies or anything paid. */
+export function viewOnly(channel: PropertyModel["channel"]): boolean {
+  return channel === "public" || channel === "envelope";
+}
+
+const KEEP_CAPS = new Set(["US", "FM", "RM", "CR", "SH", "IH", "TX", "N", "S", "E", "W", "NE", "NW", "SE", "SW", "PR"]);
+/** "380 WOODLANDS DR" to "380 Woodlands Dr". A string with any lower-case letter is left as written. */
+function titleCase(s: string): string {
+  if (/[a-z]/.test(s)) return s;
+  return s.replace(/[A-Z0-9']+/g, (w) =>
+    KEEP_CAPS.has(w) ? w : /^\d/.test(w) ? w.toLowerCase() : w.startsWith("MC") && w.length > 2 ? "Mc" + w[2] + w.slice(3).toLowerCase() : w[0] + w.slice(1).toLowerCase(),
+  );
+}
+
+/** "street, city, state", e.g. "380 Woodlands Dr, Bastrop, TX": how a property is named to the person's AI. */
+export function placeLabel(parcel: { id: string; address: string; city: string }): string {
+  if (!parcel.address || parcel.address === parcel.id) return parcel.id;
+  const parts = [street(parcel.address), parcel.city.trim()].filter(Boolean).map(titleCase);
+  return [...parts, "TX"].join(", ");
 }
 
 export function dateLabel(iso: string | null): string {

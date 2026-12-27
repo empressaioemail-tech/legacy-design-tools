@@ -64,6 +64,8 @@ export type CardV2Payload = {
   preview: boolean;
   /** The free public card for this property, the link anyone can share (no account needed). Absent: no Share this card. */
   shareUrl?: string | null;
+  /** A share-key card that carries the flood study's overlay on the 3D view. */
+  studyShared?: boolean;
   /** Where the card is open. "chat" (an AI app) offers to save or share the files through Naevus, which the AI does. */
   channel?: "chat" | "web" | "public" | "envelope";
 };
@@ -104,6 +106,8 @@ export type CardV2ReportChunk = {
   fileName: string;
   /** Signed link for "Open in new tab"; null when links are not configured. */
   url: string | null;
+  /** SHA-256 (hex) of the whole PDF, for whoever imports it from url. */
+  expectedSha256?: string;
 };
 
 /** get_report when there is no file to send. */

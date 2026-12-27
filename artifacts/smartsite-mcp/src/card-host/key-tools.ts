@@ -1,0 +1,94 @@
+/** The owner's share-link tools. They are on /mcp, so every caller is signed in; a key belongs to that user only. */
+
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+
+import { requireAuthContext } from "../request-context.js";
+import type { ToolResult } from "../tools-types.js";
+import { cardKeyUrl, MAX_ACTIVE_KEYS, mintCardKey, type CardKeyStore } from "./keys.js";
+import { PUBLIC_PARCEL_ID_RE } from "./public-parcel-url.js";
+
+export type CardKeyToolDeps = {
+  keys: CardKeyStore;
+  /** Whether this user has paid for this parcel's flood study now; false when it cannot be read. */
+  studyPaid(userId: string, devRole: boolean, parcelId: string): Promise<boolean>;
+  /** Whether the public card can serve this parcel. */
+  parcelExists(parcelId: string): Promise<"yes" | "no" | "unknown">;
+};
+
+export const CARD_KEY_TOOLS = ["create_card_link", "list_card_links", "revoke_card_link"] as const;
+
+function answer(body: Record<string, unknown>, isError = false): ToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(body) }], isError };
+}
+
+export function registerCardKeyTools(server: McpServer, deps: CardKeyToolDeps): void {
+  server.registerTool(
+    "create_card_link",
+    {
+      title: "Make a property card link",
+      description:
+        "Make a revocable link to one property's card: the public card, plus the flood study's water on the 3D view when includeStudy is true (the study must already be run). Anyone with the link sees that card only. The link is shown once. Only when the user asks to share or put the card somewhere.",
+      inputSchema: z.object({ parcelId: z.string().regex(PUBLIC_PARCEL_ID_RE), includeStudy: z.boolean().optional() }).strict(),
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    },
+    async ({ parcelId, includeStudy }) => {
+      const auth = requireAuthContext();
+      const exists = await deps.parcelExists(parcelId);
+      if (exists !== "yes") {
+        return answer(
+          { status: exists === "no" ? "not_found" : "unavailable", message: exists === "no" ? "No public card for that parcel." : "That property could not be read just now. Try again in a minute." },
+          true,
+        );
+      }
+      if (includeStudy && !(await deps.studyPaid(auth.userId, auth.devRole === true, parcelId))) {
+        return answer({ status: "study_not_run", message: "Run the flood study for this property first, or make the link without it." }, true);
+      }
+      const active = (await deps.keys.listByOwner(auth.userId)).filter((k) => !k.revokedAt).length;
+      if (active >= MAX_ACTIVE_KEYS) {
+        return answer({ status: "too_many", message: `You have ${active} live card links. Revoke one first.` }, true);
+      }
+      const { key, row } = await mintCardKey(deps.keys, { ownerUserId: auth.userId, parcelNodeId: parcelId, includeStudy: includeStudy === true });
+      return answer({ status: "ok", id: row.id, parcelId, includeStudy: row.includeStudy, url: cardKeyUrl(key), envelopeUrl: `${cardKeyUrl(key)}?frame=envelope` });
+    },
+  );
+
+  server.registerTool(
+    "list_card_links",
+    {
+      title: "List my property card links",
+      description: "The property card links the user has made, live and revoked. The links themselves are shown only when made.",
+      inputSchema: z.object({}).strict(),
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      const auth = requireAuthContext();
+      const links = (await deps.keys.listByOwner(auth.userId)).map((k) => ({
+        id: k.id,
+        parcelId: k.parcelNodeId,
+        startsWith: k.keyPrefix,
+        includeStudy: k.includeStudy,
+        createdAt: k.createdAt.toISOString(),
+        revokedAt: k.revokedAt ? k.revokedAt.toISOString() : null,
+      }));
+      return answer({ status: "ok", links });
+    },
+  );
+
+  server.registerTool(
+    "revoke_card_link",
+    {
+      title: "Revoke a property card link",
+      description: "Turn off one of the user's property card links for good, by the id from list_card_links.",
+      inputSchema: z.object({ id: z.string().uuid() }).strict(),
+      annotations: { readOnlyHint: false, destructiveHint: true },
+    },
+    async ({ id }) => {
+      const auth = requireAuthContext();
+      const done = await deps.keys.revoke(auth.userId, id, new Date());
+      return done
+        ? answer({ status: "ok", id, message: "The link is off." })
+        : answer({ status: "not_found", message: "No live link of yours has that id." }, true);
+    },
+  );
+}
