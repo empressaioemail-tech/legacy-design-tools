@@ -51,7 +51,7 @@ export function cardFactsText(card: PublicCard, study: StudyHeadline | null, ful
       lines.push(`- ${s.years}-year storm, ${s.inches} in of rain: water stands on ${s.pondedSqFt} sq ft, up to ${s.deepestFt} ft deep`);
     }
     if (study.floorFt !== null) lines.push(`- Suggested floor: ${study.floorFt} ft`);
-    if (study.catchmentAcres !== null) lines.push(`- Land draining through the lot: ${study.catchmentAcres} acres`);
+    if (study.catchmentAcres !== null) lines.push(`- Land draining onto the lot: ${study.catchmentAcres} acres`);
   }
   if (card.credits.length) lines.push("", ...card.credits);
   lines.push("Derived from public records. Not a boundary survey and not for the legal record.");
