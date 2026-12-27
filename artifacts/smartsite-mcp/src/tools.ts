@@ -41,6 +41,7 @@ import { COMPARE_TOOL, ONE_CARD_TEXT_TOOLS, TEXT_ONLY_CARD_CONTRACT, textOnlyDes
 import { propertyCardV2Enabled } from "./property-card-v2/flags.js";
 import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs } from "./place-my-plan.js";
 import { B1, b1ConfigFromEnv } from "./naevus-b1.js";
+import { saveSiteFactsFile } from "./site-facts-file.js";
 import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
 import { trimModelText } from "./model-record.js";
@@ -892,7 +893,13 @@ function inputSchemaFor(name: SmartsiteToolName) {
         })
         .strict();
     case "get_site_facts":
-      return z.object({ parcelNodeId: z.string().min(1).max(60) }).strict();
+      return z
+        .object({
+          parcelNodeId: z.string().min(1).max(60),
+          saveToRoom: z.boolean().optional(),
+          job: z.string().min(1).max(120).optional(),
+        })
+        .strict();
     case "get_smart_site":
       return z.object({
         parcelNodeId: z.union([
@@ -1804,7 +1811,7 @@ export async function runSmartsiteTool(
       });
     }
     case "get_site_facts": {
-      const { parcelNodeId } = args as { parcelNodeId: string };
+      const { parcelNodeId, saveToRoom, job } = args as { parcelNodeId: string; saveToRoom?: boolean; job?: string };
       const id = parcelNodeId.trim();
       // The lookup for this property was charged (or already paid inside its 30 days) before this ran; the
       // server-side route charges the same ledger entry, so it never charges twice.
@@ -1819,6 +1826,20 @@ export async function runSmartsiteTool(
           const declared = mapGetSmartSiteNonOk(res.status, body, [id]);
           if (declared === null) return upstreamErrorResult(res.status, body);
           return { content: [{ type: "text" as const, text: declared }], isError: false };
+        }
+        // The document stays the first content item, byte for byte (its sha256 still checks). The file form is a
+        // second item, only when asked: the same bytes filed in the lot's room, free, re-readable with no new lookup.
+        if (saveToRoom === true) {
+          const cfg = b1ConfigFromEnv();
+          const file = await saveSiteFactsFile({ documentText: body, userId: auth.userId, ...(job ? { job } : {}) }, { b1: cfg ? new B1(cfg) : null });
+          return {
+            content: [
+              { type: "text" as const, text: body },
+              { type: "text" as const, text: JSON.stringify({ siteFactsFile: file }) },
+            ],
+            isError: false,
+            skipStandingVocab: true,
+          };
         }
         return { content: [{ type: "text" as const, text: body }], isError: false, skipStandingVocab: true };
       });
