@@ -37,6 +37,8 @@ import {
   type ProposedBuildingInput,
 } from "./proposed-building-input.js";
 import { executeMyAccount } from "./my-account.js";
+import { ONE_CARD_TEXT_TOOLS, TEXT_ONLY_CARD_CONTRACT, textOnlyDescription, textOnlyResultText } from "./one-card.js";
+import { propertyCardV2Enabled } from "./property-card-v2/flags.js";
 import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs } from "./place-my-plan.js";
 import { B1, b1ConfigFromEnv } from "./naevus-b1.js";
 import { resolveExportDescriptor } from "./export-descriptor.js";
@@ -949,6 +951,10 @@ function enrichAppToolJsonText(
   } catch {
     view = toolName === "create_screen" || toolName === "list_screens" ? "screen-board" : "none";
   }
+  // One card: a text-only tool opens no panel, so there is no map intent to record.
+  if (propertyCardV2Enabled() && ONE_CARD_TEXT_TOOLS.includes(toolName)) {
+    return { content: [{ type: "text" as const, text: textOnlyResultText(text) }], isError: false };
+  }
   const correlationId = host
     ? recordToolMapIntent(
         host,
@@ -988,6 +994,7 @@ type ToolHandler = (args: Record<string, unknown>) => Promise<HandlerResult>;
 function attachStandingVocabBlock(
   toolName: SmartsiteToolName,
   handler: ToolHandler,
+  textOnly = false,
 ): ToolHandler {
   return async (args) => {
     const auth = requireAuthContext();
@@ -1002,7 +1009,7 @@ function attachStandingVocabBlock(
         content: [...shaped.content, STANDING_VOCAB_CONTENT_PART],
       };
       const view = cardViewFromResultContent(withVocab.content);
-      if (view && view !== "none" && hostSession.uiCapable) {
+      if (!textOnly && view && view !== "none" && hostSession.uiCapable) {
         shaped = { ...withVocab, content: [...withVocab.content, APP_BOARD_LINK] };
       } else {
         shaped = withVocab;
@@ -1099,7 +1106,7 @@ function briefSectionValue(section: BriefSection): string {
  * surface would launder that inconsistency rather than report it). Both
  * remain fully present in structuredContent, untouched.
  */
-export function shapeSmartSiteNodeResult(rawText: string): HandlerResult {
+export function shapeSmartSiteNodeResult(rawText: string, opts: { textOnly?: boolean } = {}): HandlerResult {
   let data: Record<string, unknown>;
   try {
     data = JSON.parse(rawText) as Record<string, unknown>;
@@ -1182,10 +1189,14 @@ export function shapeSmartSiteNodeResult(rawText: string): HandlerResult {
     }
   }
 
-  const text = appendCardContractProse(
-    `${proseParts.join(" ")}\n\n${rows.join("\n")}\n\nThe full record and geometry summarised above follow in this same result, so this summary stands in for nothing. The interactive Smart Site panel is referenced by a resource link when the host renders MCP Apps. Owner data and county tax-assessed dollar figures are not repeated in this table (see the record for entitled callers).`,
-    "single-parcel",
-  );
+  const summary = `${proseParts.join(" ")}\n\n${rows.join("\n")}\n\nThe full record and geometry summarised above follow in this same result, so this summary stands in for nothing.`;
+  const notRepeated = " Owner data and county tax-assessed dollar figures are not repeated in this table (see the record for entitled callers).";
+  const text = opts.textOnly
+    ? `${summary}${notRepeated}\n\n${TEXT_ONLY_CARD_CONTRACT}`
+    : appendCardContractProse(
+        `${summary} The interactive Smart Site panel is referenced by a resource link when the host renders MCP Apps.${notRepeated}`,
+        "single-parcel",
+      );
 
   // P-399. The record, in the channel every client reads.
   //
@@ -1209,13 +1220,17 @@ export function shapeSmartSiteNodeResult(rawText: string): HandlerResult {
     content: [
       { type: "text" as const, text },
       recordPart,
-      {
-        type: "resource_link" as const,
-        uri: APP_RESOURCE_URI,
-        name: "Smart Site board",
-        mimeType: APP_MIME,
-        description: "Interactive parcel panel: map, boundary, and buildable envelope for this read.",
-      },
+      ...(opts.textOnly
+        ? []
+        : [
+            {
+              type: "resource_link" as const,
+              uri: APP_RESOURCE_URI,
+              name: "Smart Site board",
+              mimeType: APP_MIME,
+              description: "Interactive parcel panel: map, boundary, and buildable envelope for this read.",
+            },
+          ]),
     ],
     structuredContent: data,
     isError: false,
@@ -1230,20 +1245,22 @@ export function registerTools(server: McpServer): void {
   // Demo card for the ICC plan review preview; registers nothing unless the
   // caller's email is in PLAN_REVIEW_PREVIEW_EMAILS.
   registerPlanReviewPreview(server as unknown as Parameters<typeof registerPlanReviewPreview>[0]);
+  const oneCard = propertyCardV2Enabled();
   for (const tool of SMARTSITE_MCP_TOOLS) {
     // Parked tools are not listed (operator, 2026-10-05). See LISTED_TOOLS.
     if (tool.readiness === "blocked") continue;
-    const uiMeta = appMetaFor(tool.name);
+    const textOnly = oneCard && ONE_CARD_TEXT_TOOLS.includes(tool.name);
+    const uiMeta = textOnly ? undefined : appMetaFor(tool.name);
     server.registerTool(
       tool.name,
       {
         title: tool.title,
-        description: tool.description,
+        description: textOnly ? textOnlyDescription(tool.name, tool.description) : tool.description,
         inputSchema: inputSchemaFor(tool.name),
         annotations: annotationsFor(tool.name),
         ...(uiMeta ? { _meta: uiMeta } : {}),
       },
-      attachStandingVocabBlock(tool.name, (args: Record<string, unknown>) => runSmartsiteTool(tool.name, args)),
+      attachStandingVocabBlock(tool.name, (args: Record<string, unknown>) => runSmartsiteTool(tool.name, args), textOnly),
     );
   }
 }
@@ -1726,7 +1743,7 @@ export async function runSmartsiteTool(
             "single-parcel",
             "ok",
           );
-          const shaped = shapeSmartSiteNodeResult(anchored);
+          const shaped = shapeSmartSiteNodeResult(anchored, { textOnly: propertyCardV2Enabled() });
           if (shaped.structuredContent) {
             attachMapRenderReportToStructuredContent(
               shaped.structuredContent as Record<string, unknown>,

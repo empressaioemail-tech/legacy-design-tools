@@ -15,7 +15,7 @@ import { SERVER_NAME, SERVER_VERSION } from "../constants.js";
 import { freeLookupAllowList } from "../free-lookup-allow-list.js";
 import { runWithAuth } from "../request-context.js";
 import { registerTileProxy } from "../tile-proxy.js";
-import { SMARTSITE_INSTRUCTIONS } from "../voice.js";
+import { SMARTSITE_INSTRUCTIONS_ONE_CARD } from "../voice.js";
 import type { CardV2RunStudy, CardV2StudyKind } from "../property-card-v2-contract.js";
 import { propertyCardV2Autostart } from "./flags.js";
 import { pickParcel } from "./open-outcome.js";
@@ -226,7 +226,7 @@ export function createPreviewApp(opts: { pdfDir: string | null; baseUrl: string;
     void runWithAuth({ userId: "preview-user", email: null, devRole: false }, async () => {
       const server = new McpServer(
         { name: `${SERVER_NAME} PREVIEW`, version: SERVER_VERSION },
-        { instructions: `PREVIEW: fixture data.\n\n${SMARTSITE_INSTRUCTIONS}${PROPERTY_CARD_V2_INSTRUCTIONS}` },
+        { instructions: `PREVIEW: fixture data.\n\n${SMARTSITE_INSTRUCTIONS_ONE_CARD}${PROPERTY_CARD_V2_INSTRUCTIONS}` },
       );
       registerPropertyCardV2(server, backend, { resourceMeta, autoStart: propertyCardV2Autostart() });
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
