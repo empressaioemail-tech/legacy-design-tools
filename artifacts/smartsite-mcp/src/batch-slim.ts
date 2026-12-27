@@ -48,6 +48,16 @@ export function slimBatchParcel(parcel: Record<string, unknown>): Record<string,
       });
     }
   }
+  // Soil and climate ride the one-door facts map. On a batch the climate value keeps the station, annual
+  // figures and each month's mean temperature; the full monthly table stays on a single-parcel read.
+  const climate = (out.facts as Record<string, unknown> | undefined)?.climate as Record<string, unknown> | undefined;
+  const climateValue = climate?.value as Record<string, unknown> | undefined;
+  if (climateValue && Array.isArray(climateValue.monthly)) {
+    climateValue.monthly = climateValue.monthly.map((m) => {
+      const r = (m && typeof m === "object" ? m : {}) as Record<string, unknown>;
+      return { month: r.month, meanTempF: r.meanTempF };
+    });
+  }
   const sr = out.setbackRulesFact as Record<string, unknown> | undefined;
   if (sr && typeof sr === "object") delete sr.note;
   // The city-limits and ETJ facts repeat the same legal paragraph per parcel;
