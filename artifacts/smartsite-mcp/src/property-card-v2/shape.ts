@@ -167,14 +167,29 @@ export function freeFacts(body: Json, id: string, address: string | null, acres:
       group: "Land",
       rows: [
         ...(acres === null ? [] : [row("Acreage", `${acres.toFixed(2)} acres`)]),
-        railRow("Zoning", body.zoning, values.zoning, "ok"),
+        railRow("Zoning", body.zoning, values.zoning ?? values.zoningNote, "ok"),
         railRow("Land use", body.landUse, values.landUse, "not_on_record"),
         railRow("Flood", body.flood, values.flood, "ok"),
-        railRow("Setbacks and envelope", body.envelope, null, "not_available_yet"),
+        railRow("Setbacks and envelope", body.envelope, values.setbacksNote, "not_available_yet"),
         railRow("Drainage", body.drainage, null, "not_available_yet"),
       ],
     },
   ];
+}
+
+export const DRAINAGE_IN_STUDY = "Not read separately. See the Flood and Drainage study";
+
+/**
+ * Drainage is not read on its own. Once the flood study is ready (or paid for), the row points to it instead of
+ * reading "Not available yet" beside a ready study.
+ */
+export function withDrainageFromStudy(facts: CardV2FactGroup[], studies: CardV2Study[]): CardV2FactGroup[] {
+  const flood = studies.find((s) => s.kind === "flood");
+  if (!flood || !(flood.state === "ready" || flood.priceLabel === null)) return facts;
+  return facts.map((g) => ({
+    group: g.group,
+    rows: g.rows.map((r) => (r.label === "Drainage" && r.value === null ? { label: r.label, value: DRAINAGE_IN_STUDY, state: "ok" as const } : r)),
+  }));
 }
 
 export function buildCardPayload(input: {
@@ -205,7 +220,7 @@ export function buildCardPayload(input: {
     parcel: { id, address, city: cityOf(address), county, acres, zoning, center, bbox: bboxOf(outline, center), outline },
     flood: floodFromValue(values.flood),
     summary,
-    facts: freeFacts(body, id, address, acres),
+    facts: withDrainageFromStudy(freeFacts(body, id, address, acres), input.studies),
     studies: input.studies,
     map: { tiles: input.tiles, attribution: MAP_ATTRIBUTION, floodAreas: input.floodAreas ?? [] },
     account: input.account,
@@ -261,6 +276,11 @@ export function fullFacts(data: Json): { facts: CardV2FactGroup[]; acres: number
   const cad = rec(onRecord.cadRoll);
   const living = rec(cad.livingAreaSqft);
   const label = tidy(str(rec(data.draw).label));
+  // The one-door facts: an unzoned county and a whole-lot envelope are answers, not missing figures (as site facts says).
+  const door = rec(data.facts);
+  const notZoned = rec(section("zoning").oneDoor).state === "not-applicable" || rec(door.zoningDistrict).state === "not-applicable";
+  const wholeLot =
+    setbacks.envelopeBasis === "whole_lot_no_setbacks_on_record" || rec(door.envelopeBasis).value === "whole_lot_no_setbacks_on_record";
 
   const groups: CardV2FactGroup[] = [
     {
@@ -276,10 +296,10 @@ export function fullFacts(data: Json): { facts: CardV2FactGroup[]; acres: number
     {
       group: "Zoning and setbacks",
       rows: [
-        row("Zoning", str(zoning.district) ? withZoningDate(str(zoning.district)!, zoning) : null, missing("zoning")),
+        row("Zoning", str(zoning.district) ? withZoningDate(str(zoning.district)!, zoning) : notZoned ? "Does not apply: the county does not zone" : null, missing("zoning")),
         // No setbacks on record: the envelope is the whole lot, said once instead of four empty rows.
-        ...(setbacks.envelopeBasis === "whole_lot_no_setbacks_on_record"
-          ? [row("Setbacks", "Not judged. Whole lot: no setbacks on record")]
+        ...(wholeLot
+          ? [row("Setbacks", notZoned ? "Does not apply: the county does not zone. Whole lot: no setbacks on record" : "Not judged. Whole lot: no setbacks on record")]
           : [
               row("Front setback", feet(setbacks.frontFt), missing("setbacks-envelope")),
               row("Side setback", feet(setbacks.sideFt), missing("setbacks-envelope")),

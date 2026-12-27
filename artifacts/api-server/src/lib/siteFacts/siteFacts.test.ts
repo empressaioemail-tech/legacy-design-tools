@@ -1340,3 +1340,98 @@ describe("canonical JSON: the fixed test vector", () => {
     // No Python on this machine: the JS half above still pins the bytes. CI images carry python3.
   });
 });
+
+// ---------------------------------------------------------------------------
+// A live lot shape: a simplified 7-point outline under 11 edge atoms, the front split at the atom numbering seam.
+// Coordinates are a public parcel outline; no owner, address or parcel id from it is used.
+// ---------------------------------------------------------------------------
+describe("edges on a simplified outline, the front split at the seam", () => {
+  const RING: LonLat[] = [
+    [-97.293988, 30.126647], [-97.294421, 30.126618], [-97.29455, 30.126622], [-97.294783, 30.125689],
+    [-97.292392, 30.123658], [-97.293248, 30.126464], [-97.293253, 30.126761],
+  ];
+  const PLACE = { lng: -97.293529, lat: 30.125192 };
+  const along = (i: number, t: number): LonLat => {
+    const a = RING[i]!;
+    const b = RING[(i + 1) % RING.length]!;
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  };
+  // The unsimplified ring the atoms were cut on: two extra points on segment 6 (the front) and two on segment 0.
+  const ATOM_RING: LonLat[] = [
+    along(6, 0.35), along(6, 0.7), RING[0]!, along(0, 0.3), along(0, 0.65),
+    RING[1]!, RING[2]!, RING[3]!, RING[4]!, RING[5]!, RING[6]!,
+  ];
+  /** The atom writer's frame (hauska-engine projectRing): spherical metres about the vertex mean. */
+  const atomFrame = (() => {
+    const lng0 = ATOM_RING.reduce((s, p) => s + p[0], 0) / ATOM_RING.length;
+    const lat0 = ATOM_RING.reduce((s, p) => s + p[1], 0) / ATOM_RING.length;
+    const perDeg = (Math.PI / 180) * R;
+    return ATOM_RING.map(([lng, lat]) => [(lng - lng0) * perDeg * Math.cos((lat0 * Math.PI) / 180), (lat - lat0) * perDeg] as [number, number]);
+  })();
+  const ROLES: Array<[string, string | null]> = [
+    ["front", "road:front"], ["front", "road:front"], ["side_corner", "road:side"], ["side_corner", "road:side"], ["side_corner", "road:side"],
+    ["rear", null], ["rear", null], ["side", null], ["side", null], ["side", null], ["front", "road:front"],
+  ];
+  const atoms = ROLES.map(([role, road], i) => ({
+    ...edgeAtom(0, role, road, null),
+    entityId: `48021:90002:boundary:${i}`,
+    edgeIndex: i,
+    setback: { state: "absent", basis: 'No setback row matched district "".' },
+    interior: { ringCcw: true, centroidInside: true, inwardNormal: null, edgeEndpoints: [atomFrame[i]!, atomFrame[(i + 1) % 11]!] },
+  }));
+  const na = fact("not-applicable", undefined, { words: "Does not apply to this parcel" });
+  const d = build(
+    record({
+      parcelGeometry: V({ geometry: { type: "Polygon", coordinates: [closed(RING)] }, placementPoint: PLACE, partCount: 1 }),
+      boundaryEdges: V(atoms),
+      buildableAreaSqFt: V(377080),
+      setbackFrontFt: na,
+      setbackSideFt: na,
+      setbackRearFt: na,
+      setbackCornerFt: na,
+      zoningDistrict: fact("not-applicable", undefined, { words: "Unincorporated: the county does not zone" }),
+    }),
+  );
+  const edges = F(d, "setbacksPerEdge").value as any[];
+
+  it("ties every edge to the outline and merges the front split across the seam", () => {
+    expect(edges.map((e) => [e.label, e.atomEdgeIndexes, e.segs])).toEqual([
+      ["front", [10, 0, 1], [6]],
+      ["street_side", [2, 3, 4], [0]],
+      ["rear", [5], [1]],
+      ["rear", [6], [2]],
+      ["side", [7], [3]],
+      ["side", [8], [4]],
+      ["side", [9], [5]],
+    ]);
+    expect(edges.every((e) => e.lengthFt > 0 && !e.reason)).toBe(true);
+    expect(F(d, "frontEdge").value).toHaveLength(1);
+    expect(F(d, "envelopeDimensions").status).toBe("derived");
+    expect((F(d, "lotDimensions").value as any).streetTied.status).toBe("derived");
+  });
+
+  it("states one area for the lot and the whole-lot buildable area", () => {
+    expect(F(d, "buildableAreaSqFt").value).toBe(F(d, "lotAreaSqFt").value);
+  });
+
+  it("an edge says does-not-apply in the side's own words, never a lookup on an empty district", () => {
+    const sides = F(d, "setbacksPerSideFt") as unknown as Record<string, Field<number>>;
+    const byLabel: Record<string, string> = { front: "front", rear: "rear", side: "side", street_side: "streetSide" };
+    for (const e of edges) expect(e.setbackFt.reason).toBe(sides[byLabel[e.label]!]!.reason);
+    expect(sides.front!.reason).toContain("Does not apply");
+  });
+
+  it("the street name carries its reason", () => {
+    expect(F(d, "streetName").status).toBe("not_on_record");
+    expect(F(d, "streetName").reason).toBeTruthy();
+    expect(edges.every((e) => e.streetName.value !== null || e.streetName.reason)).toBe(true);
+  });
+
+  it("two same-label atoms with no outline corner between them are one edge", () => {
+    const sides = atoms.map((a) => (a.edgeIndex >= 2 && a.edgeIndex <= 4 ? { ...a, role: "side", facingRoad: null } : a));
+    const out = build(record({ parcelGeometry: V({ geometry: { type: "Polygon", coordinates: [closed(RING)] }, placementPoint: PLACE, partCount: 1 }), boundaryEdges: V(sides) }));
+    const merged = (F(out, "setbacksPerEdge").value as any[]).find((e) => e.atomEdgeIndexes.includes(3));
+    expect(merged.atomEdgeIndexes).toEqual([2, 3, 4]);
+    expect(merged.segs).toEqual([0]);
+  });
+});
