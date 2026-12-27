@@ -48,12 +48,13 @@ const PAID_WINDOW_MS = 30 * 86_400_000;
 const REPORT_CACHE_MS = 5 * 60_000;
 const REPORT_CACHE_MAX = 12;
 
-/** The same CSP the existing card declares. */
+/** The same CSP the existing card declares, plus clipboard write. */
 export function liveResourceMeta(): Record<string, unknown> {
   const connect = [...probeCspDomains()];
   const resource = [...resourceCspDomains()];
   return {
-    ui: { prefersBorder: false, csp: { connectDomains: connect, resourceDomains: resource } },
+    // clipboardWrite: the Share sheet's copy icon; a host may grant it, and the card does not count on it
+    ui: { prefersBorder: false, csp: { connectDomains: connect, resourceDomains: resource }, permissions: { clipboardWrite: {} } },
     "openai/widgetCSP": { connect_domains: connect, resource_domains: resource },
   };
 }
