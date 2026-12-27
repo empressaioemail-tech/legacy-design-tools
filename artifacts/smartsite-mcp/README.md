@@ -34,7 +34,7 @@ The property card as its own page, for a public link and for a Naevus envelope. 
 |---|---|
 | `GET /card/p/<parcelId>` | The public card: map, lot, public facts, bare 3D terrain. No study. Channel `public`. |
 | `GET /card/k/<key>` | The same plus the key's flood study on the 3D. Channel `public`; with `?frame=envelope`, `envelope` (no share button). The envelope sets this flag. |
-| same URLs, `Accept: text/plain` | A facts summary. At most 8192 bytes, stated in `X-Max-Bytes`; longer text is cut at a line end. |
+| same URLs + `?format=text` (or `Accept: text/plain`) | A facts summary. At most 8192 bytes, stated in `X-Max-Bytes`; longer text is cut at a line end. Use `?format=text`: the edge cache ignores `Vary: Accept`, so only that URL is shared-cached. |
 | `POST <page URL>/call` | The page's own `tools/call`. `site_model` for that page's parcel only; everything else is 403. |
 
 - Only Texas parcel ids. Facts come from the public parcel page on `smartsite.cloud` (`SMARTSITE_PUBLIC_SITE_URL` overrides), so its display rights apply; setbacks are left off.

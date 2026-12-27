@@ -99,7 +99,7 @@ describe("card host: pages and headers", () => {
       const pub = await fetch(`${base}/card/p/${PARCEL}`);
       expect(pub.status).toBe(200);
       expectCardHeaders(pub);
-      expect(pub.headers.get("cache-control")).toBe("public, max-age=300");
+      expect(pub.headers.get("cache-control")).toBe("private, max-age=300");
       expect(pub.headers.get("content-type")).toContain("text/html");
       const html = await pub.text();
       expect(html).toContain("__ssCardHost");
@@ -173,6 +173,21 @@ describe("card host: the page's tools", () => {
 });
 
 describe("card host: plain text", () => {
+  it("only ?format=text is shared-cached; the edge ignores Vary: Accept, so negotiated answers stay private", async () => {
+    const { deps } = fakeDeps();
+    await withHttpServer(appWith(deps), async (base) => {
+      const explicit = await fetch(`${base}/card/p/${PARCEL}?format=text`);
+      expect(explicit.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+      expect(explicit.headers.get("x-max-bytes")).toBe("8192");
+      expect(explicit.headers.get("cache-control")).toBe("public, max-age=300");
+      const negotiated = await fetch(`${base}/card/p/${PARCEL}`, { headers: { Accept: "text/plain" } });
+      expect(negotiated.headers.get("cache-control")).toBe("private, max-age=300");
+      const html = await fetch(`${base}/card/p/${PARCEL}`);
+      expect(html.headers.get("content-type")).toContain("text/html");
+      expect(html.headers.get("cache-control")).toBe("private, max-age=300");
+    });
+  });
+
   it("states its size cap and carries study figures only for a study key", async () => {
     const { deps, keys } = fakeDeps();
     const full = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: true });
