@@ -29,6 +29,9 @@ import { PROPERTY_CARD_V2_URI } from "../src/property-card-v2/resource.js";
 import { pickParcel } from "../src/property-card-v2/open-outcome.js";
 import { chunkPdf, REPORT_CHUNK_BYTES } from "../src/property-card-v2/shape.js";
 
+// These suites start servers and build card payloads; under a loaded CI runner some take over 5 s.
+vi.setConfig({ testTimeout: 20_000 });
+
 const PARCEL = "48021:32342";
 
 async function connected() {
