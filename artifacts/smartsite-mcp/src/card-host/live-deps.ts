@@ -3,6 +3,8 @@
 import { floodAreasNear } from "../property-card-v2/flood-areas.js";
 import { paidStudies, siteModelChunk, studyHeadline } from "../property-card-v2/live.js";
 import { cardV2Html } from "../property-card-v2/resource.js";
+import { isOperatorAccount } from "../identity.js";
+import { fullReadPaid, sharedFullRead } from "./full-read.js";
 import type { CardKeyToolDeps } from "./key-tools.js";
 import { dbCardKeyStore } from "./keys-db.js";
 import { readPublicCard } from "./public-card.js";
@@ -14,6 +16,7 @@ export function liveCardHostDeps(): CardHostDeps {
     floodAreas: floodAreasNear,
     siteModel: (id, offset, overlay) => siteModelChunk(id, offset, overlay),
     studyHeadline,
+    fullRead: (ownerUserId, parcelId) => sharedFullRead(ownerUserId, parcelId, isOperatorAccount),
     keys: dbCardKeyStore(),
     cardHtml: cardV2Html,
   };
@@ -23,6 +26,7 @@ export function liveCardKeyToolDeps(): CardKeyToolDeps {
   return {
     keys: dbCardKeyStore(),
     studyPaid: async (userId, devRole, parcelId) => (await paidStudies(userId, devRole, parcelId))?.has("flood") === true,
+    fullReadPaid,
     parcelExists: async (parcelId) => {
       const read = await readPublicCard(parcelId);
       return read.ok ? "yes" : read.reason === "not_found" ? "no" : "unknown";
