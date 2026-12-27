@@ -117,6 +117,8 @@ export const MCP_TOOL_COSTS: Readonly<Record<string, McpToolCost>> = {
   find_parcel: { kind: "flat", credits: AI },
   find_nearest_parcels: { kind: "flat", credits: AI },
   get_smart_site: { kind: "action", action: "lookup" },
+  // site-facts/1: the same property lookup as the full read (once per property per 30 days), never a second price.
+  get_site_facts: { kind: "action", action: "lookup" },
   export_instrument: { kind: "report" },
   run_report: { kind: "report" },
   create_screen: { kind: "per_parcel", action: "screen_parcel" },

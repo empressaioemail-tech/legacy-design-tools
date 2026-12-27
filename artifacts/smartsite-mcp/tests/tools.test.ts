@@ -120,6 +120,7 @@ const READ_ONLY_BY_NAME: Record<string, boolean> = {
   save_property: false,
   set_property_status: false,
   place_my_plan: false,
+  get_site_facts: true,
 };
 
 /** The exact tool list a client sees, in registration order. Changing it is a deliberate edit here. */
@@ -137,10 +138,11 @@ const EXPECTED_LISTED_TOOL_NAMES = [
   "save_property",
   "set_property_status",
   "place_my_plan",
+  "get_site_facts",
 ];
 
 describe("smartsite-mcp tools/list", () => {
-  it("lists exactly these thirteen tools, with my_account read-only and export_instrument never naming the retired kinds", async () => {
+  it("lists exactly these fourteen tools, with my_account read-only and export_instrument never naming the retired kinds", async () => {
     await withTestClient(async (client) => {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).toEqual(EXPECTED_LISTED_TOOL_NAMES);

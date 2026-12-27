@@ -1,0 +1,598 @@
+/**
+ * site-facts/1 builder. Pure: one-door record in, document out. It reads ONLY `record.facts` (the reader's
+ * `GET /property-nodes/:id/record`). No other source: no draw block, no client-side value, no DXF, no default.
+ *
+ * Provenance per field: `on_record` (the door states it), `derived` (computed here, or by the door, from facts on
+ * the record; `method` says how) or `not_on_record` (value null, never 0; `reason` says why).
+ */
+import { boundaryEdgeFactFromRecord, type BoundaryEdgeItem } from "../boundaryEdgeFactRead";
+import { resolveInSfha } from "../floodHazardFactFromParcelRecord";
+import type { ParcelRecordFloodZoneRow } from "../parcelRecordFactRead";
+import type { OneDoorFact, OneDoorRecord } from "../oneDoor/oneDoorReaderClient";
+import { SITE_FACTS_CANONICALIZATION, siteFactsSha256 } from "./canonical";
+import { SITE_FACTS_FIELD_NAMES, SITE_FACTS_SCHEMA, type SiteFactsFieldName } from "./fieldList";
+import { frontFrame, matchEdgesToRing, outerRingOf, toLocalFt, type EdgeEndpoints, type EdgeSegs, type LonLat, type XY } from "./geometry";
+
+export const ENVELOPE_BASIS_WHOLE_LOT = "whole_lot_no_setbacks_on_record" as const;
+export const ENVELOPE_BASIS_SETBACKS = "setbacks" as const;
+export const WHOLE_LOT_LABEL = "Whole lot: no setbacks on record";
+export const WHOLE_LOT_WORDS = "No setbacks are on record for this parcel; the envelope is the whole lot.";
+
+export type Status = "on_record" | "derived" | "not_on_record";
+export type Field<T> = {
+  value: T | null;
+  status: Status;
+  source: string | null;
+  asOf: string | null;
+  method?: string;
+  reason?: string;
+  wouldComeFrom?: string;
+};
+
+const DOOR = "one-door record";
+const NOT_SERVED_BY_RECORD = "The one-door record does not serve this fact.";
+
+function notOn<T>(reason: string, wouldComeFrom?: string): Field<T> {
+  return { value: null, status: "not_on_record", source: null, asOf: null, reason, ...(wouldComeFrom ? { wouldComeFrom } : {}) };
+}
+
+function srcOf(f: OneDoorFact | undefined, fallback = DOOR): string {
+  const a = f?.source?.adapter;
+  const v = f?.source?.vintage;
+  return a ? (v ? `${a} ${v}` : a) : fallback;
+}
+
+function onRecord<T>(f: OneDoorFact, value: T, extra: Partial<Field<T>> = {}): Field<T> {
+  return { value, status: "on_record", source: srcOf(f), asOf: f.source?.asOf ?? null, ...extra };
+}
+
+function derived<T>(f: OneDoorFact | undefined, value: T, method: string, extra: Partial<Field<T>> = {}): Field<T> {
+  return { value, status: "derived", source: srcOf(f), asOf: f?.source?.asOf ?? null, method, ...extra };
+}
+
+/** Why a fact is not a value, in the door's own words plus its code. Never a number. */
+function whyNot(f: OneDoorFact | undefined, rail: string): string {
+  if (!f) return `The record carries no ${rail} fact.`;
+  const code = typeof f.detail?.code === "string" ? f.detail.code : null;
+  const words = f.words && f.words.trim() ? f.words.trim() : f.state;
+  return code ? `${words} (${f.state}: ${code})` : `${words} (${f.state})`;
+}
+
+function asRec(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+const numOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const strOrNull = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
+
+/** A number from a scalar fact: a bare number, or an object carrying `value` / `feet`. */
+function numberOf(f: OneDoorFact | undefined): number | null {
+  if (!f || f.state !== "value") return null;
+  const direct = numOrNull(f.value);
+  if (direct !== null) return direct;
+  const rec = asRec(f.value);
+  return rec ? (numOrNull(rec.value) ?? numOrNull(rec.feet)) : null;
+}
+
+function scalar<T extends number | string>(f: OneDoorFact | undefined, rail: string, pick: (f: OneDoorFact) => T | null, wouldComeFrom?: string): Field<T> {
+  if (!f || f.state !== "value") return notOn(whyNot(f, rail), wouldComeFrom);
+  const v = pick(f);
+  return v === null ? notOn(`The ${rail} fact is a value the reader could not read as a ${rail}.`, wouldComeFrom) : onRecord(f, v);
+}
+
+// ---------------------------------------------------------------------------
+// Setbacks
+// ---------------------------------------------------------------------------
+
+export type Branch = { condition: string | null; label: string | null; citation: string | null; valueFt: number | null; text: string | null };
+export type SideSetback = Field<number> & { conditional: boolean; basis?: string; branches?: Branch[] };
+
+const SIDE_RAILS = [
+  ["front", "setbackFrontFt", "front"],
+  ["rear", "setbackRearFt", "rear"],
+  ["side", "setbackSideFt", "side"],
+  ["streetSide", "setbackCornerFt", "corner"],
+] as const;
+
+export const CONDITIONAL_FLATTEN_METHOD = "flattened: the largest numeric branch value (the most restrictive); every branch is kept in `branches`";
+
+function sideSetback(f: OneDoorFact | undefined, rail: string, dim: string): SideSetback {
+  const rec = f && f.state === "value" ? asRec(f.value) : null;
+  if (f && rec && rec.kind === "conditional" && Array.isArray(rec.branches)) {
+    const branches: Branch[] = rec.branches.map((b) => {
+      const br = asRec(b) ?? {};
+      const d = asRec(br[dim]) ?? {};
+      return {
+        condition: strOrNull(br.condition),
+        label: strOrNull(br.label),
+        citation: strOrNull(br.citation),
+        valueFt: numOrNull(d.value),
+        text: strOrNull(d.text),
+      };
+    });
+    const nums = branches.map((b) => b.valueFt).filter((n): n is number => n !== null);
+    const basis = `Conditional ordinance: the setback depends on the condition in each branch. ${nums.length ? "The number shown is the largest branch value." : "No branch states one number."}`;
+    if (nums.length === 0) {
+      return { ...notOn<number>("A conditional set with no single number; see branches."), conditional: true, basis, branches };
+    }
+    return { ...derived(f, Math.max(...nums), CONDITIONAL_FLATTEN_METHOD), conditional: true, basis, branches };
+  }
+  const n = numberOf(f);
+  if (f && n !== null) return { ...onRecord(f, n), conditional: false };
+  return { ...notOn<number>(f && f.state === "value" ? `The ${rail} value is not a number.` : whyNot(f, rail)), conditional: false };
+}
+
+// ---------------------------------------------------------------------------
+// Edges
+// ---------------------------------------------------------------------------
+
+export type EdgeLabel = "front" | "rear" | "side" | "street_side";
+const LABELS: Record<string, EdgeLabel> = { front: "front", rear: "rear", side: "side", side_corner: "street_side" };
+
+type Vertex = { index: number; lonLat: LonLat; localFt: XY };
+
+export type EdgeRecord = {
+  edge: number;
+  atomEdgeIndexes: number[];
+  label: EdgeLabel | null;
+  segs: number[] | null;
+  startVertex: Vertex | null;
+  endVertex: Vertex | null;
+  lengthFt: number | null;
+  setbackFt: Field<number>;
+  streetName: Field<string>;
+  roadNodeId: string | null;
+  adjacency: string | null;
+  status: Status;
+  source: string | null;
+  asOf: string | null;
+  reason?: string;
+};
+
+function endpointsOf(e: BoundaryEdgeItem): EdgeEndpoints | null {
+  const raw = e.interior?.edgeEndpoints;
+  if (!Array.isArray(raw) || raw.length !== 2) return null;
+  const [a, b] = raw as unknown[];
+  if (!Array.isArray(a) || !Array.isArray(b)) return null;
+  const nums = [a[0], a[1], b[0], b[1]];
+  if (!nums.every((n) => typeof n === "number" && Number.isFinite(n))) return null;
+  return { edgeIndex: e.edgeIndex, start: [a[0] as number, a[1] as number], end: [b[0] as number, b[1] as number] };
+}
+
+type Group = { items: BoundaryEdgeItem[]; label: EdgeLabel | null };
+
+/** Consecutive atoms of the same front or street-side label on the same road are ONE frontage (a curve chorded into many atoms). */
+function groupEdges(items: readonly BoundaryEdgeItem[]): Group[] {
+  const sorted = [...items].sort((a, b) => a.edgeIndex - b.edgeIndex);
+  const groups: Group[] = [];
+  for (const it of sorted) {
+    const label = it.role ? (LABELS[it.role] ?? null) : null;
+    const prev = groups[groups.length - 1];
+    const prevLast = prev?.items[prev.items.length - 1];
+    const mergeable =
+      prev !== undefined &&
+      prevLast !== undefined &&
+      label !== null &&
+      (label === "front" || label === "street_side") &&
+      prev.label === label &&
+      prevLast.edgeIndex + 1 === it.edgeIndex &&
+      (prevLast.facingRoad?.roadNodeId ?? null) === (it.facingRoad?.roadNodeId ?? null);
+    if (mergeable) prev!.items.push(it);
+    else groups.push({ items: [it], label });
+  }
+  return groups;
+}
+
+function vertexAt(ring: readonly LonLat[], local: readonly XY[], i: number): Vertex {
+  return { index: i, lonLat: ring[i]!, localFt: local[i]! };
+}
+
+function groupSetback(items: readonly BoundaryEdgeItem[], doorSource: string, asOf: string | null): Field<number> {
+  const vals = items.map((i) => i.setback);
+  const bad = vals.find((s) => s.state !== "value");
+  if (bad) return notOn(`The edge carries no setback figure (${bad.state}): ${bad.basis}`);
+  const feet = vals.map((s) => (s.state === "value" ? s.feet : NaN));
+  if (feet.some((f) => f !== feet[0])) return notOn("The chorded segments of this edge carry differing setbacks.");
+  return { value: feet[0]!, status: "on_record", source: doorSource, asOf };
+}
+
+// ---------------------------------------------------------------------------
+// Flood
+// ---------------------------------------------------------------------------
+
+function floodRows(f: OneDoorFact | undefined): ParcelRecordFloodZoneRow[] | null {
+  if (!f || f.state !== "value" || !Array.isArray(f.value)) return null;
+  const rows: ParcelRecordFloodZoneRow[] = [];
+  for (const p of f.value) {
+    const r = asRec(p);
+    if (!r) continue;
+    rows.push({
+      zone: strOrNull(r.zone),
+      subtype: strOrNull(r.subtype),
+      isSfha: typeof r.isSfha === "boolean" ? r.isSfha : null,
+      floodway: r.floodway === true,
+      baseFloodElevation: numOrNull(r.bfe),
+      dfirmId: strOrNull(r.dfirmId),
+      areaShare: numOrNull(r.areaShare),
+      overlap: r.overlap === "partial" || r.overlap === "sliver" ? r.overlap : "single",
+      method: strOrNull(r.method),
+      sourceVintage: strOrNull(r.sourceVintage),
+    });
+  }
+  return rows.length ? rows : null;
+}
+
+// ---------------------------------------------------------------------------
+// The document
+// ---------------------------------------------------------------------------
+
+export const SITE_FACTS_FOLLOW_UPS = [
+  "File form: a saved, re-readable file of this document (no clean download-link path exists outside export_instrument).",
+  "NOAA climate normals with station and distance.",
+  "ASHRAE design conditions.",
+  "ASCE 7 wind speed.",
+  "NOAA Atlas 14 rainfall intensity at 5 minutes and 1 hour.",
+  "Ground temperature.",
+  "A State Plane CRS and the grid-to-true-north convergence for it (needs a county to Texas State Plane zone table on the door).",
+  "Envelope polygon and dimensions when setbacks ARE on record (the door serves no inset polygon).",
+] as const;
+
+export type SiteFactsDocument = {
+  schema: typeof SITE_FACTS_SCHEMA;
+  parcelId: string;
+  retrievedAt: string;
+  sha256: string;
+  canonicalization: typeof SITE_FACTS_CANONICALIZATION;
+  units: Record<string, string>;
+  doorMode: string;
+  facts: Record<SiteFactsFieldName, unknown>;
+  gaps: Array<{ field: string; reason: string; wouldComeFrom: string | null }>;
+  followUps: readonly string[];
+};
+
+export const SITE_FACTS_UNITS = {
+  length: "international_foot (1 ft = 0.3048 m exactly)",
+  area: "square_foot",
+  percent: "0 to 100 (40 means 40 percent)",
+  elevation: "foot, datum named on the field; no datum is assumed",
+  angle: "degrees clockwise from true north unless a field says otherwise",
+  polygonCrs: "EPSG:4326, coordinates [longitude, latitude] in degrees",
+  ringWinding: "counter-clockwise, interior on the left",
+  ringClosed: "false: the first point is not repeated at the end",
+  localFrame: "east/north feet about referencePoint, +y true north, equirectangular (derived)",
+  segmentIndex: "seg i is the segment from ring point i to ring point i+1; the last seg closes to point 0",
+  setbackSides: "front, rear, side, streetSide; streetSide is the corner (street-side) setback",
+  edgeLabels: "front | rear | side | street_side; street_side is the record's side_corner",
+} as const;
+
+export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date } = {}): SiteFactsDocument {
+  const F = record.facts;
+  const parcelId = record.parcelNodeId;
+  const facts = {} as Record<SiteFactsFieldName, unknown>;
+  const reserve = (name: SiteFactsFieldName, reason: string, from: string) => (facts[name] = notOn(reason, from));
+
+  // ---- identity -----------------------------------------------------------
+  facts.parcelId = { value: parcelId, status: "on_record", source: DOOR, asOf: record.readAt };
+  const line = F.situsAddress;
+  if (line && line.state === "value" && strOrNull(line.value)) {
+    facts.address = onRecord(line, {
+      line: strOrNull(line.value),
+      city: F.situsCity?.state === "value" ? strOrNull(F.situsCity.value) : null,
+      state: F.situsState?.state === "value" ? strOrNull(F.situsState.value) : null,
+      zip: F.situsZip?.state === "value" ? strOrNull(F.situsZip.value) : null,
+    });
+  } else facts.address = notOn(whyNot(line, "situsAddress"));
+  facts.streetName = notOn("The record carries no street name; boundary edges carry a road node id and class only.", "A street-name source on the door (road centreline names), not served today.");
+  const countyName = F.countyName;
+  const fips = record.countyFips ?? (F.countyFips?.state === "value" ? strOrNull(F.countyFips.value) : null) ?? (/^\d{5}/.test(parcelId) ? parcelId.slice(0, 5) : null);
+  facts.county =
+    countyName && countyName.state === "value" && strOrNull(countyName.value)
+      ? onRecord(countyName, { name: strOrNull(countyName.value), fips })
+      : fips
+        ? { value: { name: null, fips }, status: "derived", source: DOOR, asOf: record.readAt, method: "county FIPS read from the parcel id", reason: "county name not on the record" }
+        : notOn(whyNot(countyName, "countyName"));
+  const countyNameOut = (): string | null => (facts.county as Field<{ name: string | null }>).value?.name ?? null;
+
+  // ---- outline ------------------------------------------------------------
+  const geomFact = F.parcelGeometry;
+  const gv = geomFact && geomFact.state === "value" ? asRec(geomFact.value) : null;
+  const outer = gv ? outerRingOf(gv.geometry) : null;
+  const place = asRec(gv?.placementPoint);
+  const lon0 = numOrNull(place?.lng);
+  const lat0 = numOrNull(place?.lat);
+  const origin: LonLat | null = lon0 !== null && lat0 !== null ? [lon0, lat0] : null;
+  let ring: LonLat[] | null = null;
+  let localRing: XY[] | null = null;
+  if (outer && origin && geomFact) {
+    ring = outer.ring;
+    localRing = toLocalFt(ring, origin);
+    facts.parcelPolygon = onRecord(geomFact, {
+      crs: "EPSG:4326",
+      ring,
+      winding: "ccw",
+      closed: false,
+      partCount: outer.partCount,
+      note: outer.partCount > 1 ? "A multi-part parcel: this is the largest part." : null,
+      sourceWinding: outer.sourceWinding,
+    });
+    facts.parcelPolygonLocalFt = derived(geomFact, { crs: "local east/north feet about referencePoint", ring: localRing, winding: "ccw", closed: false }, "equirectangular projection about the record's placement point, R = 6378137 m, metres to international feet");
+    facts.referencePoint = onRecord(geomFact, { lon: origin[0], lat: origin[1], crs: "EPSG:4326", meaning: "the record's placement point; origin of parcelPolygonLocalFt" });
+    facts.gridConvergenceDeg = derived(geomFact, 0, "parcelPolygonLocalFt is a true-north-aligned tangent frame, so its grid-to-true-north convergence is 0 by construction; no State Plane grid is used");
+  } else {
+    const why = whyNot(geomFact, "parcelGeometry");
+    facts.parcelPolygon = notOn(why);
+    facts.parcelPolygonLocalFt = notOn(why);
+    facts.referencePoint = notOn(why);
+    facts.gridConvergenceDeg = notOn("No outline, so no frame to state a convergence for.");
+  }
+  facts.statePlaneCrs = notOn("The county to Texas State Plane zone table is not on the door, so no State Plane CRS is named.", "A county to State Plane zone table (NAD83 Texas zones), not served by the door.");
+
+  // ---- lot ----------------------------------------------------------------
+  const la = F.lotArea;
+  const laV = la && la.state === "value" ? asRec(la.value) : null;
+  const sqft = numOrNull(laV?.sqft);
+  facts.lotAreaSqFt = la && laV && sqft !== null ? derived(la, sqft, `door-derived lot area, method ${strOrNull(laV.method) ?? "unstated"} (shape area; not the deeded roll acreage)`) : notOn(whyNot(la, "lotArea"));
+  const ld = F.lotDimensions;
+  const ldV = ld && ld.state === "value" ? asRec(ld.value) : null;
+  facts.lotDimensions =
+    ld && ldV
+      ? derived(
+          ld,
+          {
+            shortSideFt: numOrNull(ldV.shortSideFt),
+            longSideFt: numOrNull(ldV.longSideFt),
+            rectangularity: numOrNull(ldV.rectangularity),
+            irregular: typeof ldV.irregular === "boolean" ? ldV.irregular : null,
+            meaning: "sides of the smallest rectangle holding the parcel shape; not a surveyed frontage and not tied to the street",
+          },
+          `door-derived, method ${strOrNull(ldV.method) ?? "unstated"}`,
+        )
+      : notOn(whyNot(ld, "lotDimensions"));
+
+  // ---- setbacks per side --------------------------------------------------
+  const perSide: Record<string, SideSetback> = {};
+  for (const [name, rail, dim] of SIDE_RAILS) perSide[name] = sideSetback(F[rail], rail, dim);
+  facts.setbacksPerSideFt = perSide;
+
+  // ---- edges, front edge --------------------------------------------------
+  const edgeRead = boundaryEdgeFactFromRecord(parcelId, record);
+  const edgeFact = F.boundaryEdges;
+  let edges: EdgeRecord[] = [];
+  let frontIdx: number[] = [];
+  if (edgeRead.state === "present" && edgeFact) {
+    const groups = groupEdges(edgeRead.edges);
+    const endpoints = edgeRead.edges.map(endpointsOf);
+    const allEnd = endpoints.every((e) => e !== null);
+    const matched: EdgeSegs[] =
+      ring && origin && allEnd
+        ? matchEdgesToRing(ring, origin, endpoints as EdgeEndpoints[])
+        : edgeRead.edges.map((e) => ({ edgeIndex: e.edgeIndex, segs: null, reason: !ring ? "No parcel outline on the record to tie edges to." : "An edge carries no end points." }));
+    const segsOf = new Map(matched.map((m) => [m.edgeIndex, m]));
+    const asOf = edgeFact.source?.asOf ?? null;
+    const doorSource = srcOf(edgeFact);
+    edges = groups.map((g, i) => {
+      const ms = g.items.map((it) => segsOf.get(it.edgeIndex)!);
+      const tied = ms.every((m) => m.segs !== null);
+      let segs: number[] | null = null;
+      let startV: Vertex | null = null;
+      let endV: Vertex | null = null;
+      let reason: string | undefined;
+      if (tied && ring && localRing) {
+        const parts = ms as Array<Extract<EdgeSegs, { segs: number[] }>>;
+        segs = parts.flatMap((m) => m.segs);
+        startV = vertexAt(ring, localRing, parts[0]!.startVertex);
+        endV = vertexAt(ring, localRing, parts[parts.length - 1]!.endVertex);
+      } else {
+        const bad = ms.find((m) => m.segs === null) as Extract<EdgeSegs, { segs: null }> | undefined;
+        reason = bad?.reason ?? "Edge not tied to the parcel outline.";
+      }
+      let len: number | null = null;
+      if (segs && localRing) {
+        const lr = localRing;
+        len = Math.round(segs.reduce((s, k) => s + Math.hypot(lr[(k + 1) % lr.length]![0] - lr[k]![0], lr[(k + 1) % lr.length]![1] - lr[k]![1]), 0) * 100) / 100;
+      }
+      const road = g.items[0]!.facingRoad?.roadNodeId ?? null;
+      return {
+        edge: i,
+        atomEdgeIndexes: g.items.map((it) => it.edgeIndex),
+        label: g.label,
+        segs,
+        startVertex: startV,
+        endVertex: endV,
+        lengthFt: len,
+        setbackFt: groupSetback(g.items, doorSource, asOf),
+        streetName: notOn<string>(road ? `The record names the road by node id (${road}) and class only, not a street name.` : "The record carries no road for this edge.", "A street-name source on the door, not served today."),
+        roadNodeId: road,
+        adjacency: g.items[0]!.adjacencyKind,
+        status: g.label ? ("on_record" as const) : ("not_on_record" as const),
+        source: doorSource,
+        asOf,
+        ...(reason ? { reason } : {}),
+      };
+    });
+    frontIdx = edges.filter((e) => e.label === "front").map((e) => e.edge);
+    facts.setbacksPerEdge = onRecord(edgeFact, edges, edges.some((e) => e.segs === null) ? { reason: "Some edges could not be tied to a ring segment; see each edge's reason." } : {});
+  } else {
+    facts.setbacksPerEdge = notOn(edgeRead.state === "refused" ? edgeRead.reason : "No boundary edges on the record.");
+  }
+  if (edges.length === 0) {
+    facts.frontEdge = notOn("No boundary edges on the record, so no front edge is named. It is never guessed from the shortest edge.");
+  } else if (frontIdx.length === 0) {
+    facts.frontEdge = notOn("No edge on the record is labelled front (no street was read for this parcel). It is never guessed from the shortest edge.");
+  } else if (edgeRead.state === "present" && edgeFact) {
+    const fronts = frontIdx.map((i) => edges[i]!);
+    const basis = edgeRead.edges.find((e) => e.role === "front")?.frontBasis ?? null;
+    facts.frontEdge = onRecord(edgeFact, {
+      edges: fronts.map((e) => ({ edge: e.edge, segs: e.segs, startVertex: e.startVertex, endVertex: e.endVertex })),
+      basis,
+      note: fronts.length > 1 ? "More than one separate front edge (a through or corner lot); each is listed and none is chosen." : null,
+    });
+  }
+
+  // ---- envelope -----------------------------------------------------------
+  const eb = F.envelopeBasis;
+  const ebVal = eb && eb.state === "value" ? strOrNull(eb.value) : null;
+  const buildable = F.buildableAreaSqFt;
+  if (eb && ebVal === ENVELOPE_BASIS_WHOLE_LOT) {
+    facts.envelopeBasis = derived(eb, { basis: ENVELOPE_BASIS_WHOLE_LOT, label: WHOLE_LOT_LABEL, words: WHOLE_LOT_WORDS }, "derived by the reader from the setback facts on the record: none is on record, so the envelope is the whole lot");
+  } else if (eb && ebVal === ENVELOPE_BASIS_SETBACKS) {
+    facts.envelopeBasis = derived(eb, { basis: ENVELOPE_BASIS_SETBACKS, label: null, words: null }, "derived by the reader: a buildable area is served and a setback is on record");
+  } else {
+    facts.envelopeBasis = notOn("The record carries no envelopeBasis (it appears once hauska-engine #690 is deployed). The basis is never guessed here.", "hauska-engine one-door facts.envelopeBasis (#690).");
+  }
+  const bav = numberOf(buildable);
+  const wholeLot = ebVal === ENVELOPE_BASIS_WHOLE_LOT;
+  if (buildable && bav !== null) {
+    facts.buildableAreaSqFt = wholeLot ? derived(buildable, bav, "whole lot: equals the lot area because no setbacks are on record") : onRecord(buildable, bav);
+  } else facts.buildableAreaSqFt = notOn(whyNot(buildable, "buildableAreaSqFt"));
+
+  if (wholeLot && ring && localRing && geomFact) {
+    facts.envelopePolygon = derived(geomFact, { crs: "EPSG:4326", ring, winding: "ccw", closed: false, localFt: localRing, sameAs: "parcelPolygon" }, "whole lot: the envelope is the parcel outline");
+  } else {
+    facts.envelopePolygon = notOn(
+      wholeLot ? "No parcel outline on the record." : "The record serves no inset (setback) polygon; only the buildable area figure.",
+      "The setback inset polygon is computed in the full read (get_smart_site draw.envelopeDimensions), not served by the door.",
+    );
+  }
+  let dims: Field<unknown>;
+  if (!wholeLot) dims = notOn("Envelope dimensions need the envelope polygon, which the record does not serve when setbacks are on record.", "get_smart_site draw.envelopeDimensions (not the door).");
+  else if (frontIdx.length !== 1) dims = notOn(frontIdx.length === 0 ? "No front edge, so no front frame: width and depth are not stated." : "More than one front edge: width and depth are not stated for an ambiguous front.");
+  else {
+    const fe = edges[frontIdx[0]!]!;
+    const fr = fe.startVertex && fe.endVertex && localRing ? frontFrame(localRing, fe.startVertex.localFt, fe.endVertex.localFt) : null;
+    dims = fr
+      ? derived(
+          geomFact,
+          {
+            widthAlongFrontFt: fr.widthAlongFrontFt,
+            depthFromFrontFt: fr.depthFromFrontFt,
+            frontEdgeBearingDeg: fr.frontEdgeBearingDeg,
+            fillRatio: fr.fillRatio,
+            polygonFrontFrameFt: fr.polygonFt,
+            meaning:
+              "Bounding extents of the envelope polygon: width along the front edge (its chord from the first to the last front segment), depth square to it into the lot. Not an inscribed rectangle: for an odd shape they overstate what fits, and fillRatio (polygon area over width times depth) says by how much. No eaves or projections are applied.",
+          },
+          "bounding extents of the whole-lot polygon in the front frame (+x along the front chord, +y into the lot)",
+        )
+      : notOn(fe.reason ?? "The front edge is not tied to the parcel outline, so no front frame.");
+  }
+  facts.envelopeDimensions = dims;
+
+  // ---- jurisdiction, zoning ----------------------------------------------
+  const city = F.cityLimits;
+  const etj = F.etjStatus;
+  const cityName = city?.state === "value" ? strOrNull(city.value) : null;
+  const etjRaw = etj?.state === "value" ? (strOrNull(etj.value) ?? strOrNull(asRec(etj.value)?.status)) : null;
+  if (city && cityName && etjRaw === "present") {
+    facts.jurisdiction = notOn("The record says both inside city limits and inside an ETJ; the two disagree and neither is chosen.");
+  } else if (city && cityName) {
+    facts.jurisdiction = onRecord(city, { status: "in_city_limits", city: cityName, county: countyNameOut() });
+  } else if (etj && etjRaw === "present") {
+    facts.jurisdiction = onRecord(etj, { status: "etj", city: strOrNull(asRec(etj.value)?.cityName), county: countyNameOut() });
+  } else if (city && city.state === "not-on-record" && etjRaw !== "unresolved" && etjRaw !== "conflicting") {
+    facts.jurisdiction = onRecord(city, { status: "unincorporated", city: null, county: countyNameOut() }, { reason: "city limits checked and none on record" });
+  } else facts.jurisdiction = notOn(whyNot(city, "cityLimits"));
+  facts.ieccClimateZone = notOn("The record carries no IECC climate zone, and the county table that gives it is not on the door.", "The IECC county climate-zone table (IECC 2021 Table R301.1), not served by the door.");
+  facts.zoningDistrict = scalar(F.zoningDistrict, "zoningDistrict", (f) => strOrNull(f.value) ?? strOrNull(asRec(f.value)?.district));
+
+  // ---- flood --------------------------------------------------------------
+  const flood = F.flood;
+  const rows = floodRows(flood);
+  if (flood && rows) {
+    const primary = rows.find((r) => r.zone) ?? rows[0]!;
+    facts.floodZone = onRecord(flood, { zone: primary.zone, subtype: primary.subtype, floodway: rows.some((r) => r.floodway) });
+    const { inSfha, touchesSfhaEdge } = resolveInSfha(rows);
+    facts.sfha =
+      inSfha === null
+        ? notOn("At least one flood zone on the record cannot be classed as in or out of the special flood hazard area, and none is in.")
+        : derived(flood, { sfha: inSfha, touchesSfhaEdge }, "any SFHA zone with a non-sliver overlap makes the parcel in; a sliver-only touch is NOT in (touchesSfhaEdge true)");
+    facts.floodZones = onRecord(
+      flood,
+      rows.map((r) => ({ zone: r.zone, subtype: r.subtype, isSfha: r.isSfha, floodway: r.floodway, bfeFt: r.baseFloodElevation, areaShare: r.areaShare, overlap: r.overlap })),
+    );
+    const bfes = rows.filter((r) => r.isSfha !== false).map((r) => r.baseFloodElevation).filter((n): n is number => n !== null);
+    const datum = (flood.value as unknown[]).map((p) => strOrNull(asRec(p)?.verticalDatum) ?? strOrNull(asRec(p)?.datum)).find((d) => d !== null) ?? null;
+    facts.bfeFt = bfes.length ? derived(flood, Math.max(...bfes), "the highest base flood elevation among the parcel's flood zones (zone rows carry no separate parcel-level BFE)") : notOn("No base flood elevation on the record for this parcel's flood zones.");
+    facts.bfeDatum = datum ? onRecord(flood, datum) : notOn("The flood rows state no vertical datum. NAVD88 is the FEMA convention but the record does not say so, so it is not asserted.", "A datum field on the flood rows (FEMA NFHL), not carried by the door today.");
+  } else {
+    const why = flood && flood.state === "not-on-record" ? `Flood checked and no flood zone on record (${flood.words})` : whyNot(flood, "flood");
+    facts.floodZone = notOn(why);
+    facts.sfha = notOn(flood && flood.state === "not-on-record" ? "No flood zone on the record; the special flood hazard flag is not stated." : why);
+    facts.floodZones = notOn(why);
+    facts.bfeFt = notOn(why);
+    facts.bfeDatum = notOn(why);
+  }
+  facts.groundElevationAtEnvelopeFt = notOn("The record serves no terrain for this parcel (the terrain rail is not served).", "The terrain rail on the door (USGS 3DEP), unslated today.");
+
+  // ---- soil ---------------------------------------------------------------
+  const soil = F.soil;
+  const sv = soil && soil.state === "value" ? asRec(soil.value) : null;
+  const soilWhy = `${whyNot(soil, "soil")}. Soil is a live-only fact on the record.`;
+  const soilFrom = "retrieval-api GET /live-facts (hauska-engine #686), a separate route from the record, not read here.";
+  const soilNum = (key: string, name: SiteFactsFieldName) => {
+    const n = numOrNull(sv?.[key]);
+    facts[name] = sv && soil ? (n !== null ? onRecord(soil, n) : notOn(`The soil fact carries no ${key}.`)) : notOn(soilWhy, soilFrom);
+  };
+  const soilStr = (key: string, name: SiteFactsFieldName) => {
+    const s = strOrNull(sv?.[key]);
+    facts[name] = sv && soil ? (s !== null ? onRecord(soil, s) : notOn(`The soil fact carries no ${key}.`)) : notOn(soilWhy, soilFrom);
+  };
+  soilNum("saturatedHydraulicConductivitySurfaceUmPerS", "saturatedHydraulicConductivitySurfaceUmPerS");
+  soilNum("saturatedHydraulicConductivityMinTop150cmUmPerS", "saturatedHydraulicConductivityMinTop150cmUmPerS");
+  soilNum("bulkDensitySurfaceGPerCm3", "bulkDensitySurfaceGPerCm3");
+  soilNum("bulkDensityWeightedTop150cmGPerCm3", "bulkDensityWeightedTop150cmGPerCm3");
+  soilStr("hydrologicSoilGroup", "hydrologicSoilGroup");
+  soilStr("drainageClass", "drainageClass");
+  soilNum("waterTableDepthMinFeet", "waterTableDepthMinFt");
+  soilNum("depthToBedrockMinFeet", "depthToBedrockMinFt");
+  const geotech = "From a geotechnical report; Smart Site never estimates it.";
+  facts.soilCohesionC = notOn(geotech, "A geotechnical report for the lot.");
+  facts.soilFrictionAnglePhi = notOn(geotech, "A geotechnical report for the lot.");
+  facts.soilUnitWeightGamma = notOn(geotech, "A geotechnical report for the lot.");
+
+  // ---- on record only -----------------------------------------------------
+  facts.platBuildingLines = notOn("No platted building-line fact exists on the door.", "The recorded plat (county plat records), not on the door.");
+  const rowsOf = (f: OneDoorFact | undefined, rail: string): Field<unknown[]> =>
+    f && f.state === "value" && Array.isArray(f.value) && f.value.length > 0 ? onRecord(f, f.value) : notOn(f && f.state === "value" ? `The ${rail} fact has no rows.` : whyNot(f, rail));
+  facts.easements = rowsOf(F.easements, "easements");
+  facts.utilityService = rowsOf(F.utilityService, "utilityService");
+  facts.septicOssf = rowsOf(F.ossf, "ossf");
+  const pct = (rail: string) => scalar(F[rail], rail, (f) => numberOf(f));
+  facts.maxLotCoveragePct = pct("maxLotCoveragePct");
+  facts.maxImperviousCoverPct = pct("maxImperviousCoverPct");
+  facts.maxHeightFt = pct("maxHeightFt");
+
+  // ---- reserved (not in v1) ----------------------------------------------
+  reserve("noaaClimateNormals", "Not in site-facts/1; reserved for a later version.", "NOAA NCEI 1991-2020 normals (engine #684 adapter), station and distance.");
+  reserve("ashraeDesignConditions", "Not in site-facts/1; reserved for a later version.", "ASHRAE climatic design conditions.");
+  reserve("asce7WindSpeed", "Not in site-facts/1; reserved for a later version.", "ASCE 7 Hazard Tool / ATC.");
+  reserve("atlas14RainfallIntensity5minAnd1hr", "Not in site-facts/1; reserved for a later version.", "NOAA Atlas 14 point precipitation frequency (5-minute and 1-hour intensity).");
+  reserve("groundTemperature", "Not in site-facts/1; reserved for a later version.", "No standard national source.");
+
+  // every listed field is present, in list order (serialisation sorts keys)
+  const ordered = {} as Record<SiteFactsFieldName, unknown>;
+  for (const name of SITE_FACTS_FIELD_NAMES) ordered[name] = facts[name] ?? notOn(NOT_SERVED_BY_RECORD);
+
+  const gaps: SiteFactsDocument["gaps"] = [];
+  for (const name of SITE_FACTS_FIELD_NAMES) {
+    const f = ordered[name];
+    const leaves: Array<[string, Field<unknown>]> =
+      name === "setbacksPerSideFt" ? Object.entries(f as Record<string, Field<unknown>>).map(([k, v]) => [`${name}.${k}`, v]) : [[name, f as Field<unknown>]];
+    for (const [path, leaf] of leaves) if (leaf.status === "not_on_record") gaps.push({ field: path, reason: leaf.reason ?? "not on record", wouldComeFrom: leaf.wouldComeFrom ?? null });
+  }
+
+  const now = (opts.now ?? (() => new Date()))();
+  const doc: SiteFactsDocument = {
+    schema: SITE_FACTS_SCHEMA,
+    parcelId,
+    retrievedAt: now.toISOString(),
+    sha256: "",
+    canonicalization: SITE_FACTS_CANONICALIZATION,
+    units: { ...SITE_FACTS_UNITS },
+    doorMode: record.mode,
+    facts: ordered,
+    gaps,
+    followUps: SITE_FACTS_FOLLOW_UPS,
+  };
+  doc.sha256 = siteFactsSha256(doc as unknown as Record<string, unknown>);
+  return doc;
+}
