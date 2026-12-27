@@ -8,6 +8,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import type { OneDoorGroundElevationResult } from "../../oneDoor/oneDoorLiveFacts";
 import type { OneDoorFact, OneDoorRecord } from "../../oneDoor/oneDoorReaderClient";
 import { buildSiteFacts } from "../build";
 import { canonicalJson, siteFactsSha256 } from "../canonical";
@@ -157,8 +158,28 @@ const conditionalFront = V({
   ],
 });
 
+/** A live ground-elevation answer as the engine serves it (synthetic numbers; NAVD88 as the 3DEP catalog states it). */
+const GROUND: OneDoorGroundElevationResult = {
+  kind: "fact",
+  fact: fact("value", {
+    lot: { minFt: 498.21, maxFt: 503.87, meanFt: 500.74, sampleCount: 10201 },
+    envelope: null,
+    verticalDatum: "NAVD88",
+    verticalDatumText: "North American Vertical Datum of 1988 (NAVD 88)",
+    unit: "international foot",
+    sourceProject: "SAMPLE_B1_2017",
+    acquisitionDate: "2017-03-22",
+    resolutionMetersFetched: 1,
+    nativePixelSize: 1,
+    method: "mean, min and max of the USGS 3DEP bare-earth DEM cells whose centres fall inside the polygon (nodata and zero fill dropped)",
+  }, { source: { adapter: "usgs:3dep-dem", vintage: "SAMPLE_B1_2017 2017-03-22", asOf: "2026-12-23T11:58:00Z" } }),
+};
+const floodAE = (datum: string) => V([{ zone: "AE", subtype: "AREA WITH BFE", isSfha: true, floodway: false, bfe: 502.4, bfeValues: [502.4], areaShare: 1, overlap: "single", verticalDatum: datum, lenUnit: "Feet" }]);
+const GROUND_FOR: Record<string, OneDoorGroundElevationResult> = { "whole-lot.json": GROUND, "setbacks-conditional.json": GROUND, "flood-ngvd29.json": GROUND };
+
 const samples: Record<string, OneDoorRecord> = {
-  "whole-lot.json": record(),
+  "whole-lot.json": record({ flood: floodAE("NAVD88") }),
+  "flood-ngvd29.json": record({ flood: floodAE("NGVD29") }),
   "setbacks-conditional.json": record({
     setbackFrontFt: conditionalFront,
     setbackSideFt: V(7.5),
@@ -185,7 +206,7 @@ const out = process.argv[2];
 if (!out) throw new Error("usage: makeSamples.ts <outDir>");
 mkdirSync(out, { recursive: true });
 for (const [name, rec] of Object.entries(samples)) {
-  const doc = buildSiteFacts(rec, { now }) as unknown as Record<string, unknown>;
+  const doc = buildSiteFacts(rec, { now, ground: GROUND_FOR[name] }) as unknown as Record<string, unknown>;
   if (doc.sha256 !== siteFactsSha256(doc)) throw new Error(`${name}: sha256 does not match`);
   writeFileSync(join(out, name), canonicalJson(doc) + "\n", "utf8");
   console.log(name, doc.sha256);
