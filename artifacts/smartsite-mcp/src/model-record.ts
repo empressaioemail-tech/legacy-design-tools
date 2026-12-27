@@ -20,7 +20,8 @@ function withoutShapes(value: unknown): unknown {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(rec)) {
     if (DROPPED_KEYS.has(k)) continue;
-    if (SHAPE_KEYS.has(k) && v !== null && typeof v === "object") continue;
+    // draw.envelope is not a shape when it states its basis (the whole-lot note and area): the AI needs those words.
+    if (SHAPE_KEYS.has(k) && v !== null && typeof v === "object" && !(k === "envelope" && "envelopeBasis" in v)) continue;
     const next = withoutShapes(v);
     if (next !== undefined) out[k] = next;
   }
