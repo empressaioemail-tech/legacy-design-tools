@@ -4,7 +4,9 @@
  *   GET  /card/p/<parcelId>               the public card (signed out, no study), channel "public"
  *   GET  /card/k/<key>[?frame=envelope]   a share-key card: public view plus that key's study overlay;
  *                                         channel "envelope" with frame=envelope (set by the Naevus envelope), else "public"
- *   GET  (same URLs, Accept: text/plain)  a facts summary of at most 8 KB (X-Max-Bytes)
+ *   GET  (same URLs)?format=text          a facts summary of at most 8 KB (X-Max-Bytes); Accept: text/plain
+ *                                         also works. The edge cache (Cloudflare) ignores Vary: Accept, so only
+ *                                         ?format=text is shared-cached; negotiated answers are private.
  *   POST (same URLs)/call                 the in-page host's tools/call; site_model only
  *
  * No sign-in, no cookies, nothing that charges. Framable by Naevus only.
@@ -116,10 +118,14 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
         return read.reason === "not_found" ? refuse(res, 404, "card_not_found") : refuse(res, 503, "card_unavailable");
       }
       const card = read.card;
-      // A keyed card is never cached: a revoked link stops at once.
-      const cache = t.keyed ? "private, no-store" : "public, max-age=300";
+      // A keyed card is never cached: a revoked link stops at once. The edge cache ignores Vary: Accept, so an
+      // answer chosen by the Accept header is never shared-cached (a cached HTML page would answer a text read).
+      // Only the explicit ?format=text URL, which has its own cache key, is public.
+      const explicitText = req.query.format === "text";
+      const wantsText = explicitText || req.accepts(["text/html", "text/plain"]) === "text/plain";
+      const cache = t.keyed ? "private, no-store" : explicitText ? "public, max-age=300" : "private, max-age=300";
 
-      if (req.accepts(["text/html", "text/plain"]) === "text/plain") {
+      if (wantsText) {
         const study = t.overlay ? await deps.studyHeadline(t.parcelId).catch(() => null) : null;
         res.setHeader("Cache-Control", cache);
         res.setHeader("X-Max-Bytes", String(CARD_TEXT_MAX_BYTES));
