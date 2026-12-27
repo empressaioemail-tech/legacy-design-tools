@@ -19,6 +19,12 @@ describe("card v2: share sheet", () => {
     expect(app).toContain('case "share-naevus": {');
   });
 
+  it("uses the filled pill, and never says Sent", () => {
+    expect(sheet).toContain('class="pe-btn sh-b sh-pri" data-variant="bare" data-act="share-naevus"');
+    expect(app).toContain('"Your AI is making the room."');
+    expect(app).not.toContain("Sent to your AI");
+  });
+
   it("has no Open button and none of the old copy", () => {
     expect(app).not.toContain("share-open");
     for (const old of ["Share this card", "Anyone can open it", "Save or share the files", "Ask my AI to do it", ">Copy link<", ">Open</button>"]) expect(sheet).not.toContain(old);

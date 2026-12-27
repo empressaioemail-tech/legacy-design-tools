@@ -60,7 +60,9 @@ const V3D_CSS = `
 .sh-field { display: flex; align-items: center; gap: 4px; padding: 2px 2px 2px 12px; border-radius: var(--ss-r-8); background: var(--ss-sunk, rgba(127,127,127,.12)); }
 .sh-url { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #card .pe-btn.sh-copy { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; min-width: 40px; padding: 0 10px; border: 0; border-radius: var(--ss-r-8); background: transparent; color: var(--ss-accent); font: 600 13px/1 var(--ss-font); }
-#card .pe-btn.sh-b { width: 100%; height: 40px; padding: 0 16px; border: 0; border-radius: var(--ss-r-8); background: var(--ss-accent); color: var(--ss-on-accent, #fff); font: 600 14px/1 var(--ss-font); }
+.sh-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+#card .pe-btn.sh-b { height: 40px; padding: 0 16px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 14px/1 var(--ss-font); }
+#card .pe-btn.sh-b.sh-pri { background: var(--ss-accent); border-color: transparent; color: var(--ss-on-accent, #fff); }
 #sheet, #sheet .cs, .sh-blk, .sh-field { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .sh-note { margin: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--ss-text-2); }
 #card .pe-btn.v3d-z { box-sizing: border-box; display: grid; place-items: center; width: var(--ss-hit); height: var(--ss-hit); border-radius: var(--ss-r-full); background: var(--ss-panel); color: var(--ss-text); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); font: 600 18px/1 var(--ss-font); padding: 0; }
@@ -527,7 +529,7 @@ function shareHtml(m: PropertyModel): string {
     parts.push(`<div class="sh-field" title="${esc(m.shareUrl)}"><span class="sh-url">${esc(m.shareUrl.replace(/^https:\/\//, ""))}</span><button type="button" class="pe-btn sh-copy" data-variant="bare" data-act="share-copy" aria-label="Copy link">${copied ? `${ICONS.check}<span role="status">Copied</span>` : ICONS.copy}</button></div>`);
   }
   if (canShareFiles(m)) {
-    parts.push(`<div class="sh-blk"><button type="button" class="pe-btn sh-b" data-variant="bare" data-act="share-naevus">Make a data room</button><p>Your AI saves this property's reports to a Naevus room you can share. Needs the Naevus connector.</p></div>`);
+    parts.push(`<div class="sh-blk"><div class="sh-btns"><button type="button" class="pe-btn sh-b sh-pri" data-variant="bare" data-act="share-naevus">Make a data room</button></div><p>Your AI saves this property's reports to a Naevus room you can share. Needs the Naevus connector.</p></div>`);
   }
   if (shareNote) parts.push(`<p class="sh-note" role="status">${esc(shareNote)}</p>`);
   return `<div class="sh">${parts.join("")}</div>`;
@@ -917,7 +919,7 @@ document.addEventListener("click", (e) => {
     case "share-naevus": {
       const label = placeLabel(model.parcel);
       const text = `Save the Smart Site reports for ${label} to my Naevus room for this property, then help me share the ones I pick.`;
-      void host.sendMessage(text).then((ok) => { shareNote = ok ? "Sent to your AI in the chat." : `Ask your AI: "${text}"`; render(); });
+      void host.sendMessage(text).then((ok) => { shareNote = ok ? "Your AI is making the room." : `Ask your AI: "${text}"`; render(); });
       break;
     }
     case "locate": map.fit(); break;
