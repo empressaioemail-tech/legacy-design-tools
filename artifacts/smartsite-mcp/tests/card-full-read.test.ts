@@ -102,7 +102,7 @@ describe("share-key card with the full read", () => {
       }
       const text = await read(`${base}/card/k/${key}?format=text`);
       expect(text).toContain("Zoning: SF-1");
-      expect(text.match(/Flood zone|- Flood:/g)).toHaveLength(1);
+      expect(text.match(/flood zone|- Flood:/gi)).toHaveLength(1);
       expect(Buffer.byteLength(text)).toBeLessThan(CARD_TEXT_MAX_BYTES);
     });
   });
@@ -156,6 +156,54 @@ describe("share-key card with the full read", () => {
     expect(labels.filter((l) => l === "Flood zone")).toHaveLength(1);
     expect(labels).toContain("Lot");
     expect(merged.filter((g) => g.group === "Property")).toHaveLength(1);
+  });
+});
+
+describe("the keyed card's words", () => {
+  /** The public page's real shape: these facts, each with its source line. */
+  const PUBLIC: PublicCard = {
+    ...CARD,
+    facts: [
+      { group: "Property", rows: [{ label: "Address", value: CARD.address, state: "ok" }, { label: "Parcel ID", value: PARCEL, state: "ok" }] },
+      {
+        group: "Facts on record",
+        rows: [["Flood", "Zone X"], ["Land use", "REAL, FARM/RANCH, HOUSE"], ["Lot", "1.5 acres"], ["School district", "Bastrop ISD"], ["Parcel ID", PARCEL]]
+          .map(([label, value]) => ({ label: label!, value: value!, state: "ok" as const })),
+      },
+    ],
+    credits: ["Source: county property roll.", "Source: FEMA.", "Source: school district boundaries."],
+  };
+  const UNZONED = { ...RECORD, schoolDistrictFact: { state: "absent" }, brief: { sections: [present("flood", { floodZone: "X" }), present("land-use", { description: "Single family" })] } };
+  const STUDY = { storms: [{ years: 100, inches: 12.5, deepestFt: 2.1, pondedSqFt: 900 }], floorFt: 420.5, catchmentAcres: 7 };
+  const lines = (text: string, re: RegExp) => text.split("\n").filter((l) => re.test(l));
+
+  it("states zoning from the full read, or not on record, never the public card's words", () => {
+    expect(cardFactsText(PUBLIC, null, carriedFacts(RECORD))).toContain("Zoning: SF-1\n");
+    const none = cardFactsText(PUBLIC, null, carriedFacts(UNZONED));
+    expect(none).toContain("Zoning: not on record\n");
+    expect(none).not.toContain("not published");
+    expect(cardFactsText(PUBLIC, null)).toContain("Zoning: not published on the public card\n");
+  });
+
+  it("never says the owner shared it", () => {
+    const text = cardFactsText(PUBLIC, STUDY, carriedFacts(RECORD));
+    expect(text).toContain("\nFull record (from the Smart Site full read):\n");
+    expect(text).toContain("\nFlood and drainage study:\n");
+    expect(text).not.toMatch(/shared by/i);
+  });
+
+  it("keeps each fact once, with its source line, whether or not the full read has it", () => {
+    for (const record of [RECORD, UNZONED]) {
+      const full = carriedFacts(record);
+      const text = cardFactsText(PUBLIC, null, full);
+      for (const re of [/School district: /, /Land use: /, /flood zone|- Flood:/i, /^Acres:|- Lot:|- Acreage:/, /Parcel ID:/]) expect(lines(text, re)).toHaveLength(1);
+      expect(text).toContain("School district: Bastrop ISD");
+      for (const credit of PUBLIC.credits) expect(text).toContain(credit);
+      const rows = withFullRead(PUBLIC.facts, full).flatMap((g) => g.rows).filter((r) => r.label !== "Parcel ID");
+      expect(new Set(rows.map((r) => r.label)).size).toBe(rows.length);
+      expect(rows.find((r) => r.label === "School district")?.value).toBe("Bastrop ISD");
+    }
+    process.stdout.write(cardFactsText(PUBLIC, STUDY, carriedFacts(UNZONED)));
   });
 });
 

@@ -104,17 +104,29 @@ export async function sharedFullRead(
   }
 }
 
-/** The public card's facts with the shared full read: its rows replace the public rows of the same name. */
+/** The full read's value for one row, or null when it has none. */
+export function fullValue(full: CardV2FactGroup[], label: string): string | null {
+  return full.flatMap((g) => g.rows).find((r) => r.label === label)?.value || null;
+}
+
+/** The public page's own words for a fact the full read states under another label. */
+const PUBLIC_LABEL: Readonly<Record<string, string>> = { "Flood zone": "Flood" };
+
+/**
+ * The public card's facts with the shared full read, each fact once. A full-read value replaces the public row of the
+ * same fact; where the full read has no value, a published public one stays (its source line stays with it).
+ */
 export function withFullRead(publicFacts: CardV2FactGroup[], full: CardV2FactGroup[]): CardV2FactGroup[] {
-  const replaced = new Set(full.flatMap((g) => g.rows.map((r) => r.label)));
-  // The public page's own words for two facts the full read states.
-  if (replaced.has("Flood zone")) replaced.add("Flood");
-  const extraProperty = full.find((g) => g.group === "Property")?.rows ?? [];
-  const kept = publicFacts
-    .map((g) => ({
-      group: g.group,
-      rows: g.group === "Property" ? [...g.rows, ...extraProperty] : g.rows.filter((r) => !replaced.has(r.label)),
-    }))
-    .filter((g) => g.rows.length > 0);
-  return [...kept, ...full.filter((g) => g.group !== "Property")];
+  const published = new Set(publicFacts.flatMap((g) => g.rows.filter((r) => r.value).map((r) => r.label)));
+  const shared = full.map((g) => ({
+    group: g.group,
+    rows: g.rows.filter((r) => r.value || !published.has(PUBLIC_LABEL[r.label] ?? r.label)),
+  }));
+  const replaced = new Set(shared.flatMap((g) => g.rows.flatMap((r) => [r.label, PUBLIC_LABEL[r.label] ?? r.label])));
+  const extraProperty = shared.find((g) => g.group === "Property")?.rows ?? [];
+  const kept = publicFacts.map((g) => ({
+    group: g.group,
+    rows: g.group === "Property" ? [...g.rows.filter((r) => !replaced.has(r.label)), ...extraProperty] : g.rows.filter((r) => !replaced.has(r.label)),
+  }));
+  return [...kept, ...shared.filter((g) => g.group !== "Property")].filter((g) => g.rows.length > 0);
 }
