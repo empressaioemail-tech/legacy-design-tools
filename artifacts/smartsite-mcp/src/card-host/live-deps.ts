@@ -1,7 +1,7 @@
 /** The card host over the live server: the public page read, FEMA areas, the engine terrain and study, the key table. */
 
 import { floodAreasNear } from "../property-card-v2/flood-areas.js";
-import { paidStudies, prewarmTerrain, siteModelChunk, studyHeadline } from "../property-card-v2/live.js";
+import { paidStudies, siteModelChunk, studyHeadline } from "../property-card-v2/live.js";
 import { cardV2Html } from "../property-card-v2/resource.js";
 import type { CardKeyToolDeps } from "./key-tools.js";
 import { dbCardKeyStore } from "./keys-db.js";
@@ -14,7 +14,6 @@ export function liveCardHostDeps(): CardHostDeps {
     floodAreas: floodAreasNear,
     siteModel: (id, offset, overlay) => siteModelChunk(id, offset, overlay),
     studyHeadline,
-    prewarm: prewarmTerrain,
     keys: dbCardKeyStore(),
     cardHtml: cardV2Html,
   };

@@ -52,8 +52,6 @@ export type CardHostDeps = {
   /** A chunk of the terrain model. overlay false: bare ground, never water. */
   siteModel(parcelId: string, offset: number, overlay: boolean): Promise<ToolResult>;
   studyHeadline(parcelId: string): Promise<StudyHeadline | null>;
-  /** Starts the lot's terrain build behind a served page. Returns at once; never charges. */
-  prewarm?(parcelId: string): void;
   keys: CardKeyStore;
   cardHtml(): string;
   aerialTemplate?: string;
@@ -164,7 +162,6 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       if (!html) return refuse(res, 503, "card_not_built");
       res.setHeader("Cache-Control", cache);
       res.type("text/html; charset=utf-8").send(html);
-      deps.prewarm?.(t.parcelId);
     } catch {
       refuse(res, 503, "card_unavailable");
     }
