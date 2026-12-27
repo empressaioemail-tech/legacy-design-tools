@@ -20,6 +20,9 @@ describe("Data room instructions", () => {
   it("names the two Naevus tools and the card link tool", () => {
     expect(section).toContain("create_card_link");
     expect(section).toContain("build_property_room");
+    // build_property_room may not be live on Naevus yet: the instructions carry the fallback.
+    expect(section).toMatch(/build_property_room if Naevus offers it/);
+    expect(section).toContain("import_from_url");
     expect(section).toContain("export_instrument");
     expect(section).toContain("import_from_url");
   });

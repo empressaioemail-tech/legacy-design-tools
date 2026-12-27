@@ -29,7 +29,7 @@ export function registerCardKeyTools(server: McpServer, deps: CardKeyToolDeps): 
     {
       title: "Make a property card link",
       description:
-        "Make a revocable link to one property's card: the public card, plus the flood study's water on the 3D view when includeStudy is true (the study must already be run). Anyone with the link sees that card only. The link is shown once. Only when the user asks to share or put the card somewhere, including a data room or package: give this link to Naevus build_property_room; never download, save or paste the page.",
+        "Make a revocable link to one property's card: the public card, plus the flood study's water on the 3D view when includeStudy is true (the study must already be run). Anyone with the link sees that card only. The link is shown once. Only when the user asks to share or put the card somewhere, including a data room or package: give this link to Naevus (build_property_room if offered, otherwise as a link in the property's room); never download, save or paste the page.",
       inputSchema: z.object({ parcelId: z.string().regex(PUBLIC_PARCEL_ID_RE), includeStudy: z.boolean().optional() }).strict(),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
