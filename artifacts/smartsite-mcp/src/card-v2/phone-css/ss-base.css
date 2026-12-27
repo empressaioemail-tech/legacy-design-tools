@@ -1,0 +1,135 @@
+/* Smart Site base rules: the element-level behaviour the token file promises.
+   Reads tokens from ss-tokens.css only; declares no colour, size or radius of its own.
+
+   - page ground and text
+   - links (on-surface text, 2px accent underline)
+   - one focus ring
+   - custom checkbox (24px box, 8px corners)
+   - 48px tap target on touch, drawn by ::after so the visible size stays 32/40
+   - sentence-case field labels (12 / 600 / muted) */
+
+html,
+body {
+  background: var(--ss-bg);
+  color: var(--ss-text);
+  font-family: var(--ss-font);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The bottom inset (the Android gesture or three-button bar, the iOS home indicator). index.html asks for viewport-fit=cover, so the
+   page draws under it; paint that strip in the page ground so a fixed bar standing on the bottom edge has no system-white band under it.
+   It sits under every fixed bar (the rail and the tab bar both carry their own inset padding in the same colour). */
+html {
+  min-height: 100%;
+  background-color: var(--ss-bg);
+}
+body {
+  min-height: 100vh;
+  /* Android Chrome: 100vh is the tall viewport; 100dvh follows the dynamic toolbar, so the page ground reaches the bottom edge. */
+  min-height: 100dvh;
+}
+body::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: env(safe-area-inset-bottom, 0px);
+  background: var(--ss-bg);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ------------------------------ links ------------------------------ */
+a:not([class]),
+.ss-link {
+  color: var(--ss-text);
+  text-decoration: underline;
+  text-decoration-color: var(--ss-accent-ink);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+a:not([class]):hover,
+.ss-link:hover {
+  color: var(--ss-accent-ink);
+}
+
+/* ------------------------------ focus ------------------------------ */
+:where(a, button, input, select, textarea, summary, [tabindex], [role="button"], [role="tab"], [role="switch"]):focus-visible {
+  outline: 2px solid var(--ss-focus);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* --------------------------- field labels --------------------------- */
+.ss-label {
+  font: var(--ss-fw-strong) var(--ss-fs-12)/var(--ss-lh-12) var(--ss-font);
+  color: var(--ss-text-3);
+}
+
+/* ------------------------- checkbox: 24px box ------------------------- */
+input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin: 0;
+  border: 2px solid var(--ss-outline);
+  border-radius: var(--ss-r-8);
+  background: transparent;
+  cursor: pointer;
+  vertical-align: middle;
+  transition: background var(--ss-d-state) var(--ss-ease), border-color var(--ss-d-state) var(--ss-ease);
+}
+input[type="checkbox"]:checked,
+input[type="checkbox"]:indeterminate {
+  background: var(--ss-accent);
+  border-color: var(--ss-accent);
+}
+input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 0.3125rem;
+  height: 0.625rem;
+  border: solid var(--ss-on-accent);
+  border-width: 0 2px 2px 0;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+input[type="checkbox"]:indeterminate::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0.625rem;
+  height: 2px;
+  background: var(--ss-on-accent);
+  transform: translate(-50%, -50%);
+}
+input[type="checkbox"]:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ------------- 48px tap target on touch (visible size unchanged) -------------
+   ::before grows the hit area to --ss-hit around the control's centre; ::after is
+   left free for the checkbox tick. A control that must not
+   grow (it would overlap a neighbour it cannot afford to) adds .ss-no-hit. */
+@media (pointer: coarse) {
+  :where(.pe-btn:not(.ss-no-hit), button:not(.ss-no-hit), [role="button"]:not(.ss-no-hit), [role="tab"]:not(.ss-no-hit), [role="switch"]:not(.ss-no-hit), summary:not(.ss-no-hit), select:not(.ss-no-hit), input[type="checkbox"]:not(.ss-no-hit), input[type="radio"]:not(.ss-no-hit)) {
+    position: relative;
+  }
+  :where(.pe-btn:not(.ss-no-hit), button:not(.ss-no-hit), [role="button"]:not(.ss-no-hit), [role="tab"]:not(.ss-no-hit), [role="switch"]:not(.ss-no-hit), summary:not(.ss-no-hit), select:not(.ss-no-hit), input[type="checkbox"]:not(.ss-no-hit), input[type="radio"]:not(.ss-no-hit))::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, var(--ss-hit));
+    height: max(100%, var(--ss-hit));
+    transform: translate(-50%, -50%);
+  }
+}

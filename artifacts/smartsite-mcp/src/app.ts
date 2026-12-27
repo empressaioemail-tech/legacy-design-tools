@@ -35,6 +35,9 @@ import {
   oauthProtectedResourceMetadata,
 } from "./oauth-metadata.js";
 import { registerTools } from "./tools.js";
+import { propertyCardV2Autostart, propertyCardV2Enabled } from "./property-card-v2/flags.js";
+import { liveBackend, liveResourceMeta } from "./property-card-v2/live.js";
+import { PROPERTY_CARD_V2_INSTRUCTIONS, registerPropertyCardV2 } from "./property-card-v2/register.js";
 import {
   recordMapRenderCardReport,
   snapshotMapRenderMetrics,
@@ -64,12 +67,24 @@ export function serverImplementation(): {
   };
 }
 
+/** One session's server. The property card v2 is added only when its flag is on. */
+export function buildSmartsiteMcpServer(): McpServer {
+  const cardV2 = propertyCardV2Enabled();
+  const mcpServer = new McpServer(serverImplementation(), {
+    instructions: cardV2 ? SMARTSITE_INSTRUCTIONS + PROPERTY_CARD_V2_INSTRUCTIONS : SMARTSITE_INSTRUCTIONS,
+  });
+  registerTools(mcpServer);
+  if (cardV2) {
+    registerPropertyCardV2(mcpServer, liveBackend(), { resourceMeta: liveResourceMeta(), autoStart: propertyCardV2Autostart() });
+  }
+  return mcpServer;
+}
+
 async function buildPerRequestMcp(): Promise<{
   transport: StreamableHTTPServerTransport;
   close: () => Promise<void>;
 }> {
-  const mcpServer = new McpServer(serverImplementation(), { instructions: SMARTSITE_INSTRUCTIONS });
-  registerTools(mcpServer);
+  const mcpServer = buildSmartsiteMcpServer();
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
   });

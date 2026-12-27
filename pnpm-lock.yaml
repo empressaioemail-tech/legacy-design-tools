@@ -1442,6 +1442,9 @@ importers:
       esbuild:
         specifier: 0.27.3
         version: 0.27.3
+      pdfjs-dist:
+        specifier: ^4.10.38
+        version: 4.10.38
       playwright-core:
         specifier: ^1.58.2
         version: 1.58.2

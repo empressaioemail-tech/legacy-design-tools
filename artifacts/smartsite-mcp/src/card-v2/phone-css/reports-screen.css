@@ -1,0 +1,37 @@
+/* Reports tab: the Watching page's rows, with a report icon, a state line and a spinner. */
+.ssw-root .ssr-row { border-top: 1px solid var(--ss-line); list-style: none; }
+.ssw-root .ssr-row:last-child { border-bottom: 1px solid var(--ss-line); }
+.ssr-ico {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--ss-r-12);
+  background: var(--ss-sunken);
+  border: 1px solid var(--ss-line);
+  color: var(--ss-text);
+}
+.ssr-ico svg { width: 22px; height: 22px; }
+.ssr-state--running { color: var(--ss-accent-ink); }
+.ssr-state--done { color: var(--ss-ok); }
+.ssr-state--failed { color: var(--ss-warn); }
+.ssr-go { color: var(--ss-text-3); font-size: 22px; line-height: 1; }
+.ssr-spin {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid var(--ss-line);
+  border-top-color: var(--ss-accent);
+  animation: ssr-spin 0.9s linear infinite;
+}
+@keyframes ssr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ssr-spin { animation-duration: 3s; } }
+.ssr-fail {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 0 12px 52px;
+  color: var(--ss-text-3);
+  font-size: var(--ss-fs-14);
+}

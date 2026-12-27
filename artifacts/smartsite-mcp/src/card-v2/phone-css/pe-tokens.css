@@ -1,0 +1,374 @@
+/* Smart Site: property explorer chrome RULES.
+
+   The token VALUES (colour, type, corners, heights, shadows, motion, layout)
+   live in ONE file, src/styles/ss-tokens.css, in light and dark. This file
+   holds only the rules that read them: buttons, fields, map controls, rail,
+   scrollbars and motion. Nothing here may declare a custom property or a
+   colour literal. */
+
+/* Base typography. This file defined --ss-font from the very first commit but
+   nothing ever APPLIED it at the document root: index.html carries only
+   `<body style="margin: 0">` and, until this rule, `:root` was the only
+   document-level selector in the one global stylesheet. Every element that set
+   its own font therefore looked right, and every element that did not — the
+   layer rows, the Mapbox credit bar — inherited the user-agent default and
+   rendered in Times. That is one missing declaration presenting as "some
+   things are serif on phone", which is why the fix belongs here and not on the
+   two components that happened to show it. */
+html,
+body {
+  font-family: var(--ss-font);
+}
+
+/* Cold-open "Open in Claude / Add connector" split control. The two halves do
+   not fit on one phone row, so below the app's phone breakpoint they stack and
+   the divider moves from the left edge to the top. Desktop is untouched. */
+@media (max-width: 767px) {
+  .pe-claude-split {
+    flex-wrap: wrap;
+  }
+  .pe-claude-split > * {
+    flex: 1 0 100%;
+    width: 100%;
+  }
+  .pe-claude-split > a {
+    border-left: none;
+    border-top: 1px solid var(--ss-line);
+    justify-content: center;
+  }
+}
+
+/* Focus ring: ONE 2px ring in --ss-focus (blue on both themes, 6.4 on white and
+   9.6 on the dark panel), keyboard only (:focus-visible). The ring itself is
+   declared once in ss-base.css; this file adds nothing second. */
+
+/* Press adds nothing beyond the hover state. Disabled is opacity only. */
+.pe-btn:disabled { pointer-events: none }
+
+/* ---- Button looks (see components/Button.tsx) ----------------------------
+   One mechanism per look; every colour is a token, so light and dark need no
+   second rule. Hover on outline and text looks is an 8% on-surface veil mixed
+   into the surface; on the accent fill it is --ss-accent-hover. */
+.pe-btn[data-variant="primary"] {
+  color: var(--ss-on-accent);
+  background: var(--ss-accent);
+  border: 1px solid var(--ss-accent);
+}
+.pe-btn[data-variant="primary"]:not(:disabled):hover {
+  background: var(--ss-accent-hover);
+  border-color: var(--ss-accent-hover);
+}
+.pe-btn[data-variant="secondary"],
+.pe-btn[data-variant="subtle"] {
+  color: var(--ss-text);
+  background: transparent;
+  border: 1px solid var(--ss-outline);
+}
+.pe-btn[data-variant="ghost"] {
+  color: var(--ss-accent-ink);
+  background: transparent;
+  border: 1px solid transparent;
+}
+.pe-btn[data-variant="secondary"]:not(:disabled):hover,
+.pe-btn[data-variant="subtle"]:not(:disabled):hover,
+.pe-btn[data-variant="ghost"]:not(:disabled):hover {
+  background: var(--ss-state-hover);
+}
+/* bare: the caller's class draws the control. Zero specificity, so any class wins
+   with no override flag; the reset only strips the browser button look. */
+:where(.pe-btn[data-variant="bare"]) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+/* The glyph takes the label colour. Keep it 14px wherever an icon is handed in,
+   so a call site cannot resize the indicator. */
+.ss-btn-glyph > svg { width: 14px; height: 14px }
+
+/* Fields. Focus adds the accent border and the shared ring; NOTHING MOVES. */
+[data-pe="input"]::placeholder,
+[data-pe="textarea"]::placeholder { color: var(--ss-text-3); opacity: 1 }
+[data-pe="input"]:focus,
+[data-pe="textarea"]:focus {
+  border-color: var(--ss-focus);
+}
+[data-pe="input"][data-invalid="1"]:focus,
+[data-pe="textarea"][data-invalid="1"]:focus {
+  border-color: var(--ss-err);
+  outline-color: var(--ss-err);
+}
+
+/* ---- Rail bubble ----------------------------------------------------
+   Hover is a TINT ONLY. Never a scale transform, never a count badge,
+   never a red dot. The open state is set inline by bubbleStyle.
+   Same one hover mechanism as .pe-btn; the bubble own surface is --ss-panel
+   (--ss-panel resolves to it now that the chrome fills are opaque). */
+.ss-bubble:not([data-open]):not([data-coming]):hover {
+  background: color-mix(in oklab, var(--ss-text) 7%, var(--ss-panel));
+  border-color: var(--ss-outline);
+  color: var(--ss-text);
+}
+.ss-bubble:not(:disabled):active { transform: none }  /* the rail does not press */
+
+/* The dock header 13px tool glyph. The rail renders its icon at 15px; an
+   inline style cannot reach the child svg, so the size lives here. */
+.ss-dock-glyph > svg { width: 13px; height: 13px }
+
+/* 22px header controls (expand, close). Same hover mechanism. */
+.ss-headbtn:hover {
+  background: color-mix(in oklab, var(--ss-text) 7%, var(--ss-panel));
+  color: var(--ss-text-2);
+}
+
+/* ---- Map controls ---------------------------------------------------
+   MapLibre NavigationControl, restyled to the map-control spec: 30px squares,
+   radius --ss-r-12, the ink fill, a line-14 edge, the rail shadow, t3 glyphs.
+   Zoom in/out are ONE stacked unit split by a line-06 rule.
+
+   This is CSS in PE own stylesheet, deliberately: packages/map-renderer is
+   shared with command-center, and a restyle of one product must not repaint
+   another product map. */
+/* The zoom control shares a CENTRE LINE with the tool rail directly below it
+   (operator, 2026-08-27). The rail capsule is 48 wide at right:18, so its
+   centre is right:42; the control is 32 wide, so it needs right:26 to match.
+   The control moves rather than the rail because centring a 48px capsule
+   under a control at the default right:10 would have pinned the capsule at
+   right:1, flush to the viewport edge. */
+/* Specificity, not: each rule below repeats the library class so it
+   outranks maplibre-gl.css whatever order the two sheets load in. */
+.maplibregl-ctrl-top-right .maplibregl-ctrl.maplibregl-ctrl { margin-right: 26px }
+
+html .maplibregl-ctrl-group.maplibregl-ctrl-group {
+  background: var(--ss-panel);
+  border: 1px solid var(--ss-line);
+  border-radius: var(--ss-r-12);
+  box-shadow: var(--ss-sh-1);
+  overflow: hidden;
+}
+html .maplibregl-ctrl-group.maplibregl-ctrl-group button {
+  width: var(--ss-h-chip);
+  height: var(--ss-h-chip);
+  background: transparent;
+  border: 0;
+}
+html .maplibregl-ctrl-group.maplibregl-ctrl-group button + button {
+  border-top: 1px solid var(--ss-line);
+}
+html .maplibregl-ctrl-group.maplibregl-ctrl-group button:hover {
+  background: color-mix(in oklab, var(--ss-text) 7%, var(--ss-panel));
+}
+html .maplibregl-ctrl-group.maplibregl-ctrl-group button:focus-visible {
+  outline: 2px solid var(--ss-focus);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+/* MapLibre draws its control glyphs as background SVGs whose stroke is baked
+   in, so tint them rather than trying to recolour the source.
+
+   THIS FILTER IS STALE AND IS LEFT STALE DELIBERATELY. The chain was hand
+   tuned to land on v2 --ss-text-2 #C6D0DC, a COOL grey — hence hue-rotate(174deg).
+   Stone --ss-text-2 is #D6D8DB, a WARM grey, so this now lands off its target. It
+   is not repointed here because a filter chain cannot be verified without
+   rendering, and guessing a new hue-rotate would be inventing a value the
+   design system does not carry. Recorded as a known residue for the lane that
+   can put eyes on the map, not silently "fixed". */
+.maplibregl-ctrl-group button .maplibregl-ctrl-icon {
+  opacity: .78;
+  /* REPOINTED 2026-08-29, and the mechanism changed rather than the numbers.
+     brightness(0) forces ANY source colour to black, so invert(a) then lands on
+     exactly 255*a regardless of what MapLibre ships. That removes the objection
+     that killed the previous attempt: the chain no longer depends on a source
+     colour nobody had measured, so it CAN be verified without rendering.
+       invert(85.5%) -> #DADADA
+       at rest, opacity .78 over --ss-panel -> rgb(181,181,181), 15 off --ss-text-2
+       on hover, opacity 1  over --ss-panel -> rgb(218,218,218), 14 off --ss-text-2
+     Both within ~15/255 on a 14px glyph. The old chain's hue-rotate(174deg) was
+     hand tuned to v2 --ss-text-2 #C6D0DC, a COOL grey; the v2 target was cool, Light Charcoal's
+     #D6D8DB is near-neutral, and a hand-tuned chain cannot follow either without
+     being re-tuned by eye. brightness(0) removes the dependency entirely. */
+  filter: var(--ss-glyph-filter);
+}
+.maplibregl-ctrl-group button:hover .maplibregl-ctrl-icon { opacity: 1 }
+
+/* The compass control's icon is a TWO-TONE needle SVG (#333 north half,
+   #ccc south half) — the contrast between the two halves is what reads as
+   a needle at all. The blanket brightness(0) above crushes any source
+   colour to black before inverting, so both halves land on the exact same
+   grey and the needle reads as two identical, disconnected triangles —
+   indistinguishable from a broken stepper control next to the zoom
+   buttons it shares a group with (9-4 UI review: "the arrows underneath
+   [zoom] do not work" — verified live, 2026-09-07: the control is not
+   broken, drag-to-rotate works, only the icon reads as inert). Skip the
+   brightness(0) step here so the two source tones invert-and-lighten
+   instead of collapsing together; verified by rendering, not tuned by eye
+   against an unmeasured target the way the residue above was. */
+html .maplibregl-ctrl-compass .maplibregl-ctrl-icon.maplibregl-ctrl-icon {
+  filter: var(--ss-glyph-filter-compass);
+}
+
+/* P-440: 2D/3D + coordinates under MapLibre zoom/compass (top-right). */
+.pe-map-view-controls {
+  position: absolute;
+  z-index: 4;
+  top: 98px;
+  right: 26px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  pointer-events: auto;
+}
+/* The phone placement of this cluster lives in browse/pe-mobile.css, beside the
+   rule that places the MapLibre zoom stack it has to sit clear of. Two rules
+   that have to agree about one corner belong in one file. */
+
+/* ---- Scrollbars -----------------------------------------------------
+   EVERY scroll container in the app, not just the dock one.
+   The white platform scrollbar was showing because only .pe-dock-scroll was
+   styled while SEVEN containers scroll: the dock column, the dock body, the
+   chat log and its attachment strip, the modal, the checkout page, and the
+   unlock modal. A hairline thumb on a transparent track, everywhere.
+
+   Both engines are covered: `scrollbar-width/color` for Firefox, the
+   ::-webkit- pair for Chromium and Safari. */
+/* scrollbar-gutter: stable — the gutter is reserved whether or not the
+   scrollbar is showing, so content does not reflow the moment a list grows
+   past its box, and the bar never lands on a control sitting at the right
+   edge. In My properties that control is Remove, at a 340px row: the bar sat
+   on it. Reserving the gutter is cheaper than moving the control. */
+.pe-dock-scroll,
+.pe-scroll {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ss-outline) transparent;
+}
+.pe-dock-scroll::-webkit-scrollbar,
+.pe-scroll::-webkit-scrollbar { width: 8px; height: 8px }
+.pe-dock-scroll::-webkit-scrollbar-track,
+.pe-scroll::-webkit-scrollbar-track { background: transparent }
+/* 999px, not 4px: 4 left the legal radius set in the Stone port. On an 8px
+   thumb a pill and a 4px radius are the same shape, so this is a rename to a
+   legal value rather than a visual change. */
+.pe-dock-scroll::-webkit-scrollbar-thumb,
+.pe-scroll::-webkit-scrollbar-thumb {
+  background: var(--ss-line); border-radius: 999px;
+  border: 2px solid transparent; background-clip: content-box;
+}
+.pe-dock-scroll::-webkit-scrollbar-thumb:hover,
+.pe-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--ss-outline); background-clip: content-box;
+}
+.pe-dock-scroll::-webkit-scrollbar-corner,
+.pe-scroll::-webkit-scrollbar-corner { background: transparent }
+
+/* ---- The four motions, declared once -------------------------------- */
+@keyframes ss-spin    { to { transform: rotate(360deg) } }
+@keyframes ss-shimmer { 0% { opacity: .35 } 50% { opacity: .7 } 100% { opacity: .35 } }
+@keyframes ss-blink   { 0%, 100% { opacity: 1 } 50% { opacity: .25 } }
+/* ss-pulse (the once-on-arrival selection pulse, SPEC section 4) is NOT
+   declared here. It belongs on the map selected-parcel geometry, which is a
+   MapLibre overlay and cannot run a CSS keyframe, and the parcel highlight is
+   deliberately mirrored from the shared renderer tile feature-state. A
+   keyframe sitting here with nothing able to trigger it is a dormant
+   mechanism, which reports as success and is worse than an absence. It comes
+   back with the cross-product geometry card that can actually fire it. */
+
+/* A panel opens its own height while scaling up 3% from its anchored corner.
+   It never slides in from off-screen; nothing bounces, nothing overshoots.
+   The corner is the class: top-left for the left dock column, bottom-right
+   for the sources sheet, centre for the modal. */
+@keyframes ss-enter {
+  from { opacity: 0; transform: scale(.97) translateY(-8px) }
+  to   { opacity: 1; transform: none }
+}
+@keyframes ss-enter-up {
+  from { opacity: 0; transform: scale(.97) translateY(8px) }
+  to   { opacity: 1; transform: none }
+}
+@keyframes ss-enter-modal {
+  from { opacity: 0; transform: scale(.97) translateY(6px) }
+  to   { opacity: 1; transform: none }
+}
+@keyframes ss-fade { from { opacity: 0 } to { opacity: 1 } }
+
+/* ---- The arrival everything else uses ------------------------------
+   Panels get the 3% scale from a corner. CONTENT gets this instead: a 4px
+   rise and a fade, which is enough to say "this is new" without the surface
+   under it appearing to move. Before this, motion stopped at the panel edge —
+   a dock would animate open and its contents would simply be there, which is
+   what "the animation does not hit everywhere it should" was describing. */
+@keyframes ss-rise {
+  from { opacity: 0; transform: translateY(4px) }
+  to   { opacity: 1; transform: none }
+}
+.ss-rise { animation: ss-rise var(--ss-d-move) var(--ss-ease) both }
+
+/* A list that fills in rather than appearing all at once. 40ms apart: enough
+   to read as a sequence, short enough that the last row is in under a
+   quarter second even at ten rows. Capped at 10 so a long list never has a
+   row arriving late enough to feel broken. */
+.ss-stagger > * { animation: ss-rise var(--ss-d-move) var(--ss-ease) both }
+.ss-stagger > *:nth-child(1) { animation-delay: 0ms }
+.ss-stagger > *:nth-child(2) { animation-delay: 40ms }
+.ss-stagger > *:nth-child(3) { animation-delay: 80ms }
+.ss-stagger > *:nth-child(4) { animation-delay: 120ms }
+.ss-stagger > *:nth-child(5) { animation-delay: 160ms }
+.ss-stagger > *:nth-child(6) { animation-delay: 200ms }
+.ss-stagger > *:nth-child(7) { animation-delay: 240ms }
+.ss-stagger > *:nth-child(8) { animation-delay: 280ms }
+.ss-stagger > *:nth-child(9) { animation-delay: 320ms }
+.ss-stagger > *:nth-child(n+10) { animation-delay: 360ms }
+
+@media (prefers-reduced-motion: reduce) {
+  .ss-rise,
+  .ss-stagger > *:nth-child(n) {
+    animation: ss-fade var(--ss-d-state) var(--ss-ease) both;
+    animation-delay: 0ms;
+    transform: none;
+  }
+}
+
+/* The find bar suggestion list drops from the bar own top edge. */
+@keyframes ss-suggest-in {
+  from { opacity: 0; transform: scale(.98) translateY(-6px) }
+  to   { opacity: 1; transform: none }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-testid="search-suggest-dropdown"] { animation-name: ss-fade !important }
+}
+
+.ss-enter       { animation: ss-enter       var(--ss-d-move) var(--ss-ease) both;
+                  transform-origin: left top }
+.ss-enter-up    { animation: ss-enter-up    var(--ss-d-move) var(--ss-ease) both;
+                  transform-origin: right bottom }
+.ss-enter-modal { animation: ss-enter-modal var(--ss-d-move) var(--ss-ease) both }
+
+/* Reduced motion: keep the opacity fade, drop the scale and the height
+   animation. Transitions narrow to opacity rather than dying, so a state
+   change stays legible. Surfaces that animate height or transform carry
+   data-ss-motion so this rule can reach them.
+
+   NOTE: the design system tokens/motion.css ALSO re-declares --ss-d-* to 1ms
+   under this media query, which this file does not carry. Not added here: it
+   is an app-wide behavioural change nobody asked this lane for, and a silent
+   one — every transition in the product would become instant for
+   reduced-motion users. Raised as a finding for the planner rather than
+   slipped in under a value port.
+
+   The .pe-btn :active override that used to sit here is gone with the press
+   rule it was cancelling. */
+
+@media (prefers-reduced-motion: reduce) {
+  .ss-enter,
+  .ss-enter-up,
+  .ss-enter-modal { animation: ss-fade var(--ss-d-state) var(--ss-ease) both }
+  [data-ss-motion] {
+    transition-property: opacity !important;
+    transition-duration: var(--ss-d-state) !important;
+    animation: none !important;
+    transform: none !important;
+  }
+}

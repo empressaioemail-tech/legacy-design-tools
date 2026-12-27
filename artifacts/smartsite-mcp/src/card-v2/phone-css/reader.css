@@ -1,0 +1,86 @@
+/* Layout e: the Reader. Full screen, over everything, on the same tokens as the rest of the phone. */
+.v2-reader {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  background: var(--ss-bg);
+  color: var(--ss-text);
+  font-family: var(--ss-font);
+}
+.v2-reader-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  height: calc(56px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) max(var(--ss-sp-2), env(safe-area-inset-right, 0px)) 0 max(var(--ss-sp-2), env(safe-area-inset-left, 0px));
+  background: var(--ss-bg);
+  border-bottom: 1px solid var(--ss-line);
+}
+.v2-reader-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ss-fs-16);
+  font-weight: 700;
+}
+.pe-btn.v2-reader-btn {
+  width: var(--ss-hit);
+  height: var(--ss-hit);
+  padding: 0;
+  color: var(--ss-text);
+}
+.pe-btn.v2-reader-btn::before,
+.pe-btn.v2-reader-act::before { content: none; }
+.pe-btn.v2-reader-act {
+  height: var(--ss-hit);
+  padding: 0 var(--ss-sp-3);
+  border-radius: var(--ss-r-full);
+  color: var(--ss-accent-ink);
+  font-size: var(--ss-fs-14);
+  font-weight: 600;
+}
+.v2-reader-well {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--ss-sunken);
+  padding: var(--ss-sp-2) 0 calc(var(--ss-sp-4) + env(safe-area-inset-bottom, 0px));
+}
+.v2-reader-pages { display: flex; flex-direction: column; align-items: center; gap: var(--ss-sp-2); }
+/* pdf.js paints each page with its own white ground, so the canvas needs no background of its own. */
+.v2-reader-canvas { display: block; max-width: 100%; height: auto; border-radius: var(--ss-r-8); }
+.v2-reader-msg { margin: var(--ss-sp-8) var(--ss-sp-4); text-align: center; color: var(--ss-text-2); font-size: var(--ss-fs-14); }
+.v2-reader-note {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--ss-sp-6) + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  padding: var(--ss-sp-2) var(--ss-sp-4);
+  border-radius: var(--ss-r-full);
+  background: var(--ss-raised);
+  color: var(--ss-text);
+  font-size: var(--ss-fs-14);
+  box-shadow: var(--ss-sh-2);
+}
+/* A report that was made before: when, and a way to run it again. */
+.v2-reader-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ss-sp-3);
+  min-height: var(--ss-hit);
+  padding: 4px var(--ss-sp-4) calc(4px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--ss-line);
+  background: var(--ss-panel);
+  color: var(--ss-text-2);
+  font-size: var(--ss-fs-14);
+}

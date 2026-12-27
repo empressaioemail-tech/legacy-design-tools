@@ -1,0 +1,940 @@
+/** Smart Site property card v2: one card that looks and works like the phone app. Entry point of the inline bundle. */
+import ssTokens from "./phone-css/ss-tokens.css";
+import ssBase from "./phone-css/ss-base.css";
+import peTokens from "./phone-css/pe-tokens.css";
+import peTouch from "./phone-css/pe-touch.css";
+import peMobile from "./phone-css/pe-mobile.css";
+import v2Tokens from "./phone-css/v2-tokens.css";
+import rail from "./phone-css/rail.css";
+import cardCss from "./phone-css/card.css";
+import opener from "./phone-css/opener.css";
+import watching from "./phone-css/watching.css";
+import reportsScreen from "./phone-css/reports-screen.css";
+import reader from "./phone-css/reader.css";
+import credits from "./phone-css/credits.css";
+import layout from "./card.css";
+import inter from "./phone-css/fonts/InterVariable-latin.woff2";
+
+import { assembleReport, decodeBase64, type ReportFile } from "./chunks.js";
+import {
+  STUDY_KINDS, STUDY_NAMES, type CreditNotice, type FactGroup, type PropertyModel, type StudyKind, type StudyState,
+  creditNotice, dateLabel, parseFacts, parseProperty, parseStudies, parseStudy, street, toolPayload,
+} from "./contract.js";
+import { createHost } from "./host.js";
+import { ICONS } from "./icons.js";
+import { createMap, type StudyLayers } from "./map.js";
+import { showPdf, type PdfView } from "./viewer.js";
+import { MORE_CSS, MORE_ICON, createMore } from "./more.js";
+import { createModel3d, modelLegend, type Model3d, type ModelBase, type ModelData, type ModelOver, type ModelProbe } from "./model3d.js";
+
+const POLL_MS = 5000;
+const POLL_LIMIT_MS = 6 * 60 * 1000;
+
+/* ---------- styles and font ---------- */
+// PROTOTYPE: the 3D view sits over the map in the same box; its storm bar sits on the ground picture.
+const V3D_CSS = `
+#v3d { position: absolute; inset: 0 0 108px 0; z-index: 4; background: var(--ss-sunken); }
+#card:not(.is-full) #v3d { inset: 0; }
+.v3d-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.v3d-msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ss-text-2); font-size: var(--ss-fs-14); }
+.v3d-bar { position: absolute; left: 12px; right: 12px; bottom: 12px; z-index: 12; display: grid; gap: 6px; justify-items: start; pointer-events: none; }
+#card.is-full .v3d-bar { bottom: 120px; }
+.v3d-bar > * { pointer-events: auto; }
+.v3d-storms { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: var(--ss-r-full); background: var(--ss-panel); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); }
+#card .pe-btn.v3d-st { height: 30px; padding: 0 10px; border-radius: var(--ss-r-full); border: 0; background: transparent; color: var(--ss-text); font: 600 var(--ss-fs-12)/1 var(--ss-font); }
+#card .pe-btn.v3d-st[aria-pressed=true] { background: var(--ss-accent); color: var(--ss-on-accent); }
+.v3d-read { padding: 4px 10px; border-radius: var(--ss-r-8); background: var(--ss-panel); border: 1px solid var(--ss-line); font-size: var(--ss-fs-12); line-height: 1.35; max-width: 100%; }
+.v3d-key { display: flex; align-items: center; gap: 6px; }
+.v3d-key i { display: inline-block; width: 46px; height: 8px; border-radius: 4px; }
+.v3d-key { flex-wrap: wrap; }
+.m3-sw { display: inline-flex; align-items: center; gap: 4px; }
+.m3-sw i { width: 10px !important; height: 10px !important; border-radius: 2px !important; }
+.m3-wet { color: #1E6FD9; font-weight: 600; }
+.m3-hint { color: var(--ss-text-2); }
+#card .pe-btn.m3-x { height: 22px; min-width: 22px; padding: 0 6px; border: 0; background: transparent; color: var(--ss-text-2); font-size: 16px; vertical-align: middle; }
+.m3-files { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; }
+#card .pe-btn.m3-file { height: 36px; padding: 0 14px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 var(--ss-fs-13, 13px)/1 var(--ss-font); }
+.m3-note { margin: 4px 0 0; color: var(--ss-text-2); font-size: var(--ss-fs-12); }
+.sh { display: grid; gap: 14px; padding: 4px 2px 6px; }
+.sh-blk b { display: block; font-size: 15px; margin-bottom: 2px; }
+.sh-blk p { margin: 0 0 8px; color: var(--ss-text-2); font-size: 14px; line-height: 1.45; }
+.sh-url { font-size: 13px; padding: 8px 12px; border-radius: var(--ss-r-full); background: var(--ss-sunk, rgba(127,127,127,.12)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 8px; }
+.sh-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+#card .pe-btn.sh-b { height: 40px; padding: 0 16px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 14px/1 var(--ss-font); }
+#card .pe-btn.sh-b.sh-pri { background: var(--ss-accent); border-color: transparent; color: var(--ss-on-accent, #fff); }
+.sh { padding: 4px 14px 10px; }
+.sh-note { margin: 0; font-size: 13px; color: var(--ss-text-2); }
+#card .pe-btn.v3d-z { box-sizing: border-box; display: grid; place-items: center; width: var(--ss-hit); height: var(--ss-hit); border-radius: var(--ss-r-full); background: var(--ss-panel); color: var(--ss-text); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); font: 600 18px/1 var(--ss-font); padding: 0; }
+.cs-l3 { padding: 0 var(--ss-sp-4) var(--ss-sp-3); font-size: var(--ss-fs-14); }
+.cs-l3 h5 { margin: 8px 0 2px; font-size: var(--ss-fs-12); letter-spacing: .06em; text-transform: uppercase; color: var(--ss-text-2); }
+`;
+const style = document.createElement("style");
+style.textContent = [ssTokens, ssBase, peTokens, peTouch, peMobile, v2Tokens, rail, cardCss, opener, watching, reportsScreen, reader, credits, layout, MORE_CSS, V3D_CSS]
+  .join("\n")
+  // The font is added from bytes below; a url() would be a request the sandbox refuses.
+  .replace(/@font-face\s*\{[^}]*\}/g, "");
+document.head.appendChild(style);
+try {
+  const font = new FontFace("Inter", decodeBase64(inter).buffer as ArrayBuffer, { weight: "100 900" });
+  document.fonts.add(font);
+  void font.load().catch(() => undefined);
+} catch {
+  /* the token stack falls back to the system face */
+}
+
+const root = document.documentElement;
+root.setAttribute("data-pe-phone-e", "1");
+root.setAttribute("data-pe-phone-layout", "v2");
+root.setAttribute("data-pe-mobile", "1");
+root.setAttribute("data-theme", window.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark");
+
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const btn = (act: string, label: string, variant = "secondary", extra = "") =>
+  `<button type="button" class="pe-btn cs-btn" data-variant="${variant}" data-act="${act}" ${extra}>${label}</button>`;
+
+const SHARE_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>`;
+/* ---------- state ---------- */
+let model: PropertyModel | null = null;
+let modelKey = "";
+let displayMode = "inline";
+type Sheet = "layers" | "share" | StudyKind | null;
+let sheet: Sheet = null;
+let detailsOpen = false;
+let askingDetails = false;
+let detailFacts: FactGroup[] | null = null;
+let detailsBusy = false;
+let detailsError: string | null = null;
+let detailsCredit: CreditNotice | null = null;
+let attrOpen = false;
+let mapMoved = false;
+const layersOn = { aerial: true, lot: true, flood: false, zoning: false, study: false };
+/** The paid flood study's map layers (flood_map), drawn like the phone once Flood is ready. */
+let studyMap: StudyLayers | null = null;
+let studyMapAsked = false;
+const studyCredit: Partial<Record<StudyKind, CreditNotice>> = {};
+const studyNote: Partial<Record<StudyKind, string>> = {};
+const retry = new Set<StudyKind>();
+const checking = new Set<StudyKind>();
+const checked = new Set<StudyKind>();
+const polls = new Map<StudyKind, { deadline: number; timer: number }>();
+const reports = new Map<string, ReportFile>();
+
+/* ---------- shell ---------- */
+document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening the property…</div><div id="ui" hidden>
+<div id="stage">
+<div id="map" role="application" aria-label="Map"></div>
+<div class="boot" id="nomap" hidden>No map location on record for this property.</div>
+<div class="ss-brand">${ICONS.brand}<span>SMART SITE</span><span id="preview" hidden>· PREVIEW DATA</span></div>
+<div class="pe-map-view-controls pe-map-view-controls--mobile" id="controls">
+<button type="button" class="pe-btn ss-mapbtn ss-no-hit" data-variant="bare" data-act="layers" id="btn-layers" aria-label="Layers" aria-pressed="false">${ICONS.layers}</button><button type="button" class="pe-btn ss-mapbtn" data-variant="bare" data-act="share" id="btn-share" aria-label="Share" aria-pressed="false" hidden>${SHARE_ICON}</button><button type="button" class="pe-btn btn-2d" data-variant="bare" data-act="view3d" id="btn-3d" aria-pressed="false">3D</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="expand" id="btn-expand" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-n" id="v3d-n" aria-label="North up, from above" hidden><svg id="v3d-n-i" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3l4 9h-8z" fill="#E53935"/><path d="M12 21l-4-9h8z" fill="currentColor" opacity=".35"/><text x="12" y="10.5" font-size="0" /></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-in" id="v3d-in" aria-label="Closer" hidden>+</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-out" id="v3d-out" aria-label="Farther" hidden>−</button></div>
+<button type="button" class="pe-btn v2-locate-me" data-variant="subtle" data-act="locate" id="btn-locate" aria-label="Center on the lot" title="Center on the lot">${ICONS.locate}</button>
+<div class="cs-mapbox" id="attr"></div>
+<div class="v2-legend" id="legend" hidden></div>
+<div id="v3d" hidden></div>
+<div class="v3d-bar" id="v3dbar" hidden></div>
+<div id="sheet"></div>
+</div>
+<nav class="v2-rail" id="rail" aria-label="Selected parcel"></nav>
+<div id="morerow"></div>
+<div id="ask"></div>
+<div id="below"></div>
+<div id="morebelow"></div>
+<div id="details"></div>
+<div class="v2-reader" role="dialog" aria-label="Report" id="reader" hidden>
+<header class="v2-reader-bar"><button type="button" class="pe-btn v2-reader-btn" data-variant="bare" data-act="reader-close" aria-label="Close the report">${ICONS.back}</button>
+<h1 class="v2-reader-title" id="reader-title"></h1><button type="button" class="pe-btn v2-reader-act" data-variant="bare" data-act="reader-full" id="reader-full">Full screen</button><button type="button" class="pe-btn v2-reader-act" data-variant="bare" data-act="download" id="reader-download" hidden>Download</button></header>
+<div class="v2-reader-well" id="well"></div>
+<div class="v2-reader-foot" id="reader-foot" hidden><span id="reader-count"></span>
+<span class="v2-zoom"><button type="button" class="pe-btn" data-variant="bare" data-act="zoom-out" aria-label="Zoom out">−</button><span id="reader-zoom">100%</span><button type="button" class="pe-btn" data-variant="bare" data-act="zoom-in" aria-label="Zoom in">+</button></span>
+<button type="button" class="pe-btn v2-reader-act" data-variant="bare" data-act="reader-tab" id="reader-tab">Open in new tab</button></div>
+</div></div></div>`;
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const card = $("card");
+
+const map = createMap($("map"), {
+  fullscreen: () => displayMode === "fullscreen",
+  covered: () => {
+    if (displayMode !== "fullscreen") return 0; // in the chat, panels open below the map
+    const open = sheet && sheet !== "layers" ? document.querySelector<HTMLElement>("#sheet .cs") : null;
+    return open ? Math.max(0, $("map").clientHeight - open.offsetTop) : 0;
+  },
+  // "Center on the lot" only shows once the map has been moved off the lot.
+  onMoved: (moved) => {
+    mapMoved = moved;
+    if (model) $("btn-locate").hidden = !moved || model.parcel.center === null || (sheet !== null && sheet !== "layers" && displayMode === "fullscreen");
+  },
+});
+
+const host = createHost({
+  toolResult: (result) => {
+    const next = parseProperty(toolPayload(result).data);
+    if (next) load(next);
+  },
+  theme: (t) => root.setAttribute("data-theme", t),
+  displayMode: (mode) => {
+    displayMode = mode;
+    card.classList.toggle("is-full", mode === "fullscreen");
+    $("reader-full").textContent = mode === "fullscreen" ? "Exit full screen" : "Full screen";
+    render();
+    fitHost();
+    requestAnimationFrame(() => view?.relayout());
+  },
+  insets: (i) => {
+    for (const [k, v] of Object.entries(i)) card.style.setProperty("--inset-" + k, v + "px");
+  },
+});
+
+function fitHost() {
+  if (displayMode === "fullscreen") return;
+  host.notifyHeight(Math.ceil(card.getBoundingClientRect().height));
+}
+
+/* ---------- PROTOTYPE: More, and the lot in 3D ---------- */
+const more = createMore({
+  esc,
+  call,
+  signedIn: () => model?.account.signedIn === true,
+  render: () => render(),
+  openRecord: () => { sheet = null; if (detailFacts || detailsBusy) detailsOpen = true; else askingDetails = true; },
+  closeOthers: () => { if (sheet !== null) sheet = null; detailsOpen = false; askingDetails = false; },
+  closeIcon: ICONS.close,
+});
+function renderMore() {
+  $("morerow").innerHTML = more.rowHtml();
+  $("morebelow").innerHTML = more.panelHtml();
+}
+
+let view3d: Model3d | null = null;
+let site3d: ModelData | null = null;
+let site3dBusy = false;
+let site3dError: string | null = null;
+let show3d = false;
+let probe: ModelProbe | null = null;
+const STORM_LABEL = (y: number) => `${y}-yr`;
+async function load3d() {
+  if (site3d || site3dBusy) return;
+  site3dBusy = true;
+  site3dError = null;
+  const owner = modelKey;
+  render();
+  try {
+    let text = "";
+    let offset = 0;
+    for (let i = 0; i < 60; i++) {
+      const { data } = await call("site_model", { offset });
+      if (owner !== modelKey) return;
+      if (data?.state !== "ready" || typeof data.chunk !== "string") throw new Error(typeof data?.message === "string" ? data.message : "The terrain model is not ready for this lot yet.");
+      text += data.chunk;
+      if (typeof data.next !== "number") break;
+      offset = data.next;
+    }
+    site3d = JSON.parse(text) as ModelData;
+  } catch (e) {
+    site3dError = e instanceof Error ? e.message : "The terrain model is not ready for this lot yet.";
+  } finally {
+    site3dBusy = false;
+    render();
+  }
+}
+const fmtFt = (x: number) => `${x.toFixed(1)} ft`;
+function render3d() {
+  const box = $("v3d");
+  box.hidden = !show3d;
+  $("btn-3d").textContent = show3d ? "Map" : "3D";
+  $("btn-3d").setAttribute("aria-pressed", String(show3d));
+  $("btn-3d").setAttribute("aria-label", show3d ? "Back to the map" : "See the terrain model in 3D");
+  $("v3d-in").hidden = $("v3d-out").hidden = $("v3d-n").hidden = !(show3d && view3d);
+  const bar = $("v3dbar");
+  if (!show3d) { bar.hidden = true; $("attr").hidden = false; return; }
+  $("attr").hidden = true;
+  $("legend").hidden = true;
+  $("btn-locate").hidden = true;
+  if (!view3d && site3d) {
+    const dark = root.dataset.theme === "dark" || (!root.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+    view3d = createModel3d(box, site3d, { dark, onChange: () => { const n = document.getElementById("v3d-n-i"); if (n && view3d) n.style.transform = `rotate(${(-view3d.heading * 180) / Math.PI}deg)`; }, onProbe: (p) => { probe = p; render3d(); } });
+  }
+  if (!view3d) {
+    box.innerHTML = `<div class="v3d-msg">${esc(site3dError ?? "Opening the terrain model…")}</div>`;
+    bar.hidden = true;
+    return;
+  }
+  box.querySelector(".v3d-msg")?.remove();
+  const v = view3d;
+  const f = v.facts;
+  const key = modelLegend(v.base, site3d!);
+  const lines: string[] = [];
+  if (probe) {
+    const d = probe.vsFloorFt;
+    const vs = d === null ? "" : ` · ${Math.abs(d) < 0.05 ? "at the suggested floor" : `${fmtFt(Math.abs(d))} ${d > 0 ? "above" : "below"} the suggested floor`}`;
+    const where = probe.around ? "Off the lot: ground" : "Here: ground";
+    const sl = probe.slopePct === null ? "" : ` · slope ${Math.round(probe.slopePct)}%`;
+    lines.push(`<b>${where} ${probe.elevFt.toFixed(1)} ft</b>${sl}${vs}${v.over.water && v.hasWater ? ` · ${probe.wet ? `<span class="m3-wet">under water in the ${STORM_LABEL(v.storms[v.storm].years)} storm</span>` : `dry in the ${STORM_LABEL(v.storms[v.storm].years)} storm`}` : ""} <button type="button" class="pe-btn m3-x" data-variant="bare" data-act="v3d-unprobe" aria-label="Clear">×</button>`);
+  } else {
+    const bits = [f.lowFt !== null && f.highFt !== null ? `<b>Ground ${f.lowFt}–${f.highFt} ft</b>` : "<b>Terrain model</b>"];
+    if (f.meanSlopePct !== null) bits.push(`average slope ${f.meanSlopePct}%`);
+    if (f.floorFt !== null) bits.push(`suggested floor ${f.floorFt} ft`);
+    if (v.hasContext && v.over.context && f.catchmentAcres !== null) bits.push(`${f.catchmentAcres} acres drain through the lot`);
+    bits.push(`<span class="m3-hint">tap the ground to read it</span>`);
+    lines.push(bits.join(" · "));
+  }
+  if (!v.hasWater) {
+    lines.push(`<span class="m3-hint">Water, flow paths and the suggested floor come with the flood study.</span>`);
+  } else if (v.over.water) {
+    const s = v.storms[v.storm];
+    lines.push(`<b>${STORM_LABEL(s.years)} storm · ${s.inches} in of rain.</b> Water stands on ${Math.round(s.pondedSqFt).toLocaleString("en-US")} sq ft of the lot, up to ${s.deepestFt.toFixed(1)} ft deep.`);
+  }
+  if (key.html) lines.push(`<span class="v3d-key"><b>${esc(key.title)}</b>${key.html}</span>`);
+  const storms = v.over.water && v.hasWater ? `<div class="v3d-storms" role="group" aria-label="Storm">${v.storms.map((x, i) => `<button type="button" class="pe-btn v3d-st" data-variant="bare" data-act="v3d-storm" data-i="${i}" aria-pressed="${i === v.storm}">${STORM_LABEL(x.years)}</button>`).join("")}</div>` : "";
+  bar.innerHTML = `${storms}<div class="v3d-read">${lines.join("<br>")}</div>`;
+  bar.hidden = false;
+  v.setPad(bar.offsetHeight + 12);
+}
+function layers3dHtml(): string {
+  const v = view3d!;
+  const radio = (b: ModelBase, label: string) => `<label class="cs-check"><input type="radio" name="base3d" data-base3d="${b}"${v.base === b ? " checked" : ""}><span>${label}</span></label>`;
+  const check = (k: keyof ModelOver, label: string) => `<label class="cs-check"><input type="checkbox" data-over3d="${k}"${v.over[k] ? " checked" : ""}><span>${label}</span></label>`;
+  const ex = (x: number, label: string) => `<label class="cs-check"><input type="radio" name="exag3d" data-exag3d="${x}"${v.exag === x ? " checked" : ""}><span>${label}</span></label>`;
+  return `<div class="cs-l3"><h5>Ground</h5>${radio("elev", "Elevation colours")}${radio("slope", "Slope")}${v.hasAerial ? radio("aerial", "Aerial photo") : ""}${radio("clay", "Plain model")}
+<h5>On top</h5>${check("contours", "Contours, 1 ft (labelled every 5 ft)")}${v.hasWater ? check("water", "Standing water (pick a storm)") : ""}${v.hasPaths ? check("paths", "Flow paths and exits") : ""}${v.hasZones ? check("zones", "Where water gathers") : ""}${v.facts.floorFt !== null ? check("floor", `Suggested floor, ${v.facts.floorFt} ft`) : ""}${check("buildings", "Buildings (blocks)")}${check("lot", "Lot line")}${check("dim", "Shade outside the lot")}${v.hasContext ? check("context", "Surrounding ground and where water comes from") : ""}
+<h5>Height</h5>${ex(1, "True scale")}${ex(2, "Stretched ×2")}${ex(3, "Stretched ×3")}
+<h5>Take the model</h5><div class="m3-files"><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="glb">GLB · 3D model</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-surface">DXF · surface</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-contour">DXF · contours</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="ifc">IFC</button></div><p class="m3-note">The same model you see here. Opens in Revit, Rhino, SketchUp, Civil 3D or AutoCAD.</p></div>`;
+}
+function handle3d(el: HTMLElement): boolean {
+  switch (el.dataset.act) {
+    case "view3d":
+      show3d = !show3d;
+      if (show3d) void load3d();
+      if (sheet === "layers") sheet = null;
+      render();
+      return true;
+    case "v3d-storm": view3d?.setStorm(Number(el.dataset.i)); if (probe) probe = null, view3d?.clearProbe(); render3d(); return true;
+    case "v3d-unprobe": probe = null; view3d?.clearProbe(); render3d(); return true;
+    case "v3d-n": view3d?.north(); return true;
+    case "v3d-file": void takeFile(el.dataset.f ?? "glb"); return true;
+    case "expand": void host.requestDisplayMode(displayMode === "fullscreen" ? "inline" : "fullscreen"); return true;
+    case "v3d-in": view3d?.zoom(0.8); return true;
+    case "v3d-out": view3d?.zoom(1.25); return true;
+  }
+  return false;
+}
+async function takeFile(format: string) {
+  const { data } = await call("terrain_file", { format });
+  if (data?.base64 && data?.fileName) {
+    const b64 = data.base64 as string;
+    const bin = atob(b64);
+    const u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    host.download(u, data.fileName as string, () => b64, typeof data.mime === "string" ? data.mime : "application/octet-stream");
+  } else if (typeof data?.url === "string") {
+    host.openLink(data.url);
+  } else if (typeof data?.message === "string") {
+    const bar = document.querySelector(".m3-note");
+    if (bar) bar.textContent = data.message;
+  }
+}
+
+/* ---------- load ---------- */
+function load(next: PropertyModel) {
+  const key = JSON.stringify(next);
+  if (key === modelKey) return; // hosts repeat the same result (notification and toolOutput)
+  modelKey = key;
+  for (const p of polls.values()) clearTimeout(p.timer);
+  polls.clear();
+  reports.clear();
+  for (const k of STUDY_KINDS) {
+    delete studyCredit[k];
+    delete studyNote[k];
+  }
+  retry.clear();
+  checked.clear();
+  more.reset();
+  view3d?.destroy();
+  view3d = null;
+  site3d = null;
+  site3dError = null;
+  show3d = false;
+  probe = null;
+  model = next;
+  sheet = null;
+  detailsOpen = askingDetails = false;
+  detailFacts = null;
+  $("boot").hidden = true;
+  $("ui").hidden = false;
+  const { center, bbox, outline } = next.parcel;
+  $("nomap").hidden = center !== null;
+  $("map").hidden = $("btn-locate").hidden = center === null;
+  // FEMA flood areas show from the start when any are mapped around the lot.
+  layersOn.flood = next.floodAreas.length > 0;
+  layersOn.study = false;
+  studyMap = null;
+  studyMapAsked = false;
+  map.setStudy(null);
+  if (center && bbox) map.setData({ center, bbox, outline, tiles: next.tiles, floodAreas: next.floodAreas });
+  map.setLayer("flood", layersOn.flood);
+  $("preview").hidden = !next.preview;
+  for (const kind of STUDY_KINDS) if (next.studies[kind].state === "preparing") startPoll(kind);
+  render();
+  fitHost();
+}
+
+/* ---------- rendering ---------- */
+function render() {
+  if (!model) return;
+  renderRail();
+  renderSheet();
+  renderAsk();
+  renderDetails();
+  renderAttr();
+  renderLegend();
+  renderMore();
+  render3d();
+  maybeLoadStudyMap();
+  // Only full screen lays a study panel over the map; in the chat it opens below, so the map keeps its buttons.
+  const study = sheet !== null && sheet !== "layers" && sheet !== "share" && displayMode === "fullscreen";
+  $("controls").hidden = study;
+  $("btn-locate").hidden = study || show3d || !mapMoved || model.parcel.center === null;
+  // Full screen: the layers sheet takes the bar's place (phone). In the chat it opens below the bar.
+  $("rail").hidden = sheet === "layers" && displayMode === "fullscreen";
+  $("btn-layers").setAttribute("aria-pressed", String(sheet === "layers"));
+  // Inside a Naevus envelope: public facts and the viewer only. No studies, sign-in, record or share (Naevus's terms).
+  const env = model.channel === "envelope";
+  if (env) { $("rail").hidden = true; $("morerow").hidden = true; }
+  $("btn-share").hidden = env || !(model.shareUrl || canShareFiles(model));
+  $("btn-share").setAttribute("aria-pressed", String(sheet === "share"));
+  fitHost();
+}
+
+
+function renderRail() {
+  const m = model!;
+  const facts = m.summary || [m.parcel.zoning, m.parcel.acres === null ? null : `${m.parcel.acres.toFixed(2)} acres`].filter(Boolean).join(" · ");
+  const badge = (k: StudyKind) => {
+    const s = m.studies[k].state;
+    const kind = s === "preparing" ? "run" : s === "ready" ? "done" : s === "failed" ? "fail" : "";
+    return kind ? `<span class="v2-rail-badge v2-rail-badge--${kind}" aria-hidden="true">${kind === "fail" ? "!" : ""}</span>` : "";
+  };
+  const slot = (k: StudyKind, label: string) =>
+    `<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="study" data-kind="${k}" data-state="${m.studies[k].state}"><span class="v2-rail-ico">${ICONS[k]}${badge(k)}</span><span>${label}</span></button>`;
+  $("rail").innerHTML = `<div class="v2-rail-line"><button type="button" class="pe-btn v2-rail-title" data-variant="bare" data-act="details" aria-label="${esc(street(m.parcel.address))}. Details"><span class="v2-rail-addr">${esc(street(m.parcel.address))}</span><span class="v2-rail-facts">${esc(facts)}</span></button></div>
+<div class="v2-rail-slots" role="group" aria-label="Reports">${slot("siteplan", "Site plan")}${slot("feasibility", "Feasibility")}${slot("flood", "Flood")}<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="more" aria-pressed="${more.open}">${MORE_ICON}<span>More</span></button></div>`;
+}
+
+function hasFlood(m: PropertyModel): boolean {
+  return m.tiles.flood !== null || m.floodAreas.length > 0;
+}
+
+const LEGEND: Record<string, [string, string]> = { floodway: ["Floodway", "Floodway"], high: ["1% annual chance", "1%"], moderate: ["0.2% annual chance", "0.2%"] };
+function renderLegend() {
+  const m = model!;
+  if (studyMap && layersOn.study) {
+    const el = $("legend");
+    el.hidden = sheet !== null && displayMode === "fullscreen";
+    el.innerHTML = `<span class="v2-legend-t">FLOOD STUDY</span><span class="v2-legend-i"><i class="v2-sw v2-sw--depth"></i><span class="v2-legend-long">Water depth</span><span class="v2-legend-short">Depth</span></span><span class="v2-legend-i"><i class="v2-sw v2-sw--flow"></i>Flow</span>${studyMap.exits.length ? `<span class="v2-legend-i"><i class="v2-sw v2-sw--exit"></i>Exit</span>` : ""}`;
+    return;
+  }
+  const kinds = ["floodway", "high", "moderate"].filter((k) => m.floodAreas.some((a) => a.kind === k));
+  const el = $("legend");
+  el.hidden = !layersOn.flood || kinds.length === 0 || (sheet !== null && displayMode === "fullscreen");
+  el.innerHTML = `<span class="v2-legend-t">FEMA</span>${kinds.map((k) => `<span class="v2-legend-i"><i class="v2-sw v2-sw--${k}"></i><span class="v2-legend-long">${LEGEND[k]![0]}</span><span class="v2-legend-short">${LEGEND[k]![1]}</span></span>`).join("")}`;
+}
+
+function renderAttr() {
+  const text = model!.attribution;
+  const el = $("attr");
+  el.hidden = (sheet !== null && displayMode === "fullscreen") || !model!.tiles.aerial || model!.parcel.center === null;
+  el.innerHTML = `<button type="button" class="pe-btn" data-variant="bare" data-act="attr" aria-expanded="${attrOpen}">Mapbox${ICONS.info}</button>${attrOpen ? `<span class="cs-attr">${esc(text || "© Mapbox © OpenStreetMap")}</span>` : ""}`;
+}
+
+function creditBlock(n: CreditNotice): string {
+  return `<div class="cr-confirm" role="alert"><p class="cr-confirm-text">${esc(n.message)}</p>${n.url ? `<div class="cr-btnrow">${btn("credits", esc(n.button), "primary", `data-url="${esc(n.url)}"`)}</div>` : ""}</div>`;
+}
+
+function factSections(groups: FactGroup[], ids: boolean): string {
+  return groups
+    .map((g, i) => `<section class="v2c-sec"${ids ? ` id="sec-${i}"` : ""}><h4>${esc(g.group)}</h4><dl>${g.rows
+      .map((r) => r.state === "ok"
+        ? `<div class="row"><dt>${esc(r.label)}</dt><dd>${esc(r.value)}</dd></div>`
+        : `<div class="row" data-tone="absent"><dt>${esc(r.label)}</dt><dd>${r.state === "not_available_yet" ? "Not available yet" : "Not on record"}</dd></div>`)
+      .join("")}</dl></section>`)
+    .join("");
+}
+
+function studyBody(kind: StudyKind): string {
+  const m = model!;
+  const s = m.studies[kind];
+  const credit = studyCredit[kind];
+  let line = "";
+  let below = "";
+  let spin = "";
+  const question = () =>
+    `<div class="cr-confirm" role="alertdialog" aria-label="Confirm"><p class="cr-confirm-text">${esc(`Run ${s.label}?${s.priceLabel ? " " + s.priceLabel : ""}`)}</p><div class="cr-btnrow">${btn("run", "Continue", "primary", `data-kind="${kind}"`)}${btn("close", "Not now")}</div></div>`;
+  if (s.state === "preparing") {
+    line = `<span class="ssw-line ssr-state--running" role="status">Preparing…</span>`;
+    spin = `<span class="ssr-spin" aria-hidden="true"></span>`;
+  } else if (s.state === "ready") {
+    const when = dateLabel(s.readyAt);
+    line = `<span class="ssw-line ssr-state--done">Ready${when ? " · " + esc(when) : ""}</span>`;
+    below = `<div class="cs-actions">${btn("view", "View report", "primary", `data-kind="${kind}"`)}${btn("tab", "Open in new tab", "secondary", `data-kind="${kind}"`)}</div>`;
+  } else if (s.state === "failed" && !retry.has(kind)) {
+    line = `<span class="ssw-line ssr-state--failed" role="status">${esc(studyNote[kind] ?? "The report did not finish.")}</span>`;
+    below = `<div class="cs-actions">${btn("retry", "Try again", "primary", `data-kind="${kind}"`)}</div>`;
+  } else if (checking.has(kind)) {
+    line = `<span class="ssw-line ssw-tone-dim" role="status">Checking…</span>`;
+    spin = `<span class="ssr-spin" aria-hidden="true"></span>`;
+  } else {
+    line = `<span class="ssw-line ssw-tone-dim">Not run yet</span>`;
+    below = credit ? "" : question();
+  }
+  return `<div class="ssw-root cs-reports"><ul class="ssw-list"><li class="ssr-row"><div class="cs-row"><span class="ssr-ico" aria-hidden="true">${ICONS[kind]}</span><span><span class="ssw-addr">${esc(street(m.parcel.address))}</span><span class="ssw-line ssw-tone-ink">${esc(s.label)}</span>${line}</span>${spin}</div></li></ul></div>
+<div class="cs-pad">${credit ? creditBlock(credit) : ""}${below}</div>`;
+}
+
+let shareNote: string | null = null;
+/** Two kinds of share: the free card, a link for anyone; and, in an AI chat, the files, which the AI saves and shares through Naevus. */
+function canShareFiles(m: PropertyModel): boolean {
+  return m.channel === "chat" && m.account.signedIn;
+}
+function shareHtml(m: PropertyModel): string {
+  const parts: string[] = [];
+  if (m.shareUrl) {
+    parts.push(`<div class="sh-blk"><b>Share this card</b><p>Anyone can open it, no account needed: the map, the lot, the facts and the 3D terrain.</p><div class="sh-url" title="${esc(m.shareUrl)}">${esc(m.shareUrl.replace(/^https:\/\//, ""))}</div><div class="sh-btns"><button type="button" class="pe-btn sh-b sh-pri" data-variant="bare" data-act="share-copy">Copy link</button><button type="button" class="pe-btn sh-b" data-variant="bare" data-act="share-open">Open</button></div></div>`);
+  }
+  if (canShareFiles(m)) {
+    parts.push(`<div class="sh-blk"><b>Save or share the files</b><p>Your AI saves this property's reports to your Naevus room for it, then shares the ones you pick, on your terms. Needs the Naevus connector in this chat.</p><div class="sh-btns"><button type="button" class="pe-btn sh-b${m.shareUrl ? "" : " sh-pri"}" data-variant="bare" data-act="share-naevus">Ask my AI to do it</button></div></div>`);
+  }
+  if (shareNote) parts.push(`<p class="sh-note" role="status">${esc(shareNote)}</p>`);
+  return `<div class="sh">${parts.join("")}</div>`;
+}
+
+function renderSheet() {
+  const below = sheet !== null && displayMode !== "fullscreen";
+  const el = below ? $("below") : $("sheet");
+  (below ? $("sheet") : $("below")).innerHTML = "";
+  if (!sheet) {
+    el.innerHTML = "";
+    return;
+  }
+  const m = model!;
+  const scrolled = el.querySelector(".cs-body")?.scrollTop ?? 0;
+  const title = sheet === "layers" ? "Layers" : sheet === "share" ? "Share" : STUDY_NAMES[sheet];
+  let body = "";
+  if (sheet === "share") {
+    body = shareHtml(m);
+  } else if (sheet === "layers") {
+    const check = (id: keyof typeof layersOn, label: string) =>
+      `<label class="cs-check"><input type="checkbox" data-layer="${id}"${layersOn[id] ? " checked" : ""}><span>${label}</span></label>`;
+    body = show3d && view3d ? layers3dHtml() : `<div class="cs-layers">${m.tiles.aerial ? check("aerial", "Satellite / aerial") : ""}${check("lot", "GIS Parcel Boundary")}${studyMap ? check("study", "Flood study") : ""}${hasFlood(m) ? check("flood", "FEMA flood zone") : ""}${check("zoning", "Zoning / land use")}</div>`;
+  } else {
+    body = studyBody(sheet);
+    if (sheet === "flood") {
+      const f = m.flood;
+      const rows: FactGroup["rows"] = [
+        { label: "Zone", value: f.zone ? `FEMA zone ${f.zone}` : null, state: f.zone ? "ok" : "not_on_record" },
+        { label: "Read at", value: f.readAt === "point" ? "A point on the parcel" : f.readAt === "area" ? "The parcel area" : null, state: f.readAt ? "ok" : "not_on_record" },
+        { label: "Share of lot", value: null, state: "not_available_yet" },
+      ];
+      body += `<div class="v2c">${factSections([{ group: "Flood", rows }], false)}<p class="v2c-caveat">A flood zone is a map classification, not an inspection of this lot.</p></div>`;
+    } else {
+      const want = sheet === "siteplan" ? /zoning|setback/i : /zoning|setback|parcel/i;
+      const groups = m.facts.filter((g) => want.test(g.group));
+      if (groups.length) body += `<div class="v2c">${factSections(groups, false)}</div>`;
+    }
+  }
+  el.innerHTML = `<section class="cs${sheet === "layers" || sheet === "share" ? " cs-layer" : ""}" data-sheet="${sheet}" aria-label="${esc(title)}"><div class="cs-grab"><span class="ss-grab"></span></div><div class="cs-head"><span>${esc(title)}</span><button type="button" class="pe-btn cs-x" data-variant="bare" data-act="close" aria-label="Close ${esc(title.toLowerCase())}">${ICONS.close}</button></div><div class="cs-body">${body}</div></section>`;
+  el.querySelector(".cs-body")!.scrollTop = scrolled;
+}
+
+function renderAsk() {
+  if (!askingDetails) {
+    $("ask").innerHTML = "";
+    return;
+  }
+  const price = model!.detailsPriceLabel;
+  $("ask").innerHTML = `<div class="cr-confirm v2-rail-confirm" role="alertdialog" aria-label="Confirm"><p class="cr-confirm-text">${esc(price ? `Read the full property record? ${price}` : "Read the full property record? It may use your Smart Site credit.")}</p><div class="cr-btnrow">${btn("details-yes", "Continue", "primary")}${btn("details-no", "Not now")}</div></div>`;
+}
+
+function renderDetails() {
+  const el = $("details");
+  if (!detailsOpen) {
+    el.innerHTML = "";
+    return;
+  }
+  const groups = detailFacts ?? model!.facts;
+  const status = detailsBusy
+    ? `<p class="v2-reader-msg" role="status">Reading the property record…</p>`
+    : detailsCredit
+      ? creditBlock(detailsCredit)
+      : detailsError
+        ? `<div class="cr-confirm" role="alert"><p class="cr-confirm-text">${esc(detailsError)}</p><div class="cr-btnrow">${btn("details-yes", "Try again", "primary")}</div></div>`
+        : "";
+  const chips = !detailsBusy && groups.length > 1
+    ? `<nav class="v2c-sectionchips" aria-label="Sections">${groups.map((g, i) => `<button type="button" class="pe-btn v2c-chipbtn" data-variant="bare" data-act="section" data-i="${i}" aria-pressed="${i === 0}">${esc(g.group)}</button>`).join("")}</nav>`
+    : "";
+  el.innerHTML = `<div class="cs-details"><div class="v2c v2c-rec v2c-rec--page"><div class="v2c-rec-top"><button type="button" class="pe-btn v2c-back" data-variant="bare" data-act="details-close">${ICONS.back}<span class="v2c-back-t">${esc(street(model!.parcel.address))}</span></button></div>${status}${detailsBusy ? "" : chips + factSections(groups, true)}</div></div>`;
+}
+
+/* ---------- studies ---------- */
+// The server's tool schemas are strict: each call sends exactly its own arguments.
+const args = (extra: Record<string, unknown> = {}) => ({ parcelId: model!.parcel.id, ...extra });
+async function call(name: string, extra: Record<string, unknown> = {}) {
+  return toolPayload(await host.callTool(name, args(extra)));
+}
+
+/** Takes the studies a reply carries. While `kind` is being made, a reply that does not know yet keeps it preparing. */
+function merge(data: Record<string, unknown> | null, making?: StudyKind): boolean {
+  const list = parseStudies(data?.studies);
+  for (const s of list) {
+    if (s.kind === making && (s.state === "not_started" || s.state === "unknown")) continue;
+    // A null price is the server saying this run would not be charged again, so it replaces the old words.
+    model!.studies[s.kind] = s;
+  }
+  return list.length > 0;
+}
+
+function startPoll(kind: StudyKind, deadline = Date.now() + POLL_LIMIT_MS) {
+  if (polls.has(kind)) return;
+  const owner = modelKey;
+  const tick = async () => {
+    try {
+      const { data } = await call("study_status");
+      if (owner !== modelKey) return;
+      merge(data, kind);
+    } catch {
+      if (owner !== modelKey) return;
+    }
+    const s = model!.studies[kind];
+    if (s.state === "preparing" && Date.now() >= deadline) s.state = "failed";
+    if (s.state === "preparing") polls.set(kind, { deadline, timer: window.setTimeout(tick, POLL_MS) });
+    else polls.delete(kind);
+    render();
+  };
+  polls.set(kind, { deadline, timer: window.setTimeout(tick, POLL_MS) });
+}
+
+async function runStudy(kind: StudyKind) {
+  const owner = modelKey;
+  const s = model!.studies[kind];
+  const before = s.state;
+  s.state = "preparing";
+  retry.delete(kind);
+  delete studyCredit[kind];
+  delete studyNote[kind];
+  reports.delete(kind);
+  if (kind === "flood") {
+    // A new run makes a new drawing: fetch it again when it is ready.
+    studyMap = null;
+    studyMapAsked = false;
+    layersOn.study = false;
+    map.setStudy(null);
+  }
+  render();
+  try {
+    const { data, isError } = await call("run_study", { kind });
+    if (owner !== modelKey) return;
+    // run_study answers with the one study (study_status with all three).
+    const one = parseStudy(data);
+    const credit = creditNotice(data, model!.account.creditsUrl);
+    if (credit) {
+      studyCredit[kind] = credit;
+      model!.studies[kind] = one ?? { ...model!.studies[kind], state: before === "failed" ? "not_started" : before };
+    } else if (one && one.kind === kind) {
+      model!.studies[kind] = one;
+      if (one.state === "failed" && typeof data?.message === "string") studyNote[kind] = data.message;
+    } else if (!merge(data, kind) && isError) {
+      model!.studies[kind].state = "failed";
+    }
+  } catch {
+    // A long run can outlive the host's wait; the status poll says how it ended.
+    if (owner !== modelKey) return;
+  }
+  if (model!.studies[kind].state === "preparing") startPoll(kind);
+  render();
+}
+
+async function openStudy(kind: StudyKind) {
+  sheet = kind;
+  more.closePanel();
+  askingDetails = false;
+  detailsOpen = false;
+  if (kind === "flood" && hasFlood(model!)) {
+    layersOn.flood = true;
+    map.setLayer("flood", true);
+  }
+  render();
+  map.fit();
+  if (model!.studies[kind].state === "unknown" && !checked.has(kind)) {
+    checked.add(kind);
+    checking.add(kind);
+    render();
+    try {
+      merge((await call("study_status")).data);
+    } catch {
+      /* stays unknown: the question is shown */
+    }
+    checking.delete(kind);
+    if ((model!.studies[kind].state as StudyState) === "preparing") startPoll(kind);
+    render();
+  }
+}
+
+/* ---------- flood study map ---------- */
+/** Once the flood study is ready, fetch its layers in chunks and draw them (study on, FEMA off, as on the phone). */
+function maybeLoadStudyMap() {
+  if (!model || studyMapAsked || studyMap || model.studies.flood.state !== "ready") return;
+  studyMapAsked = true;
+  const owner = modelKey;
+  void (async () => {
+    let text = "";
+    let offset = 0;
+    try {
+      for (let i = 0; i < 40; i++) {
+        const { data } = await call("flood_map", { offset });
+        if (owner !== modelKey) return;
+        if (data?.state !== "ready" || typeof data.chunk !== "string") return;
+        text += data.chunk;
+        if (typeof data.next !== "number") break;
+        offset = data.next;
+      }
+      const layers = JSON.parse(text) as StudyLayers;
+      if (owner !== modelKey) return;
+      studyMap = layers;
+      map.setStudy(layers);
+      layersOn.study = true;
+      layersOn.flood = false;
+      map.setLayer("flood", false);
+      map.setLayer("study", true);
+      render();
+    } catch {
+      /* no study drawing; the report still opens */
+    }
+  })();
+}
+
+/* ---------- details ---------- */
+async function readDetails() {
+  const owner = modelKey;
+  askingDetails = false;
+  detailsOpen = true;
+  detailsBusy = true;
+  detailsError = null;
+  detailsCredit = null;
+  render();
+  try {
+    const { data, isError } = await call("property_details");
+    if (owner !== modelKey) return;
+    detailsCredit = creditNotice(data, model!.account.creditsUrl);
+    if (!detailsCredit) {
+      const facts = parseFacts(data?.facts);
+      if (facts.length && !isError) detailFacts = facts;
+      else detailsError = typeof data?.message === "string" ? data.message : "The full record could not be read just now.";
+    }
+  } catch {
+    if (owner !== modelKey) return;
+    detailsError = "The full record could not be read just now.";
+  }
+  detailsBusy = false;
+  render();
+}
+
+/* ---------- report viewer ---------- */
+let view: PdfView | null = null;
+let readerKind: StudyKind | null = null;
+let readerRun = 0;
+let askedFullscreen = false;
+
+function readerMessage(text: string, actions = "") {
+  $("well").innerHTML = `<div class="v2-reader-msg" role="status"><p>${esc(text)}</p>${actions}</div>`;
+}
+
+async function fetchReport(kind: StudyKind, progress?: (got: number, total: number) => void) {
+  const cached = reports.get(kind);
+  if (cached) return { ok: true as const, file: cached };
+  const owner = modelKey;
+  const out = await assembleReport(async (offset) => (await call("get_report", { kind, offset })).data, progress);
+  if (out.ok && owner === modelKey) reports.set(kind, out.file);
+  return out;
+}
+
+async function openReport(kind: StudyKind) {
+  const run = ++readerRun;
+  readerKind = kind;
+  view?.close();
+  view = null;
+  $("reader").hidden = false;
+  $("reader-title").textContent = model!.studies[kind].label;
+  $("reader-download").hidden = true;
+  $("reader-foot").hidden = true;
+  $("reader-zoom").textContent = "100%";
+  readerMessage("Opening the report…");
+  fitHost();
+  let file: ReportFile;
+  try {
+    const out = await fetchReport(kind, (got, total) => {
+      if (run === readerRun) readerMessage(`Opening the report… ${Math.floor((got / total) * 100)}%`);
+    });
+    if (run !== readerRun) return;
+    if (!out.ok) {
+      const credit = creditNotice(out.data, model!.account.creditsUrl);
+      if (credit) {
+        $("well").innerHTML = `<div class="cs-pad">${creditBlock(credit)}</div>`;
+        return;
+      }
+      if (out.data?.state === "preparing") {
+        model!.studies[kind].state = "preparing";
+        startPoll(kind);
+        render();
+        readerMessage("The report is still being prepared.");
+      } else readerMessage(typeof out.data?.message === "string" ? out.data.message : "The report could not be opened just now.");
+      return;
+    }
+    file = out.file;
+  } catch {
+    if (run === readerRun) readerMessage("The report could not be opened just now.", `<div class="cs-actions">${btn("view", "Try again", "primary", `data-kind="${kind}"`)}</div>`);
+    return;
+  }
+  $("reader-download").hidden = false;
+  $("reader-foot").hidden = false;
+  $("reader-tab").hidden = !file.url;
+  try {
+    const next = await showPdf(file.bytes, $("well"));
+    if (run !== readerRun) return next.close();
+    view = next;
+    $("reader-count").textContent = next.pages === 1 ? "1 page" : `${next.pages} pages`;
+  } catch {
+    if (run !== readerRun) return;
+    $("reader-count").textContent = "";
+    readerMessage(
+      "The report cannot be shown inside this chat.",
+      file.url ? `<div class="cs-actions">${btn("reader-tab", "Open in new tab", "primary")}</div>` : "",
+    );
+  }
+}
+
+function closeReport() {
+  readerRun++;
+  view?.close();
+  view = null;
+  $("reader").hidden = true;
+  fitHost();
+  if (askedFullscreen) {
+    askedFullscreen = false;
+    void host.requestDisplayMode("inline");
+  }
+}
+
+async function openInTab(kind: StudyKind, button: HTMLButtonElement) {
+  button.disabled = true;
+  button.textContent = "Getting the link…";
+  try {
+    // The signed link comes with the first chunk; the rest of the file is not needed to open a tab.
+    const url = reports.get(kind)?.url ?? (await call("get_report", { kind, offset: 0 })).data?.url;
+    if (typeof url === "string" && url) {
+      host.openLink(url);
+      button.textContent = "Open in new tab";
+      button.disabled = false;
+    } else button.textContent = "No link. Use View report";
+  } catch {
+    button.textContent = "No link. Use View report";
+  }
+}
+
+function toBase64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/* ---------- actions ---------- */
+function closeSheet() {
+  const wasStudy = sheet !== null && sheet !== "layers";
+  sheet = null;
+  render();
+  if (wasStudy) map.fit();
+}
+
+document.addEventListener("click", (e) => {
+  const el = (e.target as Element).closest<HTMLButtonElement>("[data-act]");
+  if (!el || !model) return;
+  const kind = el.dataset.kind as StudyKind;
+  if (el.dataset.act?.startsWith("more") && more.handle(el.dataset.act, el)) return;
+  if (handle3d(el)) return;
+  switch (el.dataset.act) {
+    case "layers": sheet = sheet === "layers" ? null : "layers"; askingDetails = false; render(); break;
+    case "share": sheet = sheet === "share" ? null : "share"; shareNote = null; askingDetails = false; render(); break;
+    case "share-open": host.openLink(model.shareUrl ?? null); break;
+    case "share-copy": {
+      const url = model.shareUrl ?? "";
+      const done = (ok: boolean) => { shareNote = ok ? "Link copied." : `Copy this link: ${url}`; render(); };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(url).then(() => done(true), () => done(false));
+      else done(false);
+      break;
+    }
+    case "share-naevus": {
+      const p = model.parcel;
+      const label = [p.address?.split(",")[0], p.city, "TX"].filter(Boolean).join(", ") || p.id;
+      const text = `Save the Smart Site reports for ${label} to my Naevus room for this property, then help me share the ones I pick.`;
+      void host.sendMessage(text).then((ok) => { shareNote = ok ? "Sent to your AI in the chat." : `Ask your AI: "${text}"`; render(); });
+      break;
+    }
+    case "locate": map.fit(); break;
+    case "attr": attrOpen = !attrOpen; renderAttr(); break;
+    case "close": closeSheet(); break;
+    case "study": if (sheet === kind) closeSheet(); else void openStudy(kind); break;
+    case "run": void runStudy(kind); break;
+    case "retry": retry.add(kind); render(); break;
+    case "view": void openReport(kind); break;
+    case "tab": void openInTab(kind, el); break;
+    case "credits": host.openLink(el.dataset.url ?? null); break;
+    case "details":
+      sheet = null;
+      if (detailFacts || detailsBusy) detailsOpen = true;
+      else askingDetails = true;
+      render();
+      map.fit();
+      break;
+    case "details-no": askingDetails = false; render(); break;
+    case "details-yes": void readDetails(); break;
+    case "details-close": detailsOpen = false; render(); break;
+    case "section": {
+      const page = el.closest(".cs-details")!;
+      for (const chip of page.querySelectorAll("[data-act=section]")) chip.setAttribute("aria-pressed", String(chip === el));
+      const target = page.querySelector<HTMLElement>("#sec-" + el.dataset.i)!;
+      page.scrollTop += target.getBoundingClientRect().top - page.getBoundingClientRect().top - 8;
+      break;
+    }
+    case "reader-close": closeReport(); break;
+    case "reader-full":
+      askedFullscreen = false;
+      void host.requestDisplayMode(displayMode === "fullscreen" ? "inline" : "fullscreen");
+      break;
+    case "zoom-in":
+    case "zoom-out":
+      if (view) $("reader-zoom").textContent = Math.round(view.zoomBy(el.dataset.act === "zoom-in" ? 1.25 : 0.8) * 100) + "%";
+      break;
+    case "reader-tab": host.openLink(readerKind ? (reports.get(readerKind)?.url ?? null) : null); break;
+    case "download": {
+      const file = readerKind ? reports.get(readerKind) : null;
+      if (file) host.download(file.bytes, file.fileName, () => toBase64(file.bytes));
+      break;
+    }
+  }
+});
+document.addEventListener("change", (e) => {
+  const t = e.target as HTMLInputElement;
+  if (view3d && t.dataset.base3d) { view3d.setBase(t.dataset.base3d as ModelBase); render3d(); return; }
+  if (view3d && t.dataset.over3d) { view3d.setOver(t.dataset.over3d as keyof ModelOver, t.checked); render3d(); return; }
+  if (view3d && t.dataset.exag3d) { view3d.setExag(Number(t.dataset.exag3d)); render3d(); return; }
+  const box = (e.target as Element).closest<HTMLInputElement>("input[data-layer]");
+  if (!box) return;
+  const id = box.dataset.layer as keyof typeof layersOn;
+  layersOn[id] = box.checked;
+  if ((id === "flood" || id === "study") && model) renderLegend();
+  map.setLayer(id, box.checked);
+  if (id === "lot") map.setLayer("parcels", box.checked);
+});
+
+window.addEventListener("resize", () => fitHost());
+new ResizeObserver(() => fitHost()).observe(card);
+// The card never scrolls itself in the chat; the conversation scrolls.
+window.addEventListener("scroll", () => { if (displayMode !== "fullscreen" && window.scrollY) window.scrollTo(0, 0); });
+void host.ready.then(() => fitHost());

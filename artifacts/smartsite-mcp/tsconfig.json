@@ -6,7 +6,7 @@
     "types": ["node"]
   },
   "include": ["src"],
-  "exclude": ["src/card/app-entry.ts"],
+  "exclude": ["src/card/app-entry.ts", "src/card-v2"],
   "references": [
     {
       "path": "../../lib/db"

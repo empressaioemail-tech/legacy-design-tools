@@ -24,6 +24,7 @@ COPY tsconfig.base.json ./
 WORKDIR /app/artifacts/smartsite-mcp
 RUN pnpm add -D esbuild \
  && pnpm exec esbuild src/card/app-entry.ts --bundle --platform=browser --format=iife --minify-whitespace --outfile=dist/card.iife.js \
+ && node scripts/card-v2/build.mjs \
  && pnpm exec esbuild src/index.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/server.mjs --external:dotenv --external:express --external:jose --external:drizzle-orm --external:pg --external:zod --external:"@modelcontextprotocol/*" --external:esbuild
 
 # The commit this image was built from (do-image.yml passes it); /health reports it as revision.

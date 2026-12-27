@@ -1,0 +1,189 @@
+/* Smart Site: the ONE token file. Light and dark, one accent.
+
+   This is the only place a colour, type size, corner radius, control height or
+   shadow value is written. Components read these names; they never restate a
+   value. (Map DATA colours, such as zoning classes and flood zones, are data and
+   live with the map paint, not here.)
+
+   THEME
+     - Follows the device (prefers-color-scheme).
+     - <html data-theme="light"> or <html data-theme="dark"> overrides the device.
+       Account > Appearance writes it (src/lib/theme.ts); "System" removes it.
+       index.html applies the stored choice before first paint.
+     - No preference reported by the browser at all: DARK (the :root defaults).
+     - The light values appear twice below (device light, and forced light) because
+       CSS has no mixin. src/styles/ss-tokens.test.ts fails if the two drift.
+
+   SOURCE OF THE PALETTE: the Naevus app sheet, smart-files web/ds-drive.css (--sf-*, light and Google dark), with the naevus.io marketing
+   sheet web/vynal-home.css for the blue. Surface, text, line, outline, accent, ok, warn and err are the same values; the light hairline was aligned on
+   2026-12-06 (ds-drive --sf-line #E3E3E3). Warn is the Naevus amber (Nick, 2026-12-19). Logo orange stays on the mark only (gold-scan.test.ts). Type is Inter on both.
+
+   ACCENT: naevus.io blue (same company, one colour on every control).
+     light  #0B57D0 on #FFFFFF 6.4:1 and #FFFFFF on #0B57D0 6.4:1
+     dark   #A8C7FA on #1E1F20 9.6:1 and #062E6F on #A8C7FA 7.5:1
+   Blue also means water and flood on the MAP (FEMA zones, hydrography), so map
+   selection and map overlays are never drawn in the accent. The selected parcel
+   line stays white.
+
+   The Smart Site logo mark is the favicon artwork: a charcoal tile (--ss-logo-tile), a white crosshair (--ss-on-logo-tile) and an orange
+   centre dot (--ss-logo-dot). It is the logo and nothing else: never an accent, a link, a focus ring or a status. */
+
+/* Inter, variable weight 100-900, Latin subset, served from our own origin
+   (the deployed CSP blocks Google Fonts; font-src is 'self'). Vite hashes the file. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("./fonts/InterVariable-latin.woff2") format("woff2");
+}
+
+:root {
+  /* ---------------- Type: 12/14/16/20/22/24/28/36/45, written in rem (1rem = 16px) ------ */
+  --ss-fs-12: 0.75rem;     /* label, caption, chip, meta */
+  --ss-fs-14: 0.875rem;    /* body, button label */
+  --ss-fs-16: 1rem;        /* value, subject line, input text (16 stops iOS zoom on focus) */
+  --ss-fs-20: 1.25rem;     /* card headline (Naevus 20) */
+  --ss-fs-22: 1.375rem;    /* panel title */
+  --ss-fs-24: 1.5rem;      /* sheet and section heading */
+  --ss-fs-28: 1.75rem;     /* page heading */
+  --ss-fs-36: 2.25rem;     /* display: pricing headline, checkout */
+  --ss-fs-45: 2.8125rem;   /* hero: landing page only */
+  --ss-lh-12: 1rem;  --ss-lh-14: 1.25rem; --ss-lh-16: 1.5rem; --ss-lh-20: 1.5rem; --ss-lh-22: 1.75rem;
+  --ss-lh-24: 2rem;  --ss-lh-28: 2.25rem; --ss-lh-36: 2.75rem; --ss-lh-45: 3.25rem;
+  --ss-fw-regular: 400; --ss-fw-medium: 500; --ss-fw-strong: 600;
+  --ss-font: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ss-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;   /* parcel ids, coordinates only */
+
+  /* ---------------- Corners: 8 / 12 / 16 / full ---------------- */
+  --ss-r-8: 0.5rem;        /* fields, chips, small tiles, map controls */
+  --ss-r-12: 0.75rem;      /* cards, rows, dropdowns, tooltips */
+  --ss-r-16: 1rem;         /* docks, sheets, modals */
+  --ss-r-full: 999px;      /* buttons, search bar, switch, pill chips */
+
+  /* ---------------- Heights: 32 / 40 / 56, tap area 48 ---------------- */
+  --ss-h-chip: 2rem;       /* 32: chips, segmented items, dense toolbar buttons */
+  --ss-h-button: 2.5rem;   /* 40: every button, input, select */
+  --ss-h-primary: 3.5rem;  /* 56: the ONE main action on a screen, the search bar */
+  --ss-hit: 3rem;          /* 48: minimum TAP target on touch. Visible size stays 32/40; ::before grows the target. */
+
+  /* ---------------- Space (4 base) ---------------- */
+  --ss-sp-1: 0.25rem; --ss-sp-2: 0.5rem; --ss-sp-3: 0.75rem; --ss-sp-4: 1rem;
+  --ss-sp-6: 1.5rem;  --ss-sp-8: 2rem;
+
+  /* ---------------- Layout (map chrome) ---------------- */
+  --ss-dock-w: 380px;      /* every dock, one width */
+  --ss-find-w: 436px;
+  --ss-inset: 20px;        /* map-chrome edge inset */
+  --ss-bubble: 40px;       /* rail bubble diameter */
+  --ss-tabbar-h: 52px;     /* phone tab bar content row; the safe area is added below it */
+  --ss-appbar-h: 4.5rem;   /* 72: the desktop app bar (map starts below it) */
+  --ss-panel-w: 25rem;     /* 400: the desktop parcel panel */
+  --ss-dsk-info-w: 22rem;  /* 352: room kept for the bottom-left Sources, Mapbox and coordinates chips */
+  --ss-dsk-ctl-w: 6rem;    /* 96: the bottom-right 2D/3D and zoom column */
+
+  /* ---------------- Motion ---------------- */
+  --ss-ease: cubic-bezier(.2,.6,.35,1);
+  --ss-d-tint: 100ms; --ss-d-state: 140ms; --ss-d-move: 180ms; --ss-d-open: 220ms;
+
+  /* ---------------- Logo tile: charcoal tile, white crosshair, orange centre dot; the favicon artwork, both themes ---------------- */
+  --ss-logo-tile: #323234;
+  --ss-on-logo-tile: #FBFBFC;
+  --ss-logo-dot: #E8963B;
+
+  /* ---------------- Map overlay line: the selected parcel stays white in both themes (blue means water) ---------------- */
+  --ss-map-line: #FFFFFF;
+
+  /* ---------------- Vendor mark: the Claude glyph only, never chrome ---------------- */
+  --ss-claude: #D97757;
+
+  /* ---------------- DARK (default, and the fallback when the device reports nothing) ---------------- */
+  color-scheme: dark;
+  --ss-bg:      #131314;   /* page, map ground */
+  --ss-sunken:  #1B1B1C;   /* wells and fields that sit below a panel */
+  --ss-panel:   #1E1F20;   /* docks, cards, sheets, modals */
+  --ss-raised:  #282A2C;   /* chips, fields, hover, panel-on-panel */
+  --ss-text:    #E3E3E3;   /* on-surface */
+  --ss-text-2:  #C4C7C5;   /* secondary */
+  --ss-text-3:  #A8ABAA;   /* muted: captions, labels, placeholders (7.1 on panel) */
+  --ss-line:    #444746;   /* hairline inside and between surfaces */
+  --ss-outline: #8E918F;   /* control outline (5.2 on panel) */
+  --ss-accent:       #A8C7FA;   /* fills: primary button, selected tab, switch on, checkbox on */
+  --ss-on-accent:    #062E6F;   /* text and icon on an accent fill */
+  --ss-accent-hover: #C2D7FB;
+  --ss-accent-ink:   #A8C7FA;   /* accent as text, thin line, link underline */
+  --ss-accent-soft:  #004A77;   /* selected row or chip fill */
+  --ss-sel-ink:      #C2E7FF;   /* text on the selected fill (Naevus --sf-sel-ink) */
+  --ss-accent-line:  #7CACF8;   /* selected edge, soft */
+  --ss-focus:        #A8C7FA;   /* focus ring */
+  --ss-ok:   #6DD58C; --ss-ok-bg:   #0F5223;
+  --ss-warn: #E8C26B; --ss-warn-bg: #4A3A10;
+  --ss-err:  #F2B8B5; --ss-err-bg:  #601410;
+  --ss-danger-fill: #B3261E; --ss-danger-ink: #FFFFFF;
+  --ss-scrim: rgba(0,0,0,.6);
+  --ss-sh-1: 0 1px 2px rgba(0,0,0,.5), 0 1px 3px 1px rgba(0,0,0,.3);
+  --ss-sh-2: 0 4px 8px 3px rgba(0,0,0,.45), 0 1px 3px rgba(0,0,0,.6);
+  /* map-readable chrome: text laid directly on imagery or the map ground */
+  /* MapLibre draws its control glyphs as background SVGs with the colour baked in,
+     so they are recoloured with a filter chain: brightness(0) forces any source to
+     black, invert(n) then lands on 255*n. Dark: n .855 (#DADADA). Light: n .27 (#454545). */
+  --ss-glyph-filter: brightness(0) invert(.855);
+  --ss-glyph-filter-compass: brightness(2.5);
+}
+
+/* ---------------- LIGHT: the device asks for it, unless the person forced dark ---------------- */
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --ss-bg: #F8FAFD; --ss-sunken: #F0F4F9; --ss-panel: #FFFFFF; --ss-raised: #E9EEF6;
+    --ss-text: #1F1F1F; --ss-text-2: #444746; --ss-text-3: #5E5E5E;
+    --ss-line: #E3E3E3; --ss-outline: #747775;
+    --ss-accent: #0B57D0; --ss-on-accent: #FFFFFF; --ss-accent-hover: #0842A0;
+    --ss-accent-ink: #0B57D0; --ss-accent-soft: #C2E7FF; --ss-accent-line: #A8C7FA; --ss-sel-ink: #001D35;
+    --ss-focus: #0B57D0;
+    --ss-ok: #146C2E; --ss-ok-bg: #E6F4EA;
+    --ss-warn: #8A5A00; --ss-warn-bg: #FEF7E0;
+    --ss-err: #B3261E; --ss-err-bg: #FCE8E6;
+    --ss-scrim: rgba(31,31,31,.4);
+    --ss-sh-1: 0 1px 2px rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15);
+    --ss-sh-2: 0 4px 16px rgba(60,64,67,.22);
+    --ss-glyph-filter: brightness(0) invert(.27);
+    --ss-glyph-filter-compass: none;
+  }
+}
+/* ---------------- LIGHT: forced from Account ---------------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --ss-bg: #F8FAFD; --ss-sunken: #F0F4F9; --ss-panel: #FFFFFF; --ss-raised: #E9EEF6;
+  --ss-text: #1F1F1F; --ss-text-2: #444746; --ss-text-3: #5E5E5E;
+  --ss-line: #E3E3E3; --ss-outline: #747775;
+  --ss-accent: #0B57D0; --ss-on-accent: #FFFFFF; --ss-accent-hover: #0842A0;
+  --ss-accent-ink: #0B57D0; --ss-accent-soft: #C2E7FF; --ss-accent-line: #A8C7FA; --ss-sel-ink: #001D35;
+  --ss-focus: #0B57D0;
+  --ss-ok: #146C2E; --ss-ok-bg: #E6F4EA;
+  --ss-warn: #8A5A00; --ss-warn-bg: #FEF7E0;
+  --ss-err: #B3261E; --ss-err-bg: #FCE8E6;
+  --ss-scrim: rgba(31,31,31,.4);
+  --ss-sh-1: 0 1px 2px rgba(60,64,67,.3), 0 1px 3px 1px rgba(60,64,67,.15);
+  --ss-sh-2: 0 4px 16px rgba(60,64,67,.22);
+  --ss-glyph-filter: brightness(0) invert(.27);
+  --ss-glyph-filter-compass: none;
+}
+/* Forced dark needs no block: the :root defaults ARE dark, and the media block skips data-theme="dark". */
+
+/* Derived (the same in both themes, built from the tokens above). */
+:root {
+  --ss-state-hover: color-mix(in srgb, var(--ss-text) 8%, transparent);
+  --ss-sh-focus: 0 0 0 2px var(--ss-panel), 0 0 0 4px var(--ss-focus);
+}
+
+/* The v3 shell (Naevus look): values Naevus carries that the shared dark theme and hover did not. Scoped to the shell, so the flag-off app is unchanged. */
+html[data-shell="stage"] { --sg-hover: rgba(31, 31, 31, .06); }
+html[data-shell="stage"][data-theme="dark"] {
+  --ss-sunken: #0E0E0F; --ss-raised: #2A2C2E; --ss-line: #4B4E50; --ss-sh-2: 0 4px 16px rgba(0,0,0,.5); --sg-hover: rgba(227, 227, 227, .08);
+}
+@media (prefers-color-scheme: dark) {
+  html[data-shell="stage"]:not([data-theme="light"]) {
+    --ss-sunken: #0E0E0F; --ss-raised: #2A2C2E; --ss-line: #4B4E50; --ss-sh-2: 0 4px 16px rgba(0,0,0,.5); --sg-hover: rgba(227, 227, 227, .08);
+  }
+}

@@ -1243,772 +1243,783 @@ export function registerTools(server: McpServer): void {
         annotations: annotationsFor(tool.name),
         ...(uiMeta ? { _meta: uiMeta } : {}),
       },
-      attachStandingVocabBlock(tool.name, async (args: Record<string, unknown>) => {
-        const auth = requireAuthContext();
-        // Credits: charge the priced action BEFORE it runs (one ledger, one
-        // catalog with the web). A refusal is the out-of-credit / add-a-card
-        // message and nothing runs; a call that fails is given back below.
-        // A format the kind does not have is refused before anything is charged.
-        if (tool.name === "export_instrument") {
-          const askedKind = normalizeExportKind((args as { kind?: unknown }).kind);
-          if (askedKind) {
-            const asked = resolveExportFormat(askedKind, (args as { format?: unknown }).format);
-            if (!asked.ok) return asked.result;
-          }
-          // A building (set by the with-building path, never by the public schema) is checked before anything is charged:
-          // only a site plan and a flood study can draw one, and it must be a usable outline.
-          if ((args as { with_building?: unknown }).with_building === true) {
-            const job = (args as { job?: unknown }).job;
-            const placed = await placedBuildingForExport(
-              askedKind,
-              String((args as { parcelNodeId?: unknown }).parcelNodeId ?? "").trim(),
-              auth.userId,
-              typeof job === "string" ? job : undefined,
-            );
-            if (!placed.ok) return placed.result;
-            (args as { proposedBuilding?: unknown }).proposedBuilding = placed.building;
-          }
-          delete (args as { with_building?: unknown }).with_building;
-          delete (args as { job?: unknown }).job;
-          const refused = refuseUnusableBuilding(askedKind, (args as { proposedBuilding?: unknown }).proposedBuilding);
-          if (refused) return refused;
-        }
-        const charged = await beginToolCharge({
-          userId: auth.userId,
-          devRole: auth.devRole === true,
-          tool: tool.name,
-          args,
-        });
-        if (!charged.ok) return charged.result;
-        const entitlement = snapshotFromAuth(auth, charged.charge.lookupPaid);
-
-        const run = async (): Promise<ToolResult | undefined> => {
-        switch (tool.name) {
-          case "find_nearest_parcels": {
-            const { parcelNodeId, query, cap } = args as {
-              parcelNodeId?: string;
-              query?: string;
-              cap?: number;
-            };
-            const givenId = parcelNodeId?.trim() ?? "";
-            const givenQuery = query?.trim() ?? "";
-            if (!givenId && !givenQuery) {
-              return declaredRefusalResult(
-                "nearest_invalid_node",
-                "Give parcelNodeId or query (the subject address or parcel you want neighbours for).",
-              );
-            }
-            return withCortex(async (config) => {
-              let subject = givenId;
-              if (!subject && givenQuery) {
-                if (/^\d{5}:\S+/.test(givenQuery)) {
-                  subject = givenQuery;
-                } else {
-                  const resolved = await resolveNearestSubjectFromQuery(
-                    config,
-                    auth.userId,
-                    givenQuery,
-                  );
-                  if (!resolved.ok) return resolved.result;
-                  subject = resolved.parcelNodeId;
-                }
-              }
-              const payload: { parcelNodeId: string; cap?: number } = {
-                parcelNodeId: subject,
-              };
-              // Default 8 keeps the result well under the host's size cap (UX review 2026-10-05).
-              payload.cap = cap ?? 8;
-              const res = await cortexFetch(
-                config,
-                `/api/property-explorer/v1/research/nearest-parcels`,
-                {
-                  method: "POST",
-                  userId: auth.userId,
-                  body: JSON.stringify(payload),
-                },
-              );
-              const body = await res.text();
-              if (!res.ok) {
-                if (res.status === 422 || res.status === 404) {
-                  const refusal =
-                    declarePlaceSearchRefusal(body) ??
-                    declareNearestParcelsServeRefusal(body);
-                  if (refusal) {
-                    return {
-                      content: [{ type: "text" as const, text: JSON.stringify(refusal) }],
-                      isError: true,
-                    };
-                  }
-                }
-                const declared = mapGetSmartSiteNonOk(res.status, body, [subject]);
-                if (declared !== null) {
-                  return {
-                    content: [{ type: "text" as const, text: declared }],
-                    isError: false,
-                  };
-                }
-                return upstreamErrorResult(res.status, body);
-              }
-              const host = hostKeyFromAuth();
-              const wired = await wireFindNearestParcelsForMap(
-                config,
-                auth.userId,
-                body,
-                false,
-              );
-              return enrichAppToolJsonText("find_nearest_parcels", wired, host);
-            });
-          }
-          case "find_parcels": {
-            const { countyFips, filters, cap, query } = args as {
-              countyFips?: string;
-              filters?: unknown[];
-              cap?: number;
-              query?: string;
-            };
-            // Both bound checks are DECLARED refusals rather than schema
-            // rejections, so a caller that omits either gets a reason token
-            // and a sentence instead of a zod dump. Refusing here also keeps
-            // a bound-less call off the wire entirely.
-            if (!countyFips) {
-              return declaredRefusalResult(
-                "constraint_bound_missing",
-                "A county is required. Give countyFips; there is no statewide constraint search.",
-              );
-            }
-            if (!filters || filters.length === 0) {
-              return declaredRefusalResult(
-                "constraint_filters_missing",
-                "At least one filter is required. A county with no filter is not a search.",
-              );
-            }
-            return withCortex(async (config) => {
-              const qs = new URLSearchParams({
-                countyFips,
-                filters: JSON.stringify(filters),
-              });
-              if (cap !== undefined) qs.set("cap", String(cap));
-              if (query !== undefined) qs.set("q", query);
-              const res = await cortexFetch(
-                config,
-                `/api/brokerage/v1/place/constraint-search?${qs.toString()}`,
-                { userId: auth.userId },
-              );
-              const body = await res.text();
-              if (!res.ok) {
-                if (res.status === 422) {
-                  const refusal = declarePlaceSearchRefusal(body);
-                  if (refusal) {
-                    return {
-                      content: [
-                        { type: "text" as const, text: JSON.stringify(refusal) },
-                      ],
-                      isError: true,
-                    };
-                  }
-                }
-                return upstreamErrorResult(res.status, body);
-              }
-              // 200: matched, excluded, notEvaluated, countingRule,
-              // unmeasuredPctByRail and projection pass through VERBATIM. All
-              // three sets are fields cortex already put on the wire, and this
-              // tool must not strip, merge, or reorder any of them: a response
-              // carrying only `matched` is the defect this card exists to
-              // prevent.
-              const host = hostKeyFromAuth();
-              const canSeeOwner = canSeePaidLookup(entitlement);
-              const wired = await wireFindParcelsForMap(config, auth.userId, body, canSeeOwner);
-              let view: CardView = "single-parcel";
-              try {
-                view = cardViewFromToolPayload(
-                  "find_parcels",
-                  JSON.parse(wired) as Record<string, unknown>,
-                );
-              } catch {
-                view = "none";
-              }
-              return enrichAppToolJsonText("find_parcels", wired, host);
-            });
-          }
-          case "find_parcel": {
-            const { query, near, street } = args as {
-              query?: string;
-              near?: { query: string; radiusFt: number; cap?: number };
-              street?: { query: string; cap?: number; countyFips?: string };
-            };
-            const modesGiven = [query, near, street].filter(
-              (v) => v !== undefined,
-            ).length;
-            if (modesGiven === 0) {
-              return declaredRefusalResult(
-                "find_parcel_mode_missing",
-                "Provide one of query, near, or street.",
-              );
-            }
-            if (modesGiven > 1) {
-              return declaredRefusalResult(
-                "find_parcel_mode_ambiguous",
-                "Provide exactly one of query, near, or street, not more than one.",
-              );
-            }
-
-            if (near !== undefined) {
-              return withCortex(async (config) => {
-                const center = await resolveNearCenterPoint(
-                  config,
-                  near.query,
-                  auth.userId,
-                );
-                if (!center.ok) return center.result;
-                const qs = new URLSearchParams({
-                  lat: String(center.lat),
-                  lng: String(center.lng),
-                  radiusFt: String(near.radiusFt),
-                });
-                if (near.cap !== undefined) qs.set("cap", String(near.cap));
-                const res = await cortexFetch(
-                  config,
-                  `/api/brokerage/v1/place/radius-search?${qs.toString()}`,
-                  { userId: auth.userId },
-                );
-                const body = await res.text();
-                if (!res.ok) {
-                  if (res.status === 422) {
-                    const refusal = declarePlaceSearchRefusal(body);
-                    if (refusal) {
-                      return {
-                        content: [
-                          { type: "text" as const, text: JSON.stringify(refusal) },
-                        ],
-                        isError: true,
-                      };
-                    }
-                  }
-                  return upstreamErrorResult(res.status, body);
-                }
-                // 200: cap, received, truncated, radiusFt, hits pass through
-                // verbatim. Truncation is a field cortex already puts on
-                // the wire; this tool must not strip it.
-                const host = hostKeyFromAuth();
-                const canSeeOwner = canSeePaidLookup(entitlement);
-                const wired = await wireFindParcelForMap(config, auth.userId, body, canSeeOwner);
-                let view: CardView = "single-parcel";
-                try {
-                  view = cardViewFromToolPayload(
-                    "find_parcel",
-                    JSON.parse(wired) as Record<string, unknown>,
-                  );
-                } catch {
-                  view = "none";
-                }
-                return enrichAppToolJsonText("find_parcel", wired, host);
-              });
-            }
-
-            if (street !== undefined) {
-              return withCortex(async (config) => {
-                const qs = new URLSearchParams({ q: street.query });
-                if (street.cap !== undefined) qs.set("cap", String(street.cap));
-                if (street.countyFips !== undefined) {
-                  qs.set("countyFips", street.countyFips);
-                }
-                const res = await cortexFetch(
-                  config,
-                  `/api/brokerage/v1/place/street-search?${qs.toString()}`,
-                  { userId: auth.userId, timeoutMs: 45_000 },
-                );
-                const body = await res.text();
-                if (!res.ok) {
-                  if (res.status === 422) {
-                    const refusal = declarePlaceSearchRefusal(body);
-                    if (refusal) {
-                      return {
-                        content: [
-                          { type: "text" as const, text: JSON.stringify(refusal) },
-                        ],
-                        isError: true,
-                      };
-                    }
-                  }
-                  return upstreamErrorResult(res.status, body);
-                }
-                // 200: cap, received, truncated, hits pass through verbatim.
-                const host = hostKeyFromAuth();
-                const canSeeOwner = canSeePaidLookup(entitlement);
-                const wired = await wireFindParcelForMap(config, auth.userId, body, canSeeOwner);
-                let view: CardView = "single-parcel";
-                try {
-                  view = cardViewFromToolPayload(
-                    "find_parcel",
-                    JSON.parse(wired) as Record<string, unknown>,
-                  );
-                } catch {
-                  view = "none";
-                }
-                return enrichAppToolJsonText("find_parcel", wired, host);
-              });
-            }
-
-            if (typeof query !== "string") {
-              // Unreachable given the modesGiven checks above (near and
-              // street are both undefined on this path), kept so `query`
-              // is narrowed to `string` below without a non-null assertion.
-              return declaredRefusalResult(
-                "find_parcel_mode_missing",
-                "Provide one of query, near, or street.",
-              );
-            }
-            return withCortex(async (config) => {
-              const res = await cortexFetch(
-                config,
-                `/api/brokerage/v1/place/situs-search?q=${encodeURIComponent(query)}`,
-                { userId: auth.userId },
-              );
-              const body = await res.text();
-              if (!res.ok) return upstreamErrorResult(res.status, body);
-              const split = findParcelBodyWithLookupContext(splitFindParcelHits(body), query);
-              const host = hostKeyFromAuth();
-              const canSeeOwner = canSeePaidLookup(entitlement);
-              const wired = await wireFindParcelForMap(config, auth.userId, split, canSeeOwner);
-              let view: CardView = "single-parcel";
-              try {
-                view = cardViewFromToolPayload(
-                  "find_parcel",
-                  JSON.parse(wired) as Record<string, unknown>,
-                );
-              } catch {
-                view = "none";
-              }
-              return enrichAppToolJsonText("find_parcel", wired, host);
-            });
-          }
-          case "get_smart_site": {
-            const { parcelNodeId, depth } = args as {
-              parcelNodeId: string | string[];
-              depth?: (typeof GET_SMART_SITE_DEPTHS)[number];
-            };
-            if (depth === "hop1" || depth === "subgraph") {
-              return {
-                content: [
-                  {
-                    type: "text" as const,
-                    text: JSON.stringify({
-                      status: "not_implemented",
-                      reason: "depth_not_implemented",
-                      depth,
-                    }),
-                  },
-                ],
-                isError: true,
-              };
-            }
-            const ids = Array.isArray(parcelNodeId)
-              ? parcelNodeId
-              : [parcelNodeId];
-            // P-446: small lists default to node depth so the map canvas can draw.
-            const effectiveDepth: ImplementedDepth =
-              depth ??
-              (Array.isArray(parcelNodeId) &&
-              parcelNodeId.length > 0 &&
-              parcelNodeId.length <= LIST_NODE_DEPTH_CAP
-                ? "node"
-                : Array.isArray(parcelNodeId)
-                  ? "stub"
-                  : "node");
-            const cap = batchCapFor(effectiveDepth);
-            if (Array.isArray(parcelNodeId) && ids.length > cap) {
-              return {
-                content: [
-                  {
-                    type: "text" as const,
-                    text: JSON.stringify({
-                      status: "refused",
-                      reason: "parcel_batch_cap",
-                      cap,
-                      received: ids.length,
-                      depth: effectiveDepth,
-                    }),
-                  },
-                ],
-                isError: true,
-              };
-            }
-            const briefBody: Record<string, unknown> = { parcelNodeId };
-            if (depth) briefBody.depth = depth;
-            // M-1: a single-id node read carries one anchor. M-4: a node-depth
-            // ARRAY carries one anchor per parcel, bounded by
-            // ANCHOR_BATCH_READ_CAP and declared when it truncates, because a
-            // shared canvas cannot place two rings without two coordinates.
-            // A stub row still has no draw for an anchor to hold, at any arity.
-            const readsAnchor =
-              !Array.isArray(parcelNodeId) && effectiveDepth === "node";
-            const readsAnchorBatch =
-              Array.isArray(parcelNodeId) && effectiveDepth === "node";
-            // Owner of record is part of the paid lookup: the lookup for every id
-            // in this read was charged (or already paid) before this ran, so the
-            // owner fields are open exactly when the lookup is paid.
-            const canSeeOwner = canSeePaidLookup(entitlement);
-            return withCortex(async (config) => {
-              const briefPromise = cortexFetch(
-                config,
-                `/api/property-explorer/v1/research/brief`,
-                {
-                  method: "POST",
-                  userId: auth.userId,
-                  body: JSON.stringify(briefBody),
-                },
-              );
-              // Both anchor reads are issued WITH the brief, never after it, and
-              // joined once the brief has landed, so the panel waits
-              // max(brief, anchors) and the batch's twelve run concurrently
-              // rather than in series. Neither rejects, so both are safe to
-              // leave unawaited on the non-OK returns below.
-              //
-              // The single top-level outcome: a stub row carries no draw at any
-              // arity, so a stub read declares that and reads nothing. A node
-              // ARRAY never reaches this value, because the batch branch below
-              // is taken instead and attaches per parcel.
-              const anchorPromise: Promise<AnchorOutcome> = readsAnchor
-                ? readParcelAnchor(config, parcelNodeId as string)
-                : Promise.resolve(skippedAnchorForStub());
-              const batchPromise: Promise<BatchAnchorOutcome | null> =
-                readsAnchorBatch
-                  ? readParcelAnchorsForBatch(config, ids)
-                  : Promise.resolve(null);
-              const res = await briefPromise;
-              const body = await res.text();
-              if (!res.ok) {
-                // Wire contract 4.1: a declared miss or refusal is a result
-                // the host forwards to the panel; anything else is an error.
-                const declared = mapGetSmartSiteNonOk(res.status, body, ids);
-                if (declared === null) {
-                  return upstreamErrorResult(res.status, body);
-                }
-                return {
-                  content: [{ type: "text" as const, text: declared }],
-                  isError: false,
-                };
-              }
-              const mode =
-                Array.isArray(parcelNodeId) || depth === "stub"
-                  ? "stub-or-batch"
-                  : "single-node";
-              const normalized = normalizeGetSmartSiteResponseText(
-                body,
-                mode,
-                canSeeOwner,
-              );
-              const batchOutcome = await batchPromise;
-              const anchoredFull = batchOutcome
-                ? attachBatchAnchorsToResponseText(normalized, batchOutcome)
-                : attachAnchorToResponseText(normalized, await anchorPromise);
-              // F13: a multi-parcel node read drops per-parcel duplicates (batch-slim.ts).
-              const anchored = readsAnchorBatch ? slimBatchResponseText(anchoredFull) : anchoredFull;
-              const host = hostKeyFromAuth();
-              if (mode === "single-node") {
-                const correlationId = recordToolMapIntent(
-                  host,
-                  "get_smart_site",
-                  "single-parcel",
-                  "ok",
-                );
-                const shaped = shapeSmartSiteNodeResult(anchored);
-                if (shaped.structuredContent) {
-                  attachMapRenderReportToStructuredContent(
-                    shaped.structuredContent as Record<string, unknown>,
-                    correlationId,
-                  );
-                }
-                return shaped;
-              }
-              if (Array.isArray(parcelNodeId)) {
-                return enrichAppToolJsonText("get_smart_site", anchored, host);
-              }
-              return {
-                content: [{ type: "text" as const, text: anchored }],
-                isError: false,
-              };
-            });
-          }
-          case "list_my_properties": {
-            const raw = args as Record<string, unknown>;
-            if (Object.prototype.hasOwnProperty.call(raw, "screenId")) {
-              return {
-                content: [
-                  {
-                    type: "text" as const,
-                    text: JSON.stringify({
-                      status: "refused",
-                      reason: "screen_id_not_accepted",
-                      error: "screen_id_not_accepted",
-                    }),
-                  },
-                ],
-                isError: true,
-              };
-            }
-            return withCortex(async (config) => {
-              const res = await cortexFetch(
-                config,
-                `/api/property-explorer/v1/saved-properties`,
-                { userId: auth.userId },
-              );
-              const body = await res.text();
-              if (!res.ok) return upstreamErrorResult(res.status, body);
-              let parsed: unknown;
-              try {
-                parsed = JSON.parse(body);
-              } catch {
-                // A 200 that is not JSON is still an error this server
-                // declares (H1), carrying the status it actually saw.
-                return upstreamErrorResult(res.status, body);
-              }
-              const summary = stripSavedPropertiesForExternal(parsed);
-              return {
-                content: [
-                  { type: "text" as const, text: JSON.stringify(summary) },
-                ],
-                isError: false,
-              };
-            });
-          }
-          // P-110: re-armed. The three rulings P-109 left open are closed
-          // (A-096): there is no upstream "brief" export kind, so it is
-          // refused before any config load or network call, never proxied;
-          // the upstream shape is two-hop refresh-then-download, per format,
-          // now spoken as real MCP JSON-RPC (POST /mcp) instead of the
-          // never-existent POST /tools/export_instrument REST route; and the
-          // upstream tools' SDK metering is absorbed on Legacy Group ATX's
-          // side via this server's own HAUSKA_MCP_SERVICE_KEY (operator
-          // ruling, not a new billing mechanism ΓÇö see export-instrument.ts).
-          //
-          // Reports (dossier, site plan, terrain) clear on this report's own credit
-          // charge, which also opens that parcel's lookup. No plan tier or
-          // account-level predicate is involved.
-          case "place_my_plan": {
-            const cfg = b1ConfigFromEnv();
-            const result = await executePlaceMyPlan(args as PlaceMyPlanArgs, {
-              b1: cfg ? new B1(cfg) : null,
-              userId: auth.userId,
-              // The parcel and its outline come from the free lookup (find_parcel's own path), never the paid read.
-              parcelCard: (id) =>
-                withCortexText(async (config) => {
-                  const res = await cortexFetch(config, `/api/brokerage/v1/place/situs-search?q=${encodeURIComponent(id)}`, { userId: auth.userId });
-                  if (!res.ok) return null;
-                  const split = splitFindParcelHits(await res.text());
-                  return wireFindParcelForMap(config, auth.userId, split, false);
-                }),
-              // Board D6: placing in a job room saves the lot under the job name. Free (no save_property charge).
-              saveJobLot: (id, label) =>
-                withCortexText(async (config) => {
-                  const res = await cortexFetch(config, `/api/property-explorer/v1/saved-properties/${encodeURIComponent(id)}/save`, {
-                    method: "POST",
-                    userId: auth.userId,
-                    body: JSON.stringify({ labelIfUnset: label }),
-                  });
-                  if (!res.ok) return null;
-                  const j = (await res.json().catch(() => ({}))) as { label?: unknown };
-                  return typeof j.label === "string" ? j.label : null;
-                }),
-            });
-            const text = result.content[0]?.type === "text" ? result.content[0].text : "";
-            if (result.isError || !text.includes('"proposedBuilding"')) return result;
-            return enrichAppToolJsonText("place_my_plan", text, hostKeyFromAuth());
-          }
-          case "my_account": {
-            return executeMyAccount({
-              userId: auth.userId,
-              email: auth.email,
-              entitlement,
-            });
-          }
-          case "export_instrument": {
-            const { parcelNodeId } = args as { parcelNodeId: string };
-            // The schema guard already refuses unknown kinds (including the
-            // removed xray); this keeps direct callers safe too.
-            const parsedKind = normalizeExportKind((args as { kind?: unknown }).kind);
-            // Fails closed: an unknown kind is refused.
-            if (parsedKind === null) return ensureDeclaredError(upstreamExportKindUnknown());
-            const kind: ExportKind = parsedKind;
-            const resolveDescriptor = (timeoutMs: number) =>
-              resolveExportDescriptor(parcelNodeId, auth.userId, timeoutMs, {}, (args as { address?: unknown }).address);
-            // The report's price was charged before this ran (credits.ts); a failed
-            // run is given back by the wrapper. The X-ray is retired: it has no price
-            // and is not available as a file.
-            if (kind === "feasibility") {
-              return ensureDeclaredError(
-                await executeFeasibilityExport({
-                  parcelNodeId,
-                  callerTier: "public-paid",
-                  lookupPaidParcel: charged.charge.paidParcels.includes(parcelNodeId) || auth.devRole ? parcelNodeId : undefined,
-                  entitlement,
-                  resolveDescriptor,
-                }),
-              );
-            }
-            if (kind === "flood") {
-              return ensureDeclaredError(
-                await executeFloodDrainageExport({
-                  parcelNodeId,
-                  callerTier: "public-paid",
-                  lookupPaidParcel: charged.charge.paidParcels.includes(parcelNodeId) || auth.devRole ? parcelNodeId : undefined,
-                  format: (args as { format?: string }).format,
-                  resolveDescriptor,
-                  proposedBuilding: buildingArg(args),
-                }),
-              );
-            }
-            if (kind === "siteplan" || kind === "terrain") {
-              return ensureDeclaredError(
-                await executeExportInstrument({
-                  parcelNodeId,
-                  kind,
-                  format: (args as { format?: string }).format,
-                  proposedBuilding: buildingArg(args),
-                }),
-              );
-            }
-            return ensureDeclaredError(upstreamExportKindUnknown());
-          }
-          case "create_screen": {
-            const body = args as {
-              name?: string;
-              queries: string[];
-              source: string;
-            };
-            return withCortex(async (config) => {
-              const res = await cortexFetch(
-                config,
-                `/api/property-explorer/v1/screens`,
-                {
-                  method: "POST",
-                  userId: auth.userId,
-                  body: JSON.stringify(body),
-                },
-              );
-              const text = await res.text();
-              if (!res.ok) {
-                // Screens are charged 10 cents per parcel by the ledger. A 402 from
-                // it is reshaped into the declared credit_required envelope;
-                // anything else stays the generic upstream error.
-                const refusal = mapScreensCreditsNonOk(res.status, text);
-                if (refusal) return refusal;
-                return upstreamErrorResult(res.status, text);
-              }
-              return enrichAppToolJsonText("create_screen", text, hostKeyFromAuth());
-            });
-          }
-          case "add_to_screen": {
-            const { screenId, parcelNodeId, source } = args as {
-              screenId: string;
-              parcelNodeId: string;
-              source: string;
-            };
-            return withCortex(async (config) => {
-              const res = await cortexFetch(
-                config,
-                `/api/property-explorer/v1/screens/${encodeURIComponent(screenId)}/rows`,
-                {
-                  method: "POST",
-                  userId: auth.userId,
-                  body: JSON.stringify({ parcelNodeId, source }),
-                },
-              );
-              const text = await res.text();
-              if (!res.ok) {
-                // Same reshape as create_screen; see the comment there.
-                const refusal = mapScreensCreditsNonOk(res.status, text);
-                if (refusal) return refusal;
-                return upstreamErrorResult(res.status, text);
-              }
-              return {
-                content: [{ type: "text" as const, text }],
-                isError: false,
-              };
-            });
-          }
-          case "list_screens": {
-            const { screenId } = args as { screenId?: string };
-            const path = screenId
-              ? `/api/property-explorer/v1/screens/${encodeURIComponent(screenId)}`
-              : `/api/property-explorer/v1/screens`;
-            return withCortex(async (config) => {
-              const res = await cortexFetch(config, path, {
-                userId: auth.userId,
-              });
-              const text = await res.text();
-              if (!res.ok) return upstreamErrorResult(res.status, text);
-              return enrichAppToolJsonText("list_screens", text, hostKeyFromAuth());
-            });
-          }
-          case "save_property": {
-            const { parcelNodeId, status, note } = args as {
-              parcelNodeId: string;
-              status?: string;
-              note?: string;
-            };
-            const body: Record<string, string> = {};
-            if (status !== undefined) body.status = status;
-            if (note !== undefined) body.note = note;
-            return withCortex(async (config) => {
-              const res = await cortexFetch(
-                config,
-                `/api/property-explorer/v1/saved-properties/${encodeURIComponent(parcelNodeId)}/save`,
-                {
-                  method: "POST",
-                  userId: auth.userId,
-                  body: JSON.stringify(body),
-                },
-              );
-              const text = await res.text();
-              if (!res.ok) return upstreamErrorResult(res.status, text);
-              return {
-                content: [{ type: "text" as const, text }],
-                isError: false,
-              };
-            });
-          }
-          case "set_property_status": {
-            const { parcelNodeId, status } = args as {
-              parcelNodeId: string;
-              status: string;
-            };
-            return withCortex(async (config) => {
-              const res = await cortexFetch(
-                config,
-                `/api/property-explorer/v1/saved-properties/${encodeURIComponent(parcelNodeId)}/status`,
-                {
-                  method: "POST",
-                  userId: auth.userId,
-                  body: JSON.stringify({ status }),
-                },
-              );
-              const text = await res.text();
-              if (!res.ok) return upstreamErrorResult(res.status, text);
-              return {
-                content: [{ type: "text" as const, text }],
-                isError: false,
-              };
-            });
-          }
-          // ask_the_map has no handler while readiness is "blocked" (P-91
-          // item 34): the blocked branch above answers not_ready before the
-          // switch, the same as the records pair. Re-arming it means a case
-          // here that builds the chat subject from the bake and keeps
-          // sanitizeAskTheMapErrorBody on the cortex error path.
-        }
-        return undefined;
-        };
-        let result: ToolResult | undefined;
-        try {
-          result = await run();
-        } catch (err) {
-          await settleToolCharge({ userId: auth.userId, charge: charged.charge, result: undefined });
-          throw err;
-        }
-        await settleToolCharge({ userId: auth.userId, charge: charged.charge, result });
-        return result as ToolResult;
-      }),
+      attachStandingVocabBlock(tool.name, (args: Record<string, unknown>) => runSmartsiteTool(tool.name, args)),
     );
   }
+}
+
+/**
+ * One tool call: format checks, the charge, the run, the give-back on failure. Exported so the property card v2
+ * tools (property-card-v2/live.ts) run the SAME path, with the same charge, as the tool of the same name.
+ * Needs the request's auth context.
+ */
+export async function runSmartsiteTool(
+  toolName: SmartsiteToolName,
+  args: Record<string, unknown>,
+): Promise<HandlerResult> {
+  const tool = { name: toolName };
+  const auth = requireAuthContext();
+  // Credits: charge the priced action BEFORE it runs (one ledger, one
+  // catalog with the web). A refusal is the out-of-credit / add-a-card
+  // message and nothing runs; a call that fails is given back below.
+  // A format the kind does not have is refused before anything is charged.
+  if (tool.name === "export_instrument") {
+    const askedKind = normalizeExportKind((args as { kind?: unknown }).kind);
+    if (askedKind) {
+      const asked = resolveExportFormat(askedKind, (args as { format?: unknown }).format);
+      if (!asked.ok) return asked.result;
+    }
+    // A building (set by the with-building path, never by the public schema) is checked before anything is charged:
+    // only a site plan and a flood study can draw one, and it must be a usable outline.
+    if ((args as { with_building?: unknown }).with_building === true) {
+      const job = (args as { job?: unknown }).job;
+      const placed = await placedBuildingForExport(
+        askedKind,
+        String((args as { parcelNodeId?: unknown }).parcelNodeId ?? "").trim(),
+        auth.userId,
+        typeof job === "string" ? job : undefined,
+      );
+      if (!placed.ok) return placed.result;
+      (args as { proposedBuilding?: unknown }).proposedBuilding = placed.building;
+    }
+    delete (args as { with_building?: unknown }).with_building;
+    delete (args as { job?: unknown }).job;
+    const refused = refuseUnusableBuilding(askedKind, (args as { proposedBuilding?: unknown }).proposedBuilding);
+    if (refused) return refused;
+  }
+  const charged = await beginToolCharge({
+    userId: auth.userId,
+    devRole: auth.devRole === true,
+    tool: tool.name,
+    args,
+  });
+  if (!charged.ok) return charged.result;
+  const entitlement = snapshotFromAuth(auth, charged.charge.lookupPaid);
+
+  const run = async (): Promise<ToolResult | undefined> => {
+  switch (tool.name) {
+    case "find_nearest_parcels": {
+      const { parcelNodeId, query, cap } = args as {
+        parcelNodeId?: string;
+        query?: string;
+        cap?: number;
+      };
+      const givenId = parcelNodeId?.trim() ?? "";
+      const givenQuery = query?.trim() ?? "";
+      if (!givenId && !givenQuery) {
+        return declaredRefusalResult(
+          "nearest_invalid_node",
+          "Give parcelNodeId or query (the subject address or parcel you want neighbours for).",
+        );
+      }
+      return withCortex(async (config) => {
+        let subject = givenId;
+        if (!subject && givenQuery) {
+          if (/^\d{5}:\S+/.test(givenQuery)) {
+            subject = givenQuery;
+          } else {
+            const resolved = await resolveNearestSubjectFromQuery(
+              config,
+              auth.userId,
+              givenQuery,
+            );
+            if (!resolved.ok) return resolved.result;
+            subject = resolved.parcelNodeId;
+          }
+        }
+        const payload: { parcelNodeId: string; cap?: number } = {
+          parcelNodeId: subject,
+        };
+        // Default 8 keeps the result well under the host's size cap (UX review 2026-10-05).
+        payload.cap = cap ?? 8;
+        const res = await cortexFetch(
+          config,
+          `/api/property-explorer/v1/research/nearest-parcels`,
+          {
+            method: "POST",
+            userId: auth.userId,
+            body: JSON.stringify(payload),
+          },
+        );
+        const body = await res.text();
+        if (!res.ok) {
+          if (res.status === 422 || res.status === 404) {
+            const refusal =
+              declarePlaceSearchRefusal(body) ??
+              declareNearestParcelsServeRefusal(body);
+            if (refusal) {
+              return {
+                content: [{ type: "text" as const, text: JSON.stringify(refusal) }],
+                isError: true,
+              };
+            }
+          }
+          const declared = mapGetSmartSiteNonOk(res.status, body, [subject]);
+          if (declared !== null) {
+            return {
+              content: [{ type: "text" as const, text: declared }],
+              isError: false,
+            };
+          }
+          return upstreamErrorResult(res.status, body);
+        }
+        const host = hostKeyFromAuth();
+        const wired = await wireFindNearestParcelsForMap(
+          config,
+          auth.userId,
+          body,
+          false,
+        );
+        return enrichAppToolJsonText("find_nearest_parcels", wired, host);
+      });
+    }
+    case "find_parcels": {
+      const { countyFips, filters, cap, query } = args as {
+        countyFips?: string;
+        filters?: unknown[];
+        cap?: number;
+        query?: string;
+      };
+      // Both bound checks are DECLARED refusals rather than schema
+      // rejections, so a caller that omits either gets a reason token
+      // and a sentence instead of a zod dump. Refusing here also keeps
+      // a bound-less call off the wire entirely.
+      if (!countyFips) {
+        return declaredRefusalResult(
+          "constraint_bound_missing",
+          "A county is required. Give countyFips; there is no statewide constraint search.",
+        );
+      }
+      if (!filters || filters.length === 0) {
+        return declaredRefusalResult(
+          "constraint_filters_missing",
+          "At least one filter is required. A county with no filter is not a search.",
+        );
+      }
+      return withCortex(async (config) => {
+        const qs = new URLSearchParams({
+          countyFips,
+          filters: JSON.stringify(filters),
+        });
+        if (cap !== undefined) qs.set("cap", String(cap));
+        if (query !== undefined) qs.set("q", query);
+        const res = await cortexFetch(
+          config,
+          `/api/brokerage/v1/place/constraint-search?${qs.toString()}`,
+          { userId: auth.userId },
+        );
+        const body = await res.text();
+        if (!res.ok) {
+          if (res.status === 422) {
+            const refusal = declarePlaceSearchRefusal(body);
+            if (refusal) {
+              return {
+                content: [
+                  { type: "text" as const, text: JSON.stringify(refusal) },
+                ],
+                isError: true,
+              };
+            }
+          }
+          return upstreamErrorResult(res.status, body);
+        }
+        // 200: matched, excluded, notEvaluated, countingRule,
+        // unmeasuredPctByRail and projection pass through VERBATIM. All
+        // three sets are fields cortex already put on the wire, and this
+        // tool must not strip, merge, or reorder any of them: a response
+        // carrying only `matched` is the defect this card exists to
+        // prevent.
+        const host = hostKeyFromAuth();
+        const canSeeOwner = canSeePaidLookup(entitlement);
+        const wired = await wireFindParcelsForMap(config, auth.userId, body, canSeeOwner);
+        let view: CardView = "single-parcel";
+        try {
+          view = cardViewFromToolPayload(
+            "find_parcels",
+            JSON.parse(wired) as Record<string, unknown>,
+          );
+        } catch {
+          view = "none";
+        }
+        return enrichAppToolJsonText("find_parcels", wired, host);
+      });
+    }
+    case "find_parcel": {
+      const { query, near, street } = args as {
+        query?: string;
+        near?: { query: string; radiusFt: number; cap?: number };
+        street?: { query: string; cap?: number; countyFips?: string };
+      };
+      const modesGiven = [query, near, street].filter(
+        (v) => v !== undefined,
+      ).length;
+      if (modesGiven === 0) {
+        return declaredRefusalResult(
+          "find_parcel_mode_missing",
+          "Provide one of query, near, or street.",
+        );
+      }
+      if (modesGiven > 1) {
+        return declaredRefusalResult(
+          "find_parcel_mode_ambiguous",
+          "Provide exactly one of query, near, or street, not more than one.",
+        );
+      }
+
+      if (near !== undefined) {
+        return withCortex(async (config) => {
+          const center = await resolveNearCenterPoint(
+            config,
+            near.query,
+            auth.userId,
+          );
+          if (!center.ok) return center.result;
+          const qs = new URLSearchParams({
+            lat: String(center.lat),
+            lng: String(center.lng),
+            radiusFt: String(near.radiusFt),
+          });
+          if (near.cap !== undefined) qs.set("cap", String(near.cap));
+          const res = await cortexFetch(
+            config,
+            `/api/brokerage/v1/place/radius-search?${qs.toString()}`,
+            { userId: auth.userId },
+          );
+          const body = await res.text();
+          if (!res.ok) {
+            if (res.status === 422) {
+              const refusal = declarePlaceSearchRefusal(body);
+              if (refusal) {
+                return {
+                  content: [
+                    { type: "text" as const, text: JSON.stringify(refusal) },
+                  ],
+                  isError: true,
+                };
+              }
+            }
+            return upstreamErrorResult(res.status, body);
+          }
+          // 200: cap, received, truncated, radiusFt, hits pass through
+          // verbatim. Truncation is a field cortex already puts on
+          // the wire; this tool must not strip it.
+          const host = hostKeyFromAuth();
+          const canSeeOwner = canSeePaidLookup(entitlement);
+          const wired = await wireFindParcelForMap(config, auth.userId, body, canSeeOwner);
+          let view: CardView = "single-parcel";
+          try {
+            view = cardViewFromToolPayload(
+              "find_parcel",
+              JSON.parse(wired) as Record<string, unknown>,
+            );
+          } catch {
+            view = "none";
+          }
+          return enrichAppToolJsonText("find_parcel", wired, host);
+        });
+      }
+
+      if (street !== undefined) {
+        return withCortex(async (config) => {
+          const qs = new URLSearchParams({ q: street.query });
+          if (street.cap !== undefined) qs.set("cap", String(street.cap));
+          if (street.countyFips !== undefined) {
+            qs.set("countyFips", street.countyFips);
+          }
+          const res = await cortexFetch(
+            config,
+            `/api/brokerage/v1/place/street-search?${qs.toString()}`,
+            { userId: auth.userId, timeoutMs: 45_000 },
+          );
+          const body = await res.text();
+          if (!res.ok) {
+            if (res.status === 422) {
+              const refusal = declarePlaceSearchRefusal(body);
+              if (refusal) {
+                return {
+                  content: [
+                    { type: "text" as const, text: JSON.stringify(refusal) },
+                  ],
+                  isError: true,
+                };
+              }
+            }
+            return upstreamErrorResult(res.status, body);
+          }
+          // 200: cap, received, truncated, hits pass through verbatim.
+          const host = hostKeyFromAuth();
+          const canSeeOwner = canSeePaidLookup(entitlement);
+          const wired = await wireFindParcelForMap(config, auth.userId, body, canSeeOwner);
+          let view: CardView = "single-parcel";
+          try {
+            view = cardViewFromToolPayload(
+              "find_parcel",
+              JSON.parse(wired) as Record<string, unknown>,
+            );
+          } catch {
+            view = "none";
+          }
+          return enrichAppToolJsonText("find_parcel", wired, host);
+        });
+      }
+
+      if (typeof query !== "string") {
+        // Unreachable given the modesGiven checks above (near and
+        // street are both undefined on this path), kept so `query`
+        // is narrowed to `string` below without a non-null assertion.
+        return declaredRefusalResult(
+          "find_parcel_mode_missing",
+          "Provide one of query, near, or street.",
+        );
+      }
+      return withCortex(async (config) => {
+        const res = await cortexFetch(
+          config,
+          `/api/brokerage/v1/place/situs-search?q=${encodeURIComponent(query)}`,
+          { userId: auth.userId },
+        );
+        const body = await res.text();
+        if (!res.ok) return upstreamErrorResult(res.status, body);
+        const split = findParcelBodyWithLookupContext(splitFindParcelHits(body), query);
+        const host = hostKeyFromAuth();
+        const canSeeOwner = canSeePaidLookup(entitlement);
+        const wired = await wireFindParcelForMap(config, auth.userId, split, canSeeOwner);
+        let view: CardView = "single-parcel";
+        try {
+          view = cardViewFromToolPayload(
+            "find_parcel",
+            JSON.parse(wired) as Record<string, unknown>,
+          );
+        } catch {
+          view = "none";
+        }
+        return enrichAppToolJsonText("find_parcel", wired, host);
+      });
+    }
+    case "get_smart_site": {
+      const { parcelNodeId, depth } = args as {
+        parcelNodeId: string | string[];
+        depth?: (typeof GET_SMART_SITE_DEPTHS)[number];
+      };
+      if (depth === "hop1" || depth === "subgraph") {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({
+                status: "not_implemented",
+                reason: "depth_not_implemented",
+                depth,
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+      const ids = Array.isArray(parcelNodeId)
+        ? parcelNodeId
+        : [parcelNodeId];
+      // P-446: small lists default to node depth so the map canvas can draw.
+      const effectiveDepth: ImplementedDepth =
+        depth ??
+        (Array.isArray(parcelNodeId) &&
+        parcelNodeId.length > 0 &&
+        parcelNodeId.length <= LIST_NODE_DEPTH_CAP
+          ? "node"
+          : Array.isArray(parcelNodeId)
+            ? "stub"
+            : "node");
+      const cap = batchCapFor(effectiveDepth);
+      if (Array.isArray(parcelNodeId) && ids.length > cap) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({
+                status: "refused",
+                reason: "parcel_batch_cap",
+                cap,
+                received: ids.length,
+                depth: effectiveDepth,
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+      const briefBody: Record<string, unknown> = { parcelNodeId };
+      if (depth) briefBody.depth = depth;
+      // M-1: a single-id node read carries one anchor. M-4: a node-depth
+      // ARRAY carries one anchor per parcel, bounded by
+      // ANCHOR_BATCH_READ_CAP and declared when it truncates, because a
+      // shared canvas cannot place two rings without two coordinates.
+      // A stub row still has no draw for an anchor to hold, at any arity.
+      const readsAnchor =
+        !Array.isArray(parcelNodeId) && effectiveDepth === "node";
+      const readsAnchorBatch =
+        Array.isArray(parcelNodeId) && effectiveDepth === "node";
+      // Owner of record is part of the paid lookup: the lookup for every id
+      // in this read was charged (or already paid) before this ran, so the
+      // owner fields are open exactly when the lookup is paid.
+      const canSeeOwner = canSeePaidLookup(entitlement);
+      return withCortex(async (config) => {
+        const briefPromise = cortexFetch(
+          config,
+          `/api/property-explorer/v1/research/brief`,
+          {
+            method: "POST",
+            userId: auth.userId,
+            body: JSON.stringify(briefBody),
+          },
+        );
+        // Both anchor reads are issued WITH the brief, never after it, and
+        // joined once the brief has landed, so the panel waits
+        // max(brief, anchors) and the batch's twelve run concurrently
+        // rather than in series. Neither rejects, so both are safe to
+        // leave unawaited on the non-OK returns below.
+        //
+        // The single top-level outcome: a stub row carries no draw at any
+        // arity, so a stub read declares that and reads nothing. A node
+        // ARRAY never reaches this value, because the batch branch below
+        // is taken instead and attaches per parcel.
+        const anchorPromise: Promise<AnchorOutcome> = readsAnchor
+          ? readParcelAnchor(config, parcelNodeId as string)
+          : Promise.resolve(skippedAnchorForStub());
+        const batchPromise: Promise<BatchAnchorOutcome | null> =
+          readsAnchorBatch
+            ? readParcelAnchorsForBatch(config, ids)
+            : Promise.resolve(null);
+        const res = await briefPromise;
+        const body = await res.text();
+        if (!res.ok) {
+          // Wire contract 4.1: a declared miss or refusal is a result
+          // the host forwards to the panel; anything else is an error.
+          const declared = mapGetSmartSiteNonOk(res.status, body, ids);
+          if (declared === null) {
+            return upstreamErrorResult(res.status, body);
+          }
+          return {
+            content: [{ type: "text" as const, text: declared }],
+            isError: false,
+          };
+        }
+        const mode =
+          Array.isArray(parcelNodeId) || depth === "stub"
+            ? "stub-or-batch"
+            : "single-node";
+        const normalized = normalizeGetSmartSiteResponseText(
+          body,
+          mode,
+          canSeeOwner,
+        );
+        const batchOutcome = await batchPromise;
+        const anchoredFull = batchOutcome
+          ? attachBatchAnchorsToResponseText(normalized, batchOutcome)
+          : attachAnchorToResponseText(normalized, await anchorPromise);
+        // F13: a multi-parcel node read drops per-parcel duplicates (batch-slim.ts).
+        const anchored = readsAnchorBatch ? slimBatchResponseText(anchoredFull) : anchoredFull;
+        const host = hostKeyFromAuth();
+        if (mode === "single-node") {
+          const correlationId = recordToolMapIntent(
+            host,
+            "get_smart_site",
+            "single-parcel",
+            "ok",
+          );
+          const shaped = shapeSmartSiteNodeResult(anchored);
+          if (shaped.structuredContent) {
+            attachMapRenderReportToStructuredContent(
+              shaped.structuredContent as Record<string, unknown>,
+              correlationId,
+            );
+          }
+          return shaped;
+        }
+        if (Array.isArray(parcelNodeId)) {
+          return enrichAppToolJsonText("get_smart_site", anchored, host);
+        }
+        return {
+          content: [{ type: "text" as const, text: anchored }],
+          isError: false,
+        };
+      });
+    }
+    case "list_my_properties": {
+      const raw = args as Record<string, unknown>;
+      if (Object.prototype.hasOwnProperty.call(raw, "screenId")) {
+        return {
+          content: [
+            {
+              type: "text" as const,
+              text: JSON.stringify({
+                status: "refused",
+                reason: "screen_id_not_accepted",
+                error: "screen_id_not_accepted",
+              }),
+            },
+          ],
+          isError: true,
+        };
+      }
+      return withCortex(async (config) => {
+        const res = await cortexFetch(
+          config,
+          `/api/property-explorer/v1/saved-properties`,
+          { userId: auth.userId },
+        );
+        const body = await res.text();
+        if (!res.ok) return upstreamErrorResult(res.status, body);
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(body);
+        } catch {
+          // A 200 that is not JSON is still an error this server
+          // declares (H1), carrying the status it actually saw.
+          return upstreamErrorResult(res.status, body);
+        }
+        const summary = stripSavedPropertiesForExternal(parsed);
+        return {
+          content: [
+            { type: "text" as const, text: JSON.stringify(summary) },
+          ],
+          isError: false,
+        };
+      });
+    }
+    // P-110: re-armed. The three rulings P-109 left open are closed
+    // (A-096): there is no upstream "brief" export kind, so it is
+    // refused before any config load or network call, never proxied;
+    // the upstream shape is two-hop refresh-then-download, per format,
+    // now spoken as real MCP JSON-RPC (POST /mcp) instead of the
+    // never-existent POST /tools/export_instrument REST route; and the
+    // upstream tools' SDK metering is absorbed on Legacy Group ATX's
+    // side via this server's own HAUSKA_MCP_SERVICE_KEY (operator
+    // ruling, not a new billing mechanism ΓÇö see export-instrument.ts).
+    //
+    // Reports (dossier, site plan, terrain) clear on this report's own credit
+    // charge, which also opens that parcel's lookup. No plan tier or
+    // account-level predicate is involved.
+    case "place_my_plan": {
+      const cfg = b1ConfigFromEnv();
+      const result = await executePlaceMyPlan(args as PlaceMyPlanArgs, {
+        b1: cfg ? new B1(cfg) : null,
+        userId: auth.userId,
+        // The parcel and its outline come from the free lookup (find_parcel's own path), never the paid read.
+        parcelCard: (id) =>
+          withCortexText(async (config) => {
+            const res = await cortexFetch(config, `/api/brokerage/v1/place/situs-search?q=${encodeURIComponent(id)}`, { userId: auth.userId });
+            if (!res.ok) return null;
+            const split = splitFindParcelHits(await res.text());
+            return wireFindParcelForMap(config, auth.userId, split, false);
+          }),
+        // Board D6: placing in a job room saves the lot under the job name. Free (no save_property charge).
+        saveJobLot: (id, label) =>
+          withCortexText(async (config) => {
+            const res = await cortexFetch(config, `/api/property-explorer/v1/saved-properties/${encodeURIComponent(id)}/save`, {
+              method: "POST",
+              userId: auth.userId,
+              body: JSON.stringify({ labelIfUnset: label }),
+            });
+            if (!res.ok) return null;
+            const j = (await res.json().catch(() => ({}))) as { label?: unknown };
+            return typeof j.label === "string" ? j.label : null;
+          }),
+      });
+      const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+      if (result.isError || !text.includes('"proposedBuilding"')) return result;
+      return enrichAppToolJsonText("place_my_plan", text, hostKeyFromAuth());
+    }
+    case "my_account": {
+      return executeMyAccount({
+        userId: auth.userId,
+        email: auth.email,
+        entitlement,
+      });
+    }
+    case "export_instrument": {
+      const { parcelNodeId } = args as { parcelNodeId: string };
+      // The schema guard already refuses unknown kinds (including the
+      // removed xray); this keeps direct callers safe too.
+      const parsedKind = normalizeExportKind((args as { kind?: unknown }).kind);
+      // Fails closed: an unknown kind is refused.
+      if (parsedKind === null) return ensureDeclaredError(upstreamExportKindUnknown());
+      const kind: ExportKind = parsedKind;
+      const resolveDescriptor = (timeoutMs: number) =>
+        resolveExportDescriptor(parcelNodeId, auth.userId, timeoutMs, {}, (args as { address?: unknown }).address);
+      // The report's price was charged before this ran (credits.ts); a failed
+      // run is given back by the wrapper. The X-ray is retired: it has no price
+      // and is not available as a file.
+      if (kind === "feasibility") {
+        return ensureDeclaredError(
+          await executeFeasibilityExport({
+            parcelNodeId,
+            callerTier: "public-paid",
+            lookupPaidParcel: charged.charge.paidParcels.includes(parcelNodeId) || auth.devRole ? parcelNodeId : undefined,
+            entitlement,
+            resolveDescriptor,
+          }),
+        );
+      }
+      if (kind === "flood") {
+        return ensureDeclaredError(
+          await executeFloodDrainageExport({
+            parcelNodeId,
+            callerTier: "public-paid",
+            lookupPaidParcel: charged.charge.paidParcels.includes(parcelNodeId) || auth.devRole ? parcelNodeId : undefined,
+            format: (args as { format?: string }).format,
+            resolveDescriptor,
+            proposedBuilding: buildingArg(args),
+          }),
+        );
+      }
+      if (kind === "siteplan" || kind === "terrain") {
+        return ensureDeclaredError(
+          await executeExportInstrument({
+            parcelNodeId,
+            kind,
+            format: (args as { format?: string }).format,
+            proposedBuilding: buildingArg(args),
+          }),
+        );
+      }
+      return ensureDeclaredError(upstreamExportKindUnknown());
+    }
+    case "create_screen": {
+      const body = args as {
+        name?: string;
+        queries: string[];
+        source: string;
+      };
+      return withCortex(async (config) => {
+        const res = await cortexFetch(
+          config,
+          `/api/property-explorer/v1/screens`,
+          {
+            method: "POST",
+            userId: auth.userId,
+            body: JSON.stringify(body),
+          },
+        );
+        const text = await res.text();
+        if (!res.ok) {
+          // Screens are charged 10 cents per parcel by the ledger. A 402 from
+          // it is reshaped into the declared credit_required envelope;
+          // anything else stays the generic upstream error.
+          const refusal = mapScreensCreditsNonOk(res.status, text);
+          if (refusal) return refusal;
+          return upstreamErrorResult(res.status, text);
+        }
+        return enrichAppToolJsonText("create_screen", text, hostKeyFromAuth());
+      });
+    }
+    case "add_to_screen": {
+      const { screenId, parcelNodeId, source } = args as {
+        screenId: string;
+        parcelNodeId: string;
+        source: string;
+      };
+      return withCortex(async (config) => {
+        const res = await cortexFetch(
+          config,
+          `/api/property-explorer/v1/screens/${encodeURIComponent(screenId)}/rows`,
+          {
+            method: "POST",
+            userId: auth.userId,
+            body: JSON.stringify({ parcelNodeId, source }),
+          },
+        );
+        const text = await res.text();
+        if (!res.ok) {
+          // Same reshape as create_screen; see the comment there.
+          const refusal = mapScreensCreditsNonOk(res.status, text);
+          if (refusal) return refusal;
+          return upstreamErrorResult(res.status, text);
+        }
+        return {
+          content: [{ type: "text" as const, text }],
+          isError: false,
+        };
+      });
+    }
+    case "list_screens": {
+      const { screenId } = args as { screenId?: string };
+      const path = screenId
+        ? `/api/property-explorer/v1/screens/${encodeURIComponent(screenId)}`
+        : `/api/property-explorer/v1/screens`;
+      return withCortex(async (config) => {
+        const res = await cortexFetch(config, path, {
+          userId: auth.userId,
+        });
+        const text = await res.text();
+        if (!res.ok) return upstreamErrorResult(res.status, text);
+        return enrichAppToolJsonText("list_screens", text, hostKeyFromAuth());
+      });
+    }
+    case "save_property": {
+      const { parcelNodeId, status, note } = args as {
+        parcelNodeId: string;
+        status?: string;
+        note?: string;
+      };
+      const body: Record<string, string> = {};
+      if (status !== undefined) body.status = status;
+      if (note !== undefined) body.note = note;
+      return withCortex(async (config) => {
+        const res = await cortexFetch(
+          config,
+          `/api/property-explorer/v1/saved-properties/${encodeURIComponent(parcelNodeId)}/save`,
+          {
+            method: "POST",
+            userId: auth.userId,
+            body: JSON.stringify(body),
+          },
+        );
+        const text = await res.text();
+        if (!res.ok) return upstreamErrorResult(res.status, text);
+        return {
+          content: [{ type: "text" as const, text }],
+          isError: false,
+        };
+      });
+    }
+    case "set_property_status": {
+      const { parcelNodeId, status } = args as {
+        parcelNodeId: string;
+        status: string;
+      };
+      return withCortex(async (config) => {
+        const res = await cortexFetch(
+          config,
+          `/api/property-explorer/v1/saved-properties/${encodeURIComponent(parcelNodeId)}/status`,
+          {
+            method: "POST",
+            userId: auth.userId,
+            body: JSON.stringify({ status }),
+          },
+        );
+        const text = await res.text();
+        if (!res.ok) return upstreamErrorResult(res.status, text);
+        return {
+          content: [{ type: "text" as const, text }],
+          isError: false,
+        };
+      });
+    }
+    // ask_the_map has no handler while readiness is "blocked" (P-91
+    // item 34): the blocked branch above answers not_ready before the
+    // switch, the same as the records pair. Re-arming it means a case
+    // here that builds the chat subject from the bake and keeps
+    // sanitizeAskTheMapErrorBody on the cortex error path.
+  }
+  return undefined;
+  };
+  let result: ToolResult | undefined;
+  try {
+    result = await run();
+  } catch (err) {
+    await settleToolCharge({ userId: auth.userId, charge: charged.charge, result: undefined });
+    throw err;
+  }
+  await settleToolCharge({ userId: auth.userId, charge: charged.charge, result });
+  return result as ToolResult;
 }
