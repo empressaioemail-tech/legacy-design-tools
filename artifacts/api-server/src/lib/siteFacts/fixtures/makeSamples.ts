@@ -90,6 +90,64 @@ function record(over: Record<string, OneDoorFact | undefined> = {}, mode: "on" |
   return { parcelNodeId: "48453:sample", countyFips: "48453", mode, readAt: "2026-12-23T00:00:00Z", facts };
 }
 
+/**
+ * facts.envelopeInset as the door serves it (hauska-engine #693, `deriveEnvelopeInsetFact`) for THIS synthetic lot with the conditional
+ * front below (largest branch 40 ft), sides 7.5 and rear 10. Produced by running the engine's own function on the same synthetic record
+ * on 2026-12-23 and pasted here: LDT does not import the engine. The rail figure beside it is the engine's `insetPerEdge` area on the
+ * same setbacks in the engine's spherical frame (12808.09), which differs from the polygon's ellipsoid-frame 12750.00 by about 0.46 percent.
+ */
+const ENVELOPE_INSET_VALUE = {
+  "ring": [
+    [
+      -97.74013462335083,
+      30.269835030723176
+    ],
+    [
+      -97.73986537664916,
+      30.269835030723176
+    ],
+    [
+      -97.73986537664916,
+      30.270247453915236
+    ],
+    [
+      -97.74013462335083,
+      30.270247453915236
+    ]
+  ],
+  "areaSqFt": 12750,
+  "parcelAreaSqFt": 20000,
+  "referencePoint": {
+    "lng": -97.74,
+    "lat": 30.27
+  },
+  "perSegmentInsetFt": [
+    40,
+    7.5,
+    10,
+    7.5
+  ],
+  "segmentLabels": [
+    "front",
+    "side",
+    "rear",
+    "side"
+  ],
+  "sideSetbacksFt": {
+    "front": 40,
+    "rear": 10,
+    "side": 7.5,
+    "streetSide": null
+  },
+  "flattenedConditionalSides": [
+    "front"
+  ],
+  "method": "parcel outline inset segment by segment by its side's setback (front, rear, side, corner by the edge atom's label); a conditional setback uses its largest numeric branch value",
+  "frame": "WGS84 ellipsoid local frame about the reference point: x = N*cos(lat0)*dLon and y = M*dLat with the radii of curvature M and N at the reference latitude, +y true north, metres to international feet"
+};
+const ENGINE_RAIL_BUILDABLE_AREA_SQFT = 12808.09;
+const envelopeInset = V(ENVELOPE_INSET_VALUE);
+
 const now = () => new Date("2026-12-23T12:00:00Z");
 const conditionalFront = V({
   kind: "conditional",
@@ -106,8 +164,9 @@ const samples: Record<string, OneDoorRecord> = {
     setbackSideFt: V(7.5),
     setbackRearFt: V(10),
     setbackCornerFt: V(15),
-    buildableAreaSqFt: undefined,
-    envelopeBasis: undefined,
+    buildableAreaSqFt: V(ENGINE_RAIL_BUILDABLE_AREA_SQFT),
+    envelopeBasis: V("setbacks"),
+    envelopeInset,
     boundaryEdges: V([edge(0, "front", "road:1", 25), edge(1, "side", null, 7.5), edge(2, "rear", null, 10), edge(3, "side", null, 7.5)]),
   }),
   "corner-lot.json": record({
