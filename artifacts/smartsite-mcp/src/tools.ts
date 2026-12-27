@@ -37,7 +37,7 @@ import {
   type ProposedBuildingInput,
 } from "./proposed-building-input.js";
 import { executeMyAccount } from "./my-account.js";
-import { ONE_CARD_TEXT_TOOLS, TEXT_ONLY_CARD_CONTRACT, textOnlyDescription, textOnlyResultText } from "./one-card.js";
+import { COMPARE_TOOL, ONE_CARD_TEXT_TOOLS, TEXT_ONLY_CARD_CONTRACT, textOnlyDescription, textOnlyResultText } from "./one-card.js";
 import { propertyCardV2Enabled } from "./property-card-v2/flags.js";
 import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs } from "./place-my-plan.js";
 import { B1, b1ConfigFromEnv } from "./naevus-b1.js";
@@ -944,6 +944,7 @@ function enrichAppToolJsonText(
   toolName: SmartsiteToolName,
   text: string,
   host?: McpRenderHostKey,
+  drawsCard = false,
 ): HandlerResult {
   let view: CardView = "none";
   try {
@@ -952,7 +953,7 @@ function enrichAppToolJsonText(
     view = toolName === "create_screen" || toolName === "list_screens" ? "screen-board" : "none";
   }
   // One card: a text-only tool opens no panel, so there is no map intent to record.
-  if (propertyCardV2Enabled() && ONE_CARD_TEXT_TOOLS.includes(toolName)) {
+  if (!drawsCard && propertyCardV2Enabled() && ONE_CARD_TEXT_TOOLS.includes(toolName)) {
     return { content: [{ type: "text" as const, text: textOnlyResultText(text) }], isError: false };
   }
   const correlationId = host
@@ -1263,6 +1264,36 @@ export function registerTools(server: McpServer): void {
       attachStandingVocabBlock(tool.name, (args: Record<string, unknown>) => runSmartsiteTool(tool.name, args), textOnly),
     );
   }
+  if (oneCard) registerCompareTool(server);
+}
+
+/**
+ * compare_parcels IS get_smart_site on a list: the same run, so the same charge, 30-day re-read, give-back and result
+ * shaping (hence the "get_smart_site" name below). The only difference is that it keeps the compare grid.
+ */
+function registerCompareTool(server: McpServer): void {
+  server.registerTool(
+    COMPARE_TOOL.name,
+    {
+      title: COMPARE_TOOL.title,
+      description: COMPARE_TOOL.description,
+      inputSchema: z
+        .object({
+          parcelNodeIds: z.array(z.string().min(1)).min(2).max(SMARTSITE_BATCH_CAP),
+          depth: z.enum(["stub", "node"]).optional(),
+        })
+        .strict(),
+      annotations: annotationsFor("get_smart_site"),
+      _meta: appMetaFor(COMPARE_TOOL.name),
+    },
+    attachStandingVocabBlock("get_smart_site", (args: Record<string, unknown>) =>
+      runSmartsiteTool(
+        "get_smart_site",
+        { parcelNodeId: args.parcelNodeIds, ...(args.depth ? { depth: args.depth } : {}) },
+        { drawsCard: true },
+      ),
+    ),
+  );
 }
 
 /**
@@ -1273,6 +1304,7 @@ export function registerTools(server: McpServer): void {
 export async function runSmartsiteTool(
   toolName: SmartsiteToolName,
   args: Record<string, unknown>,
+  opts: { drawsCard?: boolean } = {},
 ): Promise<HandlerResult> {
   const tool = { name: toolName };
   const auth = requireAuthContext();
@@ -1753,7 +1785,7 @@ export async function runSmartsiteTool(
           return shaped;
         }
         if (Array.isArray(parcelNodeId)) {
-          return enrichAppToolJsonText("get_smart_site", anchored, host);
+          return enrichAppToolJsonText("get_smart_site", anchored, host, opts.drawsCard);
         }
         return {
           content: [{ type: "text" as const, text: anchored }],

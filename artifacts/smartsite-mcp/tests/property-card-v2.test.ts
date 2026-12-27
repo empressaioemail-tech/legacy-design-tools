@@ -63,7 +63,7 @@ describe("property card v2: the flag", () => {
     vi.stubEnv("SMARTSITE_PROPERTY_CARD_V2", "1");
     const client = await connected();
     const tools = (await client.listTools()).tools;
-    expect(tools.map((t) => t.name).sort()).toEqual([...LISTED_TOOLS.map((t) => t.name), ...PROPERTY_CARD_V2_TOOLS].sort());
+    expect(tools.map((t) => t.name).sort()).toEqual([...LISTED_TOOLS.map((t) => t.name), ...PROPERTY_CARD_V2_TOOLS, "compare_parcels"].sort());
     const appOnly = tools
       .filter((t) => (t._meta as { ui?: { visibility?: string[] } } | undefined)?.ui?.visibility?.join() === "app")
       .map((t) => t.name)
