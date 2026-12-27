@@ -128,7 +128,8 @@ function scEngine(status = 201) {
           ? {
               document: { schema: "site-context/1", parcelId: PARCEL, sha256: SC_DOC_SHA },
               documentFile: file("document", `mem://${PARCEL}/site-context-1-document/0`, "application/json"),
-              files: [file("terrain", `mem://${PARCEL}/site-context-1-heights/1`, "application/octet-stream"), file("orthophoto", `mem://${PARCEL}/site-context-1-ortho/2`, "image/png")],
+              // as engine-api answers it: files[] repeats the document
+              files: [file("document", `mem://${PARCEL}/site-context-1-document/0`, "application/json"), file("terrain", `mem://${PARCEL}/site-context-1-heights/1`, "application/octet-stream"), file("orthophoto", `mem://${PARCEL}/site-context-1-ortho/2`, "image/png")],
             }
           : { error: "site_context_failed", message: "no 3DEP" },
       ),

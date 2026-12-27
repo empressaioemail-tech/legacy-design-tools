@@ -95,7 +95,9 @@ export async function executeSiteContextExport(args: SiteContextExportArgs, deps
 
   const document = asRecord(body.document);
   const specName = formatsFor("sitecontext")[0]!;
-  const parts = [asRecord(body.documentFile), ...(Array.isArray(body.files) ? body.files.map(asRecord) : [])];
+  // The engine lists the document both as documentFile and inside files[] (hauska-engine #698): one entry per part.
+  const listed = [asRecord(body.documentFile), ...(Array.isArray(body.files) ? body.files.map(asRecord) : [])];
+  const parts = listed.filter((p, i) => listed.findIndex((q) => q.part === p.part) === i);
   const files = parts.map((p) => {
     const part = typeof p.part === "string" ? p.part : "";
     const kind = PART_KIND[part];
