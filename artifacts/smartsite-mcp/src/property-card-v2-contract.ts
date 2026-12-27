@@ -68,6 +68,9 @@ export type CardV2Payload = {
   studyShared?: boolean;
   /** Where the card is open. "chat" (an AI app) offers to save or share the files through Naevus, which the AI does. */
   channel?: "chat" | "web" | "public" | "envelope";
+  /** A public card framed by Smart Site's own parcel page (/card/p?in=page): the lot bar shows, a study tap asks to
+   * sign in (account.creditsUrl carries the sign-in link), and the facts stay off the card (the page lists them). */
+  hostPage?: boolean;
 };
 
 /** structuredContent of property_details {parcelId}. */
