@@ -13,6 +13,10 @@ export type SmartSiteStubValues = {
   zoning?: string;
   landUse?: string;
   flood?: string;
+  /** Why there is no zoning to name, when the county does not zone (the reader's not-applicable state). */
+  zoningNote?: string;
+  /** What the envelope is when no setback applies (whole lot). */
+  setbacksNote?: string;
 };
 
 function str(value: unknown): string | null {
@@ -69,6 +73,8 @@ export function compactStubValues(values: SmartSiteStubValues): SmartSiteStubVal
   if (values.zoning) out.zoning = values.zoning;
   if (values.landUse) out.landUse = values.landUse;
   if (values.flood) out.flood = values.flood;
+  if (values.zoningNote) out.zoningNote = values.zoningNote;
+  if (values.setbacksNote) out.setbacksNote = values.setbacksNote;
   return Object.keys(out).length ? out : undefined;
 }
 

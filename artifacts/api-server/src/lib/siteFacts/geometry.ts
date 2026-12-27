@@ -175,22 +175,46 @@ export function ringAreaSqFt(localFt: readonly XY[]): number {
 
 export type EdgeEndpoints = { edgeIndex: number; start: XY; end: XY };
 
-export type EdgeSegs = { edgeIndex: number; segs: number[]; startVertex: number; endVertex: number } | { edgeIndex: number; segs: null; reason: string };
+export type EdgeSegs =
+  | {
+      edgeIndex: number;
+      /** Empty when the atom is shorter than the match tolerance at one corner. */
+      segs: number[];
+      startVertex: number;
+      endVertex: number;
+      /** False when that end of the atom edge sits inside a ring segment, not on a ring vertex. */
+      startOnVertex: boolean;
+      endOnVertex: boolean;
+    }
+  | { edgeIndex: number; segs: null; reason: string };
 
-/** Match tolerance between an edge endpoint and a ring vertex, metres. */
+/** Match tolerance between an edge atom end point and the parcel outline, metres. */
 export const EDGE_MATCH_TOLERANCE_M = 2;
 
 /**
- * Lay the edge atoms (local metres, origin = the atom ring's own frame) onto the parcel ring and name, for each
- * edge, the ring segments it covers. Segment i runs from ring vertex i to vertex i+1 (the ring is open, so the
- * last segment closes to vertex 0). One edge chorded into many ring segments lists all of them. Returns null
- * for every edge when the two outlines cannot be registered within tolerance: never a guess.
+ * The spherical local-metre frame the edge atoms were written in (hauska-engine `projectRing`: R = 6378137 m).
+ * Matching in the document's ellipsoid frame would stretch north-south by about 0.4 percent against them.
+ */
+function projectAtomFrame(p: LonLat, origin: LonLat): XY {
+  const perDeg = (Math.PI / 180) * WGS84_A_M;
+  return [(p[0] - origin[0]) * perDeg * Math.cos((origin[1] * Math.PI) / 180), (p[1] - origin[1]) * perDeg];
+}
+
+/**
+ * Lay the edge atoms (local metres in their own frame) onto the parcel ring and name, for each edge, the ring segments
+ * it lies on. Segment i runs from ring vertex i to vertex i+1 (the ring is open, so the last segment closes to vertex 0).
+ *
+ * The served outline is SIMPLIFIED (factory parcel-geometry, ST_SimplifyPreserveTopology) while the atoms are cut on the
+ * unsimplified ring, so the atoms can have more vertices than the outline: several atoms then lie along one segment, and
+ * an atom end can sit mid-segment (`startOnVertex` / `endOnVertex` false). One atom chorded across many ring segments
+ * lists all of them. Returns null for every edge when the two outlines cannot be registered within tolerance: never a guess.
  */
 export function matchEdgesToRing(ring: readonly LonLat[], origin: LonLat, edges: readonly EdgeEndpoints[]): EdgeSegs[] {
   const sorted = [...edges].sort((a, b) => a.edgeIndex - b.edgeIndex);
   const fail = (reason: string): EdgeSegs[] => sorted.map((e) => ({ edgeIndex: e.edgeIndex, segs: null, reason }));
   if (sorted.length === 0) return [];
-  const ringM = ring.map((p) => projectM(p, origin));
+  const ringM = ring.map((p) => projectAtomFrame(p, origin));
+  const n = ringM.length;
   // Edge atoms run counter-clockwise or clockwise; the ring was re-wound CCW. Read the atom winding from its own vertices.
   const atomRing = sorted.map((e) => e.start);
   let area = 0;
@@ -200,50 +224,109 @@ export function matchEdgesToRing(ring: readonly LonLat[], origin: LonLat, edges:
     area += a[0] * b[1] - b[0] * a[1];
   }
   const atomCw = area < 0;
-  const nearest = (x: number, y: number): { idx: number; d: number } => {
-    let idx = -1;
+
+  /** Arc length along the ring at each vertex, and the perimeter. */
+  const at: number[] = [];
+  let perimeter = 0;
+  for (let i = 0; i < n; i++) {
+    at.push(perimeter);
+    const a = ringM[i]!;
+    const b = ringM[(i + 1) % n]!;
+    perimeter += Math.hypot(b[0] - a[0], b[1] - a[1]);
+  }
+  /** Nearest point of the ring outline: distance to it and its arc length. */
+  const onRing = (x: number, y: number): { d: number; s: number } => {
     let d = Infinity;
-    for (let i = 0; i < ringM.length; i++) {
-      const dd = Math.hypot(ringM[i]![0] - x, ringM[i]![1] - y);
+    let s = 0;
+    for (let i = 0; i < n; i++) {
+      const a = ringM[i]!;
+      const b = ringM[(i + 1) % n]!;
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len2 = dx * dx + dy * dy;
+      const u = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / len2));
+      const dd = Math.hypot(a[0] + u * dx - x, a[1] + u * dy - y);
       if (dd < d) {
         d = dd;
-        idx = i;
+        s = at[i]! + u * Math.sqrt(len2);
       }
     }
-    return { idx, d };
+    return { d, s };
   };
-  // Registration: translate the atom frame onto the ring frame. Try each ring vertex as the partner of the first
-  // atom vertex; keep the shift with the smallest mean nearest-vertex distance.
-  let best: { t: XY; cost: number } | null = null;
-  for (const rv of ringM) {
-    const t: XY = [rv[0] - atomRing[0]![0], rv[1] - atomRing[0]![1]];
+
+  // Registration (translation only). Candidate shifts: ring vertex 0 against every atom vertex (the outline keeps a subset
+  // of the atom vertices), and atom vertex 0 against every ring vertex (atoms coarser than the outline). Among the shifts
+  // that put the atom vertices on the outline, keep the one that explains the most ring vertices, then the closest.
+  const candidates: XY[] = [
+    ...atomRing.map((v): XY => [ringM[0]![0] - v[0], ringM[0]![1] - v[1]]),
+    ...ringM.map((rv): XY => [rv[0] - atomRing[0]![0], rv[1] - atomRing[0]![1]]),
+  ];
+  let best: { t: XY; hits: number; cost: number } | null = null;
+  for (const t of candidates) {
     let cost = 0;
-    for (const v of atomRing) cost += nearest(v[0] + t[0], v[1] + t[1]).d;
+    for (const v of atomRing) cost += onRing(v[0] + t[0], v[1] + t[1]).d;
     cost /= atomRing.length;
-    if (!best || cost < best.cost) best = { t, cost };
+    if (cost > EDGE_MATCH_TOLERANCE_M) continue;
+    let hits = 0;
+    for (const rv of ringM) {
+      if (atomRing.some((v) => Math.hypot(v[0] + t[0] - rv[0], v[1] + t[1] - rv[1]) <= EDGE_MATCH_TOLERANCE_M)) hits++;
+    }
+    if (!best || hits > best.hits || (hits === best.hits && cost < best.cost)) best = { t, hits, cost };
   }
-  if (!best || best.cost > EDGE_MATCH_TOLERANCE_M) {
+  if (!best) {
     return fail("The edge outline could not be laid onto the parcel outline within tolerance, so no edge is tied to a ring segment.");
   }
   const t = best.t;
-  const n = ringM.length;
+
+  /** An atom end on the ring: the nearest vertex when within tolerance, else the segment it sits inside. */
+  const place = (p: XY): { d: number; s: number; vertex: number | null; seg: number } => {
+    const x = p[0] + t[0];
+    const y = p[1] + t[1];
+    const hit = onRing(x, y);
+    let vertex: number | null = null;
+    let vd: number = EDGE_MATCH_TOLERANCE_M;
+    for (let i = 0; i < n; i++) {
+      const dd = Math.hypot(ringM[i]![0] - x, ringM[i]![1] - y);
+      if (dd <= vd) {
+        vd = dd;
+        vertex = i;
+      }
+    }
+    let seg = n - 1;
+    for (let i = 0; i < n - 1; i++) {
+      if (hit.s < at[i + 1]!) {
+        seg = i;
+        break;
+      }
+    }
+    return { d: hit.d, s: vertex === null ? hit.s : at[vertex]!, vertex, seg };
+  };
+
   const out: EdgeSegs[] = [];
   for (const e of sorted) {
-    const a = nearest(e.start[0] + t[0], e.start[1] + t[1]);
-    const b = nearest(e.end[0] + t[0], e.end[1] + t[1]);
-    if (a.d > EDGE_MATCH_TOLERANCE_M || b.d > EDGE_MATCH_TOLERANCE_M || a.idx === b.idx) {
-      out.push({ edgeIndex: e.edgeIndex, segs: null, reason: "The edge end points do not land on distinct parcel outline vertices within tolerance." });
+    const a = place(e.start);
+    const b = place(e.end);
+    if (a.d > EDGE_MATCH_TOLERANCE_M || b.d > EDGE_MATCH_TOLERANCE_M) {
+      out.push({ edgeIndex: e.edgeIndex, segs: null, reason: "The edge end points do not land on the parcel outline within tolerance." });
       continue;
     }
     // The ring runs CCW. A CW atom edge runs the other way round, so walk from its end to its start.
-    const from = atomCw ? b.idx : a.idx;
-    const to = atomCw ? a.idx : b.idx;
+    const from = atomCw ? b : a;
+    const to = atomCw ? a : b;
+    const startVertex = from.vertex ?? from.seg;
+    const endVertex = to.vertex ?? (to.seg + 1) % n;
     const segs: number[] = [];
-    for (let i = from; i !== to; i = (i + 1) % n) {
-      segs.push(i);
-      if (segs.length > n) break;
+    const sameCorner = from.vertex !== null && from.vertex === to.vertex;
+    const sameSegment = from.vertex === null && to.vertex === null && from.seg === to.seg && to.s >= from.s;
+    if (sameSegment) segs.push(from.seg);
+    else if (!sameCorner) {
+      let i = startVertex;
+      do {
+        segs.push(i);
+        i = (i + 1) % n;
+      } while (i !== endVertex && segs.length < n);
     }
-    out.push({ edgeIndex: e.edgeIndex, segs, startVertex: from, endVertex: to });
+    out.push({ edgeIndex: e.edgeIndex, segs, startVertex, endVertex, startOnVertex: from.vertex !== null, endOnVertex: to.vertex !== null });
   }
   return out;
 }

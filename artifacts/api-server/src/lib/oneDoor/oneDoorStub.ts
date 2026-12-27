@@ -33,6 +33,21 @@ function valueOf(record: OneDoorRecord, rail: string): string | null {
   return fact && fact.state === "value" ? str(fact.value) : null;
 }
 
+export const NOT_ZONED_NOTE = "Does not apply: the county does not zone";
+export const WHOLE_LOT_NOTE = "Not judged. Whole lot: no setbacks on record";
+export const NOT_ZONED_WHOLE_LOT_NOTE = "Does not apply: the county does not zone. Whole lot: no setbacks on record";
+
+/** The same answer site facts gives: an unzoned county, and the whole-lot envelope when no setback is on record. */
+function notApplicableNotes(record: OneDoorRecord): { zoningNote?: string; setbacksNote?: string } {
+  const notZoned = record.facts.zoningDistrict?.state === "not-applicable";
+  const basis = record.facts.envelopeBasis;
+  const wholeLot = basis?.state === "value" && basis.value === "whole_lot_no_setbacks_on_record";
+  return {
+    ...(notZoned ? { zoningNote: NOT_ZONED_NOTE } : {}),
+    ...(wholeLot ? { setbacksNote: notZoned ? NOT_ZONED_WHOLE_LOT_NOTE : WHOLE_LOT_NOTE } : {}),
+  };
+}
+
 /** Stub rail -> the reader rail the node brief's section shows for it. */
 const STUB_PRIMARY_RAIL = {
   zoning: "zoningDistrict",
@@ -70,6 +85,7 @@ export function composeOneDoorSmartSiteStub(
     ...(zoning === "present" ? { zoning: zoningDisplay(valueOf(record, "zoningDistrict"), record.facts.zoningDistrict?.detail?.layerDate) ?? undefined } : {}),
     ...(landUse === "present" ? { landUse: landUseDisplay(valueOf(record, "landUseDescription")) ?? undefined } : {}),
     ...(flood === "present" ? { flood: oneDoorFloodDisplay(record) ?? undefined } : {}),
+    ...notApplicableNotes(record),
   });
   return {
     parcelNodeId,

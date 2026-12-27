@@ -709,7 +709,7 @@ function carouselFacts(host: Record<string, unknown>): InlineFact[] {
       continue;
     }
     if (word === "present") out.push({ label, value: stubValue(host, stub, rail) ?? PRESENT_NO_VALUE, state: "present" });
-    else if (word === "absent" || word === "absent-verified") out.push({ label, value: NOT_ON_RECORD, state: "absent-verified" });
+    else if (word === "absent" || word === "absent-verified") out.push({ label, value: stubValue(host, stub, `${rail}Note`) ?? NOT_ON_RECORD, state: "absent-verified" });
     else if (have && have.state !== "absent") out.push(have);
     else if (word === "refused") out.push({ label, value: HELD_PLAIN, state: "refused" });
     else out.push({ label, value: NOT_AVAILABLE_YET, state: stateOf(word) });

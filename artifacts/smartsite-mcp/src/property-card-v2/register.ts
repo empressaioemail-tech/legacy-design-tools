@@ -42,7 +42,8 @@ export const PROPERTY_CARD_V2_INSTRUCTIONS = `
 
 Property card (open_property)
 - When the user wants to open, see or look at one property, call open_property with the address or parcel id. Lead with one sentence; the card does the rest (map, facts, Site plan, Feasibility, Flood, Details). Do not repeat what the card shows, and do not offer a paid read or study.
-- open_property's studies list is what the card shows. When a study is ready, say it is ready on the card; never call it not available, even if a fact row says so (the flood study is the Flood and Drainage study, so it covers drainage).`;
+- open_property's studies list is what the card shows. When a study is ready, say it is ready on the card; never call it not available, even if a fact row says so (the flood study is the Flood and Drainage study, so it covers drainage).
+- "Make a data room" from the card: the room gets the live card link and the PDF reports of the studies already run, nothing else. Never JSON, GLB, F32, CSV, GeoJSON, DXF or IFC files unless the user asks for that file by name.`;
 
 const CARD_ONLY = "Used by the property card; do not call it yourself.";
 

@@ -17,6 +17,8 @@ export type CardKeyToolDeps = {
   fullReadPaid(userId: string, devRole: boolean, parcelId: string): Promise<boolean>;
   /** Whether the public card can serve this parcel. */
   parcelExists(parcelId: string): Promise<"yes" | "no" | "unknown">;
+  /** The public card's address, to tell links apart in a list. Null when it cannot be read. */
+  parcelLabel?(parcelId: string): Promise<string | null>;
 };
 
 export const CARD_KEY_TOOLS = ["create_card_link", "list_card_links", "revoke_card_link"] as const;
@@ -31,7 +33,7 @@ export function registerCardKeyTools(server: McpServer, deps: CardKeyToolDeps): 
     {
       title: "Make a property card link",
       description:
-        "Make a revocable link to one property's card: the public card, plus the flood study's water on the 3D view when includeStudy is true (the study must already be run). Anyone with the link sees that card only. When the user has paid for the property's full read, the link also carries its public-record facts for as long as that payment is current, including zoning, setbacks, utilities, county appraisal values and the owner's name (includesFullRead says so); tell the user that. The link is shown once. Only when the user asks to share or put the card somewhere, including a data room or package: give this link to Naevus build_property_room; if that is not offered, find or create the property's room in Naevus and call import_from_url with this link (it becomes a live card document). Never download, paste or re-encode the page.",
+        "Make a revocable link to one property's card: the public card, plus the flood study's water on the 3D view when includeStudy is true (the study must already be run). Anyone with the link sees that card only. When the user has paid for the property's full read, the link also carries its public-record facts for as long as that payment is current, including zoning, setbacks, utilities, county appraisal values and the owner's name (includesFullRead says so); tell the user that. The link is shown once. Only when the user asks to share or put the card somewhere, including a data room or package: give this link to Naevus build_property_room; if that is not offered, find or create the property's room in Naevus and call import_from_url with this link (it becomes a live card document). A data room takes this link and the studies' PDF reports only: never JSON, GLB, F32, CSV, GeoJSON, DXF or IFC files unless the user asks for that file by name. Never download, paste or re-encode the page.",
       inputSchema: z.object({ parcelId: z.string().regex(PUBLIC_PARCEL_ID_RE), includeStudy: z.boolean().optional() }).strict(),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
@@ -61,15 +63,20 @@ export function registerCardKeyTools(server: McpServer, deps: CardKeyToolDeps): 
     "list_card_links",
     {
       title: "List my property card links",
-      description: "The property card links the user has made, live and revoked. The links themselves are shown only when made.",
+      description: "The property card links the user has made, live and revoked, each with its address (when readable), when it was made and whether it carries the flood study. The links themselves are shown only when made.",
       inputSchema: z.object({}).strict(),
       annotations: { readOnlyHint: true },
     },
     async () => {
       const auth = requireAuthContext();
-      const links = (await deps.keys.listByOwner(auth.userId)).map((k) => ({
+      const keys = await deps.keys.listByOwner(auth.userId);
+      // One public-card read per parcel, newest ten parcels only; a link without one keeps a null label.
+      const ids = [...new Set(keys.map((k) => k.parcelNodeId))].slice(0, 10);
+      const labels = new Map(await Promise.all(ids.map(async (id) => [id, await (deps.parcelLabel?.(id) ?? Promise.resolve(null)).catch(() => null)] as const)));
+      const links = keys.map((k) => ({
         id: k.id,
         parcelId: k.parcelNodeId,
+        label: labels.get(k.parcelNodeId) ?? null,
         startsWith: k.keyPrefix,
         includeStudy: k.includeStudy,
         includesFullRead: k.includeFullRead,

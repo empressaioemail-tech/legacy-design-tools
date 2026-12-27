@@ -189,8 +189,12 @@ function endpointsOf(e: BoundaryEdgeItem): EdgeEndpoints | null {
 
 type Group = { items: BoundaryEdgeItem[]; label: EdgeLabel | null };
 
-/** Consecutive atoms of the same front or street-side label on the same road are ONE frontage (a curve chorded into many atoms). */
-function groupEdges(items: readonly BoundaryEdgeItem[]): Group[] {
+/**
+ * Consecutive atoms of the same front or street-side label on the same road are ONE frontage (a curve chorded into many atoms),
+ * including a frontage split where the atom numbering starts and ends. Two consecutive atoms of one label with no outline
+ * corner between them (the served outline is simplified) are also one edge.
+ */
+function groupEdges(items: readonly BoundaryEdgeItem[], noCornerBetween: (a: number, b: number) => boolean): Group[] {
   const sorted = [...items].sort((a, b) => a.edgeIndex - b.edgeIndex);
   const groups: Group[] = [];
   for (const it of sorted) {
@@ -201,12 +205,25 @@ function groupEdges(items: readonly BoundaryEdgeItem[]): Group[] {
       prev !== undefined &&
       prevLast !== undefined &&
       label !== null &&
-      (label === "front" || label === "street_side") &&
       prev.label === label &&
       prevLast.edgeIndex + 1 === it.edgeIndex &&
-      (prevLast.facingRoad?.roadNodeId ?? null) === (it.facingRoad?.roadNodeId ?? null);
+      (prevLast.facingRoad?.roadNodeId ?? null) === (it.facingRoad?.roadNodeId ?? null) &&
+      (label === "front" || label === "street_side" || noCornerBetween(prevLast.edgeIndex, it.edgeIndex));
     if (mergeable) prev!.items.push(it);
     else groups.push({ items: [it], label });
+  }
+  // The seam: the last atom and atom 0 are neighbours on the ring too.
+  const first = groups[0];
+  const last = groups[groups.length - 1];
+  if (first && last && first !== last && first.label !== null && first.label === last.label) {
+    const head = first.items[0]!;
+    const tail = last.items[last.items.length - 1]!;
+    const wraps = head.edgeIndex === 0 && tail.edgeIndex === sorted.length - 1;
+    const sameRoad = (tail.facingRoad?.roadNodeId ?? null) === (head.facingRoad?.roadNodeId ?? null);
+    if (wraps && sameRoad && (first.label === "front" || first.label === "street_side" || noCornerBetween(tail.edgeIndex, head.edgeIndex))) {
+      first.items.unshift(...last.items);
+      groups.pop();
+    }
   }
   return groups;
 }
@@ -245,8 +262,14 @@ function groupSetback(items: readonly BoundaryEdgeItem[], doorSource: string, as
  * branches stay on setbacksPerSideFt only. A side that is not conditional keeps the edge's own figure.
  */
 const EDGE_LABEL_SIDE: Record<EdgeLabel, "front" | "rear" | "side" | "streetSide"> = { front: "front", rear: "rear", side: "side", street_side: "streetSide" };
-function edgeSetbackAsSide(label: EdgeLabel | null, own: Field<number>, perSide: Record<string, SideSetback>): Field<number> & { conditional?: true } {
+function edgeSetbackAsSide(label: EdgeLabel | null, own: Field<number>, perSide: Record<string, SideSetback>, atomStatesNone: boolean): Field<number> & { conditional?: true } {
   const s = label ? perSide[EDGE_LABEL_SIDE[label]] : undefined;
+  // Neither the side nor the edge atom has a figure: the edge says what the side says (does not apply, not on record), never
+  // the atom writer's own lookup words.
+  if (s && !s.conditional && s.value === null && atomStatesNone) {
+    const { conditional: _c, ...field } = s;
+    return field;
+  }
   if (!s || !s.conditional) return own;
   const { conditional: _c, basis: _b, branches: _br, ...field } = s;
   return { ...field, conditional: true };
@@ -593,7 +616,6 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   let edges: EdgeRecord[] = [];
   let frontIdx: number[] = [];
   if (edgeRead.state === "present" && edgeFact) {
-    const groups = groupEdges(edgeRead.edges);
     const endpoints = edgeRead.edges.map(endpointsOf);
     const allEnd = endpoints.every((e) => e !== null);
     const matched: EdgeSegs[] =
@@ -601,23 +623,31 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
         ? matchEdgesToRing(ring, origin, endpoints as EdgeEndpoints[])
         : edgeRead.edges.map((e) => ({ edgeIndex: e.edgeIndex, segs: null, reason: !ring ? "No parcel outline on the record to tie edges to." : "An edge carries no end points." }));
     const segsOf = new Map(matched.map((m) => [m.edgeIndex, m]));
+    const groups = groupEdges(edgeRead.edges, (a, b) => {
+      const ma = segsOf.get(a);
+      const mb = segsOf.get(b);
+      return !!ma && !!mb && ma.segs !== null && mb.segs !== null && !ma.endOnVertex && !mb.startOnVertex;
+    });
     const asOf = edgeFact.source?.asOf ?? null;
     const doorSource = srcOf(edgeFact);
     edges = groups.map((g, i) => {
       const ms = g.items.map((it) => segsOf.get(it.edgeIndex)!);
-      const tied = ms.every((m) => m.segs !== null);
+      const found = ms.every((m) => m.segs !== null) ? (ms as Array<Extract<EdgeSegs, { segs: number[] }>>) : null;
+      // An edge is tied only when it starts and ends on outline vertices: a part of a segment has no seg index of its own.
+      const whole = !!found && found[0]!.startOnVertex && found[found.length - 1]!.endOnVertex && found.some((m) => m.segs.length > 0);
+      const tied = whole;
       let segs: number[] | null = null;
       let startV: Vertex | null = null;
       let endV: Vertex | null = null;
       let reason: string | undefined;
       if (tied && ring && localRing) {
-        const parts = ms as Array<Extract<EdgeSegs, { segs: number[] }>>;
-        segs = parts.flatMap((m) => m.segs);
+        const parts = found!;
+        segs = [...new Set(parts.flatMap((m) => m.segs))];
         startV = vertexAt(ring, localRing, parts[0]!.startVertex);
         endV = vertexAt(ring, localRing, parts[parts.length - 1]!.endVertex);
       } else {
         const bad = ms.find((m) => m.segs === null) as Extract<EdgeSegs, { segs: null }> | undefined;
-        reason = bad?.reason ?? "Edge not tied to the parcel outline.";
+        reason = bad?.reason ?? "The edge does not start and end on parcel outline vertices (it covers only part of an outline segment), so it is not tied to a ring segment.";
       }
       let len: number | null = null;
       if (segs && exactRing) {
@@ -633,7 +663,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
         startVertex: startV,
         endVertex: endV,
         lengthFt: len,
-        setbackFt: edgeSetbackAsSide(g.label, groupSetback(g.items, doorSource, asOf), perSide),
+        setbackFt: edgeSetbackAsSide(g.label, groupSetback(g.items, doorSource, asOf), perSide, g.items.every((it) => it.setback.state !== "value")),
         streetName: edgeStreetName(g.items, road, doorSource, asOf),
         roadNodeId: road,
         adjacency: g.items[0]!.adjacencyKind,
@@ -702,9 +732,12 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   }
   const bav = numberOf(buildable);
   const wholeLot = ebVal === ENVELOPE_BASIS_WHOLE_LOT;
+  // Whole lot: the buildable area IS the lot area, so it is that same number (7.7 item 1's ellipsoid area), not the door's
+  // spherical figure.
+  const lotAreaOut = (facts.lotAreaSqFt as Field<number>).value;
   if (buildable && bav !== null) {
     facts.buildableAreaSqFt = wholeLot
-      ? derived(buildable, bav, "whole lot: equals the lot area because no setbacks are on record")
+      ? derived(buildable, lotAreaOut ?? bav, "whole lot: equals the lot area because no setbacks are on record")
       : onRecord(buildable, bav, ebVal === ENVELOPE_BASIS_SETBACKS ? { method: "the door's own figure, measured in the engine's spherical frame (R = 6378137 m), which can differ from the ellipsoid frame by a few tenths of a percent; used because no setback inset polygon is stated to measure instead" } : {});
   } else facts.buildableAreaSqFt = notOn(whyNot(buildable, "buildableAreaSqFt"));
 
