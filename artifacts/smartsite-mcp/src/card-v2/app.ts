@@ -20,6 +20,7 @@ import {
   STUDY_KINDS, STUDY_NAMES, type CreditNotice, type FactGroup, type PropertyModel, type StudyKind, type StudyState,
   cardParts, creditNotice, dateLabel, parseFacts, parseProperty, parseStudies, parseStudy, placeLabel, street, toolPayload, viewOnly,
 } from "./contract.js";
+import { copyText } from "./copy.js";
 import { createHost, localHost } from "./host.js";
 import { ICONS } from "./icons.js";
 import { createMap, type StudyLayers } from "./map.js";
@@ -60,6 +61,7 @@ const V3D_CSS = `
 .sh-blk p { margin: 8px 0 0; color: var(--ss-text-2); font-size: 13px; line-height: 1.45; }
 .sh-field { display: flex; align-items: center; gap: 4px; padding: 2px 2px 2px 12px; border-radius: var(--ss-r-8); background: var(--ss-sunk, rgba(127,127,127,.12)); }
 .sh-url { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-manual .sh-url { user-select: all; -webkit-user-select: all; -webkit-touch-callout: default; }
 #card .pe-btn.sh-copy { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; min-width: 40px; padding: 0 10px; border: 0; border-radius: var(--ss-r-8); background: transparent; color: var(--ss-accent); font: 600 13px/1 var(--ss-font); }
 .sh-btns { display: flex; flex-wrap: wrap; gap: 8px; }
 #card .pe-btn.sh-b { height: 40px; padding: 0 16px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 14px/1 var(--ss-font); }
@@ -526,6 +528,8 @@ let shareNote: string | null = null;
 /** The copy icon shows a check and "Copied" for 2 s after the link is copied. */
 let copied = false;
 let copiedTimer: number | undefined;
+/** Nothing could copy: the field shows the whole link, selectable, for a press and hold. */
+let copyFailed = false;
 /** Two kinds of share: the free card, a link for anyone; and, in an AI chat, the files, which the AI saves and shares through Naevus. */
 function canShareFiles(m: PropertyModel): boolean {
   return m.channel === "chat" && m.account.signedIn;
@@ -533,7 +537,7 @@ function canShareFiles(m: PropertyModel): boolean {
 function shareHtml(m: PropertyModel): string {
   const parts: string[] = [];
   if (m.shareUrl) {
-    parts.push(`<div class="sh-field" title="${esc(m.shareUrl)}"><span class="sh-url">${esc(m.shareUrl.replace(/^https:\/\//, ""))}</span><button type="button" class="pe-btn sh-copy" data-variant="bare" data-act="share-copy" aria-label="Copy link">${copied ? `${ICONS.check}<span role="status">Copied</span>` : ICONS.copy}</button></div>`);
+    parts.push(`<div class="sh-field${copyFailed ? " sh-manual" : ""}" title="${esc(m.shareUrl)}"><span class="sh-url">${esc(copyFailed ? m.shareUrl : m.shareUrl.replace(/^https:\/\//, ""))}</span><button type="button" class="pe-btn sh-copy" data-variant="bare" data-act="share-copy" aria-label="Copy link">${copied ? `${ICONS.check}<span role="status">Copied</span>` : ICONS.copy}</button></div>`);
   }
   if (canShareFiles(m)) {
     parts.push(`<div class="sh-blk"><div class="sh-btns"><button type="button" class="pe-btn sh-b sh-pri" data-variant="bare" data-act="share-naevus">Make a data room</button></div><p>Your AI saves this property's reports to a Naevus room you can share. Needs the Naevus connector.</p></div>`);
@@ -907,20 +911,18 @@ document.addEventListener("click", (e) => {
   if (handle3d(el)) return;
   switch (el.dataset.act) {
     case "layers": sheet = sheet === "layers" ? null : "layers"; askingDetails = false; render(); break;
-    case "share": sheet = sheet === "share" ? null : "share"; shareNote = null; copied = false; askingDetails = false; render(); break;
+    case "share": sheet = sheet === "share" ? null : "share"; shareNote = null; copied = false; copyFailed = false; askingDetails = false; render(); break;
     case "share-copy": {
-      const url = model.shareUrl ?? "";
-      const done = (ok: boolean) => {
+      void copyText(model.shareUrl ?? "").then((ok) => {
         copied = ok;
-        shareNote = ok ? null : `Copy this link: ${url}`;
+        copyFailed = !ok;
+        shareNote = ok ? null : "Press and hold the link to copy it.";
         window.clearTimeout(copiedTimer);
         if (ok) copiedTimer = window.setTimeout(() => { copied = false; render(); }, 2000);
         render();
-      };
-      // a sandboxed frame without clipboard-write shows the link to copy instead of raising a policy error
-      const policy = (document as unknown as { featurePolicy?: { allowsFeature(f: string): boolean } }).featurePolicy;
-      if (navigator.clipboard?.writeText && policy?.allowsFeature("clipboard-write") !== false) navigator.clipboard.writeText(url).then(() => done(true), () => done(false));
-      else done(false);
+        const link = ok ? null : document.querySelector(".sh-url");
+        if (link) window.getSelection()?.selectAllChildren(link);
+      });
       break;
     }
     case "share-naevus": {
