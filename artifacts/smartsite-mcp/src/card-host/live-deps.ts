@@ -31,5 +31,9 @@ export function liveCardKeyToolDeps(): CardKeyToolDeps {
       const read = await readPublicCard(parcelId);
       return read.ok ? "yes" : read.reason === "not_found" ? "no" : "unknown";
     },
+    parcelLabel: async (parcelId) => {
+      const read = await readPublicCard(parcelId);
+      return read.ok ? read.card.address : null;
+    },
   };
 }

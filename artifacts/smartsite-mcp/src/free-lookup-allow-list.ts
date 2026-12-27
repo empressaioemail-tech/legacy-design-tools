@@ -24,7 +24,7 @@ const STUB_ROW_KEYS = [
 
 const DRAW_KEYS = ["node", "kind", "label", "url", "asOf", "frame", "ring", "ringOrder", "confidence"] as const;
 
-const VALUE_KEYS = ["zoning", "landUse", "flood"] as const;
+const VALUE_KEYS = ["zoning", "landUse", "flood", "zoningNote", "setbacksNote"] as const;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)

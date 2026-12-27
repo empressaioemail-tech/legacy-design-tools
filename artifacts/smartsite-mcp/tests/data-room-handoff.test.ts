@@ -9,6 +9,8 @@ import { isCustomerText } from "../src/customer-payload.js";
 import { modelRecordText, trimModelText } from "../src/model-record.js";
 import { CARD_FILING_NOTE, FILE_FILING_NOTE, withExportHandoff, withReadId } from "../src/naevus-handoff.js";
 import type { ToolResult } from "../src/tools-types.js";
+import { PROPERTY_CARD_V2_INSTRUCTIONS } from "../src/property-card-v2/register.js";
+import { freeFacts, fullFacts, withDrainageFromStudy } from "../src/property-card-v2/shape.js";
 import { SMARTSITE_INSTRUCTIONS } from "../src/voice.js";
 
 const result = (body: unknown, isError = false): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(body) }], isError });
@@ -33,6 +35,18 @@ describe("Data room instructions", () => {
     expect(section).toContain("Never download, paste or re-encode");
     expect(section).toContain("never write a report of your own");
     expect(section).toContain("Never state a price");
+  });
+
+  it("puts only the card link and the PDF reports in a data room, never machine files unless asked by name", () => {
+    expect(section).toContain("only the live card link and files a person can read: the PDF report of each study already run");
+    expect(section).toContain("Never put JSON, GLB, F32, CSV, GeoJSON, DXF or IFC files in it unless the user asks for that file by name");
+    expect(section).toContain("give only the PDF download to Naevus");
+    expect(section).not.toContain("unless the user names another format");
+    expect(section).not.toContain("it files the studies too");
+    expect(PROPERTY_CARD_V2_INSTRUCTIONS).toContain("PDF reports of the studies already run, nothing else");
+    expect(readFileSync(new URL("../src/card-host/key-tools.ts", import.meta.url), "utf8")).toContain("studies' PDF reports only: never JSON");
+    expect(readFileSync(new URL("../src/card-v2/app.ts", import.meta.url), "utf8")).toContain("the PDF reports of the studies already run, with no data or model files");
+    expect(SMARTSITE_MCP_TOOLS.find((x) => x.name === "export_instrument")!.description).toContain("asking for its PDF reports and the card link");
   });
 
   it("keeps the copy rules and says nothing about market data", () => {
@@ -126,5 +140,33 @@ describe("get_smart_site: readId and the AI's text", () => {
     const r = result(fixture);
     expect(trimModelText(r, "grok")).toBe(r);
     expect((trimModelText(r, "claude-ai").content[0] as { text: string }).text).not.toContain('"ring"');
+  });
+});
+
+describe("an unzoned, whole-lot parcel on the card reads as site facts does", () => {
+  const studies = [{ kind: "flood" as const, label: "Flood and Drainage", state: "ready" as const, priceLabel: null, readyAt: null }];
+  const value = (groups: ReturnType<typeof freeFacts>, label: string) => groups.flatMap((g) => g.rows).find((r) => r.label === label)?.value;
+
+  it("free card: zoning does not apply, the envelope is the whole lot, drainage points at the flood study", () => {
+    const free = freeFacts(
+      { zoning: "absent-verified", envelope: "absent-verified", drainage: "unread", values: { zoningNote: "Does not apply: the county does not zone", setbacksNote: "Does not apply: the county does not zone. Whole lot: no setbacks on record" } },
+      "48021:1",
+      "1 EXAMPLE ST",
+    );
+    const out = withDrainageFromStudy(free, studies);
+    expect(value(out, "Zoning")).toBe("Does not apply: the county does not zone");
+    expect(value(out, "Setbacks and envelope")).toContain("Whole lot: no setbacks on record");
+    expect(value(out, "Drainage")).toBe("Not read separately. See the Flood and Drainage study");
+    expect(value(withDrainageFromStudy(free, []), "Drainage")).toBeNull();
+  });
+
+  it("full read: the same words, from the one-door facts", () => {
+    const { facts } = fullFacts({
+      brief: { sections: [{ id: "zoning", disposition: "absent-verified", data: null, oneDoor: { state: "not-applicable" } }] },
+      facts: { envelopeBasis: { state: "value", value: "whole_lot_no_setbacks_on_record" } },
+    });
+    expect(value(facts, "Zoning")).toBe("Does not apply: the county does not zone");
+    expect(value(facts, "Setbacks")).toBe("Does not apply: the county does not zone. Whole lot: no setbacks on record");
+    expect(value(facts, "Front setback")).toBeUndefined();
   });
 });

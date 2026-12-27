@@ -481,7 +481,9 @@ function creditBlock(n: CreditNotice): string {
 function factSections(groups: FactGroup[], ids: boolean): string {
   return groups
     .map((g, i) => `<section class="v2c-sec"${ids ? ` id="sec-${i}"` : ""}><h4>${esc(g.group)}</h4><dl>${g.rows
-      .map((r) => r.state === "ok"
+      .map((r) => r.label === "Drainage" && r.state !== "ok" && model?.studies.flood.state === "ready"
+        ? `<div class="row"><dt>${esc(r.label)}</dt><dd>Not read separately. See the Flood and Drainage study</dd></div>`
+        : r.state === "ok"
         ? `<div class="row"><dt>${esc(r.label)}</dt><dd>${esc(r.value)}</dd></div>`
         : `<div class="row" data-tone="absent"><dt>${esc(r.label)}</dt><dd>${r.state === "not_available_yet" ? "Not available yet" : "Not on record"}</dd></div>`)
       .join("")}</dl></section>`)
@@ -540,7 +542,7 @@ function shareHtml(m: PropertyModel): string {
     parts.push(`<div class="sh-field${copyFailed ? " sh-manual" : ""}" title="${esc(m.shareUrl)}"><span class="sh-url">${esc(copyFailed ? m.shareUrl : m.shareUrl.replace(/^https:\/\//, ""))}</span><button type="button" class="pe-btn sh-copy" data-variant="bare" data-act="share-copy" aria-label="Copy link">${copied ? `${ICONS.check}<span role="status">Copied</span>` : ICONS.copy}</button></div>`);
   }
   if (canShareFiles(m)) {
-    parts.push(`<div class="sh-blk"><div class="sh-btns"><button type="button" class="pe-btn sh-b sh-pri" data-variant="bare" data-act="share-naevus">Make a data room</button></div><p>Your AI saves this property's reports to a Naevus room you can share. Needs the Naevus connector.</p></div>`);
+    parts.push(`<div class="sh-blk"><div class="sh-btns"><button type="button" class="pe-btn sh-b sh-pri" data-variant="bare" data-act="share-naevus">Make a data room</button></div><p>Your AI puts this property's card and PDF reports in a Naevus room you can share. Needs the Naevus connector.</p></div>`);
   }
   if (shareNote) parts.push(`<p class="sh-note" role="status">${esc(shareNote)}</p>`);
   return `<div class="sh">${parts.join("")}</div>`;
@@ -927,7 +929,7 @@ document.addEventListener("click", (e) => {
     }
     case "share-naevus": {
       const label = placeLabel(model.parcel);
-      const text = `Save the Smart Site reports for ${label} to my Naevus room for this property, then help me share the ones I pick.`;
+      const text = `Make a data room in my Naevus room for ${label}: the live Smart Site card link and the PDF reports of the studies already run, with no data or model files. Then help me share the ones I pick.`;
       void host.sendMessage(text).then((ok) => { shareNote = ok ? "Your AI is making the room." : `Ask your AI: "${text}"`; render(); });
       break;
     }
