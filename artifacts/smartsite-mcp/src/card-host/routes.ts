@@ -3,7 +3,8 @@
  *
  *   GET  /card/p/<parcelId>[?in=page]     the public card (signed out, no study), channel "public"; in=page (set by
  *                                         Smart Site's own parcel page) adds hostPage: the lot bar, studies ask to sign in
- *   GET  /card/k/<key>[?frame=envelope]   a share-key card: public view plus that key's study overlay;
+ *   GET  /card/k/<key>[?frame=envelope]   a share-key card: public view plus that key's study overlay and, while the
+ *                                         key's owner has paid for it, the full read's public-record facts (full-read.ts);
  *                                         channel "envelope" with frame=envelope (set by the Naevus envelope), else "public"
  *   ?frame=envelope (on /p or /k): view-only, never the page's lot bar, and NO frame-ancestors. The Naevus envelope page
  *   runs in a CSP sandbox without allow-same-origin, so its origin is opaque and no frame-ancestors value can match it.
@@ -21,9 +22,10 @@ import express, { type Express, type Request, type Response } from "express";
 
 import { GROUND_TILE_URL_TEMPLATE } from "../card/panel-lib.js";
 import { PLAN_FIT_ORIGIN } from "../card/answer-first-html.js";
-import type { CardV2FloodArea, CardV2Payload, CardV2Study } from "../property-card-v2-contract.js";
+import type { CardV2FactGroup, CardV2FloodArea, CardV2Payload, CardV2Study } from "../property-card-v2-contract.js";
 import { MAP_ATTRIBUTION, bboxOf } from "../property-card-v2/shape.js";
 import type { ToolResult } from "../tools-types.js";
+import { withFullRead } from "./full-read.js";
 import { CARD_TEXT_MAX_BYTES, cardFactsText, type StudyHeadline } from "./facts-text.js";
 import { lookupCardKey, type CardKeyStore } from "./keys.js";
 import { hostedCardPage } from "./page.js";
@@ -52,6 +54,8 @@ export type CardHostDeps = {
   /** A chunk of the terrain model. overlay false: bare ground, never water. */
   siteModel(parcelId: string, offset: number, overlay: boolean): Promise<ToolResult>;
   studyHeadline(parcelId: string): Promise<StudyHeadline | null>;
+  /** The carried full-read facts when the key's owner has paid for them now; null serves the public card. */
+  fullRead(ownerUserId: string, parcelId: string): Promise<CardV2FactGroup[] | null>;
   keys: CardKeyStore;
   cardHtml(): string;
   aerialTemplate?: string;
@@ -59,7 +63,7 @@ export type CardHostDeps = {
 
 export function cardPagePayload(
   card: PublicCard,
-  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean },
+  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null },
 ): CardV2Payload {
   return {
     v: 2,
@@ -76,7 +80,7 @@ export function cardPagePayload(
     },
     flood: { zone: card.floodZone, readAt: null, share: null },
     summary: card.summary,
-    facts: card.facts,
+    facts: opts.fullRead ? withFullRead(card.facts, opts.fullRead) : card.facts,
     studies: opts.hostPage ? [...PAGE_STUDIES] : [],
     map: {
       tiles: { aerial: opts.aerialTemplate ?? GROUND_TILE_URL_TEMPLATE, parcels: null, flood: null },
@@ -93,7 +97,7 @@ export function cardPagePayload(
 }
 
 type Target =
-  | { ok: true; parcelId: string; overlay: boolean; keyed: boolean }
+  | { ok: true; parcelId: string; overlay: boolean; keyed: boolean; fullReadOwner?: string }
   | { ok: false; status: number; error: string };
 
 function commonHeaders(res: Response): void {
@@ -121,7 +125,7 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
     const found = await lookupCardKey(deps.keys, ref);
     if (found.state === "revoked") return { ok: false, status: 410, error: "card_link_revoked" };
     if (found.state === "unknown") return { ok: false, status: 404, error: "card_link_not_found" };
-    return { ok: true, parcelId: found.row.parcelNodeId, overlay: found.row.includeStudy, keyed: true };
+    return { ok: true, parcelId: found.row.parcelNodeId, overlay: found.row.includeStudy, keyed: true, ...(found.row.includeFullRead ? { fullReadOwner: found.row.ownerUserId } : {}) };
   }
 
   router.get("/:kind(p|k)/:ref", async (req, res) => {
@@ -137,6 +141,8 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
         return read.reason === "not_found" ? refuse(res, 404, "card_not_found") : refuse(res, 503, "card_unavailable");
       }
       const card = read.card;
+      // Checked again on every view: a lapsed payment serves the public card.
+      const fullRead = t.fullReadOwner ? await deps.fullRead(t.fullReadOwner, t.parcelId).catch(() => null) : null;
       // A keyed card is never cached: a revoked link stops at once. The edge cache ignores Vary: Accept, so an
       // answer chosen by the Accept header is never shared-cached (a cached HTML page would answer a text read).
       // Only the explicit ?format=text URL, which has its own cache key, is public.
@@ -148,7 +154,7 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
         const study = t.overlay ? await deps.studyHeadline(t.parcelId).catch(() => null) : null;
         res.setHeader("Cache-Control", cache);
         res.setHeader("X-Max-Bytes", String(CARD_TEXT_MAX_BYTES));
-        res.type("text/plain; charset=utf-8").send(cardFactsText(card, study));
+        res.type("text/plain; charset=utf-8").send(cardFactsText(card, study, fullRead));
         return;
       }
 
@@ -156,7 +162,7 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       const floodAreas = await deps.floodAreas(card.center).catch(() => []);
       // The page's lot bar and sign-in never render inside an envelope.
       const hostPage = !t.keyed && !envelope && req.query.in === "page";
-      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage });
+      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage, fullRead });
       const ref = (req.params as { kind: string; ref: string });
       const html = hostedCardPage(deps.cardHtml(), payload, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`);
       if (!html) return refuse(res, 503, "card_not_built");

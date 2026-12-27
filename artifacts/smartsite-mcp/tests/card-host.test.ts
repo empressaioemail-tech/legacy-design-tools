@@ -71,6 +71,7 @@ function fakeDeps(over: Partial<CardHostDeps> = {}) {
       return { content: [{ type: "text", text: "ok" }], structuredContent: { overlay } };
     },
     studyHeadline: async () => ({ storms: [{ years: 100, inches: 12.5, deepestFt: 2.1, pondedSqFt: 900 }], floorFt: 420.5, catchmentAcres: 7 }),
+    fullRead: async () => null,
     keys,
     cardHtml: () => CARD_HTML,
     ...over,
@@ -303,7 +304,7 @@ describe("card share keys", () => {
 
   it("tools make, list and revoke the signed-in owner's links only", async () => {
     const keys = fakeStore();
-    const deps: CardKeyToolDeps = { keys, studyPaid: async (u) => u === "paid-user", parcelExists: async (id) => (id === PARCEL ? "yes" : "no") };
+    const deps: CardKeyToolDeps = { keys, studyPaid: async (u) => u === "paid-user", fullReadPaid: async (u) => u === "paid-user", parcelExists: async (id) => (id === PARCEL ? "yes" : "no") };
     const server = new McpServer({ name: "t", version: "0" });
     registerCardKeyTools(server, deps);
     type Handler = (args: unknown, extra: unknown) => Promise<{ content: { text: string }[]; isError?: boolean }>;
@@ -318,12 +319,14 @@ describe("card share keys", () => {
     expect((await as("u1", "create_card_link", { parcelId: PARCEL, includeStudy: true })).status).toBe("study_not_run");
     expect(keys.rows).toHaveLength(0);
     expect((await as("paid-user", "create_card_link", { parcelId: PARCEL, includeStudy: true })).includeStudy).toBe(true);
+    expect(keys.rows[0]!.includeFullRead).toBe(true);
     const made = await as("u1", "create_card_link", { parcelId: PARCEL });
     expect(made.url).toMatch(/^https:\/\/mcp\.smartsite\.cloud\/card\/k\/ck_/);
     expect(made.envelopeUrl).toBe(`${made.url}?frame=envelope`);
     // the Naevus handoff: the key's own id is the read id; the card is a page, so it has no sha256
     expect(made).toMatchObject({ readId: made.id, parcelId: PARCEL, contentType: "text/html", fileName: `property-card-${PARCEL.replace(":", "_")}.html` });
     expect(made.expectedSha256).toBeUndefined();
+    expect(made.includesFullRead).toBe(false);
     const listed = await as("u1", "list_card_links", {});
     expect(listed.links).toHaveLength(1);
     expect(JSON.stringify(listed)).not.toContain(made.url.split("/").pop());
