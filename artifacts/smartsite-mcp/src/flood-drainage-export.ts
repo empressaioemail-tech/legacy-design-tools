@@ -248,6 +248,8 @@ async function downloadReady(
   timeoutMs: number,
   knownCompletedAt?: string,
   scenario?: string,
+  /** The engine job that made the file, when the status read names it. */
+  jobRef?: string,
 ): Promise<ToolResult> {
   const t = timeoutSignal(timeoutMs);
   let res: Response;
@@ -327,6 +329,7 @@ async function downloadReady(
             },
             ...(csv ? { dataCsv: csvDownload(parcelNodeId, csv, scenario) } : {}),
             ...(generatedAt ? { generatedAt } : {}),
+            ...(jobRef ? { jobRef } : {}),
           }),
         },
       ],
@@ -351,6 +354,7 @@ async function downloadReady(
           },
           ...(csv ? { dataCsv: csvDownload(parcelNodeId, csv, scenario) } : {}),
           ...(generatedAt ? { generatedAt } : {}),
+          ...(jobRef ? { jobRef } : {}),
         }),
       },
     ],
@@ -462,6 +466,7 @@ async function deliverZones(
   fetchImpl: typeof fetch,
   timeoutMs: number,
   scenario?: string,
+  jobRef?: string,
 ): Promise<ToolResult> {
   const read = await readFloodStudy(config, parcelNodeId, headers, fetchImpl, timeoutMs, scenario);
   if (!read.ok) {
@@ -489,6 +494,7 @@ async function deliverZones(
           parcelNodeId,
           format: spec.upstream,
           requestedFormat: spec.word,
+          ...(jobRef ? { jobRef } : {}),
           download: {
             format: spec.upstream,
             contentType: spec.contentType,
@@ -660,8 +666,8 @@ async function runFloodDrainageExport(
   if (current.state === "ready") {
     if (left() < MIN_DOWNLOAD_MS) return inProgress("running", current.jobRef, current.pollAfterMs);
     const spec = floodSpec(args.format);
-    if (spec.word === "geojson") return deliverZones(spec, args.parcelNodeId, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), scenario);
-    return downloadReady(spec, args.parcelNodeId, path, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), current.completedAt, scenario);
+    if (spec.word === "geojson") return deliverZones(spec, args.parcelNodeId, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), scenario, current.jobRef);
+    return downloadReady(spec, args.parcelNodeId, path, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), current.completedAt, scenario, current.jobRef);
   }
   if (current.state === "failed") {
     return declared({
