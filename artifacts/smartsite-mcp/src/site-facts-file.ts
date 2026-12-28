@@ -34,6 +34,13 @@ export function siteFactsFileName(parcelId: string, sha256: string): string {
   return `site-facts-${parcelId.replace(/[^0-9A-Za-z_-]/g, "_")}-${sha256.slice(0, 8)}.json`;
 }
 
+/**
+ * A room in the person's own Naevus account is not one Smart Site can reach (two connectors, no account link), so a miss says
+ * where the same bytes already are instead of asking for a room Smart Site cannot make from a chat.
+ */
+export const KEEP_IT_ELSEWHERE =
+  "When this answer has a download link, it is the same file with the same sha256; to keep it in a Naevus room, ask Naevus to save that link to the room.";
+
 const jobKey = (r: B1Room) => (r.job && typeof r.job.key === "string" && r.job.key.trim() ? r.job.key.trim() : null);
 const isEditor = (r: B1Room) => r.role === "owner" || r.role === "editor";
 const notSaved = (reason: string, message: string, extra: { jobs?: Array<{ job: string | null; room: string }> } = {}): SiteFactsFileResult => ({ status: "not_saved", reason, message, ...extra });
@@ -74,7 +81,7 @@ export async function saveSiteFactsFile(
       rooms.find((r) => (jobKey(r) ?? "").toLowerCase() === ask) ??
       rooms.find((r) => (r.name ?? "").trim().toLowerCase() === ask) ??
       rooms.find((r) => r.id.toLowerCase() === ask);
-    if (!room) return notSaved("job_not_found", `There is no job or room named "${(args.job ?? "").trim().slice(0, 80)}" on this lot, so the file was not saved.`, { jobs: rows(rooms) });
+    if (!room) return notSaved("job_not_found", `Smart Site has no job or room named "${(args.job ?? "").trim().slice(0, 80)}" on this lot, so the file was not saved. ${KEEP_IT_ELSEWHERE}`, { jobs: rows(rooms) });
   } else {
     const jobs = rooms.filter((r) => jobKey(r));
     const plain = rooms.filter((r) => !jobKey(r));
@@ -83,7 +90,7 @@ export async function saveSiteFactsFile(
     else if (plain.length === 1) room = plain[0];
     else if (plain.length > 1) return notSaved("room_choose", `${plain.length} rooms are about this lot. Say which room the file belongs in.`, { jobs: rows(plain) });
   }
-  if (!room) return notSaved("no_room", "There is no room for this property yet, so the file was not saved. Make a room for the job in Smart Site, then ask again.");
+  if (!room) return notSaved("no_room", `Smart Site has no room on this lot, so the file was not saved. ${KEEP_IT_ELSEWHERE}`);
   if (!isEditor(room)) return notSaved("room_viewer", "Smart Site has view-only access to that room, so the file was not saved. The room owner can change Smart Site to Editor under Apps with access.");
 
   const fileName = siteFactsFileName(parcelId, sha256);

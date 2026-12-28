@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { B1, B1CallError, type B1Room } from "../src/naevus-b1.js";
-import { saveSiteFactsFile, siteFactsFileName, SITE_FACTS_FILE_CLIENT_REF } from "../src/site-facts-file.js";
+import { KEEP_IT_ELSEWHERE, saveSiteFactsFile, siteFactsFileName, SITE_FACTS_FILE_CLIENT_REF } from "../src/site-facts-file.js";
 
 const SHA = "ab12cd34".repeat(8);
 const DOC = { schema: "site-facts/1", parcelId: "48021:90001", retrievedAt: "2026-12-23T00:00:00.000Z", sha256: SHA, facts: {} };
@@ -47,6 +47,18 @@ describe("saveSiteFactsFile", () => {
     const picked = await saveSiteFactsFile({ documentText: TEXT, userId: "u1", job: "b" }, { b1: fakeB1([jobRoom("A"), jobRoom("B")]).b1 });
     expect(picked).toMatchObject({ status: "saved", room: { job: "B" } });
     expect(await saveSiteFactsFile({ documentText: TEXT, userId: "u1", job: "ZZZ" }, { b1: fakeB1([jobRoom("A")]).b1 })).toMatchObject({ status: "not_saved", reason: "job_not_found" });
+  });
+
+  it("a lot with no room Smart Site can reach points at the download link and Naevus, never at a room it cannot make", async () => {
+    const none = await saveSiteFactsFile({ documentText: TEXT, userId: "u1" }, { b1: fakeB1([]).b1 });
+    const named = await saveSiteFactsFile({ documentText: TEXT, userId: "u1", job: "305 Hoffman Rd, Bastrop" }, { b1: fakeB1([]).b1 });
+    for (const r of [none, named]) {
+      const message = (r as { message: string }).message;
+      expect(message).toContain(KEEP_IT_ELSEWHERE);
+      expect(message).toMatch(/download link/);
+      expect(message).not.toMatch(/Make a room/);
+    }
+    expect(named).toMatchObject({ reason: "job_not_found", jobs: [] });
   });
 
   it("does not save, and says why, when rooms are off, there is no room, the room is view-only, or the room call fails; nothing is written", async () => {

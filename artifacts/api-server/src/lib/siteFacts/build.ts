@@ -31,8 +31,8 @@ export type Field<T> = {
   wouldComeFrom?: string;
 };
 
-const DOOR = "one-door record";
-const NOT_SERVED_BY_RECORD = "The one-door record does not serve this fact.";
+const DOOR = "Smart Site property record";
+const NOT_SERVED_BY_RECORD = "The Smart Site property record does not serve this fact.";
 
 /**
  * One sentence break, never two: reasons are composed from the door's own words (which may already end in a period)
@@ -238,7 +238,7 @@ function edgeStreetName(items: readonly BoundaryEdgeItem[], road: string | null,
   if (named && name) {
     return { value: name, status: "on_record", source: strOrNull(named.streetNameSource) ?? `${doorSource} (road name)`, asOf: strOrNull(named.streetNameAsOf) ?? doorAsOf };
   }
-  const wouldComeFrom = "Factory #720 street names on the boundary-edge facingRoad, once re-run for this county on production.";
+  const wouldComeFrom = "Street names on the lot's boundary edges, once they are loaded for this county.";
   if (!road) return notOn("The record carries no road for this edge.", wouldComeFrom);
   return notOn(`The record names the road by node id (${road}) and class only; its facingRoad carries no streetName.`, wouldComeFrom);
 }
@@ -354,8 +354,8 @@ export type SiteFactsLive = OneDoorLiveFactsResult | undefined;
 
 export const SOIL_SOURCE = "USDA SSURGO via Soil Data Access";
 export const CLIMATE_SOURCE = "NOAA NCEI climate normals 1991-2020 (nearest station)";
-export const DESIGN_CONDITIONS_SOURCE = "NOAA NCEI Integrated Surface Database (ISD) hourly observations, computed by Smart Site (hauska-engine design-conditions table)";
-const LIVE_ROUTE = "retrieval-api GET /live-facts (hauska-engine #686), the one door's soil and climate service";
+export const DESIGN_CONDITIONS_SOURCE = "NOAA NCEI Integrated Surface Database (ISD) hourly observations, computed by Smart Site (design-conditions table)";
+const LIVE_ROUTE = "Smart Site's live soil and climate lookup";
 
 /** The State Plane CRS and unit this response states, from the statePlaneCrs fact. Every other length stays in international feet. */
 function statePlaneUnitWords(f: Field<Record<string, unknown>>): string {
@@ -368,8 +368,8 @@ function statePlaneUnitWords(f: Field<Record<string, unknown>>): string {
 /** What the reader said when asked for ground elevation over this parcel's outline. `undefined` means it was not asked. */
 export type SiteFactsGround = OneDoorGroundElevationResult | undefined;
 
-export const GROUND_ELEVATION_SOURCE = "USGS 3DEP bare-earth DEM, derived live by the one-door reader over the parcel outline";
-const GROUND_ROUTE = "retrieval-api GET /live-facts?lat&lng&parcelId&only=groundElevation (hauska-engine), derived from the USGS 3DEP DEM";
+export const GROUND_ELEVATION_SOURCE = "USGS 3DEP bare-earth DEM, derived live by Smart Site over the parcel outline";
+const GROUND_ROUTE = "Smart Site's live ground-elevation lookup, derived from the USGS 3DEP DEM";
 export const BFE_DATUM_NOT_CARRIED_REASON = "datum not carried in the stored flood rows; re-ingest needed";
 
 /**
@@ -386,7 +386,7 @@ function bfeDatumField(flood: OneDoorFact, payloads: readonly unknown[]): { datu
   const bfeRows = payloads
     .map((p) => asRec(p))
     .filter((r): r is Record<string, unknown> => !!r && r.isSfha !== false && numOrNull(r.bfe) !== null);
-  const wouldComeFrom = "hauska-factory flood-ingest (verticalDatum / lenUnit from FEMA NFHL V_DATUM / LEN_UNIT), after nfhl-flood-zone-sub is rebuilt and flood-ingest is re-run for this county";
+  const wouldComeFrom = "FEMA NFHL vertical datum and length unit (V_DATUM / LEN_UNIT), once flood zones are reloaded for this county";
   if (bfeRows.length === 0) return { datum: notOn("No base flood elevation on the record for this parcel's flood zones, so there is no BFE datum to state."), unitNotFeet: null };
   const carried = bfeRows.filter((r) => "verticalDatum" in r);
   if (carried.length === 0) return { datum: notOn(BFE_DATUM_NOT_CARRIED_REASON, wouldComeFrom), unitNotFeet: null };
@@ -423,7 +423,7 @@ function bfeDatumField(flood: OneDoorFact, payloads: readonly unknown[]): { datu
  */
 function groundElevationField(ground: SiteFactsGround, wholeLot: boolean, doorMode: string): Field<Record<string, unknown>> {
   if (ground === undefined) {
-    return notOn(doorMode === "on" ? "Ground elevation was not asked: the record carries no placement point to ask the reader about." : "The one door does not serve this county (mode off or shadow).", GROUND_ROUTE);
+    return notOn(doorMode === "on" ? "Ground elevation was not asked: the record carries no placement point to ask the reader about." : "Smart Site does not serve this county yet.", GROUND_ROUTE);
   }
   if (ground.kind === "skip") return notOn(`No ground elevation: ${ground.reason}.`, GROUND_ROUTE);
   if (ground.kind === "failed") return notOn("The live ground-elevation lookup failed just now; retry.", GROUND_ROUTE);
@@ -484,7 +484,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
       zip: F.situsZip?.state === "value" ? strOrNull(F.situsZip.value) : null,
     });
   } else facts.address = notOn(whyNot(line, "situsAddress"));
-  facts.streetName = notOn("No boundary edges on the record, so no front edge to take a street name from.", "Factory #720 street names on the boundary-edge facingRoad (front edge).");
+  facts.streetName = notOn("No boundary edges on the record, so no front edge to take a street name from.", "Street names on the lot's boundary edges (front edge), once they are loaded for this county.");
   const countyName = F.countyName;
   const fips = record.countyFips ?? (F.countyFips?.state === "value" ? strOrNull(F.countyFips.value) : null) ?? (/^\d{5}/.test(parcelId) ? parcelId.slice(0, 5) : null);
   facts.county =
@@ -534,7 +534,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   const spFact = F.statePlaneCrs;
   const spv = spFact && spFact.state === "value" ? asRec(spFact.value) : null;
   const spCode = numOrNull(spv?.epsgUsFt);
-  const spWould = "hauska-engine #691: facts.statePlaneCrs and facts.statePlaneConvergenceDeg on the one-door record (not yet deployed or not served for this county).";
+  const spWould = "State Plane CRS and grid convergence on the Smart Site property record (not yet served for this county).";
   if (spFact && spv && spCode !== null && strOrNull(spv.crs) && strOrNull(spv.unit)) {
     const convFact = F.statePlaneConvergenceDeg;
     const convDeg = convFact && convFact.state === "value" ? numOrNull(convFact.value) : null;
@@ -563,7 +563,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
       strOrNull(spFact.detail?.method) ?? "county to Texas State Plane zone table",
     );
   } else {
-    facts.statePlaneCrs = notOn(spFact ? whyNot(spFact, "statePlaneCrs") : "The record carries no State Plane CRS (hauska-engine #691 is not deployed, or the county is outside the table).", spWould);
+    facts.statePlaneCrs = notOn(spFact ? whyNot(spFact, "statePlaneCrs") : "The record carries no State Plane CRS (not yet served, or the county is outside the table).", spWould);
   }
 
   // ---- lot ----------------------------------------------------------------
@@ -702,7 +702,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
 
   // ---- parcel street name: the front edge's name, or nothing --------------
   {
-    const wouldComeFrom = "Factory #720 street names on the boundary-edge facingRoad (front edge), once re-run for this county on production.";
+    const wouldComeFrom = "Street names on the lot's boundary edges (front edge), once they are loaded for this county.";
     if (edges.length === 0) facts.streetName = notOn("No boundary edges on the record, so no front edge to take a street name from.", wouldComeFrom);
     else if (frontIdx.length === 0) facts.streetName = notOn("No edge on the record is labelled front, so the parcel's street name is not taken from any edge.", wouldComeFrom);
     else {
@@ -728,7 +728,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   } else if (eb && ebVal === ENVELOPE_BASIS_SETBACKS) {
     facts.envelopeBasis = derived(eb, { basis: ENVELOPE_BASIS_SETBACKS, label: null, words: null }, "derived by the reader: a buildable area is served and a setback is on record");
   } else {
-    facts.envelopeBasis = notOn("The record carries no envelopeBasis (it appears once hauska-engine #690 is deployed). The basis is never guessed here.", "hauska-engine one-door facts.envelopeBasis (#690).");
+    facts.envelopeBasis = notOn("The record carries no envelopeBasis yet. The basis is never guessed here.", "envelopeBasis on the Smart Site property record.");
   }
   const bav = numberOf(buildable);
   const wholeLot = ebVal === ENVELOPE_BASIS_WHOLE_LOT;
@@ -758,7 +758,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   // The polygon the envelope is, and the exact local vertices its dimensions are measured on.
   let envelopeLocalExact: XY[] | null = null;
   let envelopeKind: "whole_lot" | "setback_inset" | null = null;
-  const insetWouldComeFrom = "hauska-engine #693: facts.envelopeInset on the one-door record (the setback inset polygon; not yet deployed, or not computable for this parcel).";
+  const insetWouldComeFrom = "The setback inset polygon (envelopeInset) on the Smart Site property record, once served and when computable for this parcel.";
   if (wholeLot && ring && localRing && geomFact) {
     envelopeLocalExact = exactRing;
     envelopeKind = "whole_lot";
@@ -770,7 +770,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   } else if (wholeLot) {
     facts.envelopePolygon = notOn("No parcel outline on the record.");
   } else if (ebVal !== ENVELOPE_BASIS_SETBACKS) {
-    facts.envelopePolygon = notOn("The record carries no envelopeBasis, so it is not known whether the envelope is the whole lot or a setback inset; no polygon is stated.", "hauska-engine one-door facts.envelopeBasis (#690).");
+    facts.envelopePolygon = notOn("The record carries no envelopeBasis, so it is not known whether the envelope is the whole lot or a setback inset; no polygon is stated.", "envelopeBasis on the Smart Site property record.");
   } else {
     const ins = F.envelopeInset;
     const insV = ins && ins.state === "value" ? asRec(ins.value) : null;
@@ -819,7 +819,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
             conditionalSidesFlattened: flat,
             meaning: "The parcel outline moved inward, segment by segment, by that segment's own setback. Not an inscribed rectangle and not a footprint.",
           },
-          `inset of the parcel outline, each segment by its side's setback (front, rear, side, streetSide by edge label); a conditional side uses the served largest-branch value (${CONDITIONAL_FLATTEN_METHOD})${flat.length ? `, here: ${flat.join(", ")}` : ", none here"}; computed by the one door (facts.envelopeInset) in the WGS84 ellipsoid frame; areaSqFt and localFt are measured on the door's lon/lat ring in the ${LOCAL_FRAME_METHOD}; buildableAreaSqFt is this polygon's area`,
+          `inset of the parcel outline, each segment by its side's setback (front, rear, side, streetSide by edge label); a conditional side uses the served largest-branch value (${CONDITIONAL_FLATTEN_METHOD})${flat.length ? `, here: ${flat.join(", ")}` : ", none here"}; computed by Smart Site (facts.envelopeInset) in the WGS84 ellipsoid frame; areaSqFt and localFt are measured on the record's lon/lat ring in the ${LOCAL_FRAME_METHOD}; buildableAreaSqFt is this polygon's area`,
         );
       }
     }
@@ -916,7 +916,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
       `county table: ${strOrNull(iz.detail?.table) ?? "IECC 2021 county climate zones (DOE/PNNL-33270)"}`,
     );
   } else {
-    facts.ieccClimateZone = notOn(iz ? whyNot(iz, "ieccClimateZone") : "The record carries no IECC climate zone (hauska-engine #691 is not deployed, or the county is outside the table).", "hauska-engine #691: facts.ieccClimateZone, the IECC 2021 county table (DOE/PNNL-33270).");
+    facts.ieccClimateZone = notOn(iz ? whyNot(iz, "ieccClimateZone") : "The record carries no IECC climate zone (not yet served, or the county is outside the table).", "The IECC 2021 county table (DOE/PNNL-33270).");
   }
   facts.zoningDistrict = scalar(F.zoningDistrict, "zoningDistrict", (f) => strOrNull(f.value) ?? strOrNull(asRec(f.value)?.district));
 
@@ -962,7 +962,7 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   let soilWhy = `${whyNot(soil, "soil")} Soil is a live-only fact on the record.`;
   if (!sv) {
     if (live === undefined) soilWhy += " The live soil route was not asked.";
-    else if (live.kind === "skip") soilWhy += ` The live soil route (${LIVE_ROUTE}) is not reachable or not armed on this reader.`;
+    else if (live.kind === "skip") soilWhy += ` The live soil route (${LIVE_ROUTE}) is not reachable just now.`;
     else if (!liveSoil) soilWhy += " The live soil route carried no soil fact.";
     else if (liveSoil.state === "failed") soilWhy += ` The live soil lookup failed just now (${LIVE_ROUTE}); retry.`;
     else if (liveSoil.state !== "value") soilWhy += ` The live soil lookup answered: ${strOrNull(liveSoil.words) ?? liveSoil.state}.`;
@@ -1087,9 +1087,9 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
         : {}),
     };
   } else {
-    let why = "Climate normals come from the live route (NOAA NCEI, engine #684).";
+    let why = "Climate normals come from Smart Site's live lookup (NOAA NCEI).";
     if (live === undefined) why += " The live route was not asked.";
-    else if (live.kind === "skip") why += ` ${LIVE_ROUTE} is not reachable or not armed on this reader.`;
+    else if (live.kind === "skip") why += ` ${LIVE_ROUTE} is not reachable just now.`;
     else if (!liveClimate) why += " The live route carried no climate fact.";
     else if (liveClimate.state === "failed") why += " The lookup failed just now; retry.";
     else if (liveClimate.state !== "value") why += ` It answered: ${strOrNull(liveClimate.words) ?? liveClimate.state}.`;
@@ -1132,9 +1132,9 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
       method: strOrNull(dc.method) ?? "Computed by Smart Site from NOAA ISD hourly observations; not ASHRAE's published figures.",
     };
   } else {
-    let why = "Design conditions are computed by Smart Site from NOAA ISD hourly observations and arrive on the live route's climate fact (hauska-engine design-conditions table).";
+    let why = "Design conditions are computed by Smart Site from NOAA ISD hourly observations and arrive on the live lookup's climate fact (design-conditions table).";
     if (live === undefined) why += " The live route was not asked.";
-    else if (live.kind === "skip") why += ` ${LIVE_ROUTE} is not reachable or not armed on this reader.`;
+    else if (live.kind === "skip") why += ` ${LIVE_ROUTE} is not reachable just now.`;
     else if (!liveClimate) why += " The live route carried no climate fact.";
     else if (liveClimate.state === "failed") why += " The lookup failed just now; retry.";
     else if (liveClimate.state !== "value") why += ` It answered: ${strOrNull(liveClimate.words) ?? liveClimate.state}.`;
@@ -1159,8 +1159,8 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   // A county the one door does not serve (mode off or shadow): the record's facts are not the authority, so every field is
   // not_on_record with that reason and the document keeps its full fixed key list. Only the parcel id (the key asked for) is echoed.
   if (record.mode !== "on") {
-    const why = `The one door does not serve this county yet (mode ${record.mode}), so its record is not read for site facts.`;
-    const from = "The county switched on at the one door (mode on).";
+    const why = "Smart Site does not serve this county yet, so its record is not read for site facts.";
+    const from = "The county switched on in Smart Site.";
     for (const name of SITE_FACTS_FIELD_NAMES) {
       if (name === "parcelId") continue;
       ordered[name] =
