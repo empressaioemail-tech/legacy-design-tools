@@ -165,7 +165,7 @@ describe("site-facts/1 document shape", () => {
     expect(names).toContain("ieccClimateZone");
     expect(names).toContain("statePlaneCrs");
     expect(names).toContain("setbacksPerSideFt.front");
-    expect(doc.gaps.find((g) => g.field === "streetName")?.wouldComeFrom).toMatch(/street names/);
+    expect(doc.gaps.find((g) => g.field === "streetName")?.wouldComeFrom).toMatch(/Street names on the lot's boundary edges/);
     expect(doc.followUps.join(" ")).not.toMatch(/File form|State Plane/); // both are done: export_instrument file form (7.4) and statePlaneCrs (#691)
   });
 
@@ -258,7 +258,7 @@ describe("whole-lot envelope (no setbacks on record)", () => {
     expect(F(d, "envelopePolygon").status).toBe("not_on_record");
     expect(F(d, "envelopeDimensions").status).toBe("not_on_record");
     expect(F(d, "buildableAreaSqFt")).toMatchObject({ value: 20000, status: "on_record" });
-    expect(d.gaps.find((g) => g.field === "envelopeBasis")?.wouldComeFrom).toMatch(/#690/);
+    expect(d.gaps.find((g) => g.field === "envelopeBasis")?.wouldComeFrom).toMatch(/envelopeBasis on the Smart Site property record/);
   });
 
   it("with setbacks on record the basis is 'setbacks' and the door's inset polygon gap is listed", () => {
@@ -520,7 +520,7 @@ describe("jurisdiction, soil, on-record-only", () => {
     expect(F(d, "depthToBedrockMinFt").value).toBe(40);
     const none = build(record({ soil: fact("not-loaded") }));
     expect(F(none, "bulkDensitySurfaceGPerCm3")).toMatchObject({ value: null, status: "not_on_record" });
-    expect(none.gaps.find((g) => g.field === "bulkDensitySurfaceGPerCm3")?.wouldComeFrom).toMatch(/live-facts/);
+    expect(none.gaps.find((g) => g.field === "bulkDensitySurfaceGPerCm3")?.wouldComeFrom).toMatch(/Smart Site's live soil and climate lookup/);
   });
 
   it("a soil fact with a null ksat leaves that field null, not 0", () => {
@@ -855,7 +855,7 @@ describe("soil and climate from the one door's live-facts route", () => {
         expect(F(d, k).reason, k).toMatch(/\S/);
       }
     }
-    expect(F(buildLive(record(), { kind: "skip" }), "bulkDensitySurfaceGPerCm3").reason).toMatch(/not reachable or not armed/);
+    expect(F(buildLive(record(), { kind: "skip" }), "bulkDensitySurfaceGPerCm3").reason).toMatch(/not reachable just now/);
     expect(F(buildLive(record(), liveFacts(failedLive(), failedLive())), "bulkDensitySurfaceGPerCm3").reason).toMatch(/failed just now/);
   });
 
@@ -1083,7 +1083,7 @@ describe("IECC climate zone and State Plane from the record (#691)", () => {
     const d = build(record());
     for (const k of ["ieccClimateZone", "statePlaneCrs"]) {
       expect(F(d, k)).toMatchObject({ value: null, status: "not_on_record" });
-      expect(F(d, k).reason).toMatch(/#691/);
+      expect(F(d, k).reason).toMatch(/not yet served, or the county is outside the table/);
     }
     expect(d.units.statePlane).toMatch(/not on record/);
     expect(d.gaps.map((g) => g.field)).toEqual(expect.arrayContaining(["ieccClimateZone", "statePlaneCrs"]));
@@ -1298,9 +1298,26 @@ describe("small confirmations", () => {
         continue;
       }
       expect(F(d, k), k).toMatchObject({ value: null, status: "not_on_record" });
-      expect(F(d, k).reason, k).toMatch(new RegExp(`mode ${mode}`));
+      expect(F(d, k).reason, k).toMatch(/Smart Site does not serve this county yet/);
     }
     expect(d.gaps.length).toBeGreaterThan(30);
+  });
+});
+
+describe("served words carry no internal labels", () => {
+  // A drafting app reads reason and wouldComeFrom as plain words: no PR numbers, repo or service names, or "one door" jargon.
+  const INTERNAL = /#\d{3}|hauska-|[Ff]actory|retrieval-api|engine-api|live-facts|one-door|one door|\bmode (on|off|shadow)\b/;
+  it.each([
+    ["an empty record", () => build(record())],
+    ["doorMode off", () => build({ ...record(), mode: "off" as const })],
+    ["live route unreachable", () => buildLive(record(), { kind: "skip" } as OneDoorLiveFactsResult)],
+    ["no live result", () => buildLive(record(), undefined)],
+  ])("%s", (_name, make) => {
+    const d = make();
+    const words: string[] = [];
+    for (const f of Object.values(d.facts) as any[]) for (const k of ["reason", "source", "method"]) if (typeof f?.[k] === "string") words.push(f[k]);
+    for (const g of d.gaps) words.push(String(g.reason ?? ""), String(g.wouldComeFrom ?? ""));
+    for (const w of words) expect(w).not.toMatch(INTERNAL);
   });
 });
 
