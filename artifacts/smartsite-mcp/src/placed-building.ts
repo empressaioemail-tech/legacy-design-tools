@@ -11,6 +11,8 @@
  * Pure. No I/O.
  */
 
+import { checkFootprint, type FootprintAttachment } from "./plan-footprint.js";
+
 export const PLACED_BUILDING_FILE = "placed-building.json";
 export const PLACED_BUILDING_CLIENT_REF = "ss-placed-building-v1";
 /** The US survey foot, the factor the draw frame declares. */
@@ -23,11 +25,22 @@ export type Pt = [number, number];
 export type PlacedFileSource = { kind?: "file"; fileId: string; fileName: string; format: "dxf" | "ifc" | "pdf"; version: number | null; sha256: string | null };
 /** A catalog plan picked in plan fit (Naevus listing; hauska-map #605). Additive to v1 (12-14). */
 export type PlacedListingSource = { kind: "listing"; offerId: string; title: string };
-export type PlacedBuildingSource = PlacedFileSource | PlacedListingSource;
+export type PlacedBuildingSource = PlacedFileSource | PlacedListingSource | PlacedDimensionsSource;
 
-/** The name to show for where the building came from. */
+/** Dimensions the person or the host AI gave (place_my_plan footprint): no file behind it. */
+export type PlacedDimensionsSource = {
+  kind?: "dimensions";
+  format: "dimensions";
+  widthFt: number;
+  depthFt: number;
+  attachments: FootprintAttachment[];
+  from: "image" | "dimensions";
+};
+
+/** The name to show for where the building came from; "" when it came from dimensions, not a file. */
 export function sourceName(s: PlacedBuildingSource): string {
-  return s.kind === "listing" ? s.title : s.fileName;
+  if (s.kind === "listing") return s.title;
+  return "fileName" in s ? s.fileName : "";
 }
 
 export type PlacedBuildingRecord = {
@@ -151,6 +164,11 @@ export function parseRecord(text: string, parcelNodeId: string): PlacedBuildingR
   if (src && src.kind === "listing") {
     if (typeof src.offerId !== "string" || !src.offerId || typeof src.title !== "string") return null;
     source = { kind: "listing", offerId: src.offerId.slice(0, 120), title: src.title.slice(0, 200) };
+  } else if (src && src.format === "dimensions") {
+    const checked = checkFootprint({ widthFt: src.widthFt, depthFt: src.depthFt, attachments: src.attachments, source: src.from });
+    if (!checked.ok) return null;
+    const { widthFt, depthFt, attachments, from } = checked.value;
+    source = { format: "dimensions", widthFt, depthFt, attachments, from };
   } else {
     if (!src || (src.kind !== undefined && src.kind !== "file") || typeof src.fileId !== "string" || typeof src.fileName !== "string") return null;
     if (src.format !== "dxf" && src.format !== "ifc" && src.format !== "pdf") return null;

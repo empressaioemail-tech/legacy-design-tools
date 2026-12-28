@@ -44,6 +44,8 @@ import { executeMyAccount } from "./my-account.js";
 import { COMPARE_TOOL, ONE_CARD_TEXT_TOOLS, TEXT_ONLY_CARD_CONTRACT, textOnlyDescription, textOnlyResultText } from "./one-card.js";
 import { propertyCardV2Enabled } from "./property-card-v2/flags.js";
 import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs } from "./place-my-plan.js";
+import { ATTACHMENT_SIDES, FOOTPRINT_SOURCES } from "./plan-footprint.js";
+import { readPaidDraw } from "./plan-fit.js";
 import { B1, b1ConfigFromEnv } from "./naevus-b1.js";
 import { saveSiteFactsFile } from "./site-facts-file.js";
 import { siteFactsDownloadLink } from "./site-facts-link.js";
@@ -267,6 +269,34 @@ export function refuseUnusableBuilding(kind: ExportKind | null, building: unknow
     isError: true,
   };
 }
+
+/** A building by its dimensions (place_my_plan footprint, and each of its ideas). */
+const PLAN_FOOTPRINT_SCHEMA = z
+  .object({
+    widthFt: z.number().describe("Overall width of the main walls, feet, along the front."),
+    depthFt: z.number().describe("Overall depth of the main walls, feet, front to back."),
+    outline: z
+      .array(z.array(z.number()).length(2))
+      .max(201)
+      .optional()
+      .describe("Corners [x, y] in feet when the walls are not a plain rectangle; x to the right, y to the back. Default: width by depth."),
+    attachments: z
+      .array(
+        z
+          .object({
+            label: z.string().max(40).describe("For example front porch, patio."),
+            widthFt: z.number().describe("Along the wall it is attached to, feet."),
+            depthFt: z.number().describe("Out from that wall, feet."),
+            side: z.enum(ATTACHMENT_SIDES),
+            offsetFt: z.number().optional().describe("Along that wall from its left end (front and back) or front end (left and right). Default: centred."),
+          })
+          .strict(),
+      )
+      .max(12)
+      .optional(),
+    source: z.enum(FOOTPRINT_SOURCES).optional().describe("image when you read the sizes off a plan image or PDF; dimensions when the user said them."),
+  })
+  .strict();
 
 const EXPORT_INSTRUMENT_SCHEMA = z.object({
   parcelNodeId: z.string().min(1),
@@ -927,6 +957,9 @@ function inputSchemaFor(name: SmartsiteToolName) {
           eastFt: z.number().finite().optional(),
           northFt: z.number().finite().optional(),
           turnDeg: z.number().finite().optional(),
+          // Bounds are checked in executePlaceMyPlan, so a bad size is refused in plain words.
+          footprint: PLAN_FOOTPRINT_SCHEMA.optional(),
+          ideas: z.array(PLAN_FOOTPRINT_SCHEMA.extend({ label: z.string().max(80) })).max(50).optional().describe("Up to 20 buildings to check against this lot at once; nothing is saved or placed."),
         })
         .strict();
     case "get_site_facts":
@@ -1992,9 +2025,14 @@ export async function runSmartsiteTool(
             const j = (await res.json().catch(() => ({}))) as { label?: unknown };
             return typeof j.label === "string" ? j.label : null;
           }),
+        // Setbacks and flood for the fit check, only where this account already paid for the property (never charges).
+        paidDraw: async (id) => {
+          const config = loadCortexClientConfig();
+          return config ? readPaidDraw(config, { userId: auth.userId, devRole: auth.devRole === true }, id) : null;
+        },
       });
       const text = result.content[0]?.type === "text" ? result.content[0].text : "";
-      if (result.isError || !text.includes('"proposedBuilding"')) return result;
+      if (result.isError || !/"(proposedBuilding|planIdeas)"/.test(text)) return result;
       return enrichAppToolJsonText("place_my_plan", text, hostKeyFromAuth());
     }
     case "my_account": {

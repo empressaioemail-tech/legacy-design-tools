@@ -7,7 +7,9 @@
  * outputs (site plan, flood with the building) keep their prices on export_instrument.
  *
  * Fits is not the same as allowed: every answer carries the check-with-the-city line. No price on the card.
- * DXF only today; IFC and vector PDF come next and are refused plainly, as are Revit .rvt and scans.
+ * From a file, DXF only; IFC comes next and Revit .rvt is refused plainly. A floor plan image or PDF is read by the host AI,
+ * which passes its overall dimensions as `footprint`: that needs no file and no room (only keeping the placement needs a room).
+ * Every result says whether it fits at the spot drawn (plan-fit.ts says against what).
  *
  * Which room (job rooms board SZCSeNZ5, Nick 12-13): the job room for the lot, own or shared into this account by its owner
  * (GET /v1/rooms?parcel_id=, matching job.parcel_id), else Smart Site's own property room (client_ref "ss1;p=..."). A job room
@@ -15,9 +17,14 @@
  * The optional job argument (job name, room name or room id) skips the question.
  */
 
+import { createHash } from "node:crypto";
+
 import type { ToolResult } from "./tools-types.js";
 import { B1, B1CallError, roomParcelNodeId, type B1Room, type B1RoomFile } from "./naevus-b1.js";
 import { readDxfOutline } from "./plan-file/dxf-outline.js";
+import { checkIdeas, defaultCenter, MAX_IDEAS, type PlanIdea } from "./plan-ideas.js";
+import { checkFit, fitArea, type FitArea, type PlanFit } from "./plan-fit.js";
+import { attachmentRings, checkFootprint, sizeWords, type CheckedFootprint, type Footprint } from "./plan-footprint.js";
 import {
   PLACED_BUILDING_CLIENT_REF,
   PLACED_BUILDING_FILE,
@@ -44,6 +51,10 @@ export type PlaceMyPlanArgs = {
   eastFt?: number;
   northFt?: number;
   turnDeg?: number;
+  /** The building by its dimensions, instead of a plan file in the room. */
+  footprint?: Footprint;
+  /** Several buildings to check against this lot at once. Nothing is saved or placed. */
+  ideas?: PlanIdea[];
 };
 
 export type PlaceMyPlanDeps = {
@@ -56,6 +67,8 @@ export type PlaceMyPlanDeps = {
    * place in a job room. Returns the lot's name as stored, or null. A failure never undoes the placement.
    */
   saveJobLot?: (parcelNodeId: string, label: string) => Promise<string | null>;
+  /** The property's full-read draw, only when this account already paid for it (never charges). Null otherwise. */
+  paidDraw?: (parcelNodeId: string) => Promise<Record<string, unknown> | null>;
   now?: () => Date;
   newKey?: () => string;
 };
@@ -115,8 +128,11 @@ export function pickPlanFile(files: B1RoomFile[], ask: string | undefined): { ok
   }
   const kinds = new Set(pool.map((f) => ext(f.name)));
   if (kinds.has("rvt") || kinds.has("rfa")) return { ok: false, result: refusal("plan_file_revit", "Smart Site cannot read a Revit file. Export the floor plan from Revit as a DXF, add it to the room, and ask again.") };
-  if (kinds.has("ifc") || kinds.has("pdf")) return { ok: false, result: refusal("plan_file_format_next", "Reading a building from IFC or PDF comes next. For now, add the plan as a DXF to the room and ask again.") };
-  return { ok: false, result: refusal("plan_file_missing", "There is no plan file in this property's room yet. Add your plan as a DXF in Smart Site, then ask again.") };
+  if (kinds.has("ifc")) return { ok: false, result: refusal("plan_file_format_next", "Reading a building from IFC comes next. For now, add the plan as a DXF to the room, or give the overall width and depth.") };
+  if (["png", "jpg", "jpeg", "webp", "pdf"].some((k) => kinds.has(k))) {
+    return { ok: false, result: refusal("plan_file_share_image", "Share the plan image in this chat (or give the overall width and depth) and Smart Site will fit it from its dimensions.") };
+  }
+  return { ok: false, result: refusal("plan_file_missing", "There is no plan file in this property's room yet. Add your plan as a DXF in Smart Site, or give the building's width and depth.") };
 }
 
 /** The parcel draw frame's anchor (the parcel centroid), from the free lookup result. */
@@ -270,7 +286,7 @@ type Building = {
   status: "to_confirm" | "placed";
   label: string;
   fileName: string;
-  format: "dxf" | "ifc" | "pdf" | "listing";
+  format: "dxf" | "ifc" | "pdf" | "listing" | "dimensions";
   from: string;
   widthFt: number;
   depthFt: number;
@@ -278,17 +294,44 @@ type Building = {
   ringFt: Pt[];
   notes: string[];
   room?: PlanRoomView | null;
+  /** From dimensions only: porches and patios, placed, and the sizes in feet and inches. */
+  attachments?: Array<{ label: string; ringFt: Pt[] }>;
+  sizeText?: string;
+  /** False when the placement could not be kept (no room). */
+  kept?: boolean;
 };
 
-function answer(card: Record<string, unknown>, b: Building, parcelNodeId: string, extra: Record<string, unknown>): ToolResult {
+function partsOf(r: PlacedBuildingRecord): Array<{ name: string; label: string; ringFt: Pt[] }> {
+  if (r.source.kind === "listing" || r.source.format !== "dimensions") return [];
+  return attachmentRings(r.planRingFt, r.source.attachments).map((p) => ({ ...p, ringFt: placeRing(p.ringFt, r.centerFt, r.rotationDeg) }));
+}
+
+function fitOf(area: FitArea | null, r: PlacedBuildingRecord): PlanFit | null {
+  if (!area) return null;
+  const main = { name: "building", ringFt: placeRing(r.planRingFt, r.centerFt, r.rotationDeg) };
+  return checkFit(area, [main, ...partsOf(r)]);
+}
+
+const NOT_KEPT = "This placement was not kept, because the lot has no Smart Site room.";
+
+function answer(card: Record<string, unknown>, b: Building, parcelNodeId: string, fit: PlanFit | null, extra: Record<string, unknown>): ToolResult {
+  const fromDimensions = b.format === "dimensions";
+  const guidance =
+    b.status === "to_confirm"
+      ? fromDimensions
+        ? "Read back the building size and each porch or patio from proposedBuilding, then ask whether that outline is right; nothing is placed until they say yes. On yes, call again with action place and the SAME footprint. "
+        : "Ask whether the dashed outline is their building; nothing is placed until they say so. "
+      : b.kept === false
+        ? `Say: ${NOT_KEPT} To try another spot, call again with action place, the same footprint, and eastFt, northFt or turnDeg. `
+        : "The building is placed. Offer nothing else unless asked; the card has the site plan, flood and move buttons. ";
   const out = {
     ...card,
     proposedBuilding: { ...b, parcelNodeId },
     planFitNote: PLAN_FIT_NOT_ALLOWED,
+    ...(fit ? { fit } : {}),
     answerGuidance:
-      (b.status === "to_confirm"
-        ? "Ask whether the dashed outline is their building; nothing is placed until they say so. "
-        : "The building is placed. Offer nothing else unless asked; the card has the site plan, flood and move buttons. ") +
+      guidance +
+      (fit ? "Say what fit.words says. " : "") +
       "Answer in one or two plain sentences and always add: " +
       PLAN_FIT_NOT_ALLOWED,
     ...extra,
@@ -308,11 +351,19 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
   const action: PlaceAction = args.action ?? "show";
   const now = deps.now ?? (() => new Date());
   const newKey = deps.newKey ?? (() => globalThis.crypto.randomUUID());
-  if (!deps.b1) {
+  let footprint: CheckedFootprint | null = null;
+  if (args.footprint !== undefined) {
+    const checked = checkFootprint(args.footprint);
+    if (!checked.ok) return refusal(checked.reason, checked.message);
+    footprint = checked.value;
+  }
+  if (args.ideas !== undefined) {
+    if (!Array.isArray(args.ideas) || args.ideas.length < 1 || args.ideas.length > MAX_IDEAS) return refusal("plan_ideas_count", `Give between 1 and ${MAX_IDEAS} ideas at a time.`);
+    if (action !== "show" || footprint) return refusal("plan_ideas_show_only", "A list of ideas only checks the fit. Pick one, then show or place it as a single footprint.");
+  }
+  if (!deps.b1 && !footprint && !args.ideas) {
     return refusal("rooms_off", "Your plan file is read from the property's room in Smart Site, and rooms are not switched on for this account yet.");
   }
-  const b1 = deps.b1;
-
   // The parcel first: without its outline on record there is nothing to place the building on.
   const cardText = await deps.parcelCard(parcelNodeId).catch(() => null);
   let card: Record<string, unknown> = {};
@@ -325,13 +376,72 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
   if (!anchor || !hasRing(card)) {
     return refusal("plan_parcel_no_outline", "This property's outline is not on record yet, so a building cannot be placed on it.");
   }
+  // What to check the fit against. A failed or unpaid read leaves the lot lines.
+  const area = fitArea(card, deps.paidDraw ? await deps.paidDraw(parcelNodeId).catch(() => null) : null, anchor);
+
+  if (args.ideas) {
+    if (!area) return refusal("plan_parcel_no_outline", "This property's outline is not on record yet, so a building cannot be placed on it.");
+    const checked = checkIdeas(args.ideas, area);
+    const out = {
+      ...card,
+      planFitNote: PLAN_FIT_NOT_ALLOWED,
+      planIdeas: {
+        parcelNodeId,
+        checkedAgainst: area.basis,
+        notChecked: [
+          area.basis === "lot_lines" ? "Setbacks were not checked." : "",
+          area.flood ? `The record shows flood hazard on this lot (${area.flood}); where it falls on the lot is not checked.` : "",
+          "Easements were not checked.",
+        ].filter(Boolean).join(" "),
+        ideas: checked,
+      },
+      answerGuidance:
+        "Say planFitNote once, at the top. Then list the ideas in the order given: the ones that fit first, each with its reason. Say planIdeas.notChecked once. Nothing was saved or placed. " +
+        "When the user picks one, call show with that idea as footprint, plus its eastFt, northFt and turnDeg.",
+    };
+    return { content: [{ type: "text", text: JSON.stringify(out) }], isError: false };
+  }
+
+  /** The building from the given dimensions, where it was asked: eastFt and northFt count from the middle of the area. */
+  const fromFootprint = (fp: CheckedFootprint): PlacedBuildingRecord => {
+    const turn = typeof args.turnDeg === "number" && Number.isFinite(args.turnDeg) ? args.turnDeg : 0;
+    const mid = defaultCenter(fp, area, turn);
+    return buildRecord({
+      parcelNodeId,
+      label: cleanLabel(args.label),
+      source: { format: "dimensions", widthFt: fp.widthFt, depthFt: fp.depthFt, attachments: fp.attachments, from: fp.from },
+      planRingFt: fp.ringFt,
+      widthFt: fp.widthFt,
+      depthFt: fp.depthFt,
+      areaSqFt: fp.areaSqFt,
+      anchor,
+      centerFt: { x: mid.x + clampMove(args.eastFt), y: mid.y + clampMove(args.northFt) },
+      rotationDeg: turn,
+      now: now(),
+    });
+  };
+  const notKept = (fp: CheckedFootprint) => {
+    const record = fromFootprint(fp);
+    return answer(card, { ...recordView(record, "placed"), kept: false }, parcelNodeId, fitOf(area, record), { placed: false, kept: false, notKeptReason: NOT_KEPT });
+  };
+
+  // Showing dimensions reads no room at all.
+  if (footprint && action === "show") {
+    const record = fromFootprint(footprint);
+    const notes = ["The front is drawn facing south; turn it to face the street."];
+    return answer(card, { ...recordView(record, "to_confirm"), notes }, parcelNodeId, fitOf(area, record), { placed: false });
+  }
+  const b1 = deps.b1;
+  if (!b1) return notKept(footprint!);
 
   let as: string;
   let room: B1Room;
   let files: B1RoomFile[];
   try {
     as = await b1.endUser(deps.userId);
-    const picked = pickRoom(await lotRooms(b1, as, parcelNodeId), parcelNodeId, args.job);
+    const rooms = await lotRooms(b1, as, parcelNodeId);
+    if (footprint && rooms.length === 0) return notKept(footprint);
+    const picked = pickRoom(rooms, parcelNodeId, args.job);
     if (!picked.ok) return picked.result;
     room = picked.room;
     files = await b1.files(as, room.id);
@@ -360,46 +470,57 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
     } catch (e) {
       return b1Failure(e);
     }
-    return answer(card, { ...recordView(moved, "placed"), room: roomView(room) }, parcelNodeId, { placed: true });
+    return answer(card, { ...recordView(moved, "placed"), room: roomView(room) }, parcelNodeId, fitOf(area, moved), { placed: true });
   }
 
-  const picked = pickPlanFile(files, args.file);
-  if (!picked.ok) return picked.result;
-  const file = picked.file;
-  if (file.share_policy === "owner_only") return refusal("room_share_policy_owner_only", B1_WORDS.owner_only!);
+  let record: PlacedBuildingRecord;
+  let from = "";
+  let notes: string[] = [];
+  let idem: string;
+  if (footprint) {
+    record = fromFootprint(footprint);
+    const shape = createHash("sha256").update(JSON.stringify([record.source, record.planRingFt])).digest("hex").slice(0, 24);
+    idem = `pb:${parcelNodeId}:dim:${shape}:${record.centerFt.x}:${record.centerFt.y}:${record.rotationDeg}`;
+  } else {
+    const picked = pickPlanFile(files, args.file);
+    if (!picked.ok) return picked.result;
+    const file = picked.file;
+    if (file.share_policy === "owner_only") return refusal("room_share_policy_owner_only", B1_WORDS.owner_only!);
 
-  let bytes: Uint8Array;
-  try {
-    bytes = await b1.fileBytes(as, file.id);
-  } catch (e) {
-    return b1Failure(e);
+    let bytes: Uint8Array;
+    try {
+      bytes = await b1.fileBytes(as, file.id);
+    } catch (e) {
+      return b1Failure(e);
+    }
+    const outline = readDxfOutline(bytes);
+    if (!outline.ok) return refusal(`plan_${outline.reason}`, outline.message, { fileName: file.name });
+
+    from = outline.layer ? `layer ${outline.layer}` : "the largest closed outline";
+    notes = outline.notes.slice(0, 3);
+    // The first showing sits on the parcel centroid, square to north; the person moves or turns it from there.
+    record = buildRecord({
+      parcelNodeId,
+      label: cleanLabel(args.label),
+      source: { fileId: file.id, fileName: file.name, format: "dxf", version: Number.isFinite(file.version) ? file.version : null, sha256: file.sha256 },
+      planRingFt: outline.ringFt,
+      widthFt: outline.widthFt,
+      depthFt: outline.depthFt,
+      areaSqFt: outline.areaSqFt,
+      anchor,
+      centerFt: { x: clampMove(args.eastFt), y: clampMove(args.northFt) },
+      rotationDeg: typeof args.turnDeg === "number" && Number.isFinite(args.turnDeg) ? args.turnDeg : 0,
+      now: now(),
+    });
+    idem = `pb:${parcelNodeId}:${file.id}:${file.version}:${record.centerFt.x}:${record.centerFt.y}:${record.rotationDeg}`;
   }
-  const outline = readDxfOutline(bytes);
-  if (!outline.ok) return refusal(`plan_${outline.reason}`, outline.message, { fileName: file.name });
-
-  const label = cleanLabel(args.label);
-  const from = outline.layer ? `layer ${outline.layer}` : "the largest closed outline";
-  // The first showing sits on the parcel centroid, square to north; the person moves or turns it from there.
-  const record = buildRecord({
-    parcelNodeId,
-    label,
-    source: { fileId: file.id, fileName: file.name, format: "dxf", version: Number.isFinite(file.version) ? file.version : null, sha256: file.sha256 },
-    planRingFt: outline.ringFt,
-    widthFt: outline.widthFt,
-    depthFt: outline.depthFt,
-    areaSqFt: outline.areaSqFt,
-    anchor,
-    centerFt: { x: clampMove(args.eastFt), y: clampMove(args.northFt) },
-    rotationDeg: typeof args.turnDeg === "number" && Number.isFinite(args.turnDeg) ? args.turnDeg : 0,
-    now: now(),
-  });
+  const fit = fitOf(area, record);
 
   if (action === "show") {
-    return answer(card, { ...recordView(record, "to_confirm"), from, notes: outline.notes.slice(0, 3), room: roomView(room) }, parcelNodeId, { placed: false });
+    return answer(card, { ...recordView(record, "to_confirm"), from, notes, room: roomView(room) }, parcelNodeId, fit, { placed: false });
   }
 
-  // action "place": store it in the room. A retry with the same file version and position is one write (Idempotency-Key).
-  const idem = `pb:${parcelNodeId}:${file.id}:${file.version}:${record.centerFt.x}:${record.centerFt.y}:${record.rotationDeg}`;
+  // action "place": store it in the room. A retry with the same plan and position is one write (Idempotency-Key).
   try {
     await b1.addFile(as, room.id, PLACED_BUILDING_FILE, new TextEncoder().encode(JSON.stringify(record)), PLACED_BUILDING_CLIENT_REF, idem.slice(0, 200));
   } catch (e) {
@@ -411,11 +532,15 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
     const saved = await deps.saveJobLot(parcelNodeId, lotLabel).catch(() => null);
     if (saved) view.savedAs = saved;
   }
-  return answer(card, { ...recordView(record, "placed"), from, room: view }, parcelNodeId, { placed: true });
+  return answer(card, { ...recordView(record, "placed"), from, room: view }, parcelNodeId, fit, { placed: true });
 }
 
 function recordView(r: PlacedBuildingRecord, status: Building["status"]): Building {
+  const dims = r.source.kind !== "listing" && r.source.format === "dimensions" ? r.source : null;
   return {
+    ...(dims
+      ? { sizeText: sizeWords(dims.widthFt, dims.depthFt), attachments: partsOf(r).map((p) => ({ label: p.label, ringFt: p.ringFt })) }
+      : {}),
     status,
     label: r.label,
     fileName: sourceName(r.source),
