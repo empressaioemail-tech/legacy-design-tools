@@ -127,7 +127,7 @@ describe("room and file picking", () => {
     const rvt = pickPlanFile([planRow("Morgan.rvt")], undefined);
     expect(!rvt.ok && body(rvt.result).reason).toBe("plan_file_revit");
     const pdf = pickPlanFile([planRow("Morgan.pdf")], undefined);
-    expect(!pdf.ok && body(pdf.result).reason).toBe("plan_file_format_next");
+    expect(!pdf.ok && body(pdf.result).reason).toBe("plan_file_share_image");
     const none = pickPlanFile([], undefined);
     expect(!none.ok && body(none.result).reason).toBe("plan_file_missing");
     const notFound = pickPlanFile([planRow()], "barn");
@@ -225,6 +225,12 @@ describe("place_my_plan", () => {
     const b = body(await executePlaceMyPlan({ parcelNodeId: PARCEL }, deps(f.b1)));
     expect(b.reason).toBe("plan_binary_dxf");
     expect(b.fileName).toBe("Morgan-house-A101.dxf");
+  });
+
+  it("falsifier: a building given by its dimensions is shown with no file, no room and rooms off", async () => {
+    const r = await executePlaceMyPlan({ parcelNodeId: PARCEL, footprint: { widthFt: 32, depthFt: 28 } }, deps(null));
+    expect(body(r).proposedBuilding).toMatchObject({ status: "to_confirm", format: "dimensions", widthFt: 32, depthFt: 28 });
+    expect(body(r).fit.fits).toBe(true);
   });
 
   it("refuses a bad parcel id", async () => {

@@ -83,6 +83,7 @@ function aerialHtml(
     paintFlood: !!flood,
     building: building?.ringFt ?? null,
     buildingPlaced: building?.status === "placed",
+    buildingParts: building?.attachments,
   });
   /* No outline on the result: nothing is drawn, no empty box, no apology. */
   if (!svg) return { html: "", credited: false };
@@ -173,10 +174,15 @@ export function parcelActionsHtml(): string {
 
 /** Own-plan board (Nick 12-13): the outline read from the person's plan file. Confirm first, then the outputs. No price on the card. */
 export const PLAN_FIT_NOT_ALLOWED = "Fits is not the same as allowed. Check with the city or county before you build.";
-const FORMAT_WORD = { dxf: "DXF", pdf: "PDF", ifc: "IFC", listing: "plan listing" } as const;
+const FORMAT_WORD = { dxf: "DXF", pdf: "PDF", ifc: "IFC", listing: "plan listing", dimensions: "dimensions" } as const;
 export function planBlockHtml(b: ProposedBuildingView): string {
-  const size = `${Math.round(b.widthFt)} × ${Math.round(b.depthFt)} ft · ${Math.round(b.areaSqFt).toLocaleString("en-US")} sq ft footprint`;
-  const src = `From <b>${escapeHtml(b.fileName)}</b> (${FORMAT_WORD[b.format]})${b.from ? `, ${escapeHtml(b.from)}` : ""}`;
+  const size = `${b.sizeText ? escapeHtml(b.sizeText) : `${Math.round(b.widthFt)} × ${Math.round(b.depthFt)} ft`} · ${Math.round(b.areaSqFt).toLocaleString("en-US")} sq ft footprint`;
+  const src =
+    b.format === "dimensions"
+      ? "From your dimensions"
+      : `From <b>${escapeHtml(b.fileName)}</b> (${FORMAT_WORD[b.format]})${b.from ? `, ${escapeHtml(b.from)}` : ""}`;
+  const parts = (b.attachments ?? []).map((a) => `<p class="pb-line">${escapeHtml(a.label)}</p>`).join("");
+  const fit = b.fitWords ? `<p class="pb-line">${escapeHtml(b.fitWords)}</p>` : "";
   const notes = b.notes.length ? `<ul class="pb-notes">${b.notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : "";
   const job = b.room?.job ?? "";
   const planAttrs = ` data-node="${escapeHtml(b.parcelNodeId)}" data-file="${escapeHtml(b.fileName)}"${job ? ` data-job="${escapeHtml(job)}"` : ""} onclick="window.__ss&&window.__ss.plan(this)"`;
@@ -191,7 +197,9 @@ export function planBlockHtml(b: ProposedBuildingView): string {
   const notJob = b.room?.job && b.status === "to_confirm" ? `<button type="button" class="btn" data-act="other-room"${planAttrs}>Not this job</button>` : "";
 
   const acts =
-    b.status === "to_confirm"
+    b.kept === false
+      ? `<p class="pb-line">Not kept: the lot has no Smart Site room.</p>`
+      : b.status === "to_confirm"
       ? `<div class="af-acts af-acts-top"><button type="button" class="btn primary" data-act="place-plan"${planAttrs}>Place it on the lot</button><button type="button" class="btn" data-act="redo-plan"${planAttrs}>Not this outline</button>${notJob}</div>`
       : `<div class="af-acts af-acts-top"><button type="button" class="btn primary" data-act="siteplan-pdf"${planAttrs}>Site plan PDF</button><button type="button" class="btn" data-act="siteplan-dxf"${planAttrs}>Site plan DXF</button><button type="button" class="btn" data-act="flood-with-house"${planAttrs}>Flood with ${escapeHtml(b.label.toLowerCase().startsWith("your") ? b.label.toLowerCase() : "your " + b.label.toLowerCase())}</button><button type="button" class="btn" data-act="move-plan"${planAttrs}>Move or turn it</button></div>`;
   const head = b.status === "to_confirm" ? "Is this your building?" : `${escapeHtml(b.label)} is on the lot`;
@@ -200,6 +208,8 @@ export function planBlockHtml(b: ProposedBuildingView): string {
     `<p class="pb-head">${head}</p>` +
     `<p class="pb-line">${src}</p>` +
     `<p class="pb-line pb-size">${size}</p>` +
+    parts +
+    fit +
     roomRows +
     notes +
     acts +
