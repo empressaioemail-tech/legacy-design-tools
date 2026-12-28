@@ -4,7 +4,8 @@
  * One call: read the property's site-facts document (the same read as get_site_facts: one lookup, charged by the server route once per
  * property per 30 days), pass ITS referencePoint and parcelPolygon ring to the engine so the frame is the site-facts frame, ask the engine
  * to author site-context/1, and hand each file back by reference: one signed 30-day link per part (document, terrain heights, optional
- * mesh, orthophoto). The links are not inside the hashed document, so the document's sha256 never depends on them. Nothing here
+ * mesh, orthophoto, and one ponding grid per design storm when the account has the flood study; building outlines are inside the
+ * document). The links are not inside the hashed document, so the document's sha256 never depends on them. Nothing here
  * invents a value: a refusal from the engine or a not_on_record site-facts frame is returned as it is.
  *
  * The engine composes synchronously from live USGS and USDA services and can take longer than a host waits for a tool (66 s
@@ -30,14 +31,20 @@ const KEEP_UNCOLLECTED_MS = 10 * 60_000;
 /** ...and once handed over is dropped after this, so a later ask draws it again. */
 const KEEP_PARTIAL_MS = 60_000;
 /** The engine's words for a read that failed this time and may work next time. */
-const PASSING_REASON = /failed this run|HTTP (429|5\d\d)|timed? ?out/i;
-const PARTS = ["terrain", "mesh", "orthophoto"] as const;
+const PASSING_REASON = /failed this run|HTTP (429|5\d\d)|timed? ?out|still being prepared/i;
+/** `ponding` is the one part with several files, one per storm (`ponding-100yr`); `buildings` is in the document itself. */
+const PARTS = ["terrain", "mesh", "orthophoto", "buildings", "ponding"] as const;
 
 const PART_KIND: Record<string, FileLinkKind> = {
   document: "site-context-document",
   terrain: "site-context-terrain",
   mesh: "site-context-mesh",
   orthophoto: "site-context-orthophoto",
+  "ponding-2yr": "site-context-ponding-2yr",
+  "ponding-10yr": "site-context-ponding-10yr",
+  "ponding-25yr": "site-context-ponding-25yr",
+  "ponding-100yr": "site-context-ponding-100yr",
+  "ponding-500yr": "site-context-ponding-500yr",
 };
 
 function asRecord(v: unknown): Record<string, unknown> {
@@ -55,6 +62,11 @@ export type SiteContextExportArgs = {
   /** The site-facts document for this property (the get_site_facts read), as the server route returns it. */
   readSiteFacts: () => Promise<SiteFactsBody>;
   includeMesh?: boolean;
+  /**
+   * Whether this account may see the property's Flood and Drainage study (the card's own rule). True asks the engine for the
+   * ponding part; false records it as not run; null (could not be checked, or no reader given) records that.
+   */
+  floodStudyPaid?: () => Promise<boolean | null>;
 };
 export type SiteContextExportDeps = {
   loadConfig?: () => EngineApiConfig | null;
@@ -77,7 +89,11 @@ function partsOf(body: Record<string, unknown>): { part: string; status: "on_rec
   const listed = new Set((Array.isArray(body.files) ? body.files : []).map((f) => asRecord(f).part));
   return PARTS.map((part) => {
     const inDocument = asRecord(document[part]);
-    if (listed.has(part)) return { part, status: "on_record" as const };
+    const present =
+      part === "buildings" ? typeof inDocument.status === "string" && inDocument.status !== "not_on_record"
+      : part === "ponding" ? [...listed].some((p) => typeof p === "string" && p.startsWith("ponding-"))
+      : listed.has(part);
+    if (present) return { part, status: "on_record" as const };
     const reason = typeof inDocument.reason === "string" ? inDocument.reason : "no file came back for this part on this run";
     return { part, status: "not_on_record" as const, reason };
   });
@@ -126,7 +142,7 @@ function inProgress(): ToolResult {
           kind: KIND,
           state: "running",
           pollAfterMs: POLL_AFTER_MS,
-          message: "Site context is being prepared (terrain, mesh and aerial image). Ask for it again with the same parcelNodeId in a minute and the finished files will be returned; asking again does not start it over or charge again.",
+          message: "Site context is being prepared (terrain, mesh, aerial image, buildings and storm ponding). Ask for it again with the same parcelNodeId in a minute and the finished files will be returned; asking again does not start it over or charge again.",
         }),
       },
     ],
@@ -176,7 +192,14 @@ export async function executeSiteContextExport(args: SiteContextExportArgs, deps
   }
 
   const url = `${config.baseUrl}/v1/property-nodes/${encodeURIComponent(args.parcelNodeId)}/site-context-1/refresh`;
-  const payload = JSON.stringify({ referencePoint: { lon, lat }, lotRing: ring, ...(args.includeMesh ? { includeMesh: true } : {}) });
+  const paid = args.floodStudyPaid ? await args.floodStudyPaid().catch(() => null) : null;
+  const payload = JSON.stringify({
+    referencePoint: { lon, lat },
+    lotRing: ring,
+    ...(args.includeMesh ? { includeMesh: true } : {}),
+    includeBuildings: true,
+    ponding: paid === true ? "include" : paid === false ? "not_run" : "unchecked",
+  });
   const key = `${url}|${payload}`;
   for (const [k, held] of builds) if (held.expiresAt !== null && held.expiresAt <= now()) builds.delete(k);
   let held = builds.get(key);
