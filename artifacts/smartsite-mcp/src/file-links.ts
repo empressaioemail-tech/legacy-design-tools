@@ -34,6 +34,11 @@ export type FileLinkKind =
   | "site-context-terrain"
   | "site-context-mesh"
   | "site-context-orthophoto"
+  | "site-context-ponding-2yr"
+  | "site-context-ponding-10yr"
+  | "site-context-ponding-25yr"
+  | "site-context-ponding-100yr"
+  | "site-context-ponding-500yr"
   // get_site_facts: the served site-facts/1 bytes, kept by engine-api.
   | "site-facts-document";
 

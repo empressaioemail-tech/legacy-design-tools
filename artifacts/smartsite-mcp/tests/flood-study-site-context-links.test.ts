@@ -166,7 +166,7 @@ describe("export_instrument kind sitecontext", () => {
   it("the engine paths the file routes call carry the part and the signed ref", () => {
     const route = siteContextRoutes().find((x) => x.kind === "site-context-terrain")!;
     expect(route.enginePath(PARCEL, undefined, "mem://a b")).toBe(`/v1/property-nodes/${encodeURIComponent(PARCEL)}/site-context-1/download?part=terrain&ref=mem%3A%2F%2Fa%20b`);
-    expect(siteContextRoutes().map((x) => x.kind)).toEqual(["site-context-document", "site-context-terrain", "site-context-mesh", "site-context-orthophoto"]);
+    expect(siteContextRoutes().map((x) => x.kind)).toEqual(["site-context-document", "site-context-terrain", "site-context-mesh", "site-context-orthophoto", ...[2, 10, 25, 100, 500].map((y) => `site-context-ponding-${y}yr`)]);
   });
   it("a record with no placement point or outline is declined, and the engine is never called", async () => {
     const e = scEngine();
@@ -191,6 +191,81 @@ describe("export_instrument kind sitecontext", () => {
   it("no engine config: degraded, no fetch", async () => {
     const r = await executeSiteContextExport(args, { loadConfig: () => null });
     expect(parse(r).reason).toBe("engine_api_not_configured");
+  });
+});
+
+describe("export_instrument kind sitecontext: buildings and ponding", () => {
+  const args = { parcelNodeId: PARCEL, readSiteFacts: async () => ({ ok: true as const, text: FACTS }) };
+  /** an engine that serves the two optional parts */
+  function sceneEngine(opts: { buildings?: unknown; ponding?: unknown; files?: string[] } = {}) {
+    const seen: any[] = [];
+    const file = (part: string) => ({ part, ref: `mem://${PARCEL}/site-context-1-${part}/0`, fileName: `f.${part}.f32`, contentType: "application/octet-stream", byteLength: 40, sha256: part === "document" ? SC_DOC_SHA : "a".repeat(64) });
+    const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push(JSON.parse(String(init?.body)));
+      return new Response(
+        JSON.stringify({
+          document: { schema: "site-context/1", parcelId: PARCEL, sha256: SC_DOC_SHA, ...(opts.buildings ? { buildings: opts.buildings } : {}), ...(opts.ponding ? { ponding: opts.ponding } : {}) },
+          documentFile: file("document"),
+          files: ["document", "terrain", ...(opts.files ?? [])].map(file),
+        }),
+        { status: 201 },
+      );
+    }) as typeof fetch;
+    return { fetchImpl, seen };
+  }
+  const run = async (e: ReturnType<typeof sceneEngine>, paid?: () => Promise<boolean | null>) =>
+    parse(await executeSiteContextExport({ ...args, ...(paid ? { floodStudyPaid: paid } : {}) }, { loadConfig: () => CONFIG, fetchImpl: e.fetchImpl }));
+  const status = (b: any, part: string) => b.parts.find((p: any) => p.part === part);
+
+  it("asks for ponding only when the flood study is paid for", async () => {
+    for (const [paid, asked] of [
+      [async () => true, "include"],
+      [async () => false, "not_run"],
+      [async () => null, "unchecked"],
+      [async () => { throw new Error("ledger down"); }, "unchecked"],
+      [undefined, "unchecked"],
+    ] as const) {
+      forgetSiteContextBuilds();
+      const e = sceneEngine();
+      await run(e, paid);
+      expect(e.seen[0]).toMatchObject({ includeBuildings: true, ponding: asked });
+    }
+  });
+
+  it("lists both parts on record and links each ponding file with its sha256 and byteLength", async () => {
+    forgetSiteContextBuilds();
+    const b = await run(
+      sceneEngine({ buildings: { status: "on_record" }, ponding: { status: "derived" }, files: ["ponding-2yr", "ponding-100yr"] }),
+      async () => true,
+    );
+    expect(status(b, "buildings")).toEqual({ part: "buildings", status: "on_record" });
+    expect(status(b, "ponding")).toEqual({ part: "ponding", status: "on_record" });
+    const f = b.files.find((x: any) => x.part === "ponding-100yr");
+    expect(f).toMatchObject({ byteLength: 40, byteCount: 40, sha256: "a".repeat(64), fileName: "f.ponding-100yr.f32" });
+    expect(f.url).toMatch(/\/files\/site-context-ponding-100yr\//);
+    expect((verifyFileLink("site-context-ponding-100yr", tokenOf(f.url)) as { ref: string }).ref).toBe(`mem://${PARCEL}/site-context-1-ponding-100yr/0`);
+    const route = siteContextRoutes().find((x) => x.kind === "site-context-ponding-100yr")!;
+    expect(route.filename(PARCEL)).toBe(`site-context-1-${PARCEL}.ponding-100yr.f32`);
+  });
+
+  it("gives the document's reason when a part is not on record, and the rest of the answer is whole", async () => {
+    forgetSiteContextBuilds();
+    const why = "the flood and drainage study has not been run for this property";
+    const b = await run(
+      sceneEngine({ buildings: { status: "not_on_record", reason: "no building footprint is mapped on or next to this lot" }, ponding: { status: "not_on_record", reason: why } }),
+      async () => false,
+    );
+    expect(b.status).toBe("ok");
+    expect(status(b, "ponding")).toEqual({ part: "ponding", status: "not_on_record", reason: why });
+    expect(status(b, "buildings").reason).toMatch(/no building footprint/);
+    expect(status(b, "terrain").status).toBe("on_record");
+  });
+
+  it("an engine that does not serve the parts yet still answers", async () => {
+    forgetSiteContextBuilds();
+    const b = await run(sceneEngine(), async () => true);
+    expect(b.status).toBe("ok");
+    for (const part of ["buildings", "ponding"]) expect(status(b, part)).toMatchObject({ status: "not_on_record", reason: expect.any(String) });
   });
 });
 
@@ -292,13 +367,14 @@ describe("export_instrument kind sitecontext, a slow or flaky engine", () => {
   const answer = (parts: string[], lost: Record<string, string> = {}) =>
     new Response(
       JSON.stringify({
-        document: { schema: "site-context/1", sha256: SC_DOC_SHA, ...Object.fromEntries(Object.entries(lost).map(([p, reason]) => [p, { status: "not_on_record", reason }])) },
+        document: { schema: "site-context/1", sha256: SC_DOC_SHA, buildings: { status: "on_record" }, ...Object.fromEntries(Object.entries(lost).map(([p, reason]) => [p, { status: "not_on_record", reason }])) },
         documentFile: file("document"),
         files: ["document", ...parts].map(file),
       }),
       { status: 201 },
     );
-  const ALL = ["terrain", "mesh", "orthophoto"];
+  const ALL = ["terrain", "mesh", "orthophoto", "ponding-100yr"];
+  const PART_NAMES = ["terrain", "mesh", "orthophoto", "buildings", "ponding"];
 
   it("answers in_progress past the budget; a repeat ask joins the same build and gets every part", async () => {
     let calls = 0;
@@ -314,7 +390,7 @@ describe("export_instrument kind sitecontext, a slow or flaky engine", () => {
     finish(answer(ALL));
     const done = parse(await executeSiteContextExport(args, deps));
     expect(done.files.map((f: any) => f.part)).toEqual(["document", ...ALL]);
-    expect(done.parts).toEqual(ALL.map((part) => ({ part, status: "on_record" })));
+    expect(done.parts).toEqual(PART_NAMES.map((part) => ({ part, status: "on_record" })));
     expect(parse(await executeSiteContextExport(args, deps)).documentSha256).toBe(done.documentSha256);
     expect(calls).toBe(1);
   });

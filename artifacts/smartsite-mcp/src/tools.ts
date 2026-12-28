@@ -34,6 +34,7 @@ import {
 import { resolveExportFormat } from "./export-formats.js";
 import { executeFloodDrainageExport } from "./flood-drainage-export.js";
 import { executeSiteContextExport } from "./site-context-export.js";
+import { paidStudies } from "./property-card-v2/paid-studies.js";
 import {
   checkProposedBuilding,
   PROPOSED_BUILDING_REFUSAL_MESSAGE,
@@ -275,7 +276,7 @@ const EXPORT_INSTRUMENT_SCHEMA = z.object({
     .max(40)
     .optional()
     .describe(
-      "The file format, in plain words. Site plan: pdf (default), dxf, ifc. Terrain: glb (default), dxf-contour, dxf-surface, ifc, pdf (the contour sheet). Flood: pdf (default), csv, geojson, flood-study (the versioned JSON document for a drafting app). Feasibility: pdf. Site context (kind sitecontext): site-context, the versioned document for a 3D window with its terrain, mesh and aerial files. One run covers every format of that study for 30 days.",
+      "The file format, in plain words. Site plan: pdf (default), dxf, ifc. Terrain: glb (default), dxf-contour, dxf-surface, ifc, pdf (the contour sheet). Flood: pdf (default), csv, geojson, flood-study (the versioned JSON document for a drafting app). Feasibility: pdf. Site context (kind sitecontext): site-context, the versioned document for a 3D window with its terrain, mesh and aerial files, the existing buildings on and next to the lot, and storm ponding depths when the Flood and Drainage study has been run. One run covers every format of that study for 30 days.",
     ),
   address: z
     .string()
@@ -2044,6 +2045,10 @@ export async function runSmartsiteTool(
         return ensureDeclaredError(withExportHandoff(
           await executeSiteContextExport({
             parcelNodeId,
+            floodStudyPaid: async () => {
+              const paid = await paidStudies(auth.userId, auth.devRole === true, parcelNodeId.trim());
+              return paid ? paid.has("flood") : null;
+            },
             readSiteFacts: async () => {
               const got = await withCortex(async (config) => {
                 const res = await cortexFetch(config, `/api/property-explorer/v1/research/site-facts`, {

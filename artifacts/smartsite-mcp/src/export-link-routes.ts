@@ -59,6 +59,12 @@ export function siteContextRoutes(): EngineStreamRoute[] {
     ["site-context-terrain", "terrain", "application/octet-stream", "f32"],
     ["site-context-mesh", "mesh", "model/gltf-binary", "glb"],
     ["site-context-orthophoto", "orthophoto", "image/png", "png"],
+    // the flood study's standing water per design storm, on the terrain grid
+    ["site-context-ponding-2yr", "ponding-2yr", "application/octet-stream", "f32"],
+    ["site-context-ponding-10yr", "ponding-10yr", "application/octet-stream", "f32"],
+    ["site-context-ponding-25yr", "ponding-25yr", "application/octet-stream", "f32"],
+    ["site-context-ponding-100yr", "ponding-100yr", "application/octet-stream", "f32"],
+    ["site-context-ponding-500yr", "ponding-500yr", "application/octet-stream", "f32"],
   ] as const;
   return parts.map(([kind, part, contentType, ext]) => ({
     kind,
