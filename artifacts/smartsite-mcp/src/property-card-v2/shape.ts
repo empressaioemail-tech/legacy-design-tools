@@ -18,6 +18,7 @@ import {
   ownerDisplayFrom,
   US_SURVEY_FOOT_M,
 } from "../card/panel-lib.js";
+import type { HomeScore } from "../home-score/home-score.js";
 import { withZoningDate } from "../zoning-date.js";
 import { publicParcelUrl } from "../card-host/public-parcel-url.js";
 import type {
@@ -361,7 +362,27 @@ export function fullFacts(data: Json): { facts: CardV2FactGroup[]; acres: number
     ],
   });
 
+  // Present only when SS_HOME_SCORE put it on the read.
+  if (data.homeScore) groups.push(homeGroup(data.homeScore as HomeScore));
+
   return { facts: groups, acres };
+}
+
+function homeGroup(home: HomeScore): CardV2FactGroup {
+  const missing: CardV2FactState = home.status === "not_on_record" ? "not_on_record" : "ok";
+  const smallLot = home.smallLot ? (home.smallLot.qualifies ? "Meets the lot size" : "Does not apply at this lot size") : null;
+  const room = home.adu?.groundRoomSqFt;
+  return {
+    group: "Austin HOME",
+    rows: [
+      row("Homes allowed", home.headline ?? home.reasons[0], missing),
+      ...(smallLot ? [row("Small-lot path", smallLot)] : []),
+      ...(home.adu && home.adu.status !== "not_applicable"
+        ? [row("Ground room to build", typeof room === "number" ? `About ${room.toLocaleString("en-US")} sq ft` : null)]
+        : []),
+      row("Before you build", home.disclaimer),
+    ],
+  };
 }
 
 export function chunkPdf(

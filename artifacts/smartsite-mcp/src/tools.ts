@@ -10,6 +10,8 @@ import {
 import { canSeePaidLookup, snapshotFromAuth } from "./entitlement.js";
 import { customerBriefReason } from "./customer-brief-reason.js";
 import { withZoningDate } from "./zoning-date.js";
+import { attachHomeScore } from "./home-score/from-brief.js";
+import type { HomeScore } from "./home-score/home-score.js";
 import { landUseCustomerName } from "./card/panel-lib.js";
 import {
   ANCHOR_TIMEOUT_MS,
@@ -1268,6 +1270,10 @@ export function shapeSmartSiteNodeResult(rawText: string, opts: { textOnly?: boo
   if (structural?.yearBuilt) {
     proseParts.push(`Structure on record from ${structural.yearBuilt}.`);
   }
+  const home = data.homeScore as HomeScore | undefined;
+  if (home) {
+    proseParts.push(`${home.headline ? `${home.headline}.` : home.reasons[0]} ${home.disclaimer}`);
+  }
   const degradedCount = sections.filter((s) => s.citationsDegraded).length;
   const unreadCount = sections.filter((s) => s.disposition && s.disposition !== "present").length;
   if (degradedCount || unreadCount) {
@@ -1887,7 +1893,9 @@ export async function runSmartsiteTool(
           ? attachBatchAnchorsToResponseText(normalized, batchOutcome)
           : attachAnchorToResponseText(normalized, await anchorPromise);
         // F13: a multi-parcel node read drops per-parcel duplicates (batch-slim.ts).
-        const anchored = readsAnchorBatch ? slimBatchResponseText(anchoredFull) : anchoredFull;
+        const slimmed = readsAnchorBatch ? slimBatchResponseText(anchoredFull) : anchoredFull;
+        // Behind SS_HOME_SCORE: read from the untrimmed record; unchanged when the switch is off.
+        const anchored = attachHomeScore(slimmed, body);
         const host = hostKeyFromAuth();
         if (mode === "single-node") {
           const correlationId = recordToolMapIntent(
