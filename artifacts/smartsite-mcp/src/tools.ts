@@ -47,10 +47,11 @@ import { COMPARE_TOOL, ONE_CARD_TEXT_TOOLS, TEXT_ONLY_CARD_CONTRACT, textOnlyDes
 import { propertyCardV2Enabled } from "./property-card-v2/flags.js";
 import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs, type PlaceResult } from "./place-my-plan.js";
 import { ATTACHMENT_SIDES, FOOTPRINT_SOURCES } from "./plan-footprint.js";
-import { readPlanContext } from "./plan-fit.js";
+import { existingBuildingsFor, lngLatToFrame, readPlanContext } from "./plan-fit.js";
 import { parseSavedPlan, type SavedPlan } from "./plan-context.js";
 import { viewParts } from "./plan-view.js";
 import { PROPERTY_CARD_V2_URI } from "./property-card-v2/resource.js";
+import { floodAreasNear } from "./property-card-v2/flood-areas.js";
 import { frameToLngLat, placeRing } from "./placed-building.js";
 import { B1, b1ConfigFromEnv } from "./naevus-b1.js";
 import { saveSiteFactsFile } from "./site-facts-file.js";
@@ -74,6 +75,7 @@ import {
   normalizeGetSmartSiteResponseText,
   outOfCoverageAgentGuidance,
   stripSavedPropertiesForExternal,
+  isPunctuationOnlySitusLabel,
 } from "./tool-honesty.js";
 import type { ToolResult } from "./tools-types.js";
 import {
@@ -139,7 +141,7 @@ const CREATE_SCREEN_SOURCES = ["pasted", "map-selection"] as const;
  * P-91 v3 Q1. Mirrors PARCEL_NODE_ID_RE in
  * artifacts/api-server/src/routes/brokeragePlaceSitusSearch.ts (read
  * 2026-08-31): county FIPS, colon, county-assigned parcel id. Used to pick
- * find_parcel's `near` centre-point path ΓÇö a parcel node id reads the
+ * find_parcel's `near` centre-point path — a parcel node id reads the
  * anchor (node facets) route the same way M-1 does; anything else geocodes
  * as free text via place/resolve.
  */
@@ -395,13 +397,13 @@ function askTheMapInputSchema(): typeof ASK_THE_MAP_STRICT {
  * exists, parcel not bound" instead of "no match". Non-JSON bodies pass through.
  *
  * P-107 (OPS-16 A-072). Cortex may also carry `missClass: "out_of_coverage"`
- * (plus `outOfCoverageState`) straight through from searchPlaceByPrefix ΓÇö
+ * (plus `outOfCoverageState`) straight through from searchPlaceByPrefix —
  * the query resolved to a state Smart Site's store has not reached, fired
  * BEFORE the store was ever searched, so there is no `located` row to move
  * here either. That token is enriched with `missClassDisplayText` and
  * `agentGuidance` (read from the shared VOCABULARY / mirrored coverage
- * constant in tool-honesty.ts) so a caller reads a served answer ΓÇö what IS
- * covered today ΓÇö rather than a bare, unexplained machine token. `no-hit`
+ * constant in tool-honesty.ts) so a caller reads a served answer — what IS
+ * covered today — rather than a bare, unexplained machine token. `no-hit`
  * and `located-unbound` are left exactly as they were: unenriched.
  */
 export function splitFindParcelHits(bodyText: string): string {
@@ -603,7 +605,7 @@ function upstreamErrorResult(httpStatus: number, bodyText: string): ToolResult {
 
 /**
  * A refusal this server itself makes (as opposed to one it relays from an
- * upstream serve_refused body ΓÇö see declarePlaceSearchRefusal in
+ * upstream serve_refused body — see declarePlaceSearchRefusal in
  * tool-honesty.ts for that case, which carries its own shape). `reason` is
  * a machine token, matching this file's own convention (parcel_batch_cap,
  * screen_id_not_accepted); `extra` carries any additional declared fields
@@ -795,8 +797,8 @@ type CenterPointOutcome =
  * any address; the node facets route serves cityLimitsFact.queryPoint per
  * parcel (parcel-anchor.ts's M-1 anchor).
  *
- * situs-search is not used here. Its parcel-situs hits ΓÇö the common case
- * when `query` already names a known parcel ΓÇö carry no coordinate at all
+ * situs-search is not used here. Its parcel-situs hits — the common case
+ * when `query` already names a known parcel — carry no coordinate at all
  * (SitusSearchHit in txgioAddressResolve.ts has no lat/lng field; only the
  * rarer address-point hits do), so routing through it would still need a
  * second lookup for the common case and buys nothing over calling the
@@ -991,6 +993,7 @@ function inputSchemaFor(name: SmartsiteToolName) {
           eastFt: z.number().finite().optional(),
           northFt: z.number().finite().optional(),
           turnDeg: z.number().finite().optional(),
+          intent: z.string().max(200).optional().describe('Where on the lot, in the user\'s words: "between the existing buildings", "near the road", "behind the house".'),
           // Bounds are checked in executePlaceMyPlan, so a bad size is refused in plain words.
           footprint: PLAN_FOOTPRINT_SCHEMA.optional(),
           ideas: z.array(PLAN_FOOTPRINT_SCHEMA.extend({ label: z.string().max(80) })).max(50).optional().describe("Up to 20 buildings to check against this lot at once; nothing is saved or placed."),
@@ -1097,8 +1100,13 @@ type HandlerResult = ToolResult & {
 };
 type ToolHandler = (args: Record<string, unknown>) => Promise<HandlerResult>;
 
-/** File and data-document results carry no board tokens, so the ~10,000-character block is not repeated on them. */
-const NO_STANDING_VOCAB_TOOLS: readonly SmartsiteToolName[] = ["export_instrument", "get_site_facts"];
+/**
+ * The ~10,000-character vocabulary block goes only on the property reads whose results carry raw state and refusal
+ * tokens. Every other tool leaves it off; it stays readable at any time as the vocabulary resource.
+ */
+const STANDING_VOCAB_TOOLS: readonly SmartsiteToolName[] = ["get_smart_site", "find_parcels", "find_nearest_parcels"];
+/** File and data-document results open no board. */
+const NO_BOARD_TOOLS: readonly SmartsiteToolName[] = ["export_instrument", "get_site_facts"];
 /**
  * Tools whose content[0] is a document that carries a sha256 of itself (site-facts/1). Nothing after the handler may
  * touch it: the host-tier shaping and the customer-wording pass rewrote and dropped fields (source, method, reason)
@@ -1121,7 +1129,7 @@ function isSelfHashedDocument(result: ToolResult): boolean {
 /**
  * V2 (P-91 v3), payload half, standing-block leg. Every tool result gets
  * one extra content entry: the vocabulary lookup block, byte-identical on
- * every call. content[0] ΓÇö the tool's own JSON ΓÇö is never touched or
+ * every call. content[0] — the tool's own JSON — is never touched or
  * reordered, so every existing caller that reads content[0] sees exactly
  * what it saw before this wrapper existed; this is purely additive.
  *
@@ -1137,7 +1145,7 @@ function attachStandingVocabBlock(
     const auth = requireAuthContext();
     const hostSession = hostSessionFromAuth(auth);
     const { skipStandingVocab: composed, ...handled } = await handler(args);
-    const skipStandingVocab = composed || NO_STANDING_VOCAB_TOOLS.includes(toolName);
+    const skipBoard = composed || NO_BOARD_TOOLS.includes(toolName);
     const result = applyCreditRefusalWording(handled);
     if (VERBATIM_DOCUMENT_TOOLS.includes(toolName) && !result.isError && isSelfHashedDocument(result)) {
       // The document goes out as the handler built it; structuredContent is only read from it, never written back.
@@ -1145,11 +1153,10 @@ function attachStandingVocabBlock(
     }
     let shaped = result;
     // The vocabulary block explains result tokens; an error result has none (fix register B4).
-    if (!skipStandingVocab && !result.isError) {
-      const withVocab = {
-        ...shaped,
-        content: [...shaped.content, STANDING_VOCAB_CONTENT_PART],
-      };
+    if (!skipBoard && !result.isError) {
+      const withVocab = STANDING_VOCAB_TOOLS.includes(toolName)
+        ? { ...shaped, content: [...shaped.content, STANDING_VOCAB_CONTENT_PART] }
+        : shaped;
       const view = cardViewFromResultContent(withVocab.content);
       if (!textOnly && view && view !== "none" && hostSession.uiCapable) {
         shaped = { ...withVocab, content: [...withVocab.content, APP_BOARD_LINK] };
@@ -1204,7 +1211,7 @@ function briefSectionRow(section: BriefSection): string {
 }
 
 function briefSectionValue(section: BriefSection): string {
-  if (section.disposition !== "present" || !section.data) return "ΓÇö";
+  if (section.disposition !== "present" || !section.data) return "—";
   const d = section.data;
   switch (section.id) {
     case "zoning":
@@ -1254,6 +1261,64 @@ function briefSectionValue(section: BriefSection): string {
  * surface would launder that inconsistency rather than report it). Both
  * remain fully present in structuredContent, untouched.
  */
+type ExistingBuildings = ReturnType<typeof existingBuildingsFor>;
+
+/** How long a full read waits for the building outlines before it goes without them. */
+const BUILDINGS_WAIT_MS = 4_000;
+
+/** The plan-context read, bounded: a slow or failed one never holds up or breaks the full read. */
+async function buildingsRead(config: Parameters<typeof readPlanContext>[0], userId: string, parcelNodeId: string) {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), BUILDINGS_WAIT_MS)));
+  try {
+    return await Promise.race([readPlanContext(config, userId, parcelNodeId).catch(() => null), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function framedRingOf(data: Record<string, unknown>): { lat: number; lon: number } | null {
+  const draw = data.draw as { frame?: { anchor?: { lat?: unknown; lon?: unknown } }; ring?: unknown } | undefined;
+  const at = draw?.frame?.anchor ?? (data.anchor as { lat?: unknown; lon?: unknown } | undefined);
+  return Array.isArray(draw?.ring) && typeof at?.lat === "number" && typeof at?.lon === "number" ? { lat: at.lat, lon: at.lon } : null;
+}
+
+function hasFramedRing(text: string): boolean {
+  try {
+    return framedRingOf(JSON.parse(text) as Record<string, unknown>) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Adds the existing building outlines to a single full read, in the frame of its own lot ring. The record's own footprint word
+ * is replaced only where it says there is none and the footprint map, which plan fit checks against, has outlines.
+ */
+export function attachExistingBuildings(text: string, context: Awaited<ReturnType<typeof readPlanContext>>): string {
+  if (!context) return text;
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return text;
+  }
+  const at = framedRingOf(data);
+  if (!at) return text;
+  const found = existingBuildingsFor(context, at);
+  data.existingBuildings = found;
+  const facts = data.facts as Record<string, { state?: unknown }> | undefined;
+  if (facts?.buildingFootprint && found.state === "present" && facts.buildingFootprint.state !== "value") {
+    facts.buildingFootprint = {
+      state: "value",
+      value: { count: found.count },
+      words: `${found.count} building outline${found.count === 1 ? "" : "s"} in the building footprint map; see existingBuildings.`,
+      source: { adapter: found.source, vintage: found.vintage },
+    } as { state: string };
+  }
+  return JSON.stringify(data);
+}
+
 export function shapeSmartSiteNodeResult(rawText: string, opts: { textOnly?: boolean } = {}): HandlerResult {
   let data: Record<string, unknown>;
   try {
@@ -1303,6 +1368,12 @@ export function shapeSmartSiteNodeResult(rawText: string, opts: { textOnly?: boo
     proseParts.push(`Structure on record from ${structural.yearBuilt}.`);
   }
   const home = data.homeScore as HomeScore | undefined;
+  const existing = data.existingBuildings as ExistingBuildings | undefined;
+  if (existing?.state === "present") {
+    proseParts.push(
+      `${existing.count} existing building outline${existing.count === 1 ? "" : "s"} on record (${existing.source ?? "building footprint map"}${existing.vintage ? `, ${existing.vintage}` : ""}), in existingBuildings, in feet on the same frame as the lot outline.`,
+    );
+  }
   if (home) {
     proseParts.push(`${home.headline ? `${home.headline}.` : home.reasons[0]} ${home.disclaimer}`);
   }
@@ -1392,6 +1463,45 @@ export function shapeSmartSiteNodeResult(rawText: string, opts: { textOnly?: boo
   };
 }
 
+/** How long placement waits on a terrain model that is still being built. */
+const PLAN_TERRAIN_WAIT_MS = 8_000;
+
+/** The parcel's address from the free lookup (find_parcel's own path), or null. Never blocks a save. */
+async function lookupParcelAddress(config: CortexClientConfig, userId: string, parcelNodeId: string): Promise<string | null> {
+  try {
+    const res = await cortexFetch(config, `/api/brokerage/v1/place/situs-search?q=${encodeURIComponent(parcelNodeId)}`, { userId });
+    if (!res.ok) return null;
+    const { hits } = JSON.parse(await res.text()) as { hits?: Array<Record<string, unknown>> };
+    const hit = hits?.find((h) => h?.parcelNodeId === parcelNodeId);
+    for (const value of [hit?.situsAddress, hit?.label]) {
+      if (typeof value !== "string") continue;
+      const address = value.replace(/\s+,/g, ",").replace(/\s+/g, " ").trim().slice(0, 120);
+      if (address && address !== parcelNodeId && !isPunctuationOnlySitusLabel(address)) return address;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** save_property's answer: the saved row, its name, and the plan that was kept with it. */
+function savedPropertyText(text: string, address: string | null, plan: SavedPlan | undefined): string {
+  let saved: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return text;
+    saved = parsed as Record<string, unknown>;
+  } catch {
+    return text;
+  }
+  const { label: planLabel, widthFt, depthFt, eastFt, northFt, turnDeg } = plan ?? {};
+  return JSON.stringify({
+    ...saved,
+    label: saved.label ?? address,
+    ...(plan ? { planKept: true, plan: { label: planLabel, widthFt, depthFt, eastFt, northFt, turnDeg } } : {}),
+  });
+}
+
 export type PlanCardPayload = (lookup: Record<string, unknown>, parcelId: string) => Promise<object>;
 
 export function registerTools(server: McpServer, opts: { planCardPayload?: PlanCardPayload } = {}): void {
@@ -1427,7 +1537,7 @@ export function registerTools(server: McpServer, opts: { planCardPayload?: PlanC
 }
 
 /** The keys of place_my_plan's answer the AI reads; the rest of it (the lot drawing) goes to the card. */
-const PLAN_MODEL_KEYS = ["planFitNote", "fit", "spot", "keepPlan", "saveOffer", "placed", "kept", "planIdeas", "answerGuidance"] as const;
+const PLAN_MODEL_KEYS = ["planFitNote", "fit", "spot", "buildingCount", "existingBuildings", "nearestBuildingFt", "nearestLotLineFt", "candidates", "buildingsFrom", "keepPlan", "saveOffer", "placed", "kept", "planIdeas", "answerGuidance"] as const;
 
 export function planModelText(out: Record<string, unknown>, parcelId: string): string {
   const building = out.proposedBuilding as Record<string, unknown> | undefined;
@@ -1976,7 +2086,13 @@ export async function runSmartsiteTool(
         // F13: a multi-parcel node read drops per-parcel duplicates (batch-slim.ts).
         const slimmed = readsAnchorBatch ? slimBatchResponseText(anchoredFull) : anchoredFull;
         // Behind SS_HOME_SCORE: read from the untrimmed record; unchanged when the switch is off.
-        const anchored = attachHomeScore(slimmed, body);
+        const scored = attachHomeScore(slimmed, body);
+        // The existing building outlines, from the same free read place_my_plan checks against, so the two never disagree.
+        // Only for one property whose read drew an outline: there is no frame to give them in otherwise.
+        const anchored =
+          mode === "single-node" && hasFramedRing(scored)
+            ? attachExistingBuildings(scored, await buildingsRead(config, auth.userId, parcelNodeId as string))
+            : scored;
         const host = hostKeyFromAuth();
         if (mode === "single-node") {
           const correlationId = recordToolMapIntent(
@@ -2076,7 +2192,7 @@ export async function runSmartsiteTool(
         const summary = stripSavedPropertiesForExternal(parsed);
         return {
           content: [
-            { type: "text" as const, text: JSON.stringify(summary) },
+            { type: "text" as const, text: JSON.stringify({ properties: summary, count: summary.length }) },
           ],
           isError: false,
         };
@@ -2114,6 +2230,19 @@ export async function runSmartsiteTool(
             const j = (await res.json().catch(() => ({}))) as { label?: unknown };
             return typeof j.label === "string" ? j.label : null;
           }),
+        // Terrain for slope and FEMA areas where the record shows flood hazard. Both free; missing is said in the answer.
+        terrain: async (id, anchor, lot) => {
+          const { terrainGlbForPlan } = await import("./property-card-v2/live.js");
+          const glb = await terrainGlbForPlan(id, PLAN_TERRAIN_WAIT_MS);
+          return glb ? (await import("./plan-terrain.js")).groundFromGlb(glb, anchor, lot) : null;
+        },
+        floodRings: async (anchor) => {
+          const areas = await floodAreasNear([anchor.lon, anchor.lat]);
+          return areas
+            .filter((a) => a.kind !== "moderate")
+            .flatMap((a) => (a.geometry.type === "Polygon" ? [a.geometry.coordinates] : a.geometry.coordinates))
+            .map((poly) => lngLatToFrame(anchor, poly[0] as Array<[number, number]>));
+        },
         // Setbacks, street front, existing buildings and the kept placement. Free: never the paid read.
         planContext: async (id) => {
           const config = loadCortexClientConfig();
@@ -2139,7 +2268,7 @@ export async function runSmartsiteTool(
     case "my_account": {
       return executeMyAccount({
         userId: auth.userId,
-        email: auth.email,
+        email: auth.email ?? auth.accountEmail ?? null,
         entitlement,
       });
     }
@@ -2314,6 +2443,9 @@ export async function runSmartsiteTool(
         body.planPlacement = placement;
       }
       return withCortex(async (config) => {
+        // Names the saved lot with its address when the person has not named it (labelIfUnset never overwrites).
+        const address = await lookupParcelAddress(config, auth.userId, parcelNodeId);
+        if (address) body.labelIfUnset = address;
         const res = await cortexFetch(
           config,
           `/api/property-explorer/v1/saved-properties/${encodeURIComponent(parcelNodeId)}/save`,
@@ -2326,7 +2458,7 @@ export async function runSmartsiteTool(
         const text = await res.text();
         if (!res.ok) return upstreamErrorResult(res.status, text);
         return {
-          content: [{ type: "text" as const, text }],
+          content: [{ type: "text" as const, text: savedPropertyText(text, address, body.planPlacement as SavedPlan | undefined) }],
           isError: false,
         };
       });

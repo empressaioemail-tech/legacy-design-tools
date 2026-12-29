@@ -92,7 +92,7 @@ describe("drag and turn in the card", () => {
     expect(checkState(s).line).toMatch(/does not fit at this spot: .*existing building/);
     s = moveTo(s, { eastFt: 40, northFt: 60 });
     expect(checkState(s).line).toMatch(/outside the setbacks/);
-    expect(checkState(s).checked).toBe("Easements were not checked.");
+    expect(checkState(s).checked).toContain("Easements were not checked.");
   });
 
   it("falsifier: a turn re-checks, and Face the street puts the front back to the street", () => {
@@ -114,6 +114,6 @@ describe("drag and turn in the card", () => {
 
   it("lots with no setbacks on record are the whole lot, and say so", () => {
     const s = planState(view({ ...bare, area: bare.lot, basis: "whole_lot_no_setbacks_on_record" }))!;
-    expect(checkState(s).checked).toBe("Setbacks are not on record for this lot. Easements were not checked.");
+    expect(checkState(s).checked).toContain("Setbacks were not checked. Setbacks are not on record for this lot, so the whole lot is used.");
   });
 });

@@ -22,7 +22,11 @@ export type PlanView = {
   /** True when this spot is already kept. */
   kept: boolean;
   ideas?: PlanViewIdea[];
+  /** The ranked places the plan was looked for, the drawn one first. */
+  candidates?: PlanViewCandidate[];
 };
+
+export type PlanViewCandidate = { eastFt: number; northFt: number; turnDeg: number; reason: string; slopePct: number | null };
 
 const rect = (w: number, d: number): Pt[] => [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]];
 

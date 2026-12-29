@@ -32,6 +32,8 @@ export type PlanLayer = {
   centre: [number, number];
   handle: [number, number];
   fits: boolean;
+  /** The other ranked spots, by their number. */
+  marks?: { at: [number, number]; n: number }[];
 };
 /** A drag of the plan: by how much it moved, or where the rotate handle now points from the centre; end on release. */
 export type PlanDrag = { kind: "move"; from: [number, number]; to: [number, number] } | { kind: "turn"; to: [number, number] };
@@ -107,6 +109,9 @@ export function createMap(
   const bldPath = planPath("m-bld");
   const housePath = planPath("m-house");
   const stem = planPath("m-stem");
+  const marksG = document.createElementNS(NS, "g");
+  marksG.setAttribute("class", "m-marks");
+  psvg.appendChild(marksG);
   const grab = document.createElement("div");
   grab.className = "m-grab";
   grab.tabIndex = 0;
@@ -265,6 +270,7 @@ export function createMap(
     grab.hidden = knob.hidden = !plan;
     if (!plan || !data) {
       for (const p of [areaPath, bldPath, housePath, stem]) p.setAttribute("d", "");
+      marksG.replaceChildren();
       return;
     }
     const { w, h } = size();
@@ -278,6 +284,19 @@ export function createMap(
     bldPath.setAttribute("d", plan.buildings.map(shape).join(""));
     housePath.setAttribute("d", plan.parts.map(shape).join(""));
     psvg.classList.toggle("is-bad", !plan.fits);
+    marksG.replaceChildren(
+      ...(plan.marks ?? []).map((m) => {
+        const [x, y] = px(m.at);
+        const g = document.createElementNS(NS, "g");
+        g.setAttribute("transform", `translate(${x.toFixed(1)},${y.toFixed(1)})`);
+        const dot = document.createElementNS(NS, "circle");
+        dot.setAttribute("r", "10");
+        const label = document.createElementNS(NS, "text");
+        label.textContent = String(m.n);
+        g.append(dot, label);
+        return g;
+      }),
+    );
     const pts = plan.parts.flat().map(px);
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);

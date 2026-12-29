@@ -148,8 +148,7 @@ document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening th
 <div class="boot" id="nomap" hidden>No map location on record for this property.</div>
 <div class="ss-brand">${ICONS.brand}<span>SMART SITE</span><span id="preview" hidden>· PREVIEW DATA</span></div>
 <div class="pe-map-view-controls pe-map-view-controls--mobile" id="controls">
-<button type="button" class="pe-btn ss-mapbtn ss-no-hit" data-variant="bare" data-act="layers" id="btn-layers" aria-label="Layers" aria-pressed="false">${ICONS.layers}</button><button type="button" class="pe-btn ss-mapbtn" data-variant="bare" data-act="share" id="btn-share" aria-label="Share" aria-pressed="false" hidden>${SHARE_ICON}</button><button type="button" class="pe-btn btn-2d" data-variant="bare" data-act="view3d" id="btn-3d" aria-pressed="false">3D</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="expand" id="btn-expand" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-n" id="v3d-n" aria-label="North up, from above" hidden><svg id="v3d-n-i" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3l4 9h-8z" fill="#E53935"/><path d="M12 21l-4-9h8z" fill="currentColor" opacity=".35"/><text x="12" y="10.5" font-size="0" /></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-in" id="v3d-in" aria-label="Closer" hidden>+</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-out" id="v3d-out" aria-label="Farther" hidden>−</button></div>
-<button type="button" class="pe-btn v2-locate-me" data-variant="subtle" data-act="locate" id="btn-locate" aria-label="Center on the lot" title="Center on the lot">${ICONS.locate}</button>
+<button type="button" class="pe-btn ss-mapbtn ss-no-hit" data-variant="bare" data-act="layers" id="btn-layers" aria-label="Layers" aria-pressed="false">${ICONS.layers}</button><button type="button" class="pe-btn ss-mapbtn" data-variant="bare" data-act="share" id="btn-share" aria-label="Share" aria-pressed="false" hidden>${SHARE_ICON}</button><button type="button" class="pe-btn btn-2d" data-variant="bare" data-act="view3d" id="btn-3d" aria-pressed="false">3D</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="expand" id="btn-expand" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-n" id="v3d-n" aria-label="North up, from above" hidden><svg id="v3d-n-i" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3l4 9h-8z" fill="#E53935"/><path d="M12 21l-4-9h8z" fill="currentColor" opacity=".35"/><text x="12" y="10.5" font-size="0" /></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-in" id="v3d-in" aria-label="Closer" hidden>+</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-out" id="v3d-out" aria-label="Farther" hidden>−</button><button type="button" class="pe-btn v2-locate-me" data-variant="subtle" data-act="locate" id="btn-locate" aria-label="Center on the lot" title="Center on the lot">${ICONS.locate}</button></div>
 <div class="cs-mapbox" id="attr"></div>
 <div class="v2-legend" id="legend" hidden></div>
 <div id="v3d" hidden></div>
@@ -263,6 +262,10 @@ function planShapes() {
     centre: centre!,
     handle: handle!,
     fits: checkState(plan).fits,
+    marks: (plan.view.candidates ?? [])
+      .map((c, i) => ({ c, n: i + 1 }))
+      .filter(({ c }) => c.eastFt !== plan!.spot.eastFt || c.northFt !== plan!.spot.northFt)
+      .map(({ c, n }) => ({ at: ll([[c.eastFt, c.northFt]])[0]!, n })),
   };
 }
 function drawPlanShapes() {
@@ -342,6 +345,10 @@ function planBody(): string {
   const list = ideas
     ? `<ul class="pl-ideas">${ideas.map((i, n) => `<li><button type="button" class="pe-btn pl-idea" data-variant="bare" data-act="plan-idea" data-i="${n}" aria-pressed="${n === planIdea}" ${i.plan ? "" : "disabled"}><b>${esc(i.label)}</b><span>${esc(i.size)}</span><span data-fits="${i.fits}">${esc(i.fits ? "Fits" : i.reason)}</span></button></li>`).join("")}</ul>`
     : "";
+  const ranked = plan.view.candidates ?? [];
+  const spots = ranked.length > 1
+    ? `<ul class="pl-ideas" aria-label="Spots">${ranked.map((s, n) => `<li><button type="button" class="pe-btn pl-idea" data-variant="bare" data-act="plan-spot" data-i="${n}" aria-pressed="${s.eastFt === plan!.spot.eastFt && s.northFt === plan!.spot.northFt && s.turnDeg === plan!.spot.turnDeg}"><b>Spot ${n + 1}</b><span>${esc(s.reason)}</span></button></li>`).join("")}</ul>`
+    : "";
   const street = faceStreet(plan) !== null;
   const keep = plan.kept
     ? `<p class="pl-sub" role="status">${ICONS.check} Kept on this property.</p>`
@@ -351,7 +358,7 @@ function planBody(): string {
   return `<div class="cs-pad pl">
 <p class="pl-size"><b>${esc(p.label)}</b> ${esc(`${ftIn(p.widthFt)} × ${ftIn(p.depthFt)}`)}</p>${parts ? `<ul class="pl-parts">${parts}</ul>` : ""}
 <p class="pl-fit" role="status" data-fits="${c.fits}">${esc(c.line)}</p>
-<p class="pl-sub">${esc(c.checked)}</p>
+${spots}<p class="pl-sub">${esc(c.checked)}</p>
 <p class="pl-sub pl-allowed">${esc(PLAN_FIT_NOT_ALLOWED)}</p>
 <div class="cs-actions" role="group" aria-label="Turn the plan">${btn("plan-left", "Turn left", "secondary")}${btn("plan-right", "Turn right", "secondary")}${street ? btn("plan-street", "Face the street", "secondary") : ""}${plan.moved ? btn("plan-reset", "Put it back", "secondary") : ""}</div>
 <p class="pl-sub">${show3d ? "Switch to the map to drag it." : "Drag the plan on the map to move it."}${street ? "" : " No street front is on record for this lot."}</p>
@@ -679,6 +686,12 @@ function signInBlock(message: string): string {
   return creditBlock({ message, button: "Sign in to run", url: model!.account.creditsUrl });
 }
 
+/** The question before a run: what you get, and that it uses credits. Never an amount (Nick 12-12). */
+const RUN_WHAT: Record<StudyKind, string> = { siteplan: "site plan", feasibility: "feasibility study", flood: "flood study" };
+function runQuestion(s: { kind: StudyKind; usesCredits: boolean }): string {
+  return `Run the ${RUN_WHAT[s.kind]}?${s.usesCredits ? " It uses your credits." : ""}`;
+}
+
 function studyBody(kind: StudyKind): string {
   const m = model!;
   if (m.hostPage) return `<div class="cs-pad">${signInBlock(`${m.studies[kind].label} runs in your Smart Site account.`)}</div>`;
@@ -688,7 +701,7 @@ function studyBody(kind: StudyKind): string {
   let below = "";
   let spin = "";
   const question = () =>
-    `<div class="cr-confirm" role="alertdialog" aria-label="Confirm"><p class="cr-confirm-text">${esc(`Run ${s.label}?${s.priceLabel ? " " + s.priceLabel : ""}`)}</p><div class="cr-btnrow">${btn("run", "Continue", "primary", `data-kind="${kind}"`)}${btn("close", "Not now")}</div></div>`;
+    `<div class="cr-confirm" role="alertdialog" aria-label="Confirm"><p class="cr-confirm-text">${esc(runQuestion(s))}</p><div class="cr-btnrow">${btn("run", "Continue", "primary", `data-kind="${kind}"`)}${btn("close", "Not now")}</div></div>`;
   if (s.state === "preparing") {
     line = `<span class="ssw-line ssr-state--running" role="status">Preparing…</span>`;
     spin = `<span class="ssr-spin" aria-hidden="true"></span>`;
@@ -781,8 +794,7 @@ function renderAsk() {
     $("ask").innerHTML = "";
     return;
   }
-  const price = model!.detailsPriceLabel;
-  $("ask").innerHTML = `<div class="cr-confirm v2-rail-confirm" role="alertdialog" aria-label="Confirm"><p class="cr-confirm-text">${esc(price ? `Read the full property record? ${price}` : "Read the full property record? It may use your Smart Site credit.")}</p><div class="cr-btnrow">${btn("details-yes", "Continue", "primary")}${btn("details-no", "Not now")}</div></div>`;
+  $("ask").innerHTML = `<div class="cr-confirm v2-rail-confirm" role="alertdialog" aria-label="Confirm"><p class="cr-confirm-text">Read the property details? It may use your credits.</p><div class="cr-btnrow">${btn("details-yes", "Continue", "primary")}${btn("details-no", "Not now")}</div></div>`;
 }
 
 function renderDetails() {
@@ -817,7 +829,7 @@ function merge(data: Record<string, unknown> | null, making?: StudyKind): boolea
   const list = parseStudies(data?.studies);
   for (const s of list) {
     if (s.kind === making && (s.state === "not_started" || s.state === "unknown")) continue;
-    // A null price is the server saying this run would not be charged again, so it replaces the old words.
+    // The server's latest word on whether a run would use credits replaces the old one.
     model!.studies[s.kind] = s;
   }
   return list.length > 0;
@@ -1142,6 +1154,11 @@ document.addEventListener("click", (e) => {
       if (plan) { setPlan({ ...plan, spot: { ...plan.start }, moved: false, kept: plan.view.kept }); tellAi(); }
       break;
     case "plan-keep": void keepPlan(); break;
+    case "plan-spot": {
+      const at = plan?.view.candidates?.[Number(el.dataset.i)];
+      if (plan && at) { setPlan(moveTo(plan, at)); tellAi(); }
+      break;
+    }
     case "plan-idea": {
       const view = model.plan;
       const n = Number(el.dataset.i);

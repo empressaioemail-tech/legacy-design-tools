@@ -68,7 +68,10 @@ export function applyHostTierToResult(
 
   let data: Record<string, unknown>;
   try {
-    data = JSON.parse(jsonText) as Record<string, unknown>;
+    const parsed = JSON.parse(jsonText) as unknown;
+    if (!parsed || typeof parsed !== "object") return result;
+    // MCP: structuredContent is an object, so a bare list travels as { items }.
+    data = (Array.isArray(parsed) ? { items: parsed } : parsed) as Record<string, unknown>;
   } catch {
     return result;
   }
@@ -155,7 +158,9 @@ export function ensureStructuredContent(
   result: ToolResult,
   skipTexts: readonly string[] = [],
 ): ToolResult {
-  if (result.structuredContent && typeof result.structuredContent === "object") return result;
+  if (result.structuredContent && typeof result.structuredContent === "object" && !Array.isArray(result.structuredContent)) {
+    return result;
+  }
   let firstText: string | null = null;
   for (const part of result.content) {
     if (part.type !== "text" || typeof part.text !== "string") continue;

@@ -129,7 +129,6 @@ export function creditRequiredResult(body: Record<string, unknown>): ToolResult 
     message,
     button: typeof body.button === "string" ? body.button : null,
     balanceCredits: typeof body.balanceCredits === "number" ? body.balanceCredits : null,
-    neededCredits: typeof body.neededCredits === "number" ? body.neededCredits : null,
     creditsUrl: SMARTSITE_CREDITS_URL,
     reasonDisplayText: `${message} ${SMARTSITE_CREDITS_URL}`,
   };

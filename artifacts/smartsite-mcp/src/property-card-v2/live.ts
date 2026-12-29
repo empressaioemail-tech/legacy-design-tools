@@ -301,6 +301,13 @@ export function prewarmTerrain(parcelId: string): void {
   );
 }
 
+/** The terrain grid for placing a plan: built when it is not there yet (never charges), or null when it is not ready in time. */
+export async function terrainGlbForPlan(parcelId: string, waitMs: number): Promise<Buffer | null> {
+  if (!loadEngineApiConfig()) return null;
+  const t = await terrainModel(parcelId, BUILDS_PER_MINUTE, waitMs);
+  return t.state === "ready" ? t.glb : null;
+}
+
 /**
  * The 3D model package (site-model.ts). With the study: the water, flow and floor. Bare: ground and surroundings
  * only, lined up on the public card's outline. The two are cached apart, so a bare read can never return water.

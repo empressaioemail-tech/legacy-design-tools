@@ -108,21 +108,21 @@
       "kind": "siteplan",
       "label": "Site plan, with CAD",
       "state": "not_started",
-      "priceLabel": "$7",
+      "usesCredits": true,
       "readyAt": null
     },
     {
       "kind": "feasibility",
       "label": "Feasibility study",
       "state": "not_started",
-      "priceLabel": "$10",
+      "usesCredits": true,
       "readyAt": null
     },
     {
       "kind": "flood",
       "label": "Flood and Drainage study",
       "state": "not_started",
-      "priceLabel": "$7",
+      "usesCredits": true,
       "readyAt": null
     }
   ],

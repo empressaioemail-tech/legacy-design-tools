@@ -71,8 +71,8 @@ export function cardResult(data: object, text: string): ToolResult {
  */
 async function studiesForModel(backend: CardV2Backend, payload: CardV2Payload) {
   let studies = payload.studies;
-  // A null price on an unknown study: paid for, state not read yet.
-  if (studies.some((s) => s.state === "unknown" && s.priceLabel === null)) {
+  // An unknown study that would not use credits: paid for, state not read yet.
+  if (studies.some((s) => s.state === "unknown" && !s.usesCredits)) {
     try {
       const read = (await backend.studyStatus(payload.parcel.id)).structuredContent as { studies?: CardV2Study[] } | undefined;
       studies = read?.studies ?? studies;

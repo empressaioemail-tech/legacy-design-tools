@@ -6,8 +6,6 @@
 
 import {
   CREDIT_ACTIONS,
-  creditsFor,
-  formatCredits,
   REPORT_KIND_ACTION,
 } from "@workspace/db/smartsite-credits";
 
@@ -54,7 +52,7 @@ function tidy(v: string | null): string | null {
   return v ? v.replace(/\s+/g, " ").replace(/\s+,/g, ",").trim() : null;
 }
 
-/** The catalog's own words and price, never typed here. */
+/** The catalog's own words; its price stays on the server (no amount on the card, Nick 12-12). */
 export function study(
   kind: CardV2StudyKind,
   state: CardV2StudyState,
@@ -65,7 +63,7 @@ export function study(
     kind,
     label: CREDIT_ACTIONS[action].label,
     state,
-    priceLabel: opts.paid ? null : formatCredits(creditsFor(action)),
+    usesCredits: !opts.paid,
     readyAt: state === "ready" ? (opts.readyAt ?? null) : null,
   };
 }
@@ -186,7 +184,7 @@ export const DRAINAGE_IN_STUDY = "Not read separately. See the Flood and Drainag
  */
 export function withDrainageFromStudy(facts: CardV2FactGroup[], studies: CardV2Study[]): CardV2FactGroup[] {
   const flood = studies.find((s) => s.kind === "flood");
-  if (!flood || !(flood.state === "ready" || flood.priceLabel === null)) return facts;
+  if (!flood || !(flood.state === "ready" || !flood.usesCredits)) return facts;
   return facts.map((g) => ({
     group: g.group,
     rows: g.rows.map((r) => (r.label === "Drainage" && r.value === null ? { label: r.label, value: DRAINAGE_IN_STUDY, state: "ok" as const } : r)),

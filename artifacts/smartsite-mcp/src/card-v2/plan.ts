@@ -5,10 +5,10 @@
 import type { SavedPlan } from "../plan-context.js";
 import { frameToLngLat, lngLatToFrame } from "../placed-building.js";
 import {
-  checkedWords, checkPlacement, findSpot, fitLine, noSpotSentence, normalizeDeg, PLAN_FIT_NOT_ALLOWED, placeParts, streetTurn,
+  checkedWords, checkPlacement, findSpot, fitLine, noSpotSentence, normalizeDeg, PLAN_FIT_NOT_ALLOWED, placeParts, planChecks, streetTurn,
   type Part, type Placement, type PlanSite, type Pt,
 } from "../plan-place.js";
-import type { PlanView, PlanViewIdea, PlanViewPart } from "../plan-view.js";
+import type { PlanView, PlanViewCandidate, PlanViewIdea, PlanViewPart } from "../plan-view.js";
 
 export { PLAN_FIT_NOT_ALLOWED, lngLatToFrame, frameToLngLat };
 export type { PlanView, PlanViewIdea, Pt };
@@ -49,6 +49,20 @@ export function parsePlanView(v: unknown): PlanView | null {
         parts: parts(i.parts),
       }))
     : undefined;
+  const lines = (v: unknown): Pt[][] => (Array.isArray(v) ? v.filter((l): l is Pt[] => Array.isArray(l) && l.length >= 2 && l.every((p) => Array.isArray(p) && fin(p[0]) && fin(p[1]))) : []);
+  const pl = rec(site.pipeline);
+  const ea = rec(site.easements);
+  const candidates = (Array.isArray(r.candidates) ? r.candidates : [])
+    .map(rec)
+    .filter((c): c is Rec => c !== null && fin(c.eastFt) && fin(c.northFt) && fin(c.turnDeg))
+    .slice(0, 3)
+    .map((c): PlanViewCandidate => ({
+      eastFt: c.eastFt as number,
+      northFt: c.northFt as number,
+      turnDeg: c.turnDeg as number,
+      reason: typeof c.reason === "string" ? c.reason : "",
+      slopePct: fin(c.slopePct) ? c.slopePct : null,
+    }));
   return {
     v: 1,
     parcelId: String(r.parcelId ?? ""),
@@ -63,11 +77,19 @@ export function parsePlanView(v: unknown): PlanView | null {
       buildingsKnown: site.buildingsKnown === true,
       fronts,
       flood: typeof site.flood === "string" ? site.flood : null,
+      floodRings: lines(site.floodRings),
+      setbackWords: typeof site.setbackWords === "string" ? site.setbackWords : null,
+      easements: ea && (ea.state === "on_record" || ea.state === "none_on_record" || ea.state === "unknown") ? { state: ea.state, count: fin(ea.count) ? ea.count : 0 } : null,
+      pipeline:
+        pl && (pl.state === "near" || pl.state === "none" || pl.state === "unknown")
+          ? { state: pl.state, nearestFt: fin(pl.nearestFt) ? pl.nearestFt : null, searchFt: fin(pl.searchFt) ? pl.searchFt : null, lines: lines(pl.lines) }
+          : null,
     },
     plan: saved(r.plan),
     parts: parts(r.parts),
     kept: r.kept === true,
     ...(ideas ? { ideas } : {}),
+    ...(candidates.length ? { candidates } : {}),
   };
 }
 
@@ -123,7 +145,10 @@ export function checkState(s: PlanState): PlanCheck {
   const r = checkPlacement(site, placedParts(s));
   // A starting spot that does not fit because nothing does says so in one sentence.
   const none = !r.fits && !s.moved && !findSpot(site, s.parts).fits;
-  return { ...r, line: none ? noSpotSentence(site, s.plan.widthFt, s.plan.depthFt, s.plan.attachments.length > 0) : fitLine(site, r), checked: checkedWords(site) };
+  // The slope is known only at the ranked spots; anywhere else it is not checked here.
+  const here = s.view.candidates?.find((c) => c.eastFt === s.spot.eastFt && c.northFt === s.spot.northFt && c.turnDeg === s.spot.turnDeg);
+  const checked = checkedWords(site, planChecks(site, placedParts(s), here?.slopePct ?? null));
+  return { ...r, line: none ? noSpotSentence(site, s.plan.widthFt, s.plan.depthFt, s.plan.attachments.length > 0) : fitLine(site, r), checked };
 }
 
 /** The save_property / keep_plan argument for where it is now. */

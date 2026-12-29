@@ -28,9 +28,9 @@ export const facts = [
 ];
 
 export const studies = [
-  { kind: "siteplan", label: "Site plan", state: "not_started", priceLabel: "[price from server]", readyAt: null },
-  { kind: "feasibility", label: "Feasibility", state: "not_started", priceLabel: "[price from server]", readyAt: null },
-  { kind: "flood", label: "Flood and drainage", state: "not_started", priceLabel: "[price from server]", readyAt: null },
+  { kind: "siteplan", label: "Site plan", state: "not_started", usesCredits: true, readyAt: null },
+  { kind: "feasibility", label: "Feasibility", state: "not_started", usesCredits: true, readyAt: null },
+  { kind: "flood", label: "Flood and drainage", state: "not_started", usesCredits: true, readyAt: null },
 ];
 
 export const property = {
