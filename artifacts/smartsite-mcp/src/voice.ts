@@ -50,7 +50,7 @@ const ONE_CARD_LINES: ReadonlyArray<readonly [string, string]> = [
   ],
   [
     "Several parcel ids to compare: get_smart_site with the list and the full read (depth \"node\"); the card shows them as a grid.",
-    "Several parcel ids to compare: compare_parcels with the ids; the card shows them as a grid.",
+    "Several parcel ids to compare: compare_parcels with the ids; the card lists them.",
   ],
 ];
 

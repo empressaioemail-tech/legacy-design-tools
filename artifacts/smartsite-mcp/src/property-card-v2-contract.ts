@@ -120,3 +120,35 @@ export type CardV2ReportState = {
   state: CardV2StudyState;
   message: string;
 };
+
+/** The multi-property list (create_screen, list_screens, find_parcels, find_nearest_parcels, compare_parcels): `structuredContent.listCard`. */
+export type CardV2ListFlood = { text: string; warn: boolean };
+
+export type CardV2ListRow =
+  | {
+      kind: "property";
+      parcelId: string;
+      /** As the record writes it; the card puts it in title case. */
+      address: string | null;
+      city: string | null;
+      county: string | null;
+      /** The district, "County does not zone", or null. */
+      zoning: string | null;
+      flood: CardV2ListFlood | null;
+      acres: number | null;
+      outline: CardV2Outline | null;
+    }
+  | { kind: "not_found"; query: string }
+  | { kind: "choose"; query: string; candidates: Array<{ parcelId: string; label: string }> };
+
+export type CardV2List = {
+  v: 2;
+  view: "list";
+  title: string;
+  rows: CardV2ListRow[];
+  /** list_screens with no screen: the saved lists, instead of rows. */
+  lists: Array<{ screenId: string; name: string; count: number | null }> | null;
+  /** A refusal or credit line, shown in place of rows. */
+  note: { message: string; url: string | null; button: string | null } | null;
+  tiles: { aerial: string };
+};

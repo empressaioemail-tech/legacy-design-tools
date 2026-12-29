@@ -45,6 +45,7 @@ import {
 import { executeMyAccount } from "./my-account.js";
 import { COMPARE_TOOL, ONE_CARD_TEXT_TOOLS, TEXT_ONLY_CARD_CONTRACT, textOnlyDescription, textOnlyResultText } from "./one-card.js";
 import { propertyCardV2Enabled } from "./property-card-v2/flags.js";
+import { attachListCard, LIST_CARD_TOOLS, type ListCardTool } from "./property-card-v2/list.js";
 import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs, type PlaceResult } from "./place-my-plan.js";
 import { ATTACHMENT_SIDES, FOOTPRINT_SOURCES } from "./plan-footprint.js";
 import { existingBuildingsFor, lngLatToFrame, readPlanContext } from "./plan-fit.js";
@@ -1520,17 +1521,19 @@ export function registerTools(server: McpServer, opts: { planCardPayload?: PlanC
       continue;
     }
     const textOnly = oneCard && ONE_CARD_TEXT_TOOLS.includes(tool.name);
-    const uiMeta = textOnly ? undefined : appMetaFor(tool.name);
+    const listTool = oneCard ? LIST_CARD_TOOLS.find((n) => n === tool.name) : undefined;
+    const uiMeta = textOnly ? undefined : listTool ? LIST_CARD_META : appMetaFor(tool.name);
+    const handler = attachStandingVocabBlock(tool.name, (args: Record<string, unknown>) => runSmartsiteTool(tool.name, args), textOnly);
     server.registerTool(
       tool.name,
       {
         title: tool.title,
-        description: textOnly ? textOnlyDescription(tool.name, tool.description) : tool.description,
+        description: textOnly ? textOnlyDescription(tool.name, tool.description) : listTool ? listDescription(tool.description) : tool.description,
         inputSchema: inputSchemaFor(tool.name),
         annotations: annotationsFor(tool.name),
         ...(uiMeta ? { _meta: uiMeta } : {}),
       },
-      attachStandingVocabBlock(tool.name, (args: Record<string, unknown>) => runSmartsiteTool(tool.name, args), textOnly),
+      listTool ? withListCard(listTool, handler) : handler,
     );
   }
   if (oneCard) registerCompareTool(server);
@@ -1579,6 +1582,21 @@ function registerPlanCardTool(server: McpServer, tool: (typeof SMARTSITE_MCP_TOO
   );
 }
 
+/** The list tools draw on card v2 (the list view), which may call open_property and list_screens from inside ChatGPT. */
+const LIST_CARD_META = {
+  ui: { resourceUri: PROPERTY_CARD_V2_URI },
+  "openai/outputTemplate": PROPERTY_CARD_V2_URI,
+  "openai/widgetAccessible": true,
+};
+
+function listDescription(description: string): string {
+  return description.replace("the card shows them as a grid", "the card lists them");
+}
+
+function withListCard(tool: ListCardTool, handler: ToolHandler): ToolHandler {
+  return async (args) => attachListCard(tool, await handler(args), PROPERTY_CARD_V2_URI);
+}
+
 /**
  * compare_parcels IS get_smart_site on a list: the same run, so the same charge, 30-day re-read, give-back and result
  * shaping (hence the "get_smart_site" name below). The only difference is that it keeps the compare grid.
@@ -1596,13 +1614,16 @@ function registerCompareTool(server: McpServer): void {
         })
         .strict(),
       annotations: annotationsFor("get_smart_site"),
-      _meta: appMetaFor(COMPARE_TOOL.name),
+      _meta: LIST_CARD_META,
     },
-    attachStandingVocabBlock("get_smart_site", (args: Record<string, unknown>) =>
-      runSmartsiteTool(
-        "get_smart_site",
-        { parcelNodeId: args.parcelNodeIds, ...(args.depth ? { depth: args.depth } : {}) },
-        { drawsCard: true },
+    withListCard(
+      "compare_parcels",
+      attachStandingVocabBlock("get_smart_site", (args: Record<string, unknown>) =>
+        runSmartsiteTool(
+          "get_smart_site",
+          { parcelNodeId: args.parcelNodeIds, ...(args.depth ? { depth: args.depth } : {}) },
+          { drawsCard: true },
+        ),
       ),
     ),
   );

@@ -94,7 +94,7 @@ describe("card v2: fallback when the host delivers no property", () => {
   it("the card wires it: input, undrawable and drawn results, and a link that works before any property", () => {
     const app = readFileSync(new URL("../src/card-v2/app.ts", import.meta.url), "utf8");
     expect(app).toContain("if (!next) return fallback.undrawable(result);");
-    expect(app).toContain("toolInput: (args) => fallback.input(args),");
+    expect(app).toMatch(/toolInput: \(args\) => \{[\s\S]{0,300}?fallback\.input\(args\);/);
     expect(app.indexOf('=== "open-public"')).toBeLessThan(app.indexOf("if (!el || !model) return;"));
   });
 });
