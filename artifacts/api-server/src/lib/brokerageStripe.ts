@@ -234,6 +234,17 @@ function requireStripeEventId(eventId: string | undefined): string | null {
   return id ? id : null;
 }
 
+/**
+ * livemode=false on a live deploy (STRIPE_MODE=live, or unset in production).
+ * STRIPE_ACCEPT_TEST_EVENTS=on lets them through.
+ */
+function isIgnoredTestEvent(event: { livemode?: boolean }): boolean {
+  if (event.livemode !== false) return false;
+  if (process.env.STRIPE_ACCEPT_TEST_EVENTS?.trim().toLowerCase() === "on") return false;
+  const mode = process.env.STRIPE_MODE?.trim().toLowerCase();
+  return mode === "live" || (!mode && process.env.NODE_ENV === "production");
+}
+
 export async function handleStripeWebhook(
   rawBody: Buffer,
   signatureHeader: string | undefined,
@@ -268,6 +279,13 @@ export async function handleStripeWebhook(
 
   const type = event.type;
   const obj = event.data.object;
+
+  // A sandbox event never grants anything on a live deploy, even if a sandbox
+  // signing secret ends up in STRIPE_WEBHOOK_SECRET. Answered 200 so Stripe stops.
+  if (isIgnoredTestEvent(event)) {
+    logger.warn({ eventType: type }, "stripe: sandbox event ignored on a live deploy");
+    return { handled: true, eventType: "test_event_ignored" };
+  }
 
   if (type === "checkout.session.completed") {
     const peMeta = peMetadataFromObject(obj);
