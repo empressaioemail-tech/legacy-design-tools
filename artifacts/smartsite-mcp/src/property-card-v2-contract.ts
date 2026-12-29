@@ -62,7 +62,7 @@ export type CardV2Payload = {
   };
   account: { signedIn: boolean; canRun: boolean; creditsUrl: string | null };
   preview: boolean;
-  /** The free public card for this property, the link anyone can share (no account needed). Absent: no link on the Share sheet. */
+  /** The link the Share sheet gives (no account needed): the free public card, or on a share-key page that same link. */
   shareUrl?: string | null;
   /** A share-key card that carries the flood study's overlay on the 3D view. */
   studyShared?: boolean;

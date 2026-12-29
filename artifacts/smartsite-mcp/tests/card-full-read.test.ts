@@ -8,7 +8,7 @@ import { CARD_TEXT_MAX_BYTES, cardFactsText } from "../src/card-host/facts-text.
 import { CARRIED, carriedFacts, fullReadPaid, sharedFullRead, withFullRead } from "../src/card-host/full-read.js";
 import { registerCardKeyTools } from "../src/card-host/key-tools.js";
 import { mintCardKey, type CardKeyStore, type CardShareKey } from "../src/card-host/keys.js";
-import type { PublicCard } from "../src/card-host/public-card.js";
+import { parsePublicPage, type PublicCard } from "../src/card-host/public-card.js";
 import { registerCardHost, type CardHostDeps } from "../src/card-host/routes.js";
 import { runWithAuth } from "../src/request-context.js";
 import { withHttpServer } from "./http-helper.js";
@@ -48,6 +48,8 @@ const RECORD: Record<string, unknown> = {
   licensed: { liens: "LICENSED-LIEN", title: "LICENSED-TITLE", provider: "partner" },
 };
 const NEVER = /PO BOX 999|ELSEWHERE|777,?777|333,?333|LICENSED|exemption/i;
+/** No owner, appraisal or market value, or sale figure, as a field or as a value. */
+const WITHHELD = /SAMPLE OWNER NAME|Owner of record|"Owner"|ownerName|ownerFact|511,?345|498,?000|106,?715|404,?630|Market value|Assessed value|Land value|Improvement value|County appraisal|sale ?price|\$\d/i;
 
 const CARD: PublicCard = {
   parcelId: PARCEL, address: "100 SAMPLE CREEK DR, BASTROP, TX 78602", county: "Bastrop", city: "BASTROP", acres: 1.5, zoning: null, floodZone: "X",
@@ -98,8 +100,9 @@ describe("share-key card with the full read", () => {
     const { key } = await mint(keys, true);
     await withHttpServer(app, async (base) => {
       for (const body of [await read(`${base}/card/k/${key}`), await read(`${base}/card/k/${key}?frame=envelope`), await read(`${base}/card/k/${key}?format=text`)]) {
-        for (const value of ["SF-1", "30 ft", "CITY OF BASTROP", "SAMPLE ELECTRIC COOP", "$511,345", "$404,630", "SAMPLE OWNER NAME", "Bastrop ISD", "Inside Bastrop city limits"]) expect(body).toContain(value);
+        for (const value of ["SF-1", "30 ft", "CITY OF BASTROP", "SAMPLE ELECTRIC COOP", "Bastrop ISD", "Inside Bastrop city limits"]) expect(body).toContain(value);
         expect(body).not.toMatch(NEVER);
+        expect(body).not.toMatch(WITHHELD);
         expect(body).not.toContain("Mailing");
       }
       const text = await read(`${base}/card/k/${key}?format=text`);
@@ -128,18 +131,15 @@ describe("share-key card with the full read", () => {
 
   it("carries only the listed rows", () => {
     const groups = carriedFacts(RECORD);
-    for (const g of groups) for (const r of g.rows) expect(g.group === "Owner" ? ["Owner of record"] : CARRIED[g.group]).toContain(r.label);
+    for (const g of groups) for (const r of g.rows) expect(CARRIED[g.group]).toContain(r.label);
     expect(JSON.stringify(groups)).not.toMatch(NEVER);
+    expect(JSON.stringify(groups)).not.toMatch(WITHHELD);
   });
 
-  it("never fills a withheld owner", () => {
-    const owner = (extra: Record<string, unknown>) => carriedFacts({ ...RECORD, ...extra }).find((g) => g.group === "Owner");
-    expect(owner({ ownerFact: { state: "refused", code: "lookup-gated" } })).toBeUndefined();
-    expect(owner({ ownerFact: { state: "present", ownerMailingAddress: "PO BOX 999" } })).toBeUndefined();
-    // the one-door reader withholds it: the older fact beside it is not used instead
-    expect(owner({ oneDoorMode: "on", facts: { owner: { state: "held", words: "Withheld" } } })).toBeUndefined();
-    expect(owner({ oneDoorMode: "on", facts: { owner: { state: "value", value: { ownerName: "READER NAME", ownerMailingAddress: "PO BOX 999" } } } })!.rows)
-      .toEqual([{ label: "Owner of record", value: "READER NAME", state: "ok" }]);
+  it("never carries an owner, however the record states one", () => {
+    for (const extra of [{}, { oneDoorMode: "on", facts: { owner: { state: "value", value: { ownerName: "SAMPLE OWNER NAME" } } } }]) {
+      expect(JSON.stringify(carriedFacts({ ...RECORD, ...extra }))).not.toMatch(WITHHELD);
+    }
   });
 
   it("stays under the text cap with very long values, and the largest real shape", () => {
@@ -158,6 +158,68 @@ describe("share-key card with the full read", () => {
     expect(labels.filter((l) => l === "Flood zone")).toHaveLength(1);
     expect(labels).toContain("Lot");
     expect(merged.filter((g) => g.group === "Property")).toHaveLength(1);
+  });
+});
+
+describe("no owner, value or sale figure in anything a card link serves", () => {
+  const row = (label: string, value: string) => ({ label, value, state: "ok" as const });
+  const LEAKY = [
+    { group: "Owner", rows: [row("Owner of record", "SAMPLE OWNER NAME")] },
+    { group: "County appraisal", rows: [row("Market value", "$511,345"), row("Land value", "106715")] },
+    { group: "Property", rows: [row("Owner", "SAMPLE OWNER NAME"), row("Mailing address", "PO BOX 999"), row("Sale price", "777777"), row("Last sold", "2025"), row("Assessed value", "498000"), row("Note", "$404,630")] },
+    { group: "Facts on record", rows: [row("Land use", "Single family")] },
+  ];
+  const page = `<script id="parcel-page-data" type="application/json">${JSON.stringify({
+    parcelNodeId: PARCEL,
+    canonicalUrl: CARD.canonicalUrl,
+    card: {
+      address: CARD.address,
+      countyName: "Bastrop",
+      answerLine: "Owner SAMPLE OWNER NAME, market value $511,345.",
+      tiles: [{ label: "Owner", value: "SAMPLE OWNER NAME" }, { label: "Market value", value: "$511,345" }, { label: "Land use", value: "Single family" }],
+      groups: [{ rows: [{ label: "Sale price", value: "777777" }] }],
+      map: { center: { lat: 30.1, lng: -97.3 } },
+    },
+  })}</script>`;
+
+  it("strips the public page read", () => {
+    const card = parsePublicPage(page, PARCEL)!;
+    expect(JSON.stringify(card)).not.toMatch(WITHHELD);
+    expect(card.summary).toBe("");
+    expect(JSON.stringify(card.facts)).toContain("Single family");
+  });
+
+  it("strips the page source, the text, the page's tools and the PDF's headers, whatever the reads hand over", async () => {
+    const keys = store();
+    const app = express();
+    registerCardHost(app, {
+      publicCard: async () => ({ ok: true, card: { ...CARD, facts: LEAKY, summary: "Owned by owner SAMPLE OWNER NAME." } }),
+      floodAreas: async () => [],
+      siteModel: async () => ({ content: [{ type: "text", text: "Terrain model." }], structuredContent: { state: "ready" } }),
+      floodMap: async () => ({ content: [{ type: "text", text: "Flood study map." }], structuredContent: { state: "ready" } }),
+      floodReport: async () => Buffer.from("%PDF-1.7 sample"),
+      studyHeadline: async () => null,
+      fullRead: async () => [...carriedFacts(RECORD), ...LEAKY],
+      keys,
+      cardHtml: () => "<!doctype html><html><head><title>Smart Site property</title></head><body></body></html>",
+    });
+    const { key } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: true, includeFullRead: true });
+    await withHttpServer(app, async (base) => {
+      for (const path of [`/card/k/${key}`, `/card/k/${key}?frame=envelope`, `/card/k/${key}?format=text`, `/card/p/${PARCEL}`, `/card/p/${PARCEL}?in=page`, `/card/p/${PARCEL}?format=text`]) {
+        const body = await read(`${base}${path}`);
+        expect(body, path).toContain("Single family");
+        expect(body, path).not.toMatch(WITHHELD);
+        expect(body, path).not.toContain("PO BOX 999");
+      }
+      for (const name of ["site_model", "flood_map"]) {
+        const res = await fetch(`${base}/card/k/${key}/call`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ name, arguments: { parcelId: PARCEL } }) });
+        expect(res.status, name).toBe(200);
+        expect(await res.text(), name).not.toMatch(WITHHELD);
+      }
+      const pdf = await fetch(`${base}/card/k/${key}/report/flood.pdf`);
+      expect(pdf.status).toBe(200);
+      expect(JSON.stringify([...pdf.headers])).not.toMatch(WITHHELD);
+    });
   });
 });
 
@@ -242,7 +304,8 @@ describe("who has the full read", () => {
   it("serving reads the record without charging, and only when paid", async () => {
     const paidCalls = cortex([spend("lookup", 2)]);
     const groups = await sharedFullRead("u1", PARCEL, async () => false);
-    expect(JSON.stringify(groups)).toContain("SAMPLE OWNER NAME");
+    expect(JSON.stringify(groups)).toContain("SAMPLE ELECTRIC COOP");
+    expect(JSON.stringify(groups)).not.toMatch(WITHHELD);
     expect(paidCalls).toEqual(["/api/property-explorer/v1/credits/activity", "/api/property-explorer/v1/research/brief"]);
     const unpaidCalls = cortex([]);
     expect(await sharedFullRead("u1", PARCEL, async () => false)).toBeNull();

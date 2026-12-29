@@ -7,6 +7,7 @@
 
 import type { CardV2FactGroup, CardV2Outline } from "../property-card-v2-contract.js";
 import { PUBLIC_PARCEL_ID_RE, publicSiteOrigin } from "./public-parcel-url.js";
+import { safeSummary, withoutWithheld } from "./withheld.js";
 
 export type PublicCard = {
   parcelId: string;
@@ -88,7 +89,7 @@ export function parsePublicPage(html: string, parcelId: string): PublicCard | nu
     floodZone,
     center: lat !== null && lon !== null ? [lon, lat] : null,
     outline,
-    facts: [
+    facts: withoutWithheld([
       {
         group: "Property",
         rows: [
@@ -100,8 +101,8 @@ export function parsePublicPage(html: string, parcelId: string): PublicCard | nu
       ...(rows.length
         ? [{ group: "Facts on record", rows: rows.map((r) => ({ ...r, state: "ok" as const })) }]
         : []),
-    ],
-    summary: str(card.answerLine) ?? "",
+    ]),
+    summary: safeSummary(str(card.answerLine) ?? ""),
     credits: arr(data.sources).map((s) => str(rec(s).credit)).filter((s): s is string => s !== null),
     canonicalUrl,
   };

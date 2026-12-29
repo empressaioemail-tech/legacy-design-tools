@@ -236,10 +236,13 @@ describe("card host: a shared link (/card/k) is the parcel page's card", () => {
       expect(res.headers.get("cache-control")).toBe("private, no-store");
       const payload = payloadOf(await res.text());
       const page = payloadOf(await (await fetch(`${base}/card/p/${PARCEL}?in=page`)).text());
-      // the same card as the page, plus the link's own block
-      const { link, ...rest } = payload;
-      expect(rest).toEqual(page);
-      expect(payload.shareUrl).toBe(CARD.canonicalUrl);
+      // the same card as the page, plus the link's own block; Share gives this link, the page its public one
+      const { link, shareUrl, ...rest } = payload;
+      const { shareUrl: pageShare, ...pageRest } = page;
+      expect(rest).toEqual(pageRest);
+      expect(shareUrl).toBe(`https://mcp.smartsite.cloud/card/k/${key}`);
+      expect(parseProperty(payload)!.shareUrl).toBe(shareUrl);
+      expect(pageShare).toBe(CARD.canonicalUrl);
       expect(link).toEqual({ pdf: {}, buildUrl: page.account.creditsUrl, permitPlansUrl: null });
       expect(cardParts(parseProperty(payload)!)).toEqual({ lotBar: true, moreRow: false, factsList: false });
       for (const name of ["run_study", "study_status", "get_report", "property_details", "flood_map"]) expect((await call(base, `/card/k/${key}`, name)).status, name).toBe(403);
@@ -618,5 +621,15 @@ describe("export fingerprints", () => {
       if (prev === undefined) delete process.env.SMARTSITE_FILE_LINK_SECRET;
       else process.env.SMARTSITE_FILE_LINK_SECRET = prev;
     }
+  });
+});
+
+describe("the page's tools never pass an owner through", () => {
+  it("leaves owner and value fields of a study out of the model and the map layers", async () => {
+    const { floodMapLayers } = await import("../src/property-card-v2/flood-map.js");
+    const owned = { data: { study: { ...STUDY.data.study, ownerName: "SAMPLE OWNER NAME", marketValue: 511345, receivingParcels: [{ ownerName: "SAMPLE OWNER NAME" }], flowExits: [{ lng: -97.299, lat: 30.1, bearingDeg: 90, ownerName: "SAMPLE OWNER NAME" }] } } };
+    const model = await buildSiteModel(PARCEL, "100 Sample", owned, glb());
+    if (!model.ok) throw new Error("not built");
+    for (const out of [model.json, JSON.stringify(floodMapLayers(owned))]) expect(out).not.toMatch(/SAMPLE OWNER NAME|511,?345|ownerName|marketValue/);
   });
 });

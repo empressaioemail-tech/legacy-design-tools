@@ -7,7 +7,7 @@
  *                                         plus that key's study overlay (ready, with its PDF), the "what you can build"
  *                                         button and, while the key's owner has paid for it, the full read's
  *                                         public-record facts (full-read.ts). With frame=envelope (set by the Naevus
- *                                         envelope) it is view-only, channel "envelope"
+ *                                         envelope) it is view-only, channel "envelope". Share gives this same link
  *   GET  /card/k/<key>/report/flood.pdf   the PDF of the flood study, only for a live key that carries it
  *   ?frame=envelope (on /p or /k): view-only, never the page's lot bar, and NO frame-ancestors. The Naevus envelope page
  *   runs in a CSP sandbox without allow-same-origin, so its origin is opaque and no frame-ancestors value can match it.
@@ -18,7 +18,8 @@
  *                                         ?format=text is shared-cached; negotiated answers are private.
  *   POST (same URLs)/call                 the in-page host's tools/call; site_model, and flood_map on a study key
  *
- * No sign-in, no cookies, nothing that charges. Framable by Naevus only.
+ * No sign-in, no cookies, nothing that charges. Framable by Naevus only. No owner, value or sale figure in anything
+ * served (withheld.ts).
  */
 
 import express, { type Express, type Request, type Response } from "express";
@@ -35,6 +36,7 @@ import { cardKeyUrl, lookupCardKey, type CardKeyStore } from "./keys.js";
 import { hostedCardPage } from "./page.js";
 import type { PublicCard, PublicCardRead } from "./public-card.js";
 import { PUBLIC_PARCEL_ID_RE } from "./public-parcel-url.js";
+import { safeSummary, withoutWithheld } from "./withheld.js";
 
 /** Naevus envelopes, and Smart Site's own public parcel pages (hauska-map frames /card/p). */
 export const CARD_FRAME_ANCESTORS = "https://naevus.io https://*.naevus.io https://smartsite.cloud https://www.smartsite.cloud";
@@ -76,7 +78,7 @@ export type CardHostDeps = {
 
 export function cardPagePayload(
   card: PublicCard,
-  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null; link?: CardV2Link | null },
+  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null; link?: CardV2Link | null; shareUrl?: string },
 ): CardV2Payload {
   return {
     v: 2,
@@ -103,7 +105,7 @@ export function cardPagePayload(
     },
     account: { signedIn: false, canRun: false, creditsUrl: opts.hostPage ? pageSignInUrl(card.parcelId) : null },
     preview: false,
-    shareUrl: card.canonicalUrl,
+    shareUrl: opts.shareUrl ?? card.canonicalUrl,
     channel: opts.channel,
     ...(opts.studyShared ? { studyShared: true } : {}),
     ...(opts.hostPage ? { hostPage: true } : {}),
@@ -165,9 +167,11 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       if (!read.ok) {
         return read.reason === "not_found" ? refuse(res, 404, "card_not_found") : refuse(res, 503, "card_unavailable");
       }
-      const card = read.card;
+      // Every output below is built from these two, so no owner, value or sale figure reaches any of them.
+      const card = { ...read.card, facts: withoutWithheld(read.card.facts), summary: safeSummary(read.card.summary) };
       // Checked again on every view: a lapsed payment serves the public card.
-      const fullRead = t.fullReadOwner ? await deps.fullRead(t.fullReadOwner, t.parcelId).catch(() => null) : null;
+      const full = t.fullReadOwner ? await deps.fullRead(t.fullReadOwner, t.parcelId).catch(() => null) : null;
+      const fullRead = full ? withoutWithheld(full) : null;
       // A keyed card is never cached: a revoked link stops at once. The edge cache ignores Vary: Accept, so an
       // answer chosen by the Accept header is never shared-cached (a cached HTML page would answer a text read).
       // Only the explicit ?format=text URL, which has its own cache key, is public.
@@ -189,7 +193,7 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       // The page's lot bar and sign-in never render inside an envelope. A shared link is the same card as the page.
       const hostPage = !envelope && (t.keyed || req.query.in === "page");
       const link = t.keyed && !envelope ? sharedLink(ref.ref, t.parcelId, t.overlay, deps.permitPlansUrl) : null;
-      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage, fullRead, link });
+      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage, fullRead, link, ...(link ? { shareUrl: cardKeyUrl(ref.ref) } : {}) });
       const html = hostedCardPage(deps.cardHtml(), payload, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`);
       if (!html) return refuse(res, 503, "card_not_built");
       res.setHeader("Cache-Control", cache);

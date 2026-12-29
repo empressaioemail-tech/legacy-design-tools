@@ -33,7 +33,7 @@ The property card as its own page, for a public link and for a Naevus envelope. 
 | Route | What it serves |
 |---|---|
 | `GET /card/p/<parcelId>` | The public card: map, lot, public facts, bare 3D terrain. No study. Channel `public`. |
-| `GET /card/k/<key>` | A shared link: the same card as the parcel page (`?in=page`): lot bar, studies ask to sign in, Share gives the public card link, plus a "See what you can build here" button. A key that carries the flood study opens Flood as ready: its water on the map and 3D, and "Download PDF". Channel `public`; with `?frame=envelope`, `envelope`: view only (no lot bar, share, sign-in or buttons). The envelope sets this flag. |
+| `GET /card/k/<key>` | A shared link: the same card as the parcel page (`?in=page`): lot bar, studies ask to sign in, Share gives this same link (so studies stay), plus a "See what you can build here" button. A key that carries the flood study opens Flood as ready: its water on the map and 3D, and "Download PDF". Channel `public`; with `?frame=envelope`, `envelope`: view only (no lot bar, share, sign-in or buttons). The envelope sets this flag. |
 | `GET /card/k/<key>/report/flood.pdf` | The flood study's PDF, for a live key that carries the study. No sign-in, no charge; a revoked key answers 410. |
 | same URLs + `?format=text` (or `Accept: text/plain`) | A facts summary. At most 8192 bytes, stated in `X-Max-Bytes`; longer text is cut at a line end. Use `?format=text`: the edge cache ignores `Vary: Accept`, so only that URL is shared-cached. |
 | `POST <page URL>/call` | The page's own `tools/call`. `site_model` for that page's parcel only, and `flood_map` on a key that carries the study; everything else is 403. |
