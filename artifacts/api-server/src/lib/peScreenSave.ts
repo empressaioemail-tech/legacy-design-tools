@@ -324,12 +324,14 @@ export type ScreenSaveStore = {
     crmStatus: CrmStatus;
     note: string | null;
     label?: string | null;
+    snapshot?: Record<string, unknown>;
   }): Promise<SavedCrmRow>;
   updateSaveColumns(input: {
     id: string;
     crmStatus?: CrmStatus;
     note?: string | null;
     label?: string | null;
+    snapshot?: Record<string, unknown>;
   }): Promise<SavedCrmRow>;
   deleteSave(scope: OwnerScope, parcelNodeId: string): Promise<boolean>;
   transaction<T>(fn: (store: ScreenSaveStore) => Promise<T>): Promise<T>;
@@ -981,7 +983,7 @@ const LABEL_IF_UNSET_MAX = 120;
 export async function saveProperty(
   store: ScreenSaveStore,
   scope: OwnerScope,
-  input: { parcelNodeId: string; status?: unknown; note?: unknown; labelIfUnset?: unknown },
+  input: { parcelNodeId: string; status?: unknown; note?: unknown; labelIfUnset?: unknown; planPlacement?: Record<string, unknown> },
 ): Promise<
   | { ok: true; parcelNodeId: string; status: CrmStatus; note: string | null; label: string | null }
   | { ok: false; error: ScreenSaveError }
@@ -1025,6 +1027,7 @@ export async function saveProperty(
       crmStatus,
       note,
       ...(labelIfUnset ? { label: labelIfUnset } : {}),
+      ...(input.planPlacement ? { snapshot: { planPlacement: input.planPlacement } } : {}),
     });
     return {
       ok: true,
@@ -1035,14 +1038,15 @@ export async function saveProperty(
     };
   }
 
-  const patch: { id: string; crmStatus?: CrmStatus; note?: string | null; label?: string | null } = {
+  const patch: { id: string; crmStatus?: CrmStatus; note?: string | null; label?: string | null; snapshot?: Record<string, unknown> } = {
     id: existing.id,
   };
+  if (input.planPlacement) patch.snapshot = { ...existing.snapshot, planPlacement: input.planPlacement };
   if (input.status !== undefined) patch.crmStatus = input.status;
   if (input.note !== undefined) patch.note = input.note;
   if (labelIfUnset && !(existing.label ?? "").trim()) patch.label = labelIfUnset;
   const row =
-    patch.crmStatus !== undefined || patch.note !== undefined || patch.label !== undefined
+    patch.crmStatus !== undefined || patch.note !== undefined || patch.label !== undefined || patch.snapshot !== undefined
       ? await store.updateSaveColumns(patch)
       : existing;
   return {

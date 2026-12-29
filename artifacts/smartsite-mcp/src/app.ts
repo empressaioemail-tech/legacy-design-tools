@@ -41,7 +41,7 @@ import { cardHostEnabled, propertyCardV2Autostart, propertyCardV2Enabled } from 
 import { registerCardKeyTools } from "./card-host/key-tools.js";
 import { liveCardHostDeps, liveCardKeyToolDeps } from "./card-host/live-deps.js";
 import { registerCardHost, type CardHostDeps } from "./card-host/routes.js";
-import { liveBackend, liveResourceMeta } from "./property-card-v2/live.js";
+import { liveBackend, liveResourceMeta, planCardPayload } from "./property-card-v2/live.js";
 import { PROPERTY_CARD_V2_INSTRUCTIONS, registerPropertyCardV2 } from "./property-card-v2/register.js";
 import {
   recordMapRenderCardReport,
@@ -78,7 +78,7 @@ export function buildSmartsiteMcpServer(): McpServer {
   const mcpServer = new McpServer(serverImplementation(), {
     instructions: cardV2 ? SMARTSITE_INSTRUCTIONS_ONE_CARD + PROPERTY_CARD_V2_INSTRUCTIONS : SMARTSITE_INSTRUCTIONS,
   });
-  registerTools(mcpServer);
+  registerTools(mcpServer, cardV2 ? { planCardPayload } : {});
   if (cardV2) {
     registerPropertyCardV2(mcpServer, liveBackend(), { resourceMeta: liveResourceMeta(), autoStart: propertyCardV2Autostart() });
   }

@@ -387,6 +387,33 @@ async function floodMapText(parcelId: string, offset: number): Promise<string | 
   return text;
 }
 
+/** The card for one parcel from a free lookup already read: what open_property draws, and place_my_plan too. */
+async function payloadFor(body: Json, id: string, hit: Json): Promise<CardV2Payload> {
+  const auth = requireAuthContext();
+  prewarmTerrain(id);
+  const [paid, acct, floodAreas] = await Promise.all([
+    paidStudies(auth.userId, auth.devRole === true, id),
+    account(auth.userId, auth.devRole === true),
+    floodAreasNear(((a) => (a ? ([a.lon, a.lat] as [number, number]) : null))(anchorOf(body))),
+  ]);
+  return buildCardPayload({
+    body,
+    hit,
+    id,
+    // Not paid for: not started for this account. Paid: study_status says where it stands.
+    studies: STUDY_KINDS.map((k) => (!paid ? study(k, "unknown") : paid.has(k) ? study(k, "unknown", { paid: true }) : study(k, "not_started"))),
+    account: acct,
+    tiles: { aerial: GROUND_TILE_URL_TEMPLATE, parcels: null, flood: null },
+    floodAreas,
+    preview: false,
+  });
+}
+
+export function planCardPayload(lookup: Record<string, unknown>, parcelId: string): Promise<CardV2Payload> {
+  const picked = pickParcel(lookup);
+  return payloadFor(lookup, parcelId, picked.ok && picked.id === parcelId ? picked.hit : { parcelNodeId: parcelId });
+}
+
 export function liveBackend(): CardV2Backend {
   return {
     async open(query) {
@@ -398,28 +425,7 @@ export function liveBackend(): CardV2Backend {
       }
       const picked = pickParcel(body);
       if (!picked.ok) return picked;
-      prewarmTerrain(picked.id);
-      const [paid, acct, floodAreas] = await Promise.all([
-        paidStudies(auth.userId, auth.devRole === true, picked.id),
-        account(auth.userId, auth.devRole === true),
-        floodAreasNear(((a) => (a ? ([a.lon, a.lat] as [number, number]) : null))(anchorOf(body))),
-      ]);
-      return {
-        ok: true,
-        payload: buildCardPayload({
-          body,
-          hit: picked.hit,
-          id: picked.id,
-          // Not paid for: not started for this account. Paid: study_status says where it stands.
-          studies: STUDY_KINDS.map((k) =>
-            !paid ? study(k, "unknown") : paid.has(k) ? study(k, "unknown", { paid: true }) : study(k, "not_started"),
-          ),
-          account: acct,
-          tiles: { aerial: GROUND_TILE_URL_TEMPLATE, parcels: null, flood: null },
-          floodAreas,
-          preview: false,
-        }),
-      };
+      return { ok: true, payload: await payloadFor(body, picked.id, picked.hit) };
     },
 
     async details(parcelId) {
@@ -533,6 +539,15 @@ export function liveBackend(): CardV2Backend {
       const demo = demoDataOn() ? licensedDemo(item) : null;
       if (!demo) return cardResult({ parcelId, item, message: "Not available yet." }, "Not available yet.");
       return cardResult({ parcelId, item, ...demo, demo: true }, "Demo data, made up for the walkthrough.");
+    },
+
+    async keepPlan(parcelId, plan) {
+      const result = applyCreditRefusalWording(await runSmartsiteTool("save_property", { parcelNodeId: parcelId, plan }));
+      const body = bodyOf(result);
+      const credit = body.status === "credit_required";
+      const kept = !result.isError && !credit && body.status !== "refused";
+      const message = kept ? "Saved. The plan is kept on this property." : String(body.reasonDisplayText ?? body.message ?? "That could not be saved just now.");
+      return cardResult({ parcelId, kept, message, creditsUrl: credit ? SMARTSITE_CREDITS_URL : null }, message);
     },
 
     async climateFacts(parcelId) {

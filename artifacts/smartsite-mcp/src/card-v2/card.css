@@ -132,3 +132,30 @@ body::after { content: none; }
 .v2-sw--depth { background: linear-gradient(90deg, rgba(221, 214, 254, .6), rgba(124, 58, 237, .8), rgba(91, 33, 182, .95)); border: 1px solid #7C3AED; }
 .v2-sw--flow { height: 4px; border-radius: 2px; background: #A78BFA; box-shadow: 0 0 3px rgba(139, 92, 246, .8); }
 .v2-sw--exit { width: 10px; height: 10px; border-radius: 50%; background: #7C3AED; border: 2px solid #fff; box-shadow: 0 0 0 1px #7C3AED; }
+
+/* place_my_plan: the plan on the lot. Lines over imagery stay white and the accent blue in both themes. */
+.m-plan { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.m-plan .m-area { fill: none; stroke: var(--ss-map-line); stroke-width: 2; stroke-dasharray: 6 5; }
+.m-plan .m-bld { fill: rgba(27,27,28,.55); stroke: var(--ss-map-line); stroke-width: 1.5; }
+.m-plan .m-house { fill: rgba(11,87,208,.55); stroke: var(--ss-map-line); stroke-width: 2; }
+.m-plan .m-stem { stroke: var(--ss-map-line); stroke-width: 1.5; }
+.m-plan.is-bad .m-house { fill: rgba(179,38,30,.55); }
+.m-grab { position: absolute; z-index: 8; touch-action: none; cursor: move; }
+.m-grab:focus-visible { outline: 2px solid var(--ss-focus); outline-offset: 2px; }
+#card .m-knob { position: absolute; z-index: 9; width: 36px; height: 36px; margin: -18px 0 0 -18px; padding: 0; display: grid; place-items: center; box-sizing: border-box; touch-action: none; cursor: grab;
+  border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-text); box-shadow: var(--ss-sh-2); }
+.m-grab[hidden], #card .m-knob[hidden] { display: none; }
+.pl { font-size: var(--ss-fs-14); line-height: var(--ss-lh-14); padding-bottom: var(--ss-sp-2); }
+.pl p { margin: 0 0 var(--ss-sp-2); }
+.pl-size b { margin-right: var(--ss-sp-2); }
+.pl-parts { margin: 0 0 var(--ss-sp-2); padding-left: 1.1em; color: var(--ss-text-2); }
+.pl-fit { font-weight: 600; color: var(--ss-ok); }
+.pl-fit[data-fits="false"] { color: var(--ss-err); }
+.pl-sub { color: var(--ss-text-2); }
+.pl-sub svg { width: 16px; height: 16px; vertical-align: text-bottom; }
+.pl-allowed { font-weight: 500; color: var(--ss-text); }
+.pl-ideas { list-style: none; margin: var(--ss-sp-2) 0 0; padding: 0; display: grid; gap: var(--ss-sp-2); }
+#card .pe-btn.pl-idea { display: grid; justify-items: start; gap: 2px; width: 100%; height: auto; min-height: var(--ss-hit); padding: var(--ss-sp-2) var(--ss-sp-3); text-align: left; border: 1px solid var(--ss-line); border-radius: var(--ss-r-12); background: var(--ss-panel); color: var(--ss-text); }
+#card .pe-btn.pl-idea[aria-pressed="true"] { border-color: var(--ss-accent-ink); }
+/* The rail shares its width among however many slots there are: Plan is a fifth one when there is a plan. */
+#card .v2-rail-slots { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }

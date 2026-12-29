@@ -124,6 +124,11 @@ export function previewBackend(opts: {
   const notHere = (parcelId: string) => cardResult({ parcelId, state: "failed", facts: [], message: "Not in the preview records." }, "Not in the preview records.");
 
   return {
+    async keepPlan(parcelId) {
+      const message = "Saved. The plan is kept on this property.";
+      return cardResult({ parcelId, kept: true, message, creditsUrl: null }, `PREVIEW: ${message}`);
+    },
+
     async open(query) {
       const found = [...records].find(([id, r]) => matches(id, r, query));
       const body = found ? freeBodyFromRecord(found[0], found[1]) : { missClassDisplayText: `PREVIEW holds only ${PREVIEW_PARCELS.join(", ")}.` };

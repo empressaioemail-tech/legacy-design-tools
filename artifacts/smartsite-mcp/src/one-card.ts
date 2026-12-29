@@ -1,7 +1,7 @@
 /**
  * One property card (Nick 12-27: "one card + keep the list"). With property card v2 on, open_property is the only card for
- * one property: find_parcel and get_smart_site answer in text. The list tools keep the list board, and place_my_plan keeps
- * the old card because the new one cannot draw a building on the lot. get_smart_site's side-by-side grid lives on as
+ * one property: find_parcel and get_smart_site answer in text. The list tools keep the list board, and place_my_plan draws
+ * the same card as open_property with the plan on it (tools.ts). get_smart_site's side-by-side grid lives on as
  * compare_parcels, which runs get_smart_site itself. With the flag off nothing here applies.
  */
 

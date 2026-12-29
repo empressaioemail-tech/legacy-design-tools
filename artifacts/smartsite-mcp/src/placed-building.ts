@@ -12,6 +12,7 @@
  */
 
 import { checkFootprint, type FootprintAttachment } from "./plan-footprint.js";
+import { normalizeDeg, placeRing, type Pt } from "./plan-place.js";
 
 export const PLACED_BUILDING_FILE = "placed-building.json";
 export const PLACED_BUILDING_CLIENT_REF = "ss-placed-building-v1";
@@ -19,7 +20,7 @@ export const PLACED_BUILDING_CLIENT_REF = "ss-placed-building-v1";
 export const US_SURVEY_FOOT_M = 1200 / 3937;
 const EARTH_M_PER_DEG_LAT = 111_132.954;
 
-export type Pt = [number, number];
+export type { Pt };
 
 /** A plan file in the room (place_my_plan). A record with no kind is a file (every record before 12-14). */
 export type PlacedFileSource = { kind?: "file"; fileId: string; fileName: string; format: "dxf" | "ifc" | "pdf"; version: number | null; sha256: string | null };
@@ -68,20 +69,13 @@ const round = (n: number, dp: number) => {
   return Math.round(n * k) / k;
 };
 
-/** -180 < deg <= 180, one decimal. */
-export function normalizeDeg(deg: number): number {
-  let d = deg % 360;
-  if (d <= -180) d += 360;
-  if (d > 180) d -= 360;
-  return round(d, 1);
-}
+export { normalizeDeg, placeRing };
 
-/** The outline turned by rotationDeg (counter-clockwise) and moved to centerFt, in the parcel draw frame. */
-export function placeRing(planRingFt: Pt[], centerFt: { x: number; y: number }, rotationDeg: number): Pt[] {
-  const a = (rotationDeg * Math.PI) / 180;
-  const c = Math.cos(a);
-  const s = Math.sin(a);
-  return planRingFt.map(([x, y]) => [round(centerFt.x + x * c - y * s, 2), round(centerFt.y + x * s + y * c, 2)] as Pt);
+
+/** [lng, lat] to frame feet about the anchor: the exact reverse of frameToLngLat. */
+export function lngLatToFrame(anchor: { lat: number; lon: number }, pts: Pt[]): Pt[] {
+  const mLon = EARTH_M_PER_DEG_LAT * Math.cos((anchor.lat * Math.PI) / 180);
+  return pts.map(([lon, lat]) => [((lon - anchor.lon) * mLon) / US_SURVEY_FOOT_M, ((lat - anchor.lat) * EARTH_M_PER_DEG_LAT) / US_SURVEY_FOOT_M]);
 }
 
 /** Frame feet → [lng, lat] from the anchor (local tangent plane). */

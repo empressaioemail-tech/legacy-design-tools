@@ -1,11 +1,12 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { proposedBuildingFrom } from "../src/card/panel-lib.js";
 import { planBlockHtml } from "../src/card/answer-first-html.js";
 import { B1 } from "../src/naevus-b1.js";
 import { executePlaceMyPlan, pickPlanFile, PLAN_FIT_NOT_ALLOWED, readPlacedBuilding, type PlaceMyPlanArgs } from "../src/place-my-plan.js";
-import { parseRecord, PLACED_BUILDING_FILE } from "../src/placed-building.js";
-import { readPaidDraw, within } from "../src/plan-fit.js";
+import { frameToLngLat, parseRecord, PLACED_BUILDING_FILE } from "../src/placed-building.js";
+import { within } from "../src/plan-fit.js";
+import type { PlanContext } from "../src/plan-context.js";
 import { checkFootprint, feetInches, type Footprint } from "../src/plan-footprint.js";
 import { checkProposedBuilding } from "../src/proposed-building-input.js";
 
@@ -18,13 +19,19 @@ const card = (w: number, d: number) => ({
   cardContract: "single-parcel",
   draw: { node: PARCEL, frame: { units: "ft", origin: "centroid", anchor: ANCHOR }, ring: rect(w, d), overlays: [] },
 });
-/** The full read's draw, as an account that has paid for the lookup gets it. */
-const paid = (w: number, d: number, extra: Record<string, unknown>[] = []) => ({
-  frame: { origin: "centroid", anchor: { lat: ANCHOR.lat, lng: ANCHOR.lon } },
-  overlays: [{ id: "envelope", state: "present", envelopeBasis: "setbacks", geom: [...rect(w, d), rect(w, d)[0]] }, ...extra],
+const ll = (ring: Array<[number, number]>) => frameToLngLat(ANCHOR, ring);
+/** The free plan-context read for a lot whose setbacks leave a w by d ft buildable area. */
+const context = (lotW: number, lotD: number, w: number, d: number): PlanContext => ({
+  lot: ll(rect(lotW, lotD)),
+  envelope: { state: "setbacks", ring: ll(rect(w, d)) },
+  frontEdges: [],
+  buildings: [],
+  buildingsState: "none",
+  savedPlan: null,
+  propertySaved: false,
 });
-const ROOMY = { card: card(100, 140), draw: paid(80, 100) };
-const NARROW = { card: card(35, 120), draw: paid(25, 80) };
+const ROOMY = { card: card(100, 140), context: context(100, 140, 80, 100) };
+const NARROW = { card: card(35, 120), context: context(35, 120, 25, 80) };
 
 const COTTAGE: Footprint = {
   widthFt: 32,
@@ -61,10 +68,10 @@ function fakeB1(rooms: Array<Record<string, unknown>>) {
 }
 const ROOM = { id: "room_1", client_ref: `ss1;p=${PARCEL}` };
 
-const run = async (args: Partial<PlaceMyPlanArgs>, lot: { card: unknown; draw: Record<string, unknown> | null }, b1: B1 | null = null) => {
+const run = async (args: Partial<PlaceMyPlanArgs>, lot: { card: unknown; context: PlanContext | null }, b1: B1 | null = null) => {
   const r = await executePlaceMyPlan(
     { parcelNodeId: PARCEL, ...args },
-    { b1, userId: "u_test", parcelCard: async () => JSON.stringify(lot.card), paidDraw: async () => lot.draw, now: () => new Date(0) },
+    { b1, userId: "u_test", parcelCard: async () => JSON.stringify(lot.card), planContext: async () => lot.context, now: () => new Date(0) },
   );
   return JSON.parse((r.content[0] as { text: string }).text) as Record<string, any>;
 };
@@ -104,27 +111,32 @@ describe("footprint by dimensions", () => {
   it("place on a narrow infill lot does not fit and names what crosses", async () => {
     const b = await run({ footprint: COTTAGE, action: "place" }, NARROW, fakeB1([ROOM]).b1);
     expect(b.fit).toMatchObject({ fits: false, outside: ["building"] });
-    expect(b.fit.words).toContain("does not fit");
+    expect(b.fit.words).toContain("The setbacks leave no 32 by 28 ft spot with its porches and patios on this lot.");
     expect(b.planFitNote).toBe(PLAN_FIT_NOT_ALLOWED);
   });
 
-  it("without the paid read it checks the lot lines and says setbacks were not checked", async () => {
-    const b = await run({ footprint: COTTAGE }, { card: ROOMY.card, draw: null });
+  it("when the setbacks cannot be read it checks the lot lines and says so", async () => {
+    const b = await run({ footprint: COTTAGE }, { card: ROOMY.card, context: null });
     expect(b.fit).toMatchObject({ fits: true, checkedAgainst: "lot_lines" });
-    expect(b.fit.words).toContain("Setbacks were not checked.");
+    expect(b.fit.words).toContain("Setbacks and existing buildings could not be read just now, so only the lot lines were checked.");
   });
 
   it("says when the record shows flood hazard on the lot", async () => {
-    const b = await run({ footprint: COTTAGE }, { card: ROOMY.card, draw: paid(80, 100, [{ id: "flood", sfha: true, label: "Zone AE" }]) });
+    const wet = { ...ROOMY.card, values: { flood: "Zone AE (1% annual chance)" } };
+    const b = await run({ footprint: COTTAGE }, { card: wet, context: ROOMY.context });
     expect(b.fit.words).toContain("flood hazard on this lot (Zone AE)");
   });
 
-  it("no room, or rooms off: the placement and fit come back, not kept", async () => {
+  it("no room, or rooms off: the placement and fit come back with an offer to save, never a word about rooms", async () => {
     for (const b1 of [null, fakeB1([]).b1]) {
       const b = await run({ footprint: COTTAGE, action: "place" }, ROOMY, b1);
       expect(b.fit.fits).toBe(true);
-      expect(b).toMatchObject({ placed: false, kept: false, notKeptReason: "This placement was not kept, because the lot has no Smart Site room." });
-      expect(planBlockHtml(proposedBuildingFrom(b.proposedBuilding)!)).not.toContain("data-act=");
+      expect(b).toMatchObject({ placed: false, kept: false, saveOffer: "Save this property to keep the plan here." });
+      expect(b.keepPlan).toMatchObject({ widthFt: 32, depthFt: 28, turnDeg: b.spot.turnDeg });
+      expect(JSON.stringify(b)).not.toMatch(/room|not kept/i);
+      const html = planBlockHtml(proposedBuildingFrom(b.proposedBuilding)!);
+      expect(html).toContain("Save this property to keep the plan here.");
+      expect(html).not.toMatch(/room|data-act=/i);
     }
   });
 
@@ -183,27 +195,5 @@ describe("ideas", () => {
     expect(b.planIdeas.ideas.map((i: { fits: boolean | null }) => i.fits)).toEqual([true, null]);
     expect((await run({ ideas, action: "place" }, NARROW)).reason).toBe("plan_ideas_show_only");
     expect((await run({ ideas: Array(21).fill(ideas[0]) }, NARROW)).reason).toBe("plan_ideas_count");
-  });
-});
-
-describe("paid draw for the fit check", () => {
-  const config = { baseUrl: "https://cortex.test", serviceApiKey: "k" } as never;
-  const NOW = Date.parse("2026-12-28T00:00:00Z");
-  const spend = (o: Record<string, unknown> = {}) => ({ kind: "spend", action: "lookup", parcelNodeId: PARCEL, at: "2026-12-20T00:00:00Z", ...o });
-  const read = async (entries: unknown[]) => {
-    const fetchImpl = vi.fn(async (_c: unknown, path: string) => new Response(JSON.stringify(path.endsWith("/activity") ? { entries } : { draw: { overlays: [] } })));
-    const draw = await readPaidDraw(config, { userId: "u_test", devRole: false }, PARCEL, { fetchImpl: fetchImpl as never, now: () => NOW });
-    return { draw, paths: fetchImpl.mock.calls.map((c) => c[1]) };
-  };
-
-  it("never calls the brief (which charges) unless the lookup is already paid", async () => {
-    for (const entries of [[], [spend({ parcelNodeId: "48485:9" })], [spend({ at: "2026-11-01T00:00:00Z" })], [spend({ action: "ai_action" })], [spend(), spend({ kind: "reversal" })]]) {
-      const r = await read(entries);
-      expect(r.draw).toBeNull();
-      expect(r.paths.some((p) => p.endsWith("/brief"))).toBe(false);
-    }
-    const ok = await read([spend()]);
-    expect(ok.draw).toEqual({ overlays: [] });
-    expect(ok.paths.at(-1)).toMatch(/research\/brief$/);
   });
 });

@@ -539,6 +539,46 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     blds.add(e);
   }
   world.add(blds);
+  // A plan on the lot (place_my_plan): the buildable area as a line on the ground, the plan as blocks.
+  const planGroup = new THREE.Group();
+  world.add(planGroup);
+  function drawPlan(p: { area: [number, number][]; buildings: [number, number][][]; parts: [number, number][][]; fits: boolean } | null) {
+    for (const o of [...planGroup.children]) {
+      planGroup.remove(o);
+      (o as any).geometry?.dispose();
+      (o as any).material?.dispose();
+    }
+    const f = d.frame;
+    if (!p || !f) return;
+    const local = ([lo, la]: [number, number]): [number, number] => [((lo - f.lon0) * f.mLon - f.ox) * f.sx, ((la - f.lat0) * f.mLat - f.oy) * f.sy];
+    const ground = (x: number, y: number) => (inLotBox(x, y) ? zAt(x, y) : (ctxZ(x, y) ?? zAt(x, y)));
+    const draped = (r: [number, number][], lift: number, color: number) => {
+      const pts: any[] = [];
+      for (let i = 0; i < r.length; i++) {
+        const [ax, ay] = r[i]!;
+        const [bx, by] = r[(i + 1) % r.length]!;
+        const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay)));
+        for (let s = 0; s <= steps; s++) {
+          const x = ax + ((bx - ax) * s) / steps, y = ay + ((by - ay) * s) / steps;
+          pts.push(new THREE.Vector3(...S(x, y, ground(x, y) + lift)));
+        }
+      }
+      planGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color })));
+    };
+    draped(p.area.map(local), 0.45, 0xffffff);
+    const block = (r: [number, number][], color: number) => {
+      const shape = new THREE.Shape(r.map(([x, y]) => new THREE.Vector2(x - cx, y - cy)));
+      const base = Math.min(...r.map(([x, y]) => ground(x, y))) - minZ;
+      const g = new THREE.ExtrudeGeometry(shape, { depth: d.buildingHeightM + 0.6, bevelEnabled: false });
+      g.rotateX(-Math.PI / 2);
+      const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.85 }));
+      m.position.y = base - 0.3;
+      planGroup.add(m);
+    };
+    // The buildings already there, when the model itself carries none: the plan is placed around them.
+    if (!d.buildings.length) for (const r of p.buildings) block(r.map(local), 0x9a9a9a);
+    for (const r of p.parts) block(r.map(local), p.fits ? 0x3d7ef0 : 0xd93025);
+  }
   const Rmax = C ? Math.max(Math.max(W, H) * 1.85 * 3, Math.max(C.x1 - C.x0, C.yTop - C.yBot) * 2.2) : Math.max(W, H) * 1.85 * 3;
 
   // Probe marker.
@@ -671,6 +711,7 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     hasWater,
     hasPaths: d.paths.length > 0,
     hasZones: d.zones.length > 0,
+    setPlan(p: Parameters<typeof drawPlan>[0]) { drawPlan(p); draw(); },
     setBase(b: ModelBase) { state.base = b; paintGround(); draw(); },
     setOver(k: keyof ModelOver, on: boolean) {
       state.over[k] = on;

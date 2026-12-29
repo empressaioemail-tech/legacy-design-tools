@@ -24,7 +24,11 @@ import { copyText } from "./copy.js";
 import { createFallback } from "./fallback.js";
 import { createHost, localHost } from "./host.js";
 import { ICONS } from "./icons.js";
-import { createMap, type StudyLayers } from "./map.js";
+import { createMap, type PlanDrag, type StudyLayers } from "./map.js";
+import {
+  checkState, contextText, faceStreet, frameToLngLat, lngLatToFrame, moveTo, placedParts, planArg, planState,
+  PLAN_FIT_NOT_ALLOWED, type PlanState, type Pt,
+} from "./plan.js";
 import { showPdf, type PdfView } from "./viewer.js";
 import { MORE_CSS, MORE_ICON, createMore } from "./more.js";
 import { createModel3d, modelLegend, type Model3d, type ModelBase, type ModelData, type ModelOver, type ModelProbe } from "./model3d.js";
@@ -102,13 +106,21 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.ch
 const btn = (act: string, label: string, variant = "secondary", extra = "") =>
   `<button type="button" class="pe-btn cs-btn" data-variant="${variant}" data-act="${act}" ${extra}>${label}</button>`;
 
+const PLAN_ICON = `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-7 9 7v9H3z"/><path d="M9 20v-6h6v6"/></svg>`;
 const SHARE_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>`;
 /* ---------- state ---------- */
 let model: PropertyModel | null = null;
 let modelKey = "";
 let displayMode = "inline";
-type Sheet = "layers" | "share" | "account" | StudyKind | null;
+type Sheet = "layers" | "share" | "account" | "plan" | StudyKind | null;
 let sheet: Sheet = null;
+/** place_my_plan: the plan on the lot, where it is now. */
+let plan: PlanState | null = null;
+let planIdea = 0;
+let planNote: string | null = null;
+let planSaving = false;
+let planCredit: CreditNotice | null = null;
+let contextTimer: number | undefined;
 let detailsOpen = false;
 let askingDetails = false;
 let detailFacts: FactGroup[] | null = null;
@@ -221,7 +233,130 @@ const map = createMap($("map"), {
     mapMoved = moved;
     if (model) $("btn-locate").hidden = !moved || model.parcel.center === null || (sheet !== null && sheet !== "layers" && displayMode === "fullscreen");
   },
+  onPlanDrag: (d) => dragPlan(d),
+  onPlanDrop: () => tellAi(),
+  onPlanKey: (key, big) => {
+    if (!plan) return;
+    const step = big ? 5 : 1;
+    if (key === "r" || key === "R") setPlan(moveTo(plan, { turnDeg: plan.spot.turnDeg + (big ? -15 : 15) }));
+    else setPlan(moveTo(plan, {
+      eastFt: plan.spot.eastFt + (key === "ArrowLeft" ? -step : key === "ArrowRight" ? step : 0),
+      northFt: plan.spot.northFt + (key === "ArrowDown" ? -step : key === "ArrowUp" ? step : 0),
+    }));
+    tellAi();
+  },
 });
+
+/* ---------- the plan on the lot ---------- */
+/** The plan, the buildable area and the buildings as [lng, lat], for the flat map and the 3D view. */
+function planShapes() {
+  if (!plan) return null;
+  const at = plan.view.anchor;
+  const ll = (r: Pt[]) => frameToLngLat(at, r) as [number, number][];
+  const back = Math.max(...plan.parts.flatMap((p) => p.ringFt.map((q) => q[1])));
+  const a = (plan.spot.turnDeg * Math.PI) / 180;
+  const [centre, handle] = ll([[plan.spot.eastFt, plan.spot.northFt], [plan.spot.eastFt - Math.sin(a) * back, plan.spot.northFt + Math.cos(a) * back]]);
+  return {
+    area: ll(plan.view.site.area),
+    buildings: plan.view.site.buildings.map((b) => ll(b.ringFt)),
+    parts: placedParts(plan).map((p) => ll(p.ringFt)),
+    centre: centre!,
+    handle: handle!,
+    fits: checkState(plan).fits,
+  };
+}
+function drawPlanShapes() {
+  const shapes = planShapes();
+  map.setPlan(shapes);
+  view3d?.setPlan(shapes);
+}
+function setPlan(next: PlanState) {
+  if (next === plan) return;
+  plan = next;
+  planNote = null;
+  planCredit = null;
+  drawPlanShapes();
+  if (sheet === "plan") renderSheet();
+  fitHost();
+}
+function dragPlan(d: PlanDrag) {
+  if (!plan) return;
+  const at = plan.view.anchor;
+  if (d.kind === "move") {
+    const [from, to] = lngLatToFrame(at, [d.from, d.to]);
+    // The unrounded position is kept while dragging, so small moves add up.
+    drag ??= { east: plan.spot.eastFt, north: plan.spot.northFt };
+    drag.east += to![0] - from![0];
+    drag.north += to![1] - from![1];
+    setPlan(moveTo(plan, { eastFt: drag.east, northFt: drag.north }));
+  } else {
+    const [to] = lngLatToFrame(at, [d.to]);
+    // The handle sits at the back of the plan, which points north at no turn.
+    const turn = (Math.atan2(to![1] - plan.spot.northFt, to![0] - plan.spot.eastFt) * 180) / Math.PI - 90;
+    setPlan(moveTo(plan, { turnDeg: Math.round(turn) }));
+  }
+}
+let drag: { east: number; north: number } | null = null;
+/** On release: the AI is told where the plan ended up. */
+function tellAi() {
+  drag = null;
+  window.clearTimeout(contextTimer);
+  contextTimer = window.setTimeout(() => {
+    if (plan) void host.updateModelContext(contextText(plan, checkState(plan)));
+  }, 300);
+}
+async function keepPlan() {
+  if (!plan || planSaving) return;
+  const owner = modelKey;
+  const sent = plan.spot;
+  planSaving = true;
+  planNote = null;
+  planCredit = null;
+  renderSheet();
+  try {
+    const { data, isError } = await call("keep_plan", { plan: planArg(plan) });
+    if (owner !== modelKey) return;
+    planCredit = creditNotice(data, model!.account.creditsUrl);
+    const ok = data?.kept === true && !isError;
+    if (ok && plan.spot === sent) plan = { ...plan, kept: true };
+    planNote = ok ? null : typeof data?.message === "string" ? data.message : "That could not be saved just now.";
+  } catch {
+    if (owner !== modelKey) return;
+    planNote = "That could not be saved from here. Ask your AI to save this property with the plan.";
+  }
+  planSaving = false;
+  renderSheet();
+  tellAi();
+  fitHost();
+}
+function planBody(): string {
+  if (!plan) {
+    const ideas = model!.plan?.ideas ?? [];
+    return `<div class="cs-pad pl"><p class="pl-fit" data-fits="false">None of these could be drawn.</p>${ideas.map((i) => `<p class="pl-sub">${esc(i.label)}: ${esc(i.reason)}</p>`).join("")}</div>`;
+  }
+  const p = plan.plan;
+  const c = checkState(plan);
+  const ideas = plan.view.ideas;
+  const parts = plan.parts.filter((x) => x.name !== "building").map((x) => `<li>${esc(x.label)}</li>`).join("");
+  const ftIn = (ft: number) => `${Math.floor(Math.round(ft * 12) / 12)}'-${Math.round(ft * 12) % 12}"`;
+  const list = ideas
+    ? `<ul class="pl-ideas">${ideas.map((i, n) => `<li><button type="button" class="pe-btn pl-idea" data-variant="bare" data-act="plan-idea" data-i="${n}" aria-pressed="${n === planIdea}" ${i.plan ? "" : "disabled"}><b>${esc(i.label)}</b><span>${esc(i.size)}</span><span data-fits="${i.fits}">${esc(i.fits ? "Fits" : i.reason)}</span></button></li>`).join("")}</ul>`
+    : "";
+  const street = faceStreet(plan) !== null;
+  const keep = plan.kept
+    ? `<p class="pl-sub" role="status">${ICONS.check} Kept on this property.</p>`
+    : planCredit
+      ? creditBlock(planCredit)
+      : `<p class="pl-sub">Save this property to keep the plan here.</p><div class="cs-actions">${btn("plan-keep", planSaving ? "Saving…" : "Save this property", "primary", planSaving ? "disabled" : "")}</div>`;
+  return `<div class="cs-pad pl">
+<p class="pl-size"><b>${esc(p.label)}</b> ${esc(`${ftIn(p.widthFt)} × ${ftIn(p.depthFt)}`)}</p>${parts ? `<ul class="pl-parts">${parts}</ul>` : ""}
+<p class="pl-fit" role="status" data-fits="${c.fits}">${esc(c.line)}</p>
+<p class="pl-sub">${esc(c.checked)}</p>
+<p class="pl-sub pl-allowed">${esc(PLAN_FIT_NOT_ALLOWED)}</p>
+<div class="cs-actions" role="group" aria-label="Turn the plan">${btn("plan-left", "Turn left", "secondary")}${btn("plan-right", "Turn right", "secondary")}${street ? btn("plan-street", "Face the street", "secondary") : ""}${plan.moved ? btn("plan-reset", "Put it back", "secondary") : ""}</div>
+<p class="pl-sub">${show3d ? "Switch to the map to drag it." : "Drag the plan on the map to move it."}${street ? "" : " No street front is on record for this lot."}</p>
+${keep}${planNote ? `<p class="pl-sub" role="alert">${esc(planNote)}</p>` : ""}${list}</div>`;
+}
 // load() uses state declared further down, so a held result is drawn once the whole module has run.
 queueMicrotask(() => {
   booted = true;
@@ -304,6 +439,7 @@ function render3d() {
     const dark = root.dataset.theme === "dark" || (!root.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
     view3d = createModel3d(box, site3d, { dark, onChange: () => { const n = document.getElementById("v3d-n-i"); if (n && view3d) n.style.transform = `rotate(${(-view3d.heading * 180) / Math.PI}deg)`; }, onProbe: (p) => { probe = p; render3d(); } });
   }
+  if (view3d && plan) view3d.setPlan(planShapes());
   if (!view3d) {
     const again = site3dError && site3dRetry ? `<button type="button" class="pe-btn" data-act="v3d-retry">Try again</button>` : "";
     box.innerHTML = `<div class="v3d-msg" role="status"><span>${esc(site3dError ?? site3dNote ?? "Opening the terrain model…")}</span>${again}</div>`;
@@ -412,6 +548,15 @@ function load(next: PropertyModel) {
   sheet = null;
   detailsOpen = askingDetails = false;
   detailFacts = null;
+  planIdea = next.plan?.ideas?.findIndex((i) => i.plan !== null) ?? 0;
+  plan = next.plan ? planState(next.plan, next.plan.ideas?.[planIdea]) : null;
+  planNote = null;
+  planCredit = null;
+  planSaving = false;
+  drag = null;
+  window.clearTimeout(contextTimer);
+  // A plan result opens with its panel out, below the map.
+  if (next.plan) sheet = "plan";
   $("boot").hidden = true;
   $("ui").hidden = false;
   const { center, bbox, outline } = next.parcel;
@@ -425,6 +570,7 @@ function load(next: PropertyModel) {
   map.setStudy(null);
   if (center && bbox) map.setData({ center, bbox, outline, tiles: next.tiles, floodAreas: next.floodAreas });
   map.setLayer("flood", layersOn.flood);
+  map.setPlan(planShapes());
   $("preview").hidden = !next.preview;
   for (const kind of STUDY_KINDS) if (next.studies[kind].state === "preparing") startPoll(kind);
   render();
@@ -444,7 +590,8 @@ function render() {
   render3d();
   maybeLoadStudyMap();
   // Only full screen lays a study panel over the map; in the chat it opens below, so the map keeps its buttons.
-  const study = sheet !== null && sheet !== "layers" && sheet !== "share" && displayMode === "fullscreen";
+  // The plan's panel leaves the map's controls up: the map is what is being worked on.
+  const study = sheet !== null && sheet !== "layers" && sheet !== "share" && sheet !== "plan" && displayMode === "fullscreen";
   $("controls").hidden = study;
   $("btn-locate").hidden = study || show3d || !mapMoved || model.parcel.center === null;
   // Full screen: the layers sheet takes the bar's place (phone). In the chat it opens below the bar.
@@ -482,7 +629,7 @@ function renderRail() {
   const slot = (k: StudyKind, label: string) =>
     `<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="study" data-kind="${k}" data-state="${m.studies[k].state}"><span class="v2-rail-ico">${ICONS[k]}${badge(k)}</span><span>${label}</span></button>`;
   $("rail").innerHTML = `<div class="v2-rail-line"><button type="button" class="pe-btn v2-rail-title" data-variant="bare" data-act="details" aria-label="${esc(street(m.parcel.address))}. Details"><span class="v2-rail-addr">${esc(street(m.parcel.address))}</span><span class="v2-rail-facts">${esc(facts)}</span></button></div>
-<div class="v2-rail-slots" role="group" aria-label="Reports">${slot("siteplan", "Site plan")}${slot("feasibility", "Feasibility")}${slot("flood", "Flood")}<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="more" aria-pressed="${more.open || sheet === "account"}">${MORE_ICON}<span>More</span></button></div>`;
+<div class="v2-rail-slots" role="group" aria-label="Reports">${m.plan ? `<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="plan" aria-pressed="${sheet === "plan"}"><span class="v2-rail-ico">${PLAN_ICON}</span><span>Plan</span></button>` : ""}${slot("siteplan", "Site plan")}${slot("feasibility", "Feasibility")}${slot("flood", "Flood")}<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="more" aria-pressed="${more.open || sheet === "account"}">${MORE_ICON}<span>More</span></button></div>`;
 }
 
 function hasFlood(m: PropertyModel): boolean {
@@ -595,9 +742,11 @@ function renderSheet() {
   }
   const m = model!;
   const scrolled = el.querySelector(".cs-body")?.scrollTop ?? 0;
-  const title = sheet === "layers" ? "Layers" : sheet === "share" ? "Share" : sheet === "account" ? "More" : STUDY_NAMES[sheet];
+  const title = sheet === "layers" ? "Layers" : sheet === "share" ? "Share" : sheet === "account" ? "More" : sheet === "plan" ? "Plan" : STUDY_NAMES[sheet];
   let body = "";
-  if (sheet === "share") {
+  if (sheet === "plan") {
+    body = planBody();
+  } else if (sheet === "share") {
     body = shareHtml(m);
   } else if (sheet === "account") {
     body = `<div class="cs-pad">${signInBlock("Studies run in your Smart Site account.")}</div>`;
@@ -976,6 +1125,28 @@ document.addEventListener("click", (e) => {
       const label = placeLabel(model.parcel);
       const text = `Make a data room in my Naevus room for ${label}: the live Smart Site card link and the PDF reports of the studies already run, with no data or model files. Then help me share the ones I pick.`;
       void host.sendMessage(text).then((ok) => { shareNote = ok ? "Your AI is making the room." : `Ask your AI: "${text}"`; render(); });
+      break;
+    }
+    case "plan":
+      if (sheet === "plan") closeSheet();
+      else { sheet = "plan"; more.closePanel(); askingDetails = false; detailsOpen = false; render(); map.fit(); }
+      break;
+    case "plan-left":
+    case "plan-right":
+      if (plan) { setPlan(moveTo(plan, { turnDeg: plan.spot.turnDeg + (el.dataset.act === "plan-left" ? 15 : -15) })); tellAi(); }
+      break;
+    case "plan-street":
+      if (plan) { setPlan(faceStreet(plan) ?? plan); tellAi(); }
+      break;
+    case "plan-reset":
+      if (plan) { setPlan({ ...plan, spot: { ...plan.start }, moved: false, kept: plan.view.kept }); tellAi(); }
+      break;
+    case "plan-keep": void keepPlan(); break;
+    case "plan-idea": {
+      const view = model.plan;
+      const n = Number(el.dataset.i);
+      const next = view ? planState(view, view.ideas?.[n]) : null;
+      if (next) { planIdea = n; setPlan(next); tellAi(); }
       break;
     }
     case "locate": map.fit(); break;

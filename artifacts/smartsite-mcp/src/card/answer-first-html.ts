@@ -198,7 +198,7 @@ export function planBlockHtml(b: ProposedBuildingView): string {
 
   const acts =
     b.kept === false
-      ? `<p class="pb-line">Not kept: the lot has no Smart Site room.</p>`
+      ? `<p class="pb-line">Save this property to keep the plan here.</p>`
       : b.status === "to_confirm"
       ? `<div class="af-acts af-acts-top"><button type="button" class="btn primary" data-act="place-plan"${planAttrs}>Place it on the lot</button><button type="button" class="btn" data-act="redo-plan"${planAttrs}>Not this outline</button>${notJob}</div>`
       : `<div class="af-acts af-acts-top"><button type="button" class="btn primary" data-act="siteplan-pdf"${planAttrs}>Site plan PDF</button><button type="button" class="btn" data-act="siteplan-dxf"${planAttrs}>Site plan DXF</button><button type="button" class="btn" data-act="flood-with-house"${planAttrs}>Flood with ${escapeHtml(b.label.toLowerCase().startsWith("your") ? b.label.toLowerCase() : "your " + b.label.toLowerCase())}</button><button type="button" class="btn" data-act="move-plan"${planAttrs}>Move or turn it</button></div>`;
