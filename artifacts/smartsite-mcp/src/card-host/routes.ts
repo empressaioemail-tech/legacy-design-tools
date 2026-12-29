@@ -6,6 +6,7 @@
  *   GET  /card/k/<key>[?frame=envelope]   a share-key card: public view plus that key's study overlay and, while the
  *                                         key's owner has paid for it, the full read's public-record facts (full-read.ts);
  *                                         channel "envelope" with frame=envelope (set by the Naevus envelope), else "public"
+ *   ?view=3d (on /p or /k): the card opens on its 3D view instead of the map.
  *   ?frame=envelope (on /p or /k): view-only, never the page's lot bar, and NO frame-ancestors. The Naevus envelope page
  *   runs in a CSP sandbox without allow-same-origin, so its origin is opaque and no frame-ancestors value can match it.
  *   These answers carry no sign-in, cookie, form or paid action (Nick ruled 12-27: both /p and /k, as Naevus asked).
@@ -63,7 +64,7 @@ export type CardHostDeps = {
 
 export function cardPagePayload(
   card: PublicCard,
-  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null },
+  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; startIn3d?: boolean; fullRead?: CardV2FactGroup[] | null },
 ): CardV2Payload {
   return {
     v: 2,
@@ -93,6 +94,7 @@ export function cardPagePayload(
     channel: opts.channel,
     ...(opts.studyShared ? { studyShared: true } : {}),
     ...(opts.hostPage ? { hostPage: true } : {}),
+    ...(opts.startIn3d ? { startView: "3d" as const } : {}),
   };
 }
 
@@ -162,7 +164,7 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       const floodAreas = await deps.floodAreas(card.center).catch(() => []);
       // The page's lot bar and sign-in never render inside an envelope.
       const hostPage = !t.keyed && !envelope && req.query.in === "page";
-      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage, fullRead });
+      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage, startIn3d: req.query.view === "3d", fullRead });
       const ref = (req.params as { kind: string; ref: string });
       const html = hostedCardPage(deps.cardHtml(), payload, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`);
       if (!html) return refuse(res, 503, "card_not_built");

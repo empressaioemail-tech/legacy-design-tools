@@ -71,6 +71,8 @@ export type CardV2Payload = {
   /** A public card framed by Smart Site's own parcel page (/card/p?in=page): the lot bar shows, a study tap asks to
    * sign in (account.creditsUrl carries the sign-in link), and the facts stay off the card (the page lists them). */
   hostPage?: boolean;
+  /** Open on the 3D view instead of the map. Set only by a host that asks (?view=3d on a card page, or the web app). */
+  startView?: "3d";
 };
 
 /** structuredContent of property_details {parcelId}. */

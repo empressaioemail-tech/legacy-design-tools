@@ -48,6 +48,8 @@ export type PropertyModel = {
   /** A share-key card carrying the flood study's overlay. */
   studyShared: boolean;
   preview: boolean;
+  /** The host asked for the 3D view first. */
+  startIn3d: boolean;
   /** place_my_plan: the plan on the lot. Null on a plain property card. */
   plan: PlanView | null;
 };
@@ -160,6 +162,7 @@ export function parseProperty(sc: unknown): PropertyModel | null {
     shareUrl: httpsUrl(r.shareUrl),
     channel: r.channel === "chat" || r.channel === "web" || r.channel === "envelope" ? r.channel : "public",
     hostPage: r.hostPage === true && r.channel === "public",
+    startIn3d: r.startView === "3d",
     plan: parsePlanView(r.plan),
   };
 }

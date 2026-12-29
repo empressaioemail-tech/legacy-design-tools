@@ -196,6 +196,8 @@ function takeResult(result: unknown) {
   }
 }
 
+/** The host asked for the 3D view first (hostContext.startView). */
+let hostStartIn3d = false;
 const host = createHost({
   toolResult: (result) => {
     if (booted) return takeResult(result);
@@ -204,6 +206,11 @@ const host = createHost({
   },
   toolInput: (args) => fallback.input(args),
   theme: (t) => root.setAttribute("data-theme", t),
+  startIn3d: () => {
+    if (hostStartIn3d) return;
+    hostStartIn3d = true;
+    if (model) open3d(); // the answer came after the property did
+  },
   displayMode: (mode) => {
     displayMode = mode;
     card.classList.toggle("is-full", mode === "fullscreen");
@@ -438,6 +445,13 @@ async function load3d() {
   }
   render();
 }
+/** A host that asked for 3D gets it as the property opens; Map is still one tap away. A lot with no point has no 3D. */
+function open3d() {
+  if (show3d || !model || model.parcel.center === null) return;
+  show3d = true;
+  void load3d();
+  render();
+}
 const fmtFt = (x: number) => `${x.toFixed(1)} ft`;
 function render3d() {
   const box = $("v3d");
@@ -590,6 +604,7 @@ function load(next: PropertyModel) {
   $("preview").hidden = !next.preview;
   for (const kind of STUDY_KINDS) if (next.studies[kind].state === "preparing") startPoll(kind);
   render();
+  if (next.startIn3d || hostStartIn3d) open3d();
   fitHost();
 }
 
