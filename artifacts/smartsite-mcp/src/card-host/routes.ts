@@ -9,6 +9,7 @@
  *                                         public-record facts (full-read.ts). With frame=envelope (set by the Naevus
  *                                         envelope) it is view-only, channel "envelope". Share gives this same link
  *   GET  /card/k/<key>/report/flood.pdf   the PDF of the flood study, only for a live key that carries it
+ *   ?view=3d (on /p or /k): the card opens on its 3D view instead of the map.
  *   ?frame=envelope (on /p or /k): view-only, never the page's lot bar, and NO frame-ancestors. The Naevus envelope page
  *   runs in a CSP sandbox without allow-same-origin, so its origin is opaque and no frame-ancestors value can match it.
  *   These answers carry no sign-in, cookie, form or paid action (Nick ruled 12-27: both /p and /k, as Naevus asked).
@@ -78,7 +79,7 @@ export type CardHostDeps = {
 
 export function cardPagePayload(
   card: PublicCard,
-  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null; link?: CardV2Link | null; shareUrl?: string },
+  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null; link?: CardV2Link | null; shareUrl?: string; startIn3d?: boolean },
 ): CardV2Payload {
   return {
     v: 2,
@@ -110,6 +111,7 @@ export function cardPagePayload(
     ...(opts.studyShared ? { studyShared: true } : {}),
     ...(opts.hostPage ? { hostPage: true } : {}),
     ...(opts.hostPage && opts.link ? { link: opts.link } : {}),
+    ...(opts.startIn3d ? { startView: "3d" as const } : {}),
   };
 }
 
@@ -193,7 +195,7 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       // The page's lot bar and sign-in never render inside an envelope. A shared link is the same card as the page.
       const hostPage = !envelope && (t.keyed || req.query.in === "page");
       const link = t.keyed && !envelope ? sharedLink(ref.ref, t.parcelId, t.overlay, deps.permitPlansUrl) : null;
-      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage, fullRead, link, ...(link ? { shareUrl: cardKeyUrl(ref.ref) } : {}) });
+      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage, startIn3d: req.query.view === "3d", fullRead, link, ...(link ? { shareUrl: cardKeyUrl(ref.ref) } : {}) });
       const html = hostedCardPage(deps.cardHtml(), payload, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`);
       if (!html) return refuse(res, 503, "card_not_built");
       res.setHeader("Cache-Control", cache);

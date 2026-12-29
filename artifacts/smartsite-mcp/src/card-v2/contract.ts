@@ -50,6 +50,8 @@ export type PropertyModel = {
   /** A share-key card page: the carried study's PDF and the two buttons. Null everywhere else. */
   link: { pdf: Partial<Record<StudyKind, string>>; buildUrl: string; permitPlansUrl: string | null } | null;
   preview: boolean;
+  /** The host asked for the 3D view first. */
+  startIn3d: boolean;
   /** place_my_plan: the plan on the lot. Null on a plain property card. */
   plan: PlanView | null;
 };
@@ -175,6 +177,7 @@ export function parseProperty(sc: unknown): PropertyModel | null {
     channel: r.channel === "chat" || r.channel === "web" || r.channel === "envelope" ? r.channel : "public",
     hostPage: r.hostPage === true && r.channel === "public",
     link: r.hostPage === true && r.channel === "public" ? parseLink(r.link) : null,
+    startIn3d: r.startView === "3d",
     plan: parsePlanView(r.plan),
   };
 }

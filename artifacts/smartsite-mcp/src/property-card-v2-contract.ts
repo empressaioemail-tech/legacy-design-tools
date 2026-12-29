@@ -73,6 +73,8 @@ export type CardV2Payload = {
   hostPage?: boolean;
   /** A share-key card page (never inside an envelope). Only read with hostPage. */
   link?: CardV2Link;
+  /** Open on the 3D view instead of the map. Set only by a host that asks (?view=3d on a card page, or the web app). */
+  startView?: "3d";
 };
 
 export type CardV2Link = {
