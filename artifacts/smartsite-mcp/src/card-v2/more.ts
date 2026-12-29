@@ -53,7 +53,7 @@ type Result = { fields: [string, string][]; asOf: string | null; note: string | 
 type ClimateRow = { label: string; value: string | null; status: "ok" | "demo" | "coming"; source: string | null };
 type Climate = { groups: { group: string; rows: ClimateRow[] }[]; note: string | null };
 
-export function createMore(deps: { esc: (s: unknown) => string; call: Tool; signedIn: () => boolean; render: () => void; openRecord: () => void; closeOthers: () => void; closeIcon: string }) {
+export function createMore(deps: { esc: (s: unknown) => string; call: Tool; signedIn: () => boolean; render: () => void; openRecord: () => void; closeOthers: () => void; closeIcon: string; headExtra?: () => string }) {
   const { esc } = deps;
   let open = false;
   let group: MoreGroup | null = null;
@@ -106,7 +106,7 @@ export function createMore(deps: { esc: (s: unknown) => string; call: Tool; sign
   }
 
   const head = (t: string, tag: string | null, pub = false) =>
-    `<div class="cs-head"><span>${esc(t)}${tag ? `<span class="mtag${pub ? " mtag--pub" : ""}">${esc(tag)}</span>` : ""}</span><button type="button" class="pe-btn cs-x" data-variant="bare" data-act="more-close" aria-label="Close ${esc(t.toLowerCase())}">${deps.closeIcon}</button></div>`;
+    `<div class="cs-head"><span>${esc(t)}${tag ? `<span class="mtag${pub ? " mtag--pub" : ""}">${esc(tag)}</span>` : ""}</span>${deps.headExtra?.() ?? ""}<button type="button" class="pe-btn cs-x" data-variant="bare" data-act="more-close" aria-label="Close ${esc(t.toLowerCase())}">${deps.closeIcon}</button></div>`;
   const checkBox = () => `<div class="mbox" role="group" aria-label="Before you see licensed data"><p><b>Before you see licensed data</b><br>Confirm once for your account.</p>
 <label class="mchk"><input type="checkbox" class="mck" data-more-chk><span>I'm a real estate professional, or I'm researching a property I may buy, invest in or develop.</span></label>
 <label class="mchk"><input type="checkbox" class="mck" data-more-chk><span>I won't use it to decide on a loan, insurance or a tenant.</span></label>
@@ -151,6 +151,8 @@ export function createMore(deps: { esc: (s: unknown) => string; call: Tool; sign
     },
     /** A study panel or the details page took over below. */
     closePanel() { if (group && group !== "Record") group = null; },
+    /** Esc in full screen: the row and its panel go; what was read stays. */
+    close() { open = false; group = null; checking = null; },
     reset() { open = false; group = null; checking = null; results.clear(); errors.clear(); climate = null; },
     handle(act: string, el: HTMLElement): boolean {
       switch (act) {
@@ -191,6 +193,14 @@ export const MORE_CSS = `
 #morebelow .cs { position: static; max-width: none; margin: 0; border: 0; border-top: 1px solid var(--ss-line); border-radius: 0; box-shadow: none; }
 #morebelow .cs-head { padding-top: var(--ss-sp-3); }
 #morebelow .v2c { padding: 0 var(--ss-sp-4) var(--ss-sp-3); }
+/* Full screen: the map fills the card, so the row sits over it just above the bar (57 px tall) and its panel opens above
+   the row, like the other panels. Whatever else sits above the bar moves up while the row is there. */
+#card.is-full #morerow { position: absolute; left: 0; right: 0; bottom: 108px; z-index: 41; }
+#card.is-full #rail[hidden] ~ #morerow { display: none; }
+#card.is-full #morebelow .cs { position: absolute; display: block; bottom: 165px; z-index: 35; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--ss-line); border-bottom: 0; border-radius: var(--ss-r-16) var(--ss-r-16) 0 0; box-shadow: var(--ss-sh-2); }
+#card.is-full #morebelow .cs-head { position: sticky; top: 0; z-index: 1; background: var(--ss-panel); }
+#card.is-full:has(.mrow-bar) #sheet .cs:not(.cs-layer) { bottom: 165px; }
+#card.is-full:has(.mrow-bar) :is(.cs-mapbox, .v2-legend, .v2-rail-confirm) { bottom: 173px; }
 .mtag { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; margin-left: 8px; border-radius: var(--ss-r-full); background: var(--ss-warn-bg); font-size: 11px; font-weight: 600; vertical-align: 1px; }
 .mtag--pub { background: var(--ss-sunken); }
 .msub { padding: 0 var(--ss-sp-4) 8px; color: var(--ss-text-2); font-size: var(--ss-fs-12); line-height: var(--ss-lh-12); margin: 0; }

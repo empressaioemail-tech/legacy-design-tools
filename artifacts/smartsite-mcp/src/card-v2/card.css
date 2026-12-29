@@ -163,3 +163,19 @@ body::after { content: none; }
 .pl-ideas + .pl-sub { margin-top: var(--ss-sp-3); }
 /* The rail shares its width among however many slots there are: Plan is a fifth one when there is a plan. */
 #card .v2-rail-slots { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+
+/* A narrow column (the web shell, 280 to 320 px): in the chat the lot bar grows so the whole address shows, with the facts
+   on their own line. Full screen and anything from 340 px up (the phone's 390) are untouched. */
+@media (max-width: 339px) {
+  #card:not(.is-full) .v2-rail { height: auto; grid-template-rows: auto var(--v2-rail-slot); }
+  #card:not(.is-full) .pe-btn.v2-rail-title { flex-wrap: wrap; height: auto; row-gap: 2px; padding-top: 6px; padding-bottom: 6px; white-space: normal; }
+  #card:not(.is-full) .v2-rail-addr { display: block; overflow: visible; -webkit-line-clamp: none; line-clamp: none; }
+  #card:not(.is-full) .v2-rail-facts { white-space: normal; }
+  /* the flood legend wraps instead of cutting off its last key */
+  #card .v2-legend { flex-wrap: wrap; }
+}
+
+/* Full screen: every panel header carries the way out (fullscreen.ts). */
+#card.is-full .cs-head { grid-template-columns: minmax(0, 1fr) auto auto; }
+#card.is-full .cs-head .cs-exit { width: var(--ss-hit); min-height: var(--ss-hit); }
+#card.is-full .v2c-rec--page .v2c-rec-top .cs-exit { margin-left: auto; flex: none; width: var(--ss-hit); height: var(--ss-hit); padding: 0; background: transparent; border: 0; color: var(--ss-text); }

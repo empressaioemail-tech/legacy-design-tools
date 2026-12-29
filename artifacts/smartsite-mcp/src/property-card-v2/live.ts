@@ -425,7 +425,7 @@ export function liveBackend(): CardV2Backend {
   return {
     async open(query) {
       const auth = requireAuthContext();
-      const result = applyCreditRefusalWording(await runSmartsiteTool("find_parcel", { query }));
+      const result = applyCreditRefusalWording(await runSmartsiteTool("find_parcel", { query }, { webFree: true }));
       const body = bodyOf(result);
       if (result.isError || body.status === "credit_required") {
         return { ok: false, result: { content: result.content, isError: true } };
@@ -549,7 +549,7 @@ export function liveBackend(): CardV2Backend {
     },
 
     async keepPlan(parcelId, plan) {
-      const result = applyCreditRefusalWording(await runSmartsiteTool("save_property", { parcelNodeId: parcelId, plan }));
+      const result = applyCreditRefusalWording(await runSmartsiteTool("save_property", { parcelNodeId: parcelId, plan }, { webFree: true }));
       const body = bodyOf(result);
       const credit = body.status === "credit_required";
       const kept = !result.isError && !credit && body.status !== "refused";
