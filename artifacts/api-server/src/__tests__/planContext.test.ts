@@ -1,0 +1,127 @@
+/**
+ * plan-context/1 (place_my_plan, Nick 12-29): setbacks, street front, existing buildings and the kept placement, free.
+ * No database: db reads are stubbed empty, the one-door reader and the footprint atoms through their own seams.
+ * Synthetic values only.
+ */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import express, { type NextFunction, type Request, type Response } from "express";
+import request from "supertest";
+
+vi.hoisted(() => {
+  if (!process.env.DATABASE_URL?.trim()) process.env.DATABASE_URL = "postgres://plan-test:unused@127.0.0.1:1/unused";
+});
+
+const charge = vi.fn();
+vi.mock("../lib/smartsiteCredits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/smartsiteCredits")>()),
+  chargeOrRefuse: charge,
+}));
+vi.mock("../lib/servedLookupGate", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/servedLookupGate")>()),
+  refuseUnservedNode: async () => false,
+}));
+vi.mock("@workspace/db", async () => {
+  const actual = await vi.importActual<typeof import("@workspace/db")>("@workspace/db");
+  const chain: Record<string, unknown> = {};
+  for (const m of ["from", "where", "limit", "orderBy"]) chain[m] = () => chain;
+  chain.then = (res: (v: unknown[]) => unknown) => Promise.resolve([]).then(res);
+  return { ...actual, db: { select: () => chain } };
+});
+vi.mock("../lib/peEntitlement", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/peEntitlement")>()),
+  requirePeAuthenticated: (_req: Request, _res: Response, next: NextFunction) => next(),
+}));
+
+const { default: propertyExplorerRouter } = await import("../routes/propertyExplorer");
+const { setOneDoorFetcherForTests, resetOneDoorModeMemoryForTests } = await import("../lib/oneDoor/oneDoorReaderClient");
+const { setBuildingFootprintFactAtomQueryableForTests, resetBuildingFootprintFactAtomQueryableForTests, memoryBuildingFootprintFactAtoms } =
+  await import("../lib/buildingFootprintFactRead");
+const { OD_PARCEL, odReaderBody, odValue } = await import("./oneDoorFixtures");
+const { MemoryScreenSaveStore } = await import("../lib/peScreenSaveMemory");
+const { saveProperty } = await import("../lib/peScreenSave");
+
+const LON = -97.9;
+const LAT = 30.05;
+const ll = (x: number, y: number): [number, number] => [LON + x * 3e-6, LAT + y * 2.75e-6];
+const rect = (x0: number, y0: number, x1: number, y1: number) => [ll(x0, y0), ll(x1, y0), ll(x1, y1), ll(x0, y1), ll(x0, y0)];
+const edge = (i: number, role: string, a: [number, number], b: [number, number]) => ({
+  entityType: "property-boundary-edge",
+  edgeIndex: i,
+  role,
+  adjacencyKind: role === "front" ? "ROW" : "neighbor-parcel",
+  interior: { edgeEndpoints: [a, b] },
+  status: "active",
+});
+const facts = (over: Record<string, unknown> = {}) => ({
+  parcelGeometry: odValue({ geometry: { type: "Polygon", coordinates: [rect(-50, -100, 50, 100)] }, placementPoint: { lng: LON, lat: LAT }, partCount: 1 }),
+  envelopeBasis: odValue("whole_lot_no_setbacks_on_record"),
+  boundaryEdges: odValue([edge(0, "front", ll(-50, -100), ll(50, -100)), edge(1, "side", ll(50, -100), ll(50, 100))]),
+  ...over,
+});
+
+function seed(over: Record<string, unknown> = {}, footprints = true) {
+  setOneDoorFetcherForTests(async () => ({ kind: "ok", status: 200, body: odReaderBody("on", facts(over)) }));
+  setBuildingFootprintFactAtomQueryableForTests(
+    memoryBuildingFootprintFactAtoms(
+      footprints
+        ? [{ entityId: `${OD_PARCEL}:footprint:primary`, body: { footprintId: "primary", structureRole: "primary", footprintGeometry: { type: "Polygon", coordinates: [rect(-20, -60, 20, -20)] } } }]
+        : [],
+    ),
+  );
+}
+
+const app = express();
+app.use(express.json());
+app.use((req: Request, _res: Response, next: NextFunction) => {
+  (req as unknown as { session: unknown }).session = { tenantId: "default", requestor: { kind: "user", id: "user-plan" } };
+  (req as unknown as { brokerageAuth: unknown }).brokerageAuth = { tier: "user" };
+  next();
+});
+app.use("/api", propertyExplorerRouter);
+const post = () => request(app).post("/api/property-explorer/v1/research/plan-context").send({ parcelNodeId: OD_PARCEL });
+
+afterEach(() => {
+  setOneDoorFetcherForTests(null);
+  resetOneDoorModeMemoryForTests();
+  resetBuildingFootprintFactAtomQueryableForTests();
+  charge.mockClear();
+});
+
+describe("POST research/plan-context", () => {
+  it("is free: nothing is charged; no setbacks on record gives the whole lot, with the front edge and the building", async () => {
+    seed();
+    const res = await post();
+    expect(res.status).toBe(200);
+    expect(charge).not.toHaveBeenCalled();
+    expect(res.body).toMatchObject({ schema: "plan-context/1", buildingsState: "present", propertySaved: false, savedPlan: null });
+    expect(res.body.envelope.state).toBe("whole_lot");
+    expect(res.body.envelope.ring).toEqual(res.body.lot);
+    expect(res.body.frontEdges).toEqual([[ll(-50, -100), ll(50, -100)]]);
+    expect(res.body.buildings.map((b: { id: string }) => b.id)).toEqual(["primary"]);
+    expect(JSON.stringify(res.body)).not.toMatch(/owner|value/i);
+  });
+
+  it("no footprint atom: buildings are unknown, never an asserted none", async () => {
+    seed({}, false);
+    const res = await post();
+    expect(res.body.buildings).toEqual([]);
+    expect(res.body.buildingsState).toBe("unknown");
+  });
+});
+
+describe("save keeps a plan placement", () => {
+  const scope = { tenantId: "default", ownerUserId: "user-plan" };
+  const plan = { label: "House", widthFt: 32, depthFt: 28, outline: null, attachments: [], eastFt: 1, northFt: 2, turnDeg: 0, anchor: null };
+
+  it("on a new save and on an existing one, leaving the rest of the snapshot", async () => {
+    const store = new MemoryScreenSaveStore();
+    await saveProperty(store, scope, { parcelNodeId: OD_PARCEL, planPlacement: plan });
+    expect((await store.findSave(scope, OD_PARCEL))!.snapshot).toEqual({ planPlacement: plan });
+    store.saves[0]!.snapshot = { facets: 1, planPlacement: plan };
+    await saveProperty(store, scope, { parcelNodeId: OD_PARCEL, planPlacement: { ...plan, eastFt: 9 } });
+    expect((await store.findSave(scope, OD_PARCEL))!.snapshot).toEqual({ facets: 1, planPlacement: { ...plan, eastFt: 9 } });
+    await saveProperty(store, scope, { parcelNodeId: OD_PARCEL, note: "n" });
+    expect((await store.findSave(scope, OD_PARCEL))!.snapshot.planPlacement).toMatchObject({ eastFt: 9 });
+  });
+});

@@ -1,4 +1,4 @@
-/** One property card (Nick 12-27): with card v2 on, find_parcel and get_smart_site answer in text; the lists and place_my_plan keep the old card. */
+/** One property card (Nick 12-27): with card v2 on, find_parcel and get_smart_site answer in text; the lists keep the old card, and place_my_plan draws the property card. */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -18,6 +18,7 @@ vi.mock("../src/credits.js", async (importOriginal) => {
 
 import { buildSmartsiteMcpServer } from "../src/app.js";
 import { APP_HOST_TOOLS, APP_RESOURCE_URI, parseToolResult } from "../src/card/panel-lib.js";
+import { PROPERTY_CARD_V2_URI } from "../src/property-card-v2/resource.js";
 import { TEXT_ONLY_CARD_CONTRACT, TEXT_ONLY_VOICE_LINE } from "../src/one-card.js";
 import { runWithAuth } from "../src/request-context.js";
 import { shapeSmartSiteNodeResult } from "../src/tools.js";
@@ -47,7 +48,7 @@ afterEach(() => {
 });
 
 describe("one property card", () => {
-  it("flag on: find_parcel and get_smart_site carry no card; the lists and place_my_plan keep the old one", async () => {
+  it("flag on: find_parcel and get_smart_site carry no card; the lists keep the old one; place_my_plan draws the property card", async () => {
     const tools = await listed("1");
     for (const name of ["find_parcel", "get_smart_site"]) {
       const t = tools.get(name)!;
@@ -57,9 +58,12 @@ describe("one property card", () => {
       expect(t.description, name).toContain("open_property");
       expect(t.description, name).not.toMatch(/with a map card|the card shows|the card already shows/);
     }
-    for (const name of ["find_parcels", "find_nearest_parcels", "create_screen", "list_screens", "place_my_plan", "compare_parcels"]) {
+    for (const name of ["find_parcels", "find_nearest_parcels", "create_screen", "list_screens", "compare_parcels"]) {
       expect(oldCard(tools.get(name)), name).toBe(true);
     }
+    const plan = tools.get("place_my_plan")!;
+    expect(plan._meta?.ui?.resourceUri).toBe(PROPERTY_CARD_V2_URI);
+    expect(plan._meta?.["openai/outputTemplate"]).toBe(PROPERTY_CARD_V2_URI);
   });
 
   it("flag off: all seven keep the old card and their words, and there is no compare tool", async () => {

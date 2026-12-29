@@ -2,6 +2,8 @@
  * Card v2: the shapes the card reads from the server (open_property, property_details, run_study, study_status,
  * get_report; the server's types are in ../property-card-v2-contract.ts) and the tolerant parsing of them. Pure: no DOM.
  */
+import { parsePlanView, type PlanView } from "./plan.js";
+
 export type StudyKind = "siteplan" | "feasibility" | "flood";
 export type StudyState = "not_started" | "preparing" | "ready" | "failed" | "unknown";
 export const STUDY_KINDS: readonly StudyKind[] = ["siteplan", "feasibility", "flood"];
@@ -48,6 +50,8 @@ export type PropertyModel = {
   /** Optional server text for the price of the full record; the card never writes an amount itself. */
   detailsPriceLabel: string | null;
   preview: boolean;
+  /** place_my_plan: the plan on the lot. Null on a plain property card. */
+  plan: PlanView | null;
 };
 
 type Rec = Record<string, unknown>;
@@ -159,6 +163,7 @@ export function parseProperty(sc: unknown): PropertyModel | null {
     shareUrl: httpsUrl(r.shareUrl),
     channel: r.channel === "chat" || r.channel === "web" || r.channel === "envelope" ? r.channel : "public",
     hostPage: r.hostPage === true && r.channel === "public",
+    plan: parsePlanView(r.plan),
   };
 }
 

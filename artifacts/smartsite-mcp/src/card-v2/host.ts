@@ -187,6 +187,21 @@ export function createHost(events: HostEvents) {
         return false;
       }
     },
+    /**
+     * Tells the AI something the person did on the card, without posting a message: ui/update-model-context, or the
+     * Apps SDK's widget state. A host with neither is left alone.
+     */
+    async updateModelContext(text: string): Promise<void> {
+      await ready;
+      const oa = openai() as unknown as { setWidgetState?: (s: unknown) => void } | undefined;
+      try {
+        oa?.setWidgetState?.({ modelContent: text });
+      } catch {
+        /* older Apps SDK */
+      }
+      if (!connected && oa) return;
+      await request("ui/update-model-context", { content: [{ type: "text", text }] }, 10_000).catch(() => undefined);
+    },
     async requestDisplayMode(mode: "inline" | "fullscreen"): Promise<void> {
       try {
         const oa = openai();

@@ -194,7 +194,7 @@ describe("place_my_plan", () => {
 
   it("move: reads the stored building, moves and turns it, stores the new one; readPlacedBuilding returns the newest", async () => {
     const f = fakeB1({ rooms: [ROOM], files: { room_1: [planRow()] }, bytes: { file_plan: dxfRect(40, 30) } });
-    await executePlaceMyPlan({ parcelNodeId: PARCEL, action: "place" }, deps(f.b1));
+    await executePlaceMyPlan({ parcelNodeId: PARCEL, action: "place", eastFt: 0, northFt: 0, turnDeg: 0 }, deps(f.b1));
     const r = await executePlaceMyPlan({ parcelNodeId: PARCEL, action: "move", eastFt: 15, turnDeg: -90 }, deps(f.b1));
     expect(body(r).proposedBuilding.status).toBe("placed");
     const read = await readPlacedBuilding(f.b1, "u_test", PARCEL);

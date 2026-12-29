@@ -32,11 +32,13 @@ export type CardV2Backend = {
   terrainFile(parcelId: string, format: string): Promise<ToolResult>;
   /** One licensed item in the More row (demo values on the test app only). */
   licensedItem(parcelId: string, item: string): Promise<ToolResult>;
+  /** Saves the property with the plan where the person left it (save_property). */
+  keepPlan(parcelId: string, plan: Record<string, unknown>): Promise<ToolResult>;
   /** The public climate rows in the More row. */
   climateFacts(parcelId: string): Promise<ToolResult>;
 };
 
-export const PROPERTY_CARD_V2_TOOLS = ["open_property", "property_details", "run_study", "study_status", "get_report", "flood_map", "site_model", "terrain_file", "licensed_item", "climate_facts"] as const;
+export const PROPERTY_CARD_V2_TOOLS = ["open_property", "property_details", "run_study", "study_status", "get_report", "flood_map", "site_model", "terrain_file", "licensed_item", "climate_facts", "keep_plan"] as const;
 
 export const PROPERTY_CARD_V2_INSTRUCTIONS = `
 
@@ -241,5 +243,16 @@ export function registerPropertyCardV2(
       _meta: appMeta,
     },
     async (a) => backend.climateFacts(a.parcelId),
+  );
+  server.registerTool(
+    "keep_plan",
+    {
+      title: "Keep this plan",
+      description: `${CARD_ONLY} Saves the property with the plan where the person left it (the same save as save_property).`,
+      inputSchema: z.object({ parcelId, plan: z.record(z.string(), z.unknown()) }).strict(),
+      annotations: { readOnlyHint: false, destructiveHint: false },
+      _meta: appMeta,
+    },
+    async (a) => backend.keepPlan(a.parcelId, a.plan),
   );
 }

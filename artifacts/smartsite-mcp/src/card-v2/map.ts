@@ -24,10 +24,32 @@ export type StudyLayers = {
   exits: [number, number][];
 };
 
+/** A plan on the lot (place_my_plan), all [lng, lat]. handle is the rotate control's place; centre the plan's. */
+export type PlanLayer = {
+  area: [number, number][];
+  buildings: [number, number][][];
+  parts: [number, number][][];
+  centre: [number, number];
+  handle: [number, number];
+  fits: boolean;
+};
+/** A drag of the plan: by how much it moved, or where the rotate handle now points from the centre; end on release. */
+export type PlanDrag = { kind: "move"; from: [number, number]; to: [number, number] } | { kind: "turn"; to: [number, number] };
+
 const ORDER: LayerId[] = ["aerial", "parcels", "flood"];
 const MAX_TILES_PER_LAYER = 80;
 
-export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; covered: () => number; onMoved?: (moved: boolean) => void }) {
+export function createMap(
+  el: HTMLElement,
+  opts: {
+    fullscreen: () => boolean;
+    covered: () => number;
+    onMoved?: (moved: boolean) => void;
+    onPlanDrag?: (d: PlanDrag) => void;
+    onPlanDrop?: () => void;
+    onPlanKey?: (key: string, big: boolean) => void;
+  },
+) {
   const layers = {} as Record<LayerId, HTMLDivElement>;
   const imgs = {} as Record<LayerId, Map<string, HTMLImageElement>>;
   for (const id of ORDER) {
@@ -72,6 +94,37 @@ export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; co
   const exitsG = document.createElementNS(NS, "g");
   ssvg.appendChild(exitsG);
   el.append(fsvg, studyImg, ssvg, svg);
+  // The plan: drawn over the lot, moved by an HTML grab box (a finger on it moves the plan, not the chat).
+  const psvg = document.createElementNS(NS, "svg");
+  psvg.setAttribute("class", "m-plan");
+  const planPath = (cls: string) => {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("class", cls);
+    psvg.appendChild(p);
+    return p;
+  };
+  const areaPath = planPath("m-area");
+  const bldPath = planPath("m-bld");
+  const housePath = planPath("m-house");
+  const stem = planPath("m-stem");
+  const grab = document.createElement("div");
+  grab.className = "m-grab";
+  grab.tabIndex = 0;
+  grab.setAttribute("role", "button");
+  grab.setAttribute("aria-label", "Your plan. Drag to move it; arrow keys move it one foot, R turns it.");
+  const knob = document.createElement("button");
+  knob.type = "button";
+  knob.className = "m-knob";
+  knob.setAttribute("aria-label", "Turn the plan");
+  knob.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>`;
+  grab.hidden = knob.hidden = true;
+  el.append(psvg, grab, knob);
+  grab.addEventListener("keydown", (e) => {
+    if (!/^(Arrow(Up|Down|Left|Right)|r|R)$/.test(e.key)) return;
+    e.preventDefault();
+    opts.onPlanKey?.(e.key, e.shiftKey);
+  });
+  let plan: PlanLayer | null = null;
   let study: StudyLayers | null = null;
   let studyOn = true;
 
@@ -208,6 +261,54 @@ export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; co
     }
   }
 
+  function drawPlan() {
+    grab.hidden = knob.hidden = !plan;
+    if (!plan || !data) {
+      for (const p of [areaPath, bldPath, housePath, stem]) p.setAttribute("d", "");
+      return;
+    }
+    const { w, h } = size();
+    const c = cameraCentre(cam);
+    const px = ([lon, lat]: [number, number]) => {
+      const p = project(lon, lat, cam.z);
+      return [p.x - c.x + w / 2, p.y - c.y + h / 2] as const;
+    };
+    const shape = (r: [number, number][]) => "M" + r.map((q) => px(q).map((n) => n.toFixed(1)).join(",")).join("L") + "Z";
+    areaPath.setAttribute("d", shape(plan.area));
+    bldPath.setAttribute("d", plan.buildings.map(shape).join(""));
+    housePath.setAttribute("d", plan.parts.map(shape).join(""));
+    psvg.classList.toggle("is-bad", !plan.fits);
+    const pts = plan.parts.flat().map(px);
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    // Big enough for a finger, whatever the zoom.
+    const gw = Math.max(48, Math.max(...xs) - Math.min(...xs));
+    const gh = Math.max(48, Math.max(...ys) - Math.min(...ys));
+    grab.style.left = `${(Math.min(...xs) + Math.max(...xs) - gw) / 2}px`;
+    grab.style.top = `${(Math.min(...ys) + Math.max(...ys) - gh) / 2}px`;
+    grab.style.width = `${gw}px`;
+    grab.style.height = `${gh}px`;
+    const centre = px(plan.centre);
+    const edge = px(plan.handle);
+    const len = Math.hypot(edge[0] - centre[0], edge[1] - centre[1]) || 1;
+    const out = Math.max(len + 30, Math.hypot(gw, gh) / 2 + 22);
+    const kx = centre[0] + ((edge[0] - centre[0]) / len) * out;
+    const ky = centre[1] + ((edge[1] - centre[1]) / len) * out;
+    stem.setAttribute("d", `M${edge[0].toFixed(1)},${edge[1].toFixed(1)}L${kx.toFixed(1)},${ky.toFixed(1)}`);
+    knob.style.left = `${kx}px`;
+    knob.style.top = `${ky}px`;
+  }
+
+  /** A viewport point as [lng, lat]. */
+  function lngLatAt(x: number, y: number): [number, number] {
+    const { w, h } = size();
+    const c = cameraCentre(cam);
+    const world = TILE * 2 ** cam.z;
+    const wx = c.x - w / 2 + x;
+    const wy = c.y - h / 2 + y;
+    return [(wx / world) * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - (2 * wy) / world))) * 180) / Math.PI];
+  }
+
   let told: boolean | null = null;
   function draw() {
     if (told !== moved) {
@@ -218,6 +319,7 @@ export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; co
     if (!data || !el.clientWidth) return;
     for (const id of ORDER) drawLayer(id);
     drawLot();
+    drawPlan();
     el.dataset.zoom = cam.z.toFixed(2);
     el.dataset.centre = cam.x.toFixed(7) + "," + cam.y.toFixed(7);
   }
@@ -241,12 +343,37 @@ export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; co
     const r = el.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
+  let dragging: { id: number; kind: "move" | "turn"; last: [number, number]; moved: boolean } | null = null;
   el.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    const kind = grab.contains(e.target as Node) ? "move" : knob.contains(e.target as Node) ? "turn" : null;
+    if (kind) {
+      e.preventDefault();
+      const p = at(e);
+      dragging = { id: e.pointerId, kind, last: lngLatAt(p.x, p.y), moved: false };
+      try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+      return;
+    }
     points.set(e.pointerId, { ...at(e), touch: e.pointerType === "touch" });
     try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
   });
+  const drop = (e: PointerEvent) => {
+    if (!dragging || dragging.id !== e.pointerId) return;
+    const moved = dragging.moved;
+    dragging = null;
+    if (moved) opts.onPlanDrop?.();
+  };
+  el.addEventListener("pointerup", drop);
+  el.addEventListener("pointercancel", drop);
   el.addEventListener("pointermove", (e) => {
+    if (dragging && dragging.id === e.pointerId) {
+      const p = at(e);
+      const to = lngLatAt(p.x, p.y);
+      opts.onPlanDrag?.(dragging.kind === "turn" ? { kind: "turn", to } : { kind: "move", from: dragging.last, to });
+      dragging.last = to;
+      dragging.moved = true;
+      return;
+    }
     const prev = points.get(e.pointerId);
     if (!prev) return;
     const p = { ...at(e), touch: prev.touch };
@@ -290,6 +417,10 @@ export function createMap(el: HTMLElement, opts: { fullscreen: () => boolean; co
       fit();
     },
     fit,
+    setPlan(next: PlanLayer | null) {
+      plan = next;
+      schedule();
+    },
     setStudy(layers: StudyLayers | null) {
       study = layers;
       if (layers?.gradient) studyImg.src = "data:image/png;base64," + layers.gradient.png;

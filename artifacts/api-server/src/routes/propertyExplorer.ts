@@ -7,8 +7,9 @@
 import { adMatchFromHeaders } from "../lib/peAdMatch";
 import { Router, type IRouter, type Request, type Response } from "express";
 import { z } from "zod/v4";
+import { readPlanContext } from "../lib/planContext/build";
 import { readSiteFacts } from "../lib/siteFacts/serve";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db, peSavedProperties, peShareGrants, peWorkbenchState } from "@workspace/db";
 import {
   addToScreen,
@@ -823,7 +824,14 @@ router.put(
           peSavedProperties.ownerUserId,
           peSavedProperties.parcelNodeId,
         ],
-        set: { label, snapshot, updatedAt: now },
+        set: {
+          label,
+          // The web app replaces the snapshot; a plan placement kept on this property stays unless it sends its own.
+          snapshot: sql`CASE WHEN ${peSavedProperties.snapshot} -> 'planPlacement' IS NOT NULL
+            THEN jsonb_build_object('planPlacement', ${peSavedProperties.snapshot} -> 'planPlacement') || ${JSON.stringify(snapshot)}::jsonb
+            ELSE ${JSON.stringify(snapshot)}::jsonb END`,
+          updatedAt: now,
+        },
       });
     res.json({ ok: true, parcelNodeId });
   },
@@ -1010,11 +1018,41 @@ const AddScreenRowBodySchema = z.object({
   source: z.string(),
 });
 
+const PlanPoint = z.tuple([z.number().finite(), z.number().finite()]);
+const PlanPlacementSchema = z
+  .object({
+    label: z.string().max(80),
+    widthFt: z.number().finite().positive().max(1000),
+    depthFt: z.number().finite().positive().max(1000),
+    outline: z.array(PlanPoint).max(201).nullable(),
+    attachments: z
+      .array(
+        z
+          .object({
+            label: z.string().max(40),
+            widthFt: z.number().finite().positive().max(1000),
+            depthFt: z.number().finite().positive().max(1000),
+            side: z.enum(["front", "back", "left", "right"]),
+            offsetFt: z.number().finite().optional(),
+          })
+          .strict(),
+      )
+      .max(12),
+    eastFt: z.number().finite().min(-20000).max(20000),
+    northFt: z.number().finite().min(-20000).max(20000),
+    turnDeg: z.number().finite().min(-360).max(360),
+    anchor: z.object({ lat: z.number().min(-85).max(85), lon: z.number().min(-180).max(180) }).strict().nullable(),
+    savedAt: z.string().max(40).optional(),
+  })
+  .strict();
+
 const McpSaveBodySchema = z.object({
   status: z.string().optional(),
   note: z.string().optional(),
   /* place_my_plan: the job name, set only when the lot has no name yet (job rooms board D6). */
   labelIfUnset: z.string().max(120).optional(),
+  /* place_my_plan: where the person's plan sits, kept in the saved row's snapshot.planPlacement. */
+  planPlacement: PlanPlacementSchema.optional(),
 });
 
 const McpStatusBodySchema = z.object({
@@ -1197,6 +1235,7 @@ router.post(
       status: parsed.data.status,
       note: parsed.data.note,
       labelIfUnset: parsed.data.labelIfUnset,
+      ...(parsed.data.planPlacement ? { planPlacement: { ...parsed.data.planPlacement, savedAt: new Date().toISOString() } } : {}),
     });
     if (!result.ok) {
       res.status(screenSaveHttpStatus(result.error.error)).json(result.error);
@@ -1558,6 +1597,43 @@ router.post(
     }
     res.setHeader("Cache-Control", "no-store");
     res.json(read.document);
+  },
+);
+
+/**
+ * What "see a plan on your lot" needs: setbacks, street front, existing buildings and this account's kept placement
+ * (lib/planContext). Free (Nick 12-29): no lookup is charged, and no owner data is in it.
+ */
+router.post(
+  "/property-explorer/v1/research/plan-context",
+  requirePeAuthenticated,
+  async (req: Request, res: Response) => {
+    const parsed = z.object({ parcelNodeId: z.string().min(1) }).strict().safeParse(req.body ?? {});
+    const scope = ownerScope(req);
+    if (!parsed.success || !isValidParcelNodeId(parsed.data.parcelNodeId)) {
+      res.status(400).json({ error: "invalid_parcel_node_id" });
+      return;
+    }
+    if (!scope) {
+      res.status(401).json({ error: "authentication_required" });
+      return;
+    }
+    const parcelNodeId = parsed.data.parcelNodeId;
+    if (await refuseUnservedNode(res, parcelNodeId, { parcelNodeId })) return;
+    const [read, saved] = await Promise.all([
+      readPlanContext(parcelNodeId),
+      createDrizzleScreenSaveStore().findSave(scope, parcelNodeId).catch(() => null),
+    ]);
+    res.setHeader("Cache-Control", "no-store");
+    if (read.kind === "parcel-not-found") {
+      res.status(404).json({ error: "parcel_not_found", parcelNodeId });
+      return;
+    }
+    if (read.kind === "unavailable") {
+      res.status(503).json({ error: "plan_context_unavailable", parcelNodeId });
+      return;
+    }
+    res.json({ ...read.context, propertySaved: saved !== null, savedPlan: saved?.snapshot?.planPlacement ?? null });
   },
 );
 

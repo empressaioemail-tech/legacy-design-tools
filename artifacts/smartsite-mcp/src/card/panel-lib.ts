@@ -961,7 +961,7 @@ export type ProposedBuildingView = {
   sizeText?: string;
   /** Whether it fits at this spot, in words. */
   fitWords?: string;
-  /** False when the placement was not kept (the lot has no room). */
+  /** False until the property is saved with the placement. */
   kept?: boolean;
   /** Where the outline came from inside the file, in plain words ("layer A-WALL-EXT", "page 2, scale 1/4 in = 1 ft"). */
   from: string;

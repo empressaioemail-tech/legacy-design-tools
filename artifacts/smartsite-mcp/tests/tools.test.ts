@@ -257,8 +257,8 @@ describe("smartsite-mcp tool honesty", () => {
         expect(JSON.parse((terrain.content?.[0] as { text: string }).text)).toMatchObject({ status: "refused", reason: "Only the site plan and the flood study can be made with your building." });
         expect(terrain.structuredContent).toMatchObject({ code: "with_building_kind" });
         const off = await client.callTool({ name: "export_instrument", arguments: { parcelNodeId: "48021:34137", kind: "siteplan", with_building: true } });
-        expect(JSON.parse((off.content?.[0] as { text: string }).text).reason).toMatch(/rooms are not switched on .*Nothing was charged/);
-        expect(off.structuredContent).toMatchObject({ code: "rooms_off" });
+        expect(JSON.parse((off.content?.[0] as { text: string }).text).reason).toMatch(/No building is kept on this lot yet.*Nothing was charged/);
+        expect(off.structuredContent).toMatchObject({ code: "with_building_none" });
         expect(mockBeginCharge).not.toHaveBeenCalled();
         expect(fetchSpy).not.toHaveBeenCalled();
       });

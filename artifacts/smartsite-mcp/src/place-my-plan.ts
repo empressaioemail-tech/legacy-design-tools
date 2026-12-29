@@ -8,8 +8,13 @@
  *
  * Fits is not the same as allowed: every answer carries the check-with-the-city line. No price on the card.
  * From a file, DXF only; IFC comes next and Revit .rvt is refused plainly. A floor plan image or PDF is read by the host AI,
- * which passes its overall dimensions as `footprint`: that needs no file and no room (only keeping the placement needs a room).
- * Every result says whether it fits at the spot drawn (plan-fit.ts says against what).
+ * which passes its overall dimensions as `footprint`: that needs no file and no room.
+ *
+ * Nick 12-29: the starting spot is chosen (plan-place.ts): clear of the existing buildings and inside the setbacks, behind the
+ * building on an improved lot, on the front setback line facing the street on a bare one. eastFt and northFt, when given, are
+ * the plan's centre measured from the middle of the lot. A placement is kept by saving the property (save_property with
+ * `plan`); where the property is already saved, place and move keep it there. A job room still keeps placed-building.json.
+ * Every result says whether it fits at the spot drawn and what was checked.
  *
  * Which room (job rooms board SZCSeNZ5, Nick 12-13): the job room for the lot, own or shared into this account by its owner
  * (GET /v1/rooms?parcel_id=, matching job.parcel_id), else Smart Site's own property room (client_ref "ss1;p=..."). A job room
@@ -22,9 +27,12 @@ import { createHash } from "node:crypto";
 import type { ToolResult } from "./tools-types.js";
 import { B1, B1CallError, roomParcelNodeId, type B1Room, type B1RoomFile } from "./naevus-b1.js";
 import { readDxfOutline } from "./plan-file/dxf-outline.js";
-import { checkIdeas, defaultCenter, MAX_IDEAS, type PlanIdea } from "./plan-ideas.js";
-import { checkFit, fitArea, type FitArea, type PlanFit } from "./plan-fit.js";
+import type { PlanContext, SavedPlan } from "./plan-context.js";
+import { checkIdeas, MAX_IDEAS, planParts, type PlanIdea } from "./plan-ideas.js";
+import { checkFit, siteFor, type PlanFit } from "./plan-fit.js";
 import { attachmentRings, checkFootprint, sizeWords, type CheckedFootprint, type Footprint } from "./plan-footprint.js";
+import { checkedWords, findSpot, noSpotSentence, PLAN_FIT_NOT_ALLOWED, SAVE_TO_KEEP, squareTurn, streetTurn, type PlanSite, type Spot } from "./plan-place.js";
+import { viewParts, type PlanView, type PlanViewIdea } from "./plan-view.js";
 import {
   PLACED_BUILDING_CLIENT_REF,
   PLACED_BUILDING_FILE,
@@ -37,7 +45,7 @@ import {
   type Pt,
 } from "./placed-building.js";
 
-export const PLAN_FIT_NOT_ALLOWED = "Fits is not the same as allowed. Check with the city or county before you build.";
+export { PLAN_FIT_NOT_ALLOWED, SAVE_TO_KEEP };
 export const PLACE_ACTIONS = ["show", "place", "move"] as const;
 export type PlaceAction = (typeof PLACE_ACTIONS)[number];
 
@@ -67,8 +75,10 @@ export type PlaceMyPlanDeps = {
    * place in a job room. Returns the lot's name as stored, or null. A failure never undoes the placement.
    */
   saveJobLot?: (parcelNodeId: string, label: string) => Promise<string | null>;
-  /** The property's full-read draw, only when this account already paid for it (never charges). Null otherwise. */
-  paidDraw?: (parcelNodeId: string) => Promise<Record<string, unknown> | null>;
+  /** The free plan-context read (setbacks, street front, existing buildings, saved placement). Null when it cannot be read. */
+  planContext?: (parcelNodeId: string) => Promise<PlanContext | null>;
+  /** Keeps a placement on a property this account has already saved. Free. */
+  keepPlan?: (parcelNodeId: string, plan: SavedPlan) => Promise<boolean>;
   now?: () => Date;
   newKey?: () => string;
 };
@@ -251,7 +261,7 @@ function jobRow(r: B1Room) {
 function noRoom(): ToolResult {
   return refusal(
     "plan_no_room",
-    "There is no room for this property yet. Open the property in Smart Site, make a room and add your plan file to it. If the job room is in another Naevus account, its owner sets the job to this parcel and adds Smart Site under Apps with access. Then ask again.",
+    "Smart Site has no plan file for this lot. Give your building's width and depth, or share your floor plan here, and Smart Site will put it on the lot. A DXF can also be added to the property's room in Smart Site.",
   );
 }
 
@@ -297,7 +307,7 @@ type Building = {
   /** From dimensions only: porches and patios, placed, and the sizes in feet and inches. */
   attachments?: Array<{ label: string; ringFt: Pt[] }>;
   sizeText?: string;
-  /** False when the placement could not be kept (no room). */
+  /** False until the property is saved with it. */
   kept?: boolean;
 };
 
@@ -306,37 +316,67 @@ function partsOf(r: PlacedBuildingRecord): Array<{ name: string; label: string; 
   return attachmentRings(r.planRingFt, r.source.attachments).map((p) => ({ ...p, ringFt: placeRing(p.ringFt, r.centerFt, r.rotationDeg) }));
 }
 
-function fitOf(area: FitArea | null, r: PlacedBuildingRecord): PlanFit | null {
-  if (!area) return null;
+function fitOf(site: PlanSite, r: PlacedBuildingRecord): PlanFit {
   const main = { name: "building", ringFt: placeRing(r.planRingFt, r.centerFt, r.rotationDeg) };
-  return checkFit(area, [main, ...partsOf(r)]);
+  return checkFit(site, [main, ...partsOf(r)]);
 }
 
-const NOT_KEPT = "This placement was not kept, because the lot has no Smart Site room.";
+/** A record as the placement a saved property keeps (and save_property's `plan`). */
+function savedPlanOf(r: PlacedBuildingRecord): SavedPlan {
+  const dims = r.source.kind !== "listing" && r.source.format === "dimensions" ? r.source : null;
+  const xs = r.planRingFt.map((p) => p[0]);
+  const ys = r.planRingFt.map((p) => p[1]);
+  const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const isRect = r.planRingFt.length === 4 && r.planRingFt.every(([x, y]) => (x === minX || x === maxX) && (y === minY || y === maxY));
+  return {
+    label: r.label,
+    widthFt: r.widthFt,
+    depthFt: r.depthFt,
+    outline: isRect ? null : r.planRingFt,
+    attachments: dims?.attachments ?? [],
+    eastFt: r.centerFt.x,
+    northFt: r.centerFt.y,
+    turnDeg: r.rotationDeg,
+    anchor: r.anchor,
+  };
+}
 
-function answer(card: Record<string, unknown>, b: Building, parcelNodeId: string, fit: PlanFit | null, extra: Record<string, unknown>): ToolResult {
+export type PlaceResult = ToolResult & { planCard?: { lookup: Record<string, unknown>; view: PlanView } };
+
+type Answered = { record: PlacedBuildingRecord; site: PlanSite; fit: PlanFit; kept: boolean };
+
+function answer(card: Record<string, unknown>, b: Building, parcelNodeId: string, a: Answered, extra: Record<string, unknown>): PlaceResult {
   const fromDimensions = b.format === "dimensions";
+  const plan = savedPlanOf(a.record);
   const guidance =
     b.status === "to_confirm"
       ? fromDimensions
-        ? "Read back the building size and each porch or patio from proposedBuilding, then ask whether that outline is right; nothing is placed until they say yes. On yes, call again with action place and the SAME footprint. "
+        ? "Read back the building size and each porch or patio from proposedBuilding, then ask whether that outline is right; nothing is placed until they say yes. On yes, call again with action place and the SAME footprint (add eastFt, northFt and turnDeg from spot if they moved it). "
         : "Ask whether the dashed outline is their building; nothing is placed until they say so. "
-      : b.kept === false
-        ? `Say: ${NOT_KEPT} To try another spot, call again with action place, the same footprint, and eastFt, northFt or turnDeg. `
-        : "The building is placed. Offer nothing else unless asked; the card has the site plan, flood and move buttons. ";
+      : a.kept
+        ? "The building is placed. Offer nothing else unless asked; the card moves and turns it. "
+        : `Say: ${SAVE_TO_KEEP} If they say yes, call save_property with this parcelNodeId and plan = keepPlan. To try another spot, call again with action place, the same footprint, and eastFt, northFt or turnDeg. `;
   const out = {
     ...card,
-    proposedBuilding: { ...b, parcelNodeId },
+    proposedBuilding: { ...b, ...(b.status === "placed" ? { kept: a.kept } : {}), parcelNodeId },
     planFitNote: PLAN_FIT_NOT_ALLOWED,
-    ...(fit ? { fit } : {}),
-    answerGuidance:
-      guidance +
-      (fit ? "Say what fit.words says. " : "") +
-      "Answer in one or two plain sentences and always add: " +
-      PLAN_FIT_NOT_ALLOWED,
+    fit: a.fit,
+    spot: { eastFt: plan.eastFt, northFt: plan.northFt, turnDeg: plan.turnDeg },
+    ...(a.kept ? {} : { keepPlan: plan }),
+    answerGuidance: guidance + "Say what fit.words says. Answer in one or two plain sentences and always add: " + PLAN_FIT_NOT_ALLOWED,
     ...extra,
   };
-  return { content: [{ type: "text", text: JSON.stringify(out) }], isError: false };
+  const view: PlanView = {
+    v: 1,
+    parcelId: parcelNodeId,
+    anchor: a.record.anchor,
+    status: b.status,
+    site: a.site,
+    plan,
+    parts: viewParts(plan),
+    kept: a.kept,
+  };
+  return { content: [{ type: "text", text: JSON.stringify(out) }], isError: false, planCard: { lookup: card, view } };
 }
 
 const clampMove = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? Math.max(-MAX_MOVE_FT, Math.min(MAX_MOVE_FT, n)) : 0);
@@ -345,7 +385,7 @@ const cleanLabel = (s: unknown) => {
   return t || "Your building";
 };
 
-export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPlanDeps): Promise<ToolResult> {
+export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPlanDeps): Promise<PlaceResult> {
   const parcelNodeId = (args.parcelNodeId ?? "").trim();
   if (!PARCEL_RE.test(parcelNodeId)) return refusal("plan_parcel_invalid", "Give the property's parcel id (for example 48485:102346).");
   const action: PlaceAction = args.action ?? "show";
@@ -361,9 +401,7 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
     if (!Array.isArray(args.ideas) || args.ideas.length < 1 || args.ideas.length > MAX_IDEAS) return refusal("plan_ideas_count", `Give between 1 and ${MAX_IDEAS} ideas at a time.`);
     if (action !== "show" || footprint) return refusal("plan_ideas_show_only", "A list of ideas only checks the fit. Pick one, then show or place it as a single footprint.");
   }
-  if (!deps.b1 && !footprint && !args.ideas) {
-    return refusal("rooms_off", "Your plan file is read from the property's room in Smart Site, and rooms are not switched on for this account yet.");
-  }
+  const noOutline = () => refusal("plan_parcel_no_outline", "This property's outline is not on record yet, so a building cannot be placed on it.");
   // The parcel first: without its outline on record there is nothing to place the building on.
   const cardText = await deps.parcelCard(parcelNodeId).catch(() => null);
   let card: Record<string, unknown> = {};
@@ -373,39 +411,73 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
     card = {};
   }
   const anchor = frameAnchor(card);
-  if (!anchor || !hasRing(card)) {
-    return refusal("plan_parcel_no_outline", "This property's outline is not on record yet, so a building cannot be placed on it.");
-  }
-  // What to check the fit against. A failed or unpaid read leaves the lot lines.
-  const area = fitArea(card, deps.paidDraw ? await deps.paidDraw(parcelNodeId).catch(() => null) : null, anchor);
+  if (!anchor || !hasRing(card)) return noOutline();
+  // Setbacks, street front, existing buildings and any saved placement: free. A failed read leaves the lot lines, said so.
+  const context = deps.planContext ? await deps.planContext(parcelNodeId).catch(() => null) : null;
+  const site = siteFor(card, context, anchor);
+  if (!site) return noOutline();
 
   if (args.ideas) {
-    if (!area) return refusal("plan_parcel_no_outline", "This property's outline is not on record yet, so a building cannot be placed on it.");
-    const checked = checkIdeas(args.ideas, area);
+    const checked = checkIdeas(args.ideas, site);
     const out = {
       ...card,
       planFitNote: PLAN_FIT_NOT_ALLOWED,
-      planIdeas: {
-        parcelNodeId,
-        checkedAgainst: area.basis,
-        notChecked: [
-          area.basis === "lot_lines" ? "Setbacks were not checked." : "",
-          area.flood ? `The record shows flood hazard on this lot (${area.flood}); where it falls on the lot is not checked.` : "",
-          "Easements were not checked.",
-        ].filter(Boolean).join(" "),
-        ideas: checked,
-      },
+      planIdeas: { parcelNodeId, checkedAgainst: site.basis, notChecked: checkedWords(site), ideas: checked },
       answerGuidance:
         "Say planFitNote once, at the top. Then list the ideas in the order given: the ones that fit first, each with its reason. Say planIdeas.notChecked once. Nothing was saved or placed. " +
         "When the user picks one, call show with that idea as footprint, plus its eastFt, northFt and turnDeg.",
     };
-    return { content: [{ type: "text", text: JSON.stringify(out) }], isError: false };
+    const ideas = checked.map((r): PlanViewIdea => {
+      const idea = args.ideas!.find((i, n) => ((typeof i?.label === "string" && i.label.trim().slice(0, 80)) || `Idea ${n + 1}`) === r.label);
+      const fp = idea ? checkFootprint(idea) : null;
+      if (!fp?.ok) return { label: r.label, size: "", fits: null, reason: r.reason, plan: null, parts: [] };
+      const spot = findSpot(site, planParts(fp.value));
+      const plan: SavedPlan = {
+        label: r.label,
+        widthFt: fp.value.widthFt,
+        depthFt: fp.value.depthFt,
+        outline: idea!.outline ? fp.value.ringFt : null,
+        attachments: fp.value.attachments,
+        eastFt: spot.center.x,
+        northFt: spot.center.y,
+        turnDeg: spot.turnDeg,
+        anchor,
+      };
+      return { label: r.label, size: sizeWords(fp.value.widthFt, fp.value.depthFt), fits: r.fits, reason: r.reason, plan, parts: viewParts(plan) };
+    });
+    const first = ideas.find((i) => i.plan) ?? null;
+    const view: PlanView = { v: 1, parcelId: parcelNodeId, anchor, status: "ideas", site, plan: first?.plan ?? null, parts: first?.parts ?? [], kept: false, ideas };
+    return { content: [{ type: "text", text: JSON.stringify(out) }], isError: false, planCard: { lookup: card, view } };
   }
 
-  /** The building from the given dimensions, where it was asked: eastFt and northFt count from the middle of the area. */
+  const turnAsked = typeof args.turnDeg === "number" && Number.isFinite(args.turnDeg) ? args.turnDeg : undefined;
+  const spotAsked = typeof args.eastFt === "number" || typeof args.northFt === "number";
+
+  /** Where to draw it: where it was asked, else the chosen starting spot. */
+  const spotFor = (parts: ReturnType<typeof planParts>): Spot & { searched: boolean } => {
+    if (!spotAsked) return { ...findSpot(site, parts, turnAsked === undefined ? {} : { turnDeg: turnAsked }), searched: true };
+    return {
+      center: { x: clampMove(args.eastFt), y: clampMove(args.northFt) },
+      turnDeg: turnAsked ?? streetTurn(site) ?? squareTurn(site.area),
+      fits: true,
+      where: "none",
+      turned: false,
+      searched: false,
+    };
+  };
+  let noSpot = false;
+  const fitFor = (r: PlacedBuildingRecord): PlanFit => {
+    const fit = fitOf(site, r);
+    if (!noSpot) return fit;
+    const dims = r.source.kind !== "listing" && r.source.format === "dimensions" ? r.source : null;
+    return { ...fit, words: `${noSpotSentence(site, r.widthFt, r.depthFt, Boolean(dims?.attachments.length))} ${checkedWords(site)}` };
+  };
+  const frontNotes = () =>
+    streetTurn(site) === null && turnAsked === undefined ? ["No street front is on record for this lot, so the front is drawn facing south."] : [];
+
   const fromFootprint = (fp: CheckedFootprint): PlacedBuildingRecord => {
-    const turn = typeof args.turnDeg === "number" && Number.isFinite(args.turnDeg) ? args.turnDeg : 0;
-    const mid = defaultCenter(fp, area, turn);
+    const spot = spotFor(planParts(fp));
+    noSpot = spot.searched && !spot.fits;
     return buildRecord({
       parcelNodeId,
       label: cleanLabel(args.label),
@@ -415,24 +487,68 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
       depthFt: fp.depthFt,
       areaSqFt: fp.areaSqFt,
       anchor,
-      centerFt: { x: mid.x + clampMove(args.eastFt), y: mid.y + clampMove(args.northFt) },
-      rotationDeg: turn,
+      centerFt: spot.center,
+      rotationDeg: spot.turnDeg,
       now: now(),
     });
   };
-  const notKept = (fp: CheckedFootprint) => {
+
+  /** Keeps it on the saved property, when the property is already saved. */
+  const keep = async (record: PlacedBuildingRecord): Promise<boolean> =>
+    Boolean(context?.propertySaved && deps.keepPlan && (await deps.keepPlan(parcelNodeId, savedPlanOf(record)).catch(() => false)));
+
+  const placedAnswer = (record: PlacedBuildingRecord, kept: boolean, more: Record<string, unknown> = {}, view: Partial<Building> = {}) =>
+    answer(card, { ...recordView(record, "placed"), ...view }, parcelNodeId, { record, site, fit: fitFor(record), kept }, { placed: true, kept, ...more });
+
+  const unkept = async (fp: CheckedFootprint) => {
     const record = fromFootprint(fp);
-    return answer(card, { ...recordView(record, "placed"), kept: false }, parcelNodeId, fitOf(area, record), { placed: false, kept: false, notKeptReason: NOT_KEPT });
+    const kept = await keep(record);
+    return placedAnswer(record, kept, kept ? {} : { placed: false, saveOffer: SAVE_TO_KEEP });
+  };
+
+  // The placement kept on the saved property: shown or moved when no plan was given.
+  const saved = !footprint && !args.file ? (context?.savedPlan ?? null) : null;
+  const savedRecord = (p: SavedPlan): PlacedBuildingRecord => {
+    const ringFt = viewParts(p)[0]!.ringFt;
+    return buildRecord({
+      parcelNodeId,
+      label: p.label,
+      source: { format: "dimensions", widthFt: p.widthFt, depthFt: p.depthFt, attachments: p.attachments, from: "dimensions" },
+      planRingFt: ringFt,
+      widthFt: p.widthFt,
+      depthFt: p.depthFt,
+      areaSqFt: Math.round(p.widthFt * p.depthFt),
+      anchor: p.anchor ?? anchor,
+      centerFt: { x: p.eastFt, y: p.northFt },
+      rotationDeg: p.turnDeg,
+      now: now(),
+    });
+  };
+  const moveArgs = () => {
+    const m = { eastFt: clampMove(args.eastFt), northFt: clampMove(args.northFt), turnDeg: turnAsked ?? 0 };
+    return m.eastFt || m.northFt || m.turnDeg ? m : null;
+  };
+  const moveEmpty = () => refusal("plan_move_empty", "Say how far to move it (feet east or north) or how many degrees to turn it.");
+  const fromSaved = async (p: SavedPlan): Promise<PlaceResult> => {
+    if (action !== "move") return placedAnswer(savedRecord(p), true);
+    const m = moveArgs();
+    if (!m) return moveEmpty();
+    const moved = moveRecord(savedRecord(p), m, now());
+    const kept = await keep(moved);
+    return placedAnswer(moved, kept, kept ? {} : { saveOffer: SAVE_TO_KEEP });
   };
 
   // Showing dimensions reads no room at all.
   if (footprint && action === "show") {
     const record = fromFootprint(footprint);
-    const notes = ["The front is drawn facing south; turn it to face the street."];
-    return answer(card, { ...recordView(record, "to_confirm"), notes }, parcelNodeId, fitOf(area, record), { placed: false });
+    return answer(card, { ...recordView(record, "to_confirm"), notes: frontNotes() }, parcelNodeId, { record, site, fit: fitFor(record), kept: false }, { placed: false });
   }
   const b1 = deps.b1;
-  if (!b1) return notKept(footprint!);
+  if (!b1) {
+    if (footprint) return unkept(footprint);
+    if (saved) return fromSaved(saved);
+    return refusal("rooms_off", "Give your building's width and depth, or share your floor plan here, and Smart Site will put it on the lot.");
+  }
 
   let as: string;
   let room: B1Room;
@@ -440,19 +556,25 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
   try {
     as = await b1.endUser(deps.userId);
     const rooms = await lotRooms(b1, as, parcelNodeId);
-    if (footprint && rooms.length === 0) return notKept(footprint);
+    // A plan given by its dimensions never waits on a room: with none to write to, it is offered for saving.
+    if (footprint && !rooms.some(isEditor)) return unkept(footprint);
+    if (saved && rooms.length === 0) return fromSaved(saved);
     const picked = pickRoom(rooms, parcelNodeId, args.job);
     if (!picked.ok) return picked.result;
     room = picked.room;
     files = await b1.files(as, room.id);
   } catch (e) {
+    if (saved) return fromSaved(saved);
     return b1Failure(e);
   }
 
   const current = files.find((f) => f.name === PLACED_BUILDING_FILE);
 
   if (action === "move") {
-    if (!current) return refusal("plan_not_placed", "No building is placed on this lot yet. Show your plan first, then place it.");
+    if (!current) {
+      if (saved) return fromSaved(saved);
+      return refusal("plan_not_placed", "No building is placed on this lot yet. Show your plan first, then place it.");
+    }
     let rec: PlacedBuildingRecord | null;
     try {
       rec = parseRecord(new TextDecoder().decode(await b1.fileBytes(as, current.id, 1024 * 1024)), parcelNodeId);
@@ -460,17 +582,16 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
       return b1Failure(e);
     }
     if (!rec) return refusal("plan_record_unreadable", "The placed building in this room could not be read. Place your plan again.");
-    const eastFt = clampMove(args.eastFt);
-    const northFt = clampMove(args.northFt);
-    const turnDeg = typeof args.turnDeg === "number" && Number.isFinite(args.turnDeg) ? args.turnDeg : 0;
-    if (!eastFt && !northFt && !turnDeg) return refusal("plan_move_empty", "Say how far to move it (feet east or north) or how many degrees to turn it.");
-    const moved = moveRecord(rec, { eastFt, northFt, turnDeg }, now());
+    const m = moveArgs();
+    if (!m) return moveEmpty();
+    const moved = moveRecord(rec, m, now());
     try {
       await b1.addFile(as, room.id, PLACED_BUILDING_FILE, new TextEncoder().encode(JSON.stringify(moved)), PLACED_BUILDING_CLIENT_REF, newKey());
     } catch (e) {
       return b1Failure(e);
     }
-    return answer(card, { ...recordView(moved, "placed"), room: roomView(room) }, parcelNodeId, fitOf(area, moved), { placed: true });
+    await keep(moved);
+    return placedAnswer(moved, true, {}, { room: roomView(room) });
   }
 
   let record: PlacedBuildingRecord;
@@ -483,7 +604,7 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
     idem = `pb:${parcelNodeId}:dim:${shape}:${record.centerFt.x}:${record.centerFt.y}:${record.rotationDeg}`;
   } else {
     const picked = pickPlanFile(files, args.file);
-    if (!picked.ok) return picked.result;
+    if (!picked.ok) return saved ? fromSaved(saved) : picked.result;
     const file = picked.file;
     if (file.share_policy === "owner_only") return refusal("room_share_policy_owner_only", B1_WORDS.owner_only!);
 
@@ -497,8 +618,9 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
     if (!outline.ok) return refusal(`plan_${outline.reason}`, outline.message, { fileName: file.name });
 
     from = outline.layer ? `layer ${outline.layer}` : "the largest closed outline";
-    notes = outline.notes.slice(0, 3);
-    // The first showing sits on the parcel centroid, square to north; the person moves or turns it from there.
+    notes = [...outline.notes.slice(0, 3), ...frontNotes()];
+    const spot = spotFor([{ name: "building", ringFt: outline.ringFt }]);
+    noSpot = spot.searched && !spot.fits;
     record = buildRecord({
       parcelNodeId,
       label: cleanLabel(args.label),
@@ -508,16 +630,15 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
       depthFt: outline.depthFt,
       areaSqFt: outline.areaSqFt,
       anchor,
-      centerFt: { x: clampMove(args.eastFt), y: clampMove(args.northFt) },
-      rotationDeg: typeof args.turnDeg === "number" && Number.isFinite(args.turnDeg) ? args.turnDeg : 0,
+      centerFt: spot.center,
+      rotationDeg: spot.turnDeg,
       now: now(),
     });
     idem = `pb:${parcelNodeId}:${file.id}:${file.version}:${record.centerFt.x}:${record.centerFt.y}:${record.rotationDeg}`;
   }
-  const fit = fitOf(area, record);
 
   if (action === "show") {
-    return answer(card, { ...recordView(record, "to_confirm"), from, notes, room: roomView(room) }, parcelNodeId, fit, { placed: false });
+    return answer(card, { ...recordView(record, "to_confirm"), from, notes, room: roomView(room) }, parcelNodeId, { record, site, fit: fitFor(record), kept: false }, { placed: false });
   }
 
   // action "place": store it in the room. A retry with the same plan and position is one write (Idempotency-Key).
@@ -529,10 +650,11 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
   const view = roomView(room);
   const lotLabel = jobLotLabel(room, card);
   if (view && lotLabel && deps.saveJobLot) {
-    const saved = await deps.saveJobLot(parcelNodeId, lotLabel).catch(() => null);
-    if (saved) view.savedAs = saved;
+    const lot = await deps.saveJobLot(parcelNodeId, lotLabel).catch(() => null);
+    if (lot) view.savedAs = lot;
   }
-  return answer(card, { ...recordView(record, "placed"), from, room: view }, parcelNodeId, fit, { placed: true });
+  await keep(record);
+  return placedAnswer(record, true, {}, { from, room: view });
 }
 
 function recordView(r: PlacedBuildingRecord, status: Building["status"]): Building {

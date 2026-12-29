@@ -45,9 +45,13 @@ import {
 import { executeMyAccount } from "./my-account.js";
 import { COMPARE_TOOL, ONE_CARD_TEXT_TOOLS, TEXT_ONLY_CARD_CONTRACT, textOnlyDescription, textOnlyResultText } from "./one-card.js";
 import { propertyCardV2Enabled } from "./property-card-v2/flags.js";
-import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs } from "./place-my-plan.js";
+import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs, type PlaceResult } from "./place-my-plan.js";
 import { ATTACHMENT_SIDES, FOOTPRINT_SOURCES } from "./plan-footprint.js";
-import { readPaidDraw } from "./plan-fit.js";
+import { readPlanContext } from "./plan-fit.js";
+import { parseSavedPlan, type SavedPlan } from "./plan-context.js";
+import { viewParts } from "./plan-view.js";
+import { PROPERTY_CARD_V2_URI } from "./property-card-v2/resource.js";
+import { frameToLngLat, placeRing } from "./placed-building.js";
 import { B1, b1ConfigFromEnv } from "./naevus-b1.js";
 import { saveSiteFactsFile } from "./site-facts-file.js";
 import { siteFactsDownloadLink } from "./site-facts-link.js";
@@ -231,12 +235,21 @@ async function placedBuildingForExport(
 ): Promise<{ ok: true; building: ProposedBuildingInput } | { ok: false; result: ToolResult }> {
   const refuse = (reason: string, message: string) => ({ ok: false as const, result: declaredRefusalResult(reason, message) });
   if (kind !== "siteplan" && kind !== "flood") return refuse("with_building_kind", "Only the site plan and the flood study can be made with your building.");
+  const none = () => refuse("with_building_none", "No building is kept on this lot yet. Put your plan on the lot (place_my_plan) and save the property, then ask again. Nothing was charged.");
+  // The placement kept on the saved property (main walls only). A failed read is the same as none kept.
+  const cortex = loadCortexClientConfig();
+  const saved = cortex ? ((await readPlanContext(cortex, userId, parcelNodeId).catch(() => null))?.savedPlan ?? null) : null;
+  const fromSaved = (p: SavedPlan) => {
+    const ringFt = placeRing(viewParts(p)[0]!.ringFt, { x: p.eastFt, y: p.northFt }, p.turnDeg);
+    return { ok: true as const, building: { ring: frameToLngLat(p.anchor!, ringFt), label: p.label } };
+  };
   const cfg = b1ConfigFromEnv();
-  if (!cfg) return refuse("rooms_off", "Your building is kept in the property's room in Smart Site, and rooms are not switched on for this account yet. Nothing was charged.");
+  if (!cfg) return saved?.anchor ? fromSaved(saved) : none();
   let rec: Awaited<ReturnType<typeof readPlacedBuilding>>;
   try {
     rec = await readPlacedBuilding(new B1(cfg), userId, parcelNodeId, job);
   } catch {
+    if (saved?.anchor) return fromSaved(saved);
     return refuse("with_building_unreachable", "Smart Site could not read your building from the property's room just now. Nothing was charged. Try again in a minute.");
   }
   // Two jobs on the lot (or a view-only room): the same plain question place_my_plan asks, before any charge.
@@ -244,7 +257,9 @@ async function placedBuildingForExport(
     const body = JSON.parse(rec.result.content[0]?.type === "text" ? rec.result.content[0].text : "{}") as { reason?: string; message?: string };
     return refuse(`with_building_${String(body.reason ?? "room").replace(/^plan_/, "")}`.slice(0, 64), `${body.message ?? ""} Nothing was charged.`.trim());
   }
-  if (!rec.record) return refuse("with_building_none", "No building is placed on this lot yet. Put your plan on the lot first (place_my_plan), then ask again. Nothing was charged.");
+  // The newer of the room's placement and the one kept on the property.
+  if (saved?.anchor && (!rec.record || (saved.savedAt ?? "") > rec.record.placedAt)) return fromSaved(saved);
+  if (!rec.record) return none();
   return { ok: true, building: { ring: rec.record.ringLngLat, label: rec.record.label } };
 }
 
@@ -273,6 +288,22 @@ export function refuseUnusableBuilding(kind: ExportKind | null, building: unknow
 }
 
 /** A building by its dimensions (place_my_plan footprint, and each of its ideas). */
+/** A kept plan placement (save_property `plan`): checked again by parseSavedPlan before it is sent. */
+const SAVED_PLAN_SCHEMA = z
+  .object({
+    label: z.string().max(80),
+    widthFt: z.number(),
+    depthFt: z.number(),
+    outline: z.array(z.array(z.number()).length(2)).max(201).nullable().optional(),
+    attachments: z.array(z.record(z.string(), z.unknown())).max(12).optional(),
+    eastFt: z.number().finite(),
+    northFt: z.number().finite(),
+    turnDeg: z.number().finite(),
+    anchor: z.object({ lat: z.number(), lon: z.number() }).nullable().optional(),
+    savedAt: z.string().optional(),
+  })
+  .strict();
+
 const PLAN_FOOTPRINT_SCHEMA = z
   .object({
     widthFt: z.number().describe("Overall width of the main walls, feet, along the front."),
@@ -933,6 +964,7 @@ function inputSchemaFor(name: SmartsiteToolName) {
           parcelNodeId: z.string().min(1),
           status: z.enum(CRM_STATUSES).optional(),
           note: z.string().optional(),
+          plan: SAVED_PLAN_SCHEMA.optional().describe("The plan placement to keep on the property: keepPlan from place_my_plan, as it was given."),
         })
         .strict();
     case "set_property_status":
@@ -1360,7 +1392,9 @@ export function shapeSmartSiteNodeResult(rawText: string, opts: { textOnly?: boo
   };
 }
 
-export function registerTools(server: McpServer): void {
+export type PlanCardPayload = (lookup: Record<string, unknown>, parcelId: string) => Promise<object>;
+
+export function registerTools(server: McpServer, opts: { planCardPayload?: PlanCardPayload } = {}): void {
   registerMcpApp(server);
   registerVocabularyResource(server);
   registerSmartsitePrompts(server as unknown as Parameters<typeof registerSmartsitePrompts>[0]);
@@ -1371,6 +1405,10 @@ export function registerTools(server: McpServer): void {
   for (const tool of SMARTSITE_MCP_TOOLS) {
     // Parked tools are not listed (operator, 2026-10-05). See LISTED_TOOLS.
     if (tool.readiness === "blocked") continue;
+    if (oneCard && tool.name === "place_my_plan" && opts.planCardPayload) {
+      registerPlanCardTool(server, tool, opts.planCardPayload);
+      continue;
+    }
     const textOnly = oneCard && ONE_CARD_TEXT_TOOLS.includes(tool.name);
     const uiMeta = textOnly ? undefined : appMetaFor(tool.name);
     server.registerTool(
@@ -1386,6 +1424,49 @@ export function registerTools(server: McpServer): void {
     );
   }
   if (oneCard) registerCompareTool(server);
+}
+
+/** The keys of place_my_plan's answer the AI reads; the rest of it (the lot drawing) goes to the card. */
+const PLAN_MODEL_KEYS = ["planFitNote", "fit", "spot", "keepPlan", "saveOffer", "placed", "kept", "planIdeas", "answerGuidance"] as const;
+
+export function planModelText(out: Record<string, unknown>, parcelId: string): string {
+  const building = out.proposedBuilding as Record<string, unknown> | undefined;
+  const { ringFt: _r, attachments, ...words } = building ?? {};
+  return JSON.stringify({
+    status: "ok",
+    parcelId,
+    ...(building
+      ? { proposedBuilding: { ...words, ...(Array.isArray(attachments) ? { attachments: attachments.map((a: { label?: unknown }) => ({ label: a.label })) } : {}) } }
+      : {}),
+    ...Object.fromEntries(PLAN_MODEL_KEYS.filter((k) => out[k] !== undefined).map((k) => [k, out[k]])),
+  });
+}
+
+/** place_my_plan on the one property card: the card open_property draws, with the plan on it. Same run, same (no) charge. */
+function registerPlanCardTool(server: McpServer, tool: (typeof SMARTSITE_MCP_TOOLS)[number], payload: PlanCardPayload): void {
+  server.registerTool(
+    tool.name,
+    {
+      title: tool.title,
+      description: tool.description,
+      inputSchema: inputSchemaFor(tool.name),
+      annotations: annotationsFor(tool.name),
+      _meta: { ui: { resourceUri: PROPERTY_CARD_V2_URI }, "openai/outputTemplate": PROPERTY_CARD_V2_URI },
+    },
+    async (args: Record<string, unknown>) => {
+      const result = (await runSmartsiteTool(tool.name, args, { drawsPlan: true })) as PlaceResult;
+      const { planCard, ...plain } = result;
+      // A refusal: its plain sentence, which the card shows and the AI reads.
+      if (!planCard) return ensureStructuredContent(applyCreditRefusalWording(plain));
+      const out = JSON.parse(plain.content[0]?.type === "text" ? plain.content[0].text : "{}") as Record<string, unknown>;
+      const card = await payload(planCard.lookup, planCard.view.parcelId);
+      return {
+        content: [{ type: "text" as const, text: planModelText(out, planCard.view.parcelId) }],
+        structuredContent: { ...card, plan: planCard.view } as Record<string, unknown>,
+        isError: false,
+      };
+    },
+  );
 }
 
 /**
@@ -1425,7 +1506,7 @@ function registerCompareTool(server: McpServer): void {
 export async function runSmartsiteTool(
   toolName: SmartsiteToolName,
   args: Record<string, unknown>,
-  opts: { drawsCard?: boolean } = {},
+  opts: { drawsCard?: boolean; drawsPlan?: boolean } = {},
 ): Promise<HandlerResult> {
   const tool = { name: toolName };
   const auth = requireAuthContext();
@@ -2033,14 +2114,26 @@ export async function runSmartsiteTool(
             const j = (await res.json().catch(() => ({}))) as { label?: unknown };
             return typeof j.label === "string" ? j.label : null;
           }),
-        // Setbacks and flood for the fit check, only where this account already paid for the property (never charges).
-        paidDraw: async (id) => {
+        // Setbacks, street front, existing buildings and the kept placement. Free: never the paid read.
+        planContext: async (id) => {
           const config = loadCortexClientConfig();
-          return config ? readPaidDraw(config, { userId: auth.userId, devRole: auth.devRole === true }, id) : null;
+          return config ? readPlanContext(config, auth.userId, id) : null;
+        },
+        keepPlan: async (id, plan) => {
+          const config = loadCortexClientConfig();
+          if (!config) return false;
+          const res = await cortexFetch(config, `/api/property-explorer/v1/saved-properties/${encodeURIComponent(id)}/save`, {
+            method: "POST",
+            userId: auth.userId,
+            body: JSON.stringify({ planPlacement: plan }),
+          });
+          return res.ok;
         },
       });
-      const text = result.content[0]?.type === "text" ? result.content[0].text : "";
-      if (result.isError || !/"(proposedBuilding|planIdeas)"/.test(text)) return result;
+      if (opts.drawsPlan) return result;
+      const { planCard: _card, ...plain } = result;
+      const text = plain.content[0]?.type === "text" ? plain.content[0].text : "";
+      if (plain.isError || !/"(proposedBuilding|planIdeas)"/.test(text)) return plain;
       return enrichAppToolJsonText("place_my_plan", text, hostKeyFromAuth());
     }
     case "my_account": {
@@ -2205,14 +2298,21 @@ export async function runSmartsiteTool(
       });
     }
     case "save_property": {
-      const { parcelNodeId, status, note } = args as {
+      const { parcelNodeId, status, note, plan } = args as {
         parcelNodeId: string;
         status?: string;
         note?: string;
+        plan?: unknown;
       };
-      const body: Record<string, string> = {};
+      const body: Record<string, unknown> = {};
       if (status !== undefined) body.status = status;
       if (note !== undefined) body.note = note;
+      if (plan !== undefined) {
+        const placement = parseSavedPlan(plan);
+        const unread = "plan_placement_invalid";
+        if (!placement) return declaredRefusalResult(unread, "That plan placement could not be read, so nothing was saved. Place the plan again, then save.");
+        body.planPlacement = placement;
+      }
       return withCortex(async (config) => {
         const res = await cortexFetch(
           config,
