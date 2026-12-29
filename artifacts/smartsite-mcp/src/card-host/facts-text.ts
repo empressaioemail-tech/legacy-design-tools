@@ -44,7 +44,7 @@ export function cardFactsText(card: PublicCard, study: StudyHeadline | null, ful
   lines.push(`Parcel ID: ${card.parcelId}`);
   if (facts.length) lines.push("", "Public facts:", ...facts.map((r) => `- ${r.label}: ${r.value}`));
   const shared = rows.filter((r) => fromFull.has(r));
-  if (shared.length) lines.push("", "Full record (from the Smart Site full read):", ...shared.map((r) => `- ${r.label}: ${r.value}`));
+  if (shared.length) lines.push("", "Full record:", ...shared.map((r) => `- ${r.label}: ${r.value}`));
   if (study) {
     lines.push("", "Flood and drainage study:");
     for (const s of study.storms) {

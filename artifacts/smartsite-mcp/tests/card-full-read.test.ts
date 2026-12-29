@@ -187,7 +187,7 @@ describe("the keyed card's words", () => {
 
   it("never says the owner shared it", () => {
     const text = cardFactsText(PUBLIC, STUDY, carriedFacts(RECORD));
-    expect(text).toContain("\nFull record (from the Smart Site full read):\n");
+    expect(text).toContain("\nFull record:\n");
     expect(text).toContain("\nFlood and drainage study:\n");
     expect(text).not.toMatch(/shared by/i);
   });

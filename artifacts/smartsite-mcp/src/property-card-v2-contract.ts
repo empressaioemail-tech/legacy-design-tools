@@ -11,8 +11,8 @@ export type CardV2Study = {
   kind: CardV2StudyKind;
   label: string;
   state: CardV2StudyState;
-  /** The catalog's price words; null when running it would not be charged again. */
-  priceLabel: string | null;
+  /** True when running it would use the account's credits. No amount travels to the card or the model (Nick 12-12). */
+  usesCredits: boolean;
   readyAt: string | null;
 };
 

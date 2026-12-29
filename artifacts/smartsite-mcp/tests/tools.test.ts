@@ -371,7 +371,8 @@ describe("smartsite-mcp tool honesty", () => {
       expect(result.isError).toBe(false);
       const text = result.content?.[0];
       const parsed = JSON.parse((text as { text: string }).text);
-      expect(parsed).toEqual([
+      expect(parsed.count).toBe(1);
+      expect(parsed.properties).toEqual([
         {
           id: "saved-1",
           parcelNodeId: "48021:34137",
@@ -414,7 +415,8 @@ describe("smartsite-mcp tool honesty", () => {
         arguments: {},
       });
       const parsed = JSON.parse((result.content?.[0] as { text: string }).text);
-      expect(parsed).toEqual([
+      expect(parsed.count).toBe(1);
+      expect(parsed.properties).toEqual([
         {
           id: "saved-junk",
           parcelNodeId: "48021:25420",
@@ -857,7 +859,7 @@ describe("P-91 Wave B screen/save tools", () => {
   });
 
   it("save_property POSTs /save and never PUTs snapshot", async () => {
-    mockCortexFetch.mockResolvedValue(
+    mockCortexFetch.mockImplementation(async () =>
       new Response(
         JSON.stringify({
           parcelNodeId: "48021:34137",
@@ -878,8 +880,9 @@ describe("P-91 Wave B screen/save tools", () => {
       });
       expect(result.isError).toBe(false);
     });
-    expect(mockCortexFetch).toHaveBeenCalledTimes(1);
-    const [config, path, init] = mockCortexFetch.mock.calls[0] as [
+    // The address lookup, then the save.
+    expect(mockCortexFetch).toHaveBeenCalledTimes(2);
+    const [config, path, init] = mockCortexFetch.mock.calls[1] as [
       unknown,
       string,
       { method?: string; body?: string },
@@ -1157,12 +1160,13 @@ describe("schemas as types (P-91 S2 item 5)", () => {
       expect(refused.isError).toBe(true);
       expect(mockCortexFetch).not.toHaveBeenCalled();
 
+      mockCortexFetch.mockImplementation(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
       const ok = await client.callTool({
         name: "save_property",
         arguments: { parcelNodeId: "48021:34137", note: "keep" },
       });
       expect(ok.isError).toBe(false);
-      expect(mockCortexFetch).toHaveBeenCalledTimes(1);
+      expect(mockCortexFetch).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -1895,7 +1899,8 @@ describe("H1 wire half: every non-OK or refused body carries a machine-readable 
     name: string,
     args: Record<string, unknown>,
   ): number {
-    return name === "get_smart_site" && typeof args.parcelNodeId === "string"
+    // save_property reads the parcel's address (free lookup) before it saves.
+    return name === "save_property" || (name === "get_smart_site" && typeof args.parcelNodeId === "string")
       ? 2
       : 1;
   }
@@ -2050,21 +2055,21 @@ describe("P-91 v3 V2: standing vocabulary block and resource", () => {
     mockCortexFetch.mockReset();
   });
 
-  it("every successful tool result carries the standing vocabulary block as an additional content entry; content[0] is untouched", async () => {
+  it("a property read carries the standing vocabulary block as an additional content entry; content[0] is untouched", async () => {
     mockCortexFetch.mockResolvedValue(
       new Response(JSON.stringify({ hits: [] }), { status: 200 }),
     );
     await withTestClient(async (client) => {
       const result = await client.callTool({
-        name: "find_parcel",
-        arguments: { query: "908 pine" },
+        name: "find_nearest_parcels",
+        arguments: { parcelNodeId: "48021:34137" },
       });
       expect(result.isError).toBe(false);
       expect(result.content!.length).toBeGreaterThanOrEqual(2);
       const first = JSON.parse((result.content?.[0] as { text: string }).text);
       expect(first.hits).toEqual([]);
-      expect(first.cardContract).toBe("note");
-      // Finding 6: a lookup miss carries structuredContent too.
+      expect(first.cardContract).toBeDefined();
+      // Finding 6: a read with no hits carries structuredContent too.
       expect((result as { structuredContent?: Record<string, unknown> }).structuredContent).toMatchObject({ hits: [] });
       const second = JSON.parse((result.content?.[1] as { text: string }).text) as {
         smartSiteVocabulary: Array<{ token: string; displayText: string; meaning: string }>;
@@ -2073,6 +2078,21 @@ describe("P-91 v3 V2: standing vocabulary block and resource", () => {
       expect(second.resource).toBe(VOCABULARY_RESOURCE_URI);
       expect(second.smartSiteVocabulary.length).toBeGreaterThanOrEqual(15);
       expect(second.smartSiteVocabulary.some((e) => e.token === "unknown")).toBe(true);
+    });
+  });
+
+  it("find_parcel, my_account and save_property do not carry the vocabulary block", async () => {
+    mockCortexFetch.mockImplementation(async () => new Response(JSON.stringify({ hits: [] }), { status: 200 }));
+    await withTestClient(async (client) => {
+      for (const call of [
+        { name: "find_parcel", arguments: { query: "908 pine" } },
+        { name: "my_account", arguments: {} },
+        { name: "save_property", arguments: { parcelNodeId: "48021:34137" } },
+      ]) {
+        const result = await client.callTool(call);
+        expect(result.isError, call.name).toBeFalsy();
+        expect(JSON.stringify(result.content), call.name).not.toContain("smartSiteVocabulary");
+      }
     });
   });
 

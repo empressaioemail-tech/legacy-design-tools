@@ -154,7 +154,8 @@ describe("beginToolCharge: charge before the call runs", () => {
     if (out.ok) return;
     expect(out.result.isError).toBe(true);
     const body = JSON.parse((out.result.content[0] as { text: string }).text);
-    expect(body).toMatchObject({ status: "credit_required", reason: "add_card", button: "add_card", neededCredits: 100 });
+    expect(body).toMatchObject({ status: "credit_required", reason: "add_card", button: "add_card" });
+    expect(body).not.toHaveProperty("neededCredits");
     expect(body.reasonDisplayText).toContain("Add a card to keep going");
     expect(body.reasonDisplayText).toContain("https://smartsite.cloud/?account=credits");
     expect(JSON.stringify(body)).not.toMatch(/upgrade|plan/i);

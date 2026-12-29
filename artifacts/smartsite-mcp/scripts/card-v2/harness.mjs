@@ -89,7 +89,7 @@ function toolServer(mode) {
     const s = state.find((x) => x.kind === args.kind);
     if (name === "run_study") {
       if (mode === "credit") return wrap({ parcelId, ...s, state: "not_started", message, creditsUrl });
-      Object.assign(s, { state: "preparing", priceLabel: null });
+      Object.assign(s, { state: "preparing", usesCredits: false });
       return wrap({ parcelId, ...s });
     }
     if (name === "study_status") {

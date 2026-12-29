@@ -164,10 +164,10 @@ describe("card host: Smart Site's own parcel page (?in=page)", () => {
       const payload = payloadOf(await (await fetch(`${base}/card/p/${PARCEL}?in=page`)).text());
       expect(payload.hostPage).toBe(true);
       expect(payload.channel).toBe("public");
-      expect(payload.studies.map((s: { kind: string; state: string; priceLabel: string | null }) => [s.kind, s.state, s.priceLabel])).toEqual([
-        ["siteplan", "not_started", null],
-        ["feasibility", "not_started", null],
-        ["flood", "not_started", null],
+      expect(payload.studies.map((s: { kind: string; state: string; usesCredits: boolean }) => [s.kind, s.state, s.usesCredits])).toEqual([
+        ["siteplan", "not_started", false],
+        ["feasibility", "not_started", false],
+        ["flood", "not_started", false],
       ]);
       expect(payload.account).toMatchObject({ signedIn: false, canRun: false });
       const signIn = new URL(payload.account.creditsUrl);

@@ -47,9 +47,9 @@ function render(){card.textContent='';if(!data||data.v!==2){card.textContent='No
  el('h2',data.parcel.address||data.parcel.id);el('div',data.summary+(data.preview?' (PREVIEW: fixture data)':''));
  el('div','Outline: '+(data.parcel.outline?data.parcel.outline.type:'none')+'. Center: '+(data.parcel.center?data.parcel.center.join(', '):'none'));
  facts(data.facts);button('Details',function(){call('property_details',{parcelId:data.parcel.id}).then(function(d){if(d.state==='ok'){data.facts=d.facts;render();}else{note.textContent=d.message||'Not available.';}});});
- el('h3','Studies');data.studies.forEach(function(s){el('div',s.label+': '+s.state+(s.priceLabel?' ('+s.priceLabel+')':''));
+ el('h3','Studies');data.studies.forEach(function(s){el('div',s.label+': '+s.state);
   if(s.state==='ready')button('View '+s.label,function(){open(s.kind);});
-  else if(s.state!=='preparing')button('Run '+s.label,function(){if(s.priceLabel&&!window.confirm(s.label+' costs '+s.priceLabel+'. Run it?'))return;call('run_study',{parcelId:data.parcel.id,kind:s.kind}).then(function(r){note.textContent=r.message||'';refresh();});});});
+  else if(s.state!=='preparing')button('Run '+s.label,function(){if(s.usesCredits&&!window.confirm('Run '+s.label+'? It uses your credits.'))return;call('run_study',{parcelId:data.parcel.id,kind:s.kind}).then(function(r){note.textContent=r.message||'';refresh();});});});
  button('Check studies',refresh);}
 function refresh(){call('study_status',{parcelId:data.parcel.id}).then(function(r){if(r.studies){data.studies=r.studies;render();}});}
 window.addEventListener('message',function(e){var m=e.data;if(!m||m.jsonrpc!=='2.0')return;
