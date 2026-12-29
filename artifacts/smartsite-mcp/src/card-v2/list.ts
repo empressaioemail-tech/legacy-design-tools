@@ -2,7 +2,7 @@
  * Card v2, the multi-property list (board approved 12-29): one card per property with a picture of the lot, zoning,
  * flood zone and lot size, grouped by county. "Open" shows that property's full card in the same frame.
  */
-import type { CardV2List, CardV2ListRow } from "../property-card-v2-contract.js";
+import type { CardV2List, CardV2ListFact, CardV2ListRow } from "../property-card-v2-contract.js";
 import { creditNotice, httpsUrl, parseProperty, rec, street, titleCase, toolPayload, type PropertyModel } from "./contract.js";
 import { outlineRings, project, TILE, tileUrl, isRasterTemplate } from "./geo.js";
 
@@ -35,12 +35,13 @@ function parseRow(v: unknown): CardV2ListRow | null {
     flood: flood && str(flood.text) ? { text: str(flood.text)!, warn: flood.warn === true } : null,
     acres: typeof r.acres === "number" && Number.isFinite(r.acres) && r.acres > 0 ? r.acres : null,
     outline: (rec(r.outline) as PropertyRow["outline"]) ?? null,
+    unread: (Array.isArray(r.unread) ? r.unread : []).filter((f): f is CardV2ListFact => f === "zoning" || f === "flood" || f === "lot"),
   };
 }
 
 /**
  * The list in a tool result, or null. A host that hands the card only the result's text has no `listCard`: the rows of
- * that text are drawn with their facts "Not on record", and Open still works.
+ * that text are drawn with their facts "Not available yet", and Open still works.
  */
 export function parseList(data: unknown): CardV2List | null {
   const d = rec(data);
@@ -75,7 +76,7 @@ export function parseList(data: unknown): CardV2List | null {
       return str(r.query) ? [{ kind: "not_found", query: str(r.query)! }] : [];
     }
     const address = str(rec(r.draw)?.label) ?? str(rec(r.stub)?.label) ?? str(r.label);
-    return [{ kind: "property", parcelId, address, city: null, county: null, zoning: null, flood: null, acres: null, outline: null }];
+    return [{ kind: "property", parcelId, address, city: null, county: null, zoning: null, flood: null, acres: null, outline: null, unread: ["zoning", "flood", "lot"] }];
   });
   return { v: 2, view: "list", title: str(screen?.name) ?? "Your list", rows, lists: null, note: null, tiles: { aerial: "" } };
 }
@@ -182,15 +183,16 @@ export function createList(deps: Deps) {
     return text ? `<p class="ssl-line" role="status">${esc(text)}</p>${c ? button("list-credit", esc(c.button), `data-url="${esc(c.url)}"`) : ""}` : "";
   };
 
-  function fact(label: string, value: string | null, warn = false): string {
-    return `<div><dt>${label}</dt><dd${value === null ? ` class="ssl-none"` : warn ? ` class="ssl-warn"` : ""}>${esc(value ?? "Not on record")}</dd></div>`;
+  function fact(label: string, value: string | null, unread: boolean, warn = false): string {
+    const gap = unread ? "Not available yet" : "Not on record";
+    return `<div><dt>${label}</dt><dd${value === null ? ` class="ssl-none"` : warn ? ` class="ssl-warn"` : ""}>${esc(value ?? gap)}</dd></div>`;
   }
 
   function propertyRow(r: PropertyRow): string {
     const address = rowAddress(r);
     const opening = busy.has(r.parcelId);
     return `<div class="ssl-row" data-parcel="${esc(r.parcelId)}">${thumbSvg(r.outline, list!.tiles.aerial, address)}<div class="ssl-who"><p class="ssl-addr">${esc(address)}</p><p class="ssl-city">${esc(rowCity(r))}</p></div>` +
-      `<dl class="ssl-facts">${fact("Zoning", r.zoning)}${fact("Flood", r.flood?.text ?? null, r.flood?.warn)}${fact("Lot", r.acres === null ? null : lotWords(r.acres))}</dl>` +
+      `<dl class="ssl-facts">${fact("Zoning", r.zoning, r.unread.includes("zoning"))}${fact("Flood", r.flood?.text ?? null, r.unread.includes("flood"), r.flood?.warn)}${fact("Lot", r.acres === null ? null : lotWords(r.acres), r.unread.includes("lot"))}</dl>` +
       `${button("list-open", opening ? "Opening…" : "Open", `data-id="${esc(r.parcelId)}" aria-label="Open ${esc(address)}"${opening ? " disabled" : ""}`, "ssl-open")}${note(r.parcelId)}</div>`;
   }
 

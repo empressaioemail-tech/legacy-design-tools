@@ -124,6 +124,8 @@ export type CardV2ReportState = {
 /** The multi-property list (create_screen, list_screens, find_parcels, find_nearest_parcels, compare_parcels): `structuredContent.listCard`. */
 export type CardV2ListFlood = { text: string; warn: boolean };
 
+export type CardV2ListFact = "zoning" | "flood" | "lot";
+
 export type CardV2ListRow =
   | {
       kind: "property";
@@ -137,6 +139,8 @@ export type CardV2ListRow =
       flood: CardV2ListFlood | null;
       acres: number | null;
       outline: CardV2Outline | null;
+      /** Facts that were not read: an empty one says "Not available yet", any other empty one "Not on record". */
+      unread: CardV2ListFact[];
     }
   | { kind: "not_found"; query: string }
   | { kind: "choose"; query: string; candidates: Array<{ parcelId: string; label: string }> };

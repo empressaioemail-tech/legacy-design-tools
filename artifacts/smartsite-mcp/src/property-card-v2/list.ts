@@ -7,7 +7,7 @@
 import { lotRing, readPublicCard, type PublicCard, type PublicCardRead } from "../card-host/public-card.js";
 import { GROUND_TILE_URL_TEMPLATE } from "../card/panel-lib.js";
 import { SMARTSITE_CREDITS_URL } from "../entitlement.js";
-import type { CardV2List, CardV2ListFlood, CardV2ListRow, CardV2Outline } from "../property-card-v2-contract.js";
+import type { CardV2List, CardV2ListFact, CardV2ListFlood, CardV2ListRow, CardV2Outline } from "../property-card-v2-contract.js";
 import type { ToolResult } from "../tools-types.js";
 import { anchorOf, countyOfId, fullFacts, outlineFromDraw } from "./shape.js";
 
@@ -15,7 +15,7 @@ export const LIST_CARD_TOOLS = ["create_screen", "list_screens", "find_parcels",
 export type ListCardTool = (typeof LIST_CARD_TOOLS)[number];
 
 export const COUNTY_DOES_NOT_ZONE = "County does not zone";
-/** Public card reads per list: past this a row's facts read "Not on record" and Open still works. */
+/** Public card reads per list: past this a row's facts read "Not available yet" and Open still works. */
 export const LIST_READ_CAP = 30;
 const READ_CONCURRENCY = 6;
 const READ_WAIT_MS = 6_000;
@@ -158,10 +158,22 @@ function ringOutline(outline: CardV2Outline | null): CardV2Outline | null {
 
 type PropertyRow = Extract<CardV2ListRow, { kind: "property" }>;
 
+const ALL_FACTS: CardV2ListFact[] = ["zoning", "flood", "lot"];
+/** A public page value that only says there is no value is not shown as one. */
+const NOT_READ = /^not (available|read)\b/i;
+const NOT_HELD = /^not on record\b/i;
+const held = (v: string | null) => (v && (NOT_READ.test(v) || NOT_HELD.test(v)) ? null : v);
+
 /** A row from the full read the compare already paid for. */
 export function rowFromFull(parcelId: string, label: string | null, full: Json): PropertyRow {
   const { facts, acres } = fullFacts(full);
-  const value = (name: string) => facts.flatMap((g) => g.rows).find((r) => r.label === name)?.value ?? null;
+  const fact = (name: string) => facts.flatMap((g) => g.rows).find((r) => r.label === name);
+  const value = (name: string) => fact(name)?.value ?? null;
+  const notRead = (name: string) => fact(name)?.state === "not_available_yet";
+  const unread: CardV2ListFact[] = [];
+  if (notRead("Zoning")) unread.push("zoning");
+  if (notRead("Flood zone")) unread.push("flood");
+  if (notRead("Acreage")) unread.push("lot");
   const address = str(rec(full.draw).label) ?? label;
   return {
     kind: "property",
@@ -173,11 +185,13 @@ export function rowFromFull(parcelId: string, label: string | null, full: Json):
     flood: floodWord(value("Flood zone")),
     acres,
     outline: outlineFromDraw(full.draw, anchorOf(full)),
+    unread,
   };
 }
 
 export function rowFromPublic(parcelId: string, label: string | null, card: PublicCard | null): PropertyRow {
   const flood = card?.facts.flatMap((g) => g.rows).find((r) => r.label === "Flood")?.value ?? (card?.floodZone ? `Zone ${card.floodZone}` : null);
+  const zoning = card?.zoning ?? null;
   const address = card?.address ?? label;
   return {
     kind: "property",
@@ -185,10 +199,11 @@ export function rowFromPublic(parcelId: string, label: string | null, card: Publ
     address,
     city: card?.city ?? cityOf(address),
     county: card?.county ?? countyOfId(parcelId),
-    zoning: zoningWord(card?.zoning ?? null),
-    flood: floodWord(flood),
+    zoning: zoningWord(held(zoning)),
+    flood: floodWord(held(flood)),
     acres: card?.acres ?? null,
     outline: ringOutline(card?.outline ?? null),
+    unread: card ? ALL_FACTS.filter((f) => NOT_READ.test((f === "zoning" ? zoning : f === "flood" ? flood : null) ?? "")) : [...ALL_FACTS],
   };
 }
 
@@ -238,6 +253,8 @@ export async function buildListCard(
       city: full.city ?? card?.city ?? null,
       outline: full.outline ?? ringOutline(card?.outline ?? null),
       acres: full.acres ?? card?.acres ?? null,
+      // A public read that succeeded and holds no lot size settles it: not on record.
+      unread: card ? full.unread.filter((f) => f !== "lot") : full.unread,
     };
   });
   return { v: 2, view: "list", title: source.title, rows, lists: source.lists, note: source.note, tiles: { aerial: GROUND_TILE_URL_TEMPLATE } };

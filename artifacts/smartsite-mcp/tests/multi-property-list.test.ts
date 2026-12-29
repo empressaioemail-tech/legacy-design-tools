@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { PublicCard, PublicCardRead } from "../src/card-host/public-card.js";
-import { byCounty, lookUpMessage, lotWords, parseList, rowAddress, rowCity, summaryLine, thumbSvg } from "../src/card-v2/list.js";
+import { byCounty, createList, lookUpMessage, lotWords, parseList, rowAddress, rowCity, summaryLine, thumbSvg } from "../src/card-v2/list.js";
 import { lookupMessage } from "../src/card/panel-lib.js";
 import {
   attachListCard,
@@ -80,13 +80,48 @@ describe("buildListCard", () => {
     expect((out.rows[0] as Property).outline?.type).toBe("Polygon");
   });
 
-  it("keeps a missing value missing, including a row it could not read", async () => {
+  const ALL = ["zoning", "flood", "lot"];
+  it("marks a failed public read as not read", async () => {
+    const out = await buildListCard(screen([{ parcelNodeId: "48209:2" }]), reader({}));
+    expect((out.rows[0] as Property).unread).toEqual(ALL);
+    const thrown = await buildListCard(screen([{ parcelNodeId: "48209:2" }]), async () => Promise.reject(new Error("down")));
+    expect((thrown.rows[0] as Property).unread).toEqual(ALL);
+  });
+
+  it("marks rows past the cap as not read", async () => {
+    const ids = Array.from({ length: LIST_READ_CAP + 2 }, (_, i) => `48209:${i + 1}`);
+    const out = await buildListCard(screen(ids.map((parcelNodeId) => ({ parcelNodeId }))), reader(Object.fromEntries(ids.map((id) => [id, card(id)]))));
+    const rows = out.rows as Property[];
+    expect(rows[LIST_READ_CAP - 1]!.unread).toEqual([]);
+    expect(rows.slice(LIST_READ_CAP).map((r) => [r.zoning, r.unread])).toEqual([[null, ALL], [null, ALL]]);
+  });
+
+  it("keeps the paid read's own not-read facts apart from absent ones", async () => {
+    const full = { parcelNodeId: "48209:1", brief: { sections: [{ id: "zoning", disposition: "absent" }] } };
+    const out = await buildListCard(listSource("compare_parcels", { parcels: [full] }, false)!, reader({}));
+    expect((out.rows[0] as Property).unread).toEqual(["flood", "lot"]);
+  });
+
+  it("shows the words: not on record when read, not available yet when not", () => {
+    const facts = (unread: string[]) => parseList({ listCard: { view: "list", rows: [{ kind: "property", parcelId: "48209:1", unread }] } })!;
+    const drawn = (list: ReturnType<typeof facts>) => {
+      const el = { innerHTML: "", addEventListener: () => {} } as unknown as HTMLElement;
+      createList({ el, call: async () => null, sendMessage: async () => true, openLink: () => {}, show: () => {}, fit: () => {}, brand: "" }).set(list);
+      return [...el.innerHTML.matchAll(/<dd class="ssl-none">([^<]+)<\/dd>/g)].map((m) => m[1]);
+    };
+    expect(drawn(facts([]))).toEqual(Array(3).fill("Not on record"));
+    expect(drawn(facts(ALL))).toEqual(Array(3).fill("Not available yet"));
+    // A host that hands the card only the result's text.
+    expect(drawn(parseList({ screen: { rows: [{ parcelNodeId: "48209:1" }] } })!)).toEqual(Array(3).fill("Not available yet"));
+  });
+
+  it("says not on record for a fact a successful read does not hold", async () => {
     const out = await buildListCard(
       screen([{ parcelNodeId: "48209:1" }, { parcelNodeId: "48209:2" }]),
       reader({ "48209:1": card("48209:1", { zoning: null, acres: null, outline: null }, null) }),
     );
-    expect(out.rows[0]).toMatchObject({ zoning: null, flood: null, acres: null, outline: null });
-    expect(out.rows[1]).toMatchObject({ zoning: null, acres: null, county: "Hays" });
+    expect(out.rows[0]).toMatchObject({ zoning: null, flood: null, acres: null, outline: null, unread: [] });
+    expect(out.rows[1]).toMatchObject({ zoning: null, acres: null, county: "Hays", unread: ALL });
   });
 
   it("carries unzoned and partial flood words", async () => {
@@ -121,7 +156,7 @@ describe("buildListCard", () => {
 
   it("does not hold the list for a slow read", async () => {
     const out = await buildListCard(screen([{ parcelNodeId: "48209:1" }]), () => new Promise<PublicCardRead>(() => {}), 10);
-    expect(out.rows[0]).toMatchObject({ zoning: null });
+    expect(out.rows[0]).toMatchObject({ zoning: null, unread: ALL });
   });
 });
 
@@ -150,9 +185,9 @@ describe("attachListCard", () => {
 
 describe("the card side", () => {
   const rows: CardV2ListRow[] = [
-    { kind: "property", parcelId: "a", address: null, city: null, county: "Hays", zoning: null, flood: null, acres: null, outline: null },
-    { kind: "property", parcelId: "b", address: null, city: null, county: "Travis", zoning: null, flood: null, acres: null, outline: null },
-    { kind: "property", parcelId: "c", address: null, city: null, county: "HAYS COUNTY", zoning: null, flood: null, acres: null, outline: null },
+    { kind: "property", parcelId: "a", address: null, city: null, county: "Hays", zoning: null, flood: null, acres: null, outline: null, unread: [] },
+    { kind: "property", parcelId: "b", address: null, city: null, county: "Travis", zoning: null, flood: null, acres: null, outline: null, unread: [] },
+    { kind: "property", parcelId: "c", address: null, city: null, county: "HAYS COUNTY", zoning: null, flood: null, acres: null, outline: null, unread: [] },
     { kind: "not_found", query: "9 Nowhere Ln" },
   ];
 
