@@ -5,6 +5,8 @@ import type { HostSessionSnapshot } from "./host-ui-capability.js";
 export type SmartsiteAuthContext = {
   userId: string;
   email: string | null;
+  /** The signed-in account's own email, for when the token carries none. Shown by my_account only. */
+  accountEmail?: string | null;
   devRole: boolean;
   /** P-447; absent in older test seams defaults to non-UI in tool wrappers. */
   hostSession?: HostSessionSnapshot;

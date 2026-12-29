@@ -74,6 +74,7 @@ import {
   normalizeGetSmartSiteResponseText,
   outOfCoverageAgentGuidance,
   stripSavedPropertiesForExternal,
+  isPunctuationOnlySitusLabel,
 } from "./tool-honesty.js";
 import type { ToolResult } from "./tools-types.js";
 import {
@@ -139,7 +140,7 @@ const CREATE_SCREEN_SOURCES = ["pasted", "map-selection"] as const;
  * P-91 v3 Q1. Mirrors PARCEL_NODE_ID_RE in
  * artifacts/api-server/src/routes/brokeragePlaceSitusSearch.ts (read
  * 2026-08-31): county FIPS, colon, county-assigned parcel id. Used to pick
- * find_parcel's `near` centre-point path ΓÇö a parcel node id reads the
+ * find_parcel's `near` centre-point path — a parcel node id reads the
  * anchor (node facets) route the same way M-1 does; anything else geocodes
  * as free text via place/resolve.
  */
@@ -395,13 +396,13 @@ function askTheMapInputSchema(): typeof ASK_THE_MAP_STRICT {
  * exists, parcel not bound" instead of "no match". Non-JSON bodies pass through.
  *
  * P-107 (OPS-16 A-072). Cortex may also carry `missClass: "out_of_coverage"`
- * (plus `outOfCoverageState`) straight through from searchPlaceByPrefix ΓÇö
+ * (plus `outOfCoverageState`) straight through from searchPlaceByPrefix —
  * the query resolved to a state Smart Site's store has not reached, fired
  * BEFORE the store was ever searched, so there is no `located` row to move
  * here either. That token is enriched with `missClassDisplayText` and
  * `agentGuidance` (read from the shared VOCABULARY / mirrored coverage
- * constant in tool-honesty.ts) so a caller reads a served answer ΓÇö what IS
- * covered today ΓÇö rather than a bare, unexplained machine token. `no-hit`
+ * constant in tool-honesty.ts) so a caller reads a served answer — what IS
+ * covered today — rather than a bare, unexplained machine token. `no-hit`
  * and `located-unbound` are left exactly as they were: unenriched.
  */
 export function splitFindParcelHits(bodyText: string): string {
@@ -603,7 +604,7 @@ function upstreamErrorResult(httpStatus: number, bodyText: string): ToolResult {
 
 /**
  * A refusal this server itself makes (as opposed to one it relays from an
- * upstream serve_refused body ΓÇö see declarePlaceSearchRefusal in
+ * upstream serve_refused body — see declarePlaceSearchRefusal in
  * tool-honesty.ts for that case, which carries its own shape). `reason` is
  * a machine token, matching this file's own convention (parcel_batch_cap,
  * screen_id_not_accepted); `extra` carries any additional declared fields
@@ -795,8 +796,8 @@ type CenterPointOutcome =
  * any address; the node facets route serves cityLimitsFact.queryPoint per
  * parcel (parcel-anchor.ts's M-1 anchor).
  *
- * situs-search is not used here. Its parcel-situs hits ΓÇö the common case
- * when `query` already names a known parcel ΓÇö carry no coordinate at all
+ * situs-search is not used here. Its parcel-situs hits — the common case
+ * when `query` already names a known parcel — carry no coordinate at all
  * (SitusSearchHit in txgioAddressResolve.ts has no lat/lng field; only the
  * rarer address-point hits do), so routing through it would still need a
  * second lookup for the common case and buys nothing over calling the
@@ -1097,8 +1098,13 @@ type HandlerResult = ToolResult & {
 };
 type ToolHandler = (args: Record<string, unknown>) => Promise<HandlerResult>;
 
-/** File and data-document results carry no board tokens, so the ~10,000-character block is not repeated on them. */
-const NO_STANDING_VOCAB_TOOLS: readonly SmartsiteToolName[] = ["export_instrument", "get_site_facts"];
+/**
+ * The ~10,000-character vocabulary block goes only on the property reads whose results carry raw state and refusal
+ * tokens. Every other tool leaves it off; it stays readable at any time as the vocabulary resource.
+ */
+const STANDING_VOCAB_TOOLS: readonly SmartsiteToolName[] = ["get_smart_site", "find_parcels", "find_nearest_parcels"];
+/** File and data-document results open no board. */
+const NO_BOARD_TOOLS: readonly SmartsiteToolName[] = ["export_instrument", "get_site_facts"];
 /**
  * Tools whose content[0] is a document that carries a sha256 of itself (site-facts/1). Nothing after the handler may
  * touch it: the host-tier shaping and the customer-wording pass rewrote and dropped fields (source, method, reason)
@@ -1121,7 +1127,7 @@ function isSelfHashedDocument(result: ToolResult): boolean {
 /**
  * V2 (P-91 v3), payload half, standing-block leg. Every tool result gets
  * one extra content entry: the vocabulary lookup block, byte-identical on
- * every call. content[0] ΓÇö the tool's own JSON ΓÇö is never touched or
+ * every call. content[0] — the tool's own JSON — is never touched or
  * reordered, so every existing caller that reads content[0] sees exactly
  * what it saw before this wrapper existed; this is purely additive.
  *
@@ -1137,7 +1143,7 @@ function attachStandingVocabBlock(
     const auth = requireAuthContext();
     const hostSession = hostSessionFromAuth(auth);
     const { skipStandingVocab: composed, ...handled } = await handler(args);
-    const skipStandingVocab = composed || NO_STANDING_VOCAB_TOOLS.includes(toolName);
+    const skipBoard = composed || NO_BOARD_TOOLS.includes(toolName);
     const result = applyCreditRefusalWording(handled);
     if (VERBATIM_DOCUMENT_TOOLS.includes(toolName) && !result.isError && isSelfHashedDocument(result)) {
       // The document goes out as the handler built it; structuredContent is only read from it, never written back.
@@ -1145,11 +1151,10 @@ function attachStandingVocabBlock(
     }
     let shaped = result;
     // The vocabulary block explains result tokens; an error result has none (fix register B4).
-    if (!skipStandingVocab && !result.isError) {
-      const withVocab = {
-        ...shaped,
-        content: [...shaped.content, STANDING_VOCAB_CONTENT_PART],
-      };
+    if (!skipBoard && !result.isError) {
+      const withVocab = STANDING_VOCAB_TOOLS.includes(toolName)
+        ? { ...shaped, content: [...shaped.content, STANDING_VOCAB_CONTENT_PART] }
+        : shaped;
       const view = cardViewFromResultContent(withVocab.content);
       if (!textOnly && view && view !== "none" && hostSession.uiCapable) {
         shaped = { ...withVocab, content: [...withVocab.content, APP_BOARD_LINK] };
@@ -1204,7 +1209,7 @@ function briefSectionRow(section: BriefSection): string {
 }
 
 function briefSectionValue(section: BriefSection): string {
-  if (section.disposition !== "present" || !section.data) return "ΓÇö";
+  if (section.disposition !== "present" || !section.data) return "—";
   const d = section.data;
   switch (section.id) {
     case "zoning":
@@ -1390,6 +1395,42 @@ export function shapeSmartSiteNodeResult(rawText: string, opts: { textOnly?: boo
     isError: false,
     skipStandingVocab: true,
   };
+}
+
+/** The parcel's address from the free lookup (find_parcel's own path), or null. Never blocks a save. */
+async function lookupParcelAddress(config: CortexClientConfig, userId: string, parcelNodeId: string): Promise<string | null> {
+  try {
+    const res = await cortexFetch(config, `/api/brokerage/v1/place/situs-search?q=${encodeURIComponent(parcelNodeId)}`, { userId });
+    if (!res.ok) return null;
+    const { hits } = JSON.parse(await res.text()) as { hits?: Array<Record<string, unknown>> };
+    const hit = hits?.find((h) => h?.parcelNodeId === parcelNodeId);
+    for (const value of [hit?.situsAddress, hit?.label]) {
+      if (typeof value !== "string") continue;
+      const address = value.replace(/\s+,/g, ",").replace(/\s+/g, " ").trim().slice(0, 120);
+      if (address && address !== parcelNodeId && !isPunctuationOnlySitusLabel(address)) return address;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** save_property's answer: the saved row, its name, and the plan that was kept with it. */
+function savedPropertyText(text: string, address: string | null, plan: SavedPlan | undefined): string {
+  let saved: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return text;
+    saved = parsed as Record<string, unknown>;
+  } catch {
+    return text;
+  }
+  const { label: planLabel, widthFt, depthFt, eastFt, northFt, turnDeg } = plan ?? {};
+  return JSON.stringify({
+    ...saved,
+    label: saved.label ?? address,
+    ...(plan ? { planKept: true, plan: { label: planLabel, widthFt, depthFt, eastFt, northFt, turnDeg } } : {}),
+  });
 }
 
 export type PlanCardPayload = (lookup: Record<string, unknown>, parcelId: string) => Promise<object>;
@@ -2076,7 +2117,7 @@ export async function runSmartsiteTool(
         const summary = stripSavedPropertiesForExternal(parsed);
         return {
           content: [
-            { type: "text" as const, text: JSON.stringify(summary) },
+            { type: "text" as const, text: JSON.stringify({ properties: summary, count: summary.length }) },
           ],
           isError: false,
         };
@@ -2139,7 +2180,7 @@ export async function runSmartsiteTool(
     case "my_account": {
       return executeMyAccount({
         userId: auth.userId,
-        email: auth.email,
+        email: auth.email ?? auth.accountEmail ?? null,
         entitlement,
       });
     }
@@ -2314,6 +2355,9 @@ export async function runSmartsiteTool(
         body.planPlacement = placement;
       }
       return withCortex(async (config) => {
+        // Names the saved lot with its address when the person has not named it (labelIfUnset never overwrites).
+        const address = await lookupParcelAddress(config, auth.userId, parcelNodeId);
+        if (address) body.labelIfUnset = address;
         const res = await cortexFetch(
           config,
           `/api/property-explorer/v1/saved-properties/${encodeURIComponent(parcelNodeId)}/save`,
@@ -2326,7 +2370,7 @@ export async function runSmartsiteTool(
         const text = await res.text();
         if (!res.ok) return upstreamErrorResult(res.status, text);
         return {
-          content: [{ type: "text" as const, text }],
+          content: [{ type: "text" as const, text: savedPropertyText(text, address, body.planPlacement as SavedPlan | undefined) }],
           isError: false,
         };
       });
