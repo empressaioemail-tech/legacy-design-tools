@@ -170,6 +170,14 @@ for (const width of [390, 700]) {
     c.dragMoved = (await frame.locator("#map").getAttribute("data-centre")) !== centre;
     c.ctrlWheelZoomed = [before, await zoomOf(frame)];
     await shot("map-moved");
+    // "Center on the lot" shows now: it must not sit on another map control.
+    c.locateOverlaps = await frame.evaluate(() => {
+      const a = document.getElementById("btn-locate").getBoundingClientRect();
+      return [...document.querySelectorAll("#controls button")]
+        .filter((b) => b.id !== "btn-locate" && !b.hidden)
+        .filter((b) => { const r = b.getBoundingClientRect(); return r.width && a.left < r.right && r.left < a.right && a.top < r.bottom && r.top < a.bottom; })
+        .map((b) => b.id);
+    });
     await tap("#btn-locate");
     await page.waitForTimeout(400);
     c.locateRefit = (await zoomOf(frame)) === before;
