@@ -4,12 +4,12 @@
  * Nick 12-29: setbacks are used and drawn by default, free. They come with the lot lines, street front edges and existing
  * buildings from the property record's plan-context read (cortex research/plan-context), which charges nothing. The paid full
  * read is never used or triggered here. When that read cannot be had, the lot lines from the free lookup are used and the
- * answer says so. No easement geometry is on the record, and flood is stated for the whole parcel.
+ * answer says so. No easement geometry is on the record. A pipeline is a distance from the lot, never a line.
  */
 
 import { cortexFetch, type CortexClientConfig } from "./cortex-client.js";
 import { lngLatToFrame } from "./placed-building.js";
-import { checkPlacement, checkedWords, fitLine, type Building, type FitBasis, type Part, type PlanSite, type Pt } from "./plan-place.js";
+import { checkPlacement, checkedWords, fitLine, planChecks, type Building, type FitBasis, type FitCheck, type Part, type PlanSite, type Pt } from "./plan-place.js";
 import { parsePlanContext, type PlanContext, type SavedPlan } from "./plan-context.js";
 
 export { within, type PlanSite } from "./plan-place.js";
@@ -57,7 +57,17 @@ export function siteFor(card: Record<string, unknown>, context: PlanContext | nu
     const ringFt = toFt(b.ring);
     if (ringFt) buildings.push({ id: b.id, ringFt });
   }
+  const sb = context.setbacks;
+  const setbackWords = sb
+    ? ([["front", sb.frontFt], ["side", sb.sideFt], ["rear", sb.rearFt], ["street side", sb.streetSideFt]] as const)
+        .filter(([, v]) => v !== null)
+        .map(([n, v]) => `${n} ${v} ft`)
+        .join(", ")
+    : "";
   return {
+    setbackWords: setbackWords || null,
+    easements: context.easements,
+    pipeline: context.pipeline ? { ...context.pipeline, lines: [] } : null,
     lot,
     area: envelope ?? lot,
     basis,
@@ -69,11 +79,47 @@ export function siteFor(card: Record<string, unknown>, context: PlanContext | nu
   };
 }
 
-export type PlanFit = { fits: boolean; checkedAgainst: FitBasis; outside: string[]; hits: string[]; flood: string | null; words: string };
+/** The existing building outlines as both tools answer them: feet on the lot's draw frame, with their source and vintage. */
+export function existingBuildingsFor(context: PlanContext, anchor: { lat: number; lon: number }) {
+  const buildings = context.buildings.map((b) => ({
+    id: b.id,
+    ringFt: lngLatToFrame(anchor, b.ring).map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10] as Pt),
+  }));
+  return {
+    state: context.buildingsState,
+    count: buildings.length,
+    source: context.buildingsSource,
+    vintage: context.buildingsVintage,
+    frame: "feet, x east, y north, the same frame as draw.ring",
+    buildings,
+  };
+}
 
-export function checkFit(site: PlanSite, placed: Part[]): PlanFit {
+export type PlanFit = {
+  fits: boolean;
+  checkedAgainst: FitBasis;
+  outside: string[];
+  hits: string[];
+  onPipeline?: string[];
+  flood: string | null;
+  /** Setbacks, easements, pipeline and slope, each checked with a value or not checked. */
+  checks: FitCheck[];
+  words: string;
+};
+
+export function checkFit(site: PlanSite, placed: Part[], slopePct: number | null = null): PlanFit {
   const r = checkPlacement(site, placed);
-  return { fits: r.fits, checkedAgainst: site.basis, outside: r.outside, hits: r.hits, flood: site.flood, words: `${fitLine(site, r)} ${checkedWords(site)}` };
+  const checks = planChecks(site, placed, slopePct);
+  return {
+    fits: r.fits,
+    checkedAgainst: site.basis,
+    outside: r.outside,
+    hits: r.hits,
+    ...(r.onPipeline ? { onPipeline: r.onPipeline } : {}),
+    flood: site.flood,
+    checks,
+    words: `${fitLine(site, r)} ${checkedWords(site, checks)}`,
+  };
 }
 
 export type { SavedPlan };

@@ -47,10 +47,11 @@ import { COMPARE_TOOL, ONE_CARD_TEXT_TOOLS, TEXT_ONLY_CARD_CONTRACT, textOnlyDes
 import { propertyCardV2Enabled } from "./property-card-v2/flags.js";
 import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs, type PlaceResult } from "./place-my-plan.js";
 import { ATTACHMENT_SIDES, FOOTPRINT_SOURCES } from "./plan-footprint.js";
-import { readPlanContext } from "./plan-fit.js";
+import { existingBuildingsFor, lngLatToFrame, readPlanContext } from "./plan-fit.js";
 import { parseSavedPlan, type SavedPlan } from "./plan-context.js";
 import { viewParts } from "./plan-view.js";
 import { PROPERTY_CARD_V2_URI } from "./property-card-v2/resource.js";
+import { floodAreasNear } from "./property-card-v2/flood-areas.js";
 import { frameToLngLat, placeRing } from "./placed-building.js";
 import { B1, b1ConfigFromEnv } from "./naevus-b1.js";
 import { saveSiteFactsFile } from "./site-facts-file.js";
@@ -991,6 +992,7 @@ function inputSchemaFor(name: SmartsiteToolName) {
           eastFt: z.number().finite().optional(),
           northFt: z.number().finite().optional(),
           turnDeg: z.number().finite().optional(),
+          intent: z.string().max(200).optional().describe('Where on the lot, in the user\'s words: "between the existing buildings", "near the road", "behind the house".'),
           // Bounds are checked in executePlaceMyPlan, so a bad size is refused in plain words.
           footprint: PLAN_FOOTPRINT_SCHEMA.optional(),
           ideas: z.array(PLAN_FOOTPRINT_SCHEMA.extend({ label: z.string().max(80) })).max(50).optional().describe("Up to 20 buildings to check against this lot at once; nothing is saved or placed."),
@@ -1254,6 +1256,64 @@ function briefSectionValue(section: BriefSection): string {
  * surface would launder that inconsistency rather than report it). Both
  * remain fully present in structuredContent, untouched.
  */
+type ExistingBuildings = ReturnType<typeof existingBuildingsFor>;
+
+/** How long a full read waits for the building outlines before it goes without them. */
+const BUILDINGS_WAIT_MS = 4_000;
+
+/** The plan-context read, bounded: a slow or failed one never holds up or breaks the full read. */
+async function buildingsRead(config: Parameters<typeof readPlanContext>[0], userId: string, parcelNodeId: string) {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), BUILDINGS_WAIT_MS)));
+  try {
+    return await Promise.race([readPlanContext(config, userId, parcelNodeId).catch(() => null), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function framedRingOf(data: Record<string, unknown>): { lat: number; lon: number } | null {
+  const draw = data.draw as { frame?: { anchor?: { lat?: unknown; lon?: unknown } }; ring?: unknown } | undefined;
+  const at = draw?.frame?.anchor ?? (data.anchor as { lat?: unknown; lon?: unknown } | undefined);
+  return Array.isArray(draw?.ring) && typeof at?.lat === "number" && typeof at?.lon === "number" ? { lat: at.lat, lon: at.lon } : null;
+}
+
+function hasFramedRing(text: string): boolean {
+  try {
+    return framedRingOf(JSON.parse(text) as Record<string, unknown>) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Adds the existing building outlines to a single full read, in the frame of its own lot ring. The record's own footprint word
+ * is replaced only where it says there is none and the footprint map, which plan fit checks against, has outlines.
+ */
+export function attachExistingBuildings(text: string, context: Awaited<ReturnType<typeof readPlanContext>>): string {
+  if (!context) return text;
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return text;
+  }
+  const at = framedRingOf(data);
+  if (!at) return text;
+  const found = existingBuildingsFor(context, at);
+  data.existingBuildings = found;
+  const facts = data.facts as Record<string, { state?: unknown }> | undefined;
+  if (facts?.buildingFootprint && found.state === "present" && facts.buildingFootprint.state !== "value") {
+    facts.buildingFootprint = {
+      state: "value",
+      value: { count: found.count },
+      words: `${found.count} building outline${found.count === 1 ? "" : "s"} in the building footprint map; see existingBuildings.`,
+      source: { adapter: found.source, vintage: found.vintage },
+    } as { state: string };
+  }
+  return JSON.stringify(data);
+}
+
 export function shapeSmartSiteNodeResult(rawText: string, opts: { textOnly?: boolean } = {}): HandlerResult {
   let data: Record<string, unknown>;
   try {
@@ -1303,6 +1363,12 @@ export function shapeSmartSiteNodeResult(rawText: string, opts: { textOnly?: boo
     proseParts.push(`Structure on record from ${structural.yearBuilt}.`);
   }
   const home = data.homeScore as HomeScore | undefined;
+  const existing = data.existingBuildings as ExistingBuildings | undefined;
+  if (existing?.state === "present") {
+    proseParts.push(
+      `${existing.count} existing building outline${existing.count === 1 ? "" : "s"} on record (${existing.source ?? "building footprint map"}${existing.vintage ? `, ${existing.vintage}` : ""}), in existingBuildings, in feet on the same frame as the lot outline.`,
+    );
+  }
   if (home) {
     proseParts.push(`${home.headline ? `${home.headline}.` : home.reasons[0]} ${home.disclaimer}`);
   }
@@ -1392,6 +1458,9 @@ export function shapeSmartSiteNodeResult(rawText: string, opts: { textOnly?: boo
   };
 }
 
+/** How long placement waits on a terrain model that is still being built. */
+const PLAN_TERRAIN_WAIT_MS = 8_000;
+
 export type PlanCardPayload = (lookup: Record<string, unknown>, parcelId: string) => Promise<object>;
 
 export function registerTools(server: McpServer, opts: { planCardPayload?: PlanCardPayload } = {}): void {
@@ -1427,7 +1496,7 @@ export function registerTools(server: McpServer, opts: { planCardPayload?: PlanC
 }
 
 /** The keys of place_my_plan's answer the AI reads; the rest of it (the lot drawing) goes to the card. */
-const PLAN_MODEL_KEYS = ["planFitNote", "fit", "spot", "keepPlan", "saveOffer", "placed", "kept", "planIdeas", "answerGuidance"] as const;
+const PLAN_MODEL_KEYS = ["planFitNote", "fit", "spot", "buildingCount", "existingBuildings", "nearestBuildingFt", "nearestLotLineFt", "candidates", "buildingsFrom", "keepPlan", "saveOffer", "placed", "kept", "planIdeas", "answerGuidance"] as const;
 
 export function planModelText(out: Record<string, unknown>, parcelId: string): string {
   const building = out.proposedBuilding as Record<string, unknown> | undefined;
@@ -1976,7 +2045,13 @@ export async function runSmartsiteTool(
         // F13: a multi-parcel node read drops per-parcel duplicates (batch-slim.ts).
         const slimmed = readsAnchorBatch ? slimBatchResponseText(anchoredFull) : anchoredFull;
         // Behind SS_HOME_SCORE: read from the untrimmed record; unchanged when the switch is off.
-        const anchored = attachHomeScore(slimmed, body);
+        const scored = attachHomeScore(slimmed, body);
+        // The existing building outlines, from the same free read place_my_plan checks against, so the two never disagree.
+        // Only for one property whose read drew an outline: there is no frame to give them in otherwise.
+        const anchored =
+          mode === "single-node" && hasFramedRing(scored)
+            ? attachExistingBuildings(scored, await buildingsRead(config, auth.userId, parcelNodeId as string))
+            : scored;
         const host = hostKeyFromAuth();
         if (mode === "single-node") {
           const correlationId = recordToolMapIntent(
@@ -2114,6 +2189,19 @@ export async function runSmartsiteTool(
             const j = (await res.json().catch(() => ({}))) as { label?: unknown };
             return typeof j.label === "string" ? j.label : null;
           }),
+        // Terrain for slope and FEMA areas where the record shows flood hazard. Both free; missing is said in the answer.
+        terrain: async (id, anchor, lot) => {
+          const { terrainGlbForPlan } = await import("./property-card-v2/live.js");
+          const glb = await terrainGlbForPlan(id, PLAN_TERRAIN_WAIT_MS);
+          return glb ? (await import("./plan-terrain.js")).groundFromGlb(glb, anchor, lot) : null;
+        },
+        floodRings: async (anchor) => {
+          const areas = await floodAreasNear([anchor.lon, anchor.lat]);
+          return areas
+            .filter((a) => a.kind !== "moderate")
+            .flatMap((a) => (a.geometry.type === "Polygon" ? [a.geometry.coordinates] : a.geometry.coordinates))
+            .map((poly) => lngLatToFrame(anchor, poly[0] as Array<[number, number]>));
+        },
         // Setbacks, street front, existing buildings and the kept placement. Free: never the paid read.
         planContext: async (id) => {
           const config = loadCortexClientConfig();

@@ -131,7 +131,8 @@ describe("footprint by dimensions", () => {
     for (const b1 of [null, fakeB1([]).b1]) {
       const b = await run({ footprint: COTTAGE, action: "place" }, ROOMY, b1);
       expect(b.fit.fits).toBe(true);
-      expect(b).toMatchObject({ placed: false, kept: false, saveOffer: "Save this property to keep the plan here." });
+      // one flag: top-level placed says what proposedBuilding.status says; kept says whether it is saved
+      expect(b).toMatchObject({ placed: true, kept: false, proposedBuilding: { status: "placed" }, saveOffer: "Save this property to keep the plan here." });
       expect(b.keepPlan).toMatchObject({ widthFt: 32, depthFt: 28, turnDeg: b.spot.turnDeg });
       expect(JSON.stringify(b)).not.toMatch(/room|not kept/i);
       const html = planBlockHtml(proposedBuildingFrom(b.proposedBuilding)!);

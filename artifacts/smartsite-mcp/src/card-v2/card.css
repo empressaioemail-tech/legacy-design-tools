@@ -139,6 +139,8 @@ body::after { content: none; }
 .m-plan .m-bld { fill: rgba(27,27,28,.55); stroke: var(--ss-map-line); stroke-width: 1.5; }
 .m-plan .m-house { fill: rgba(11,87,208,.55); stroke: var(--ss-map-line); stroke-width: 2; }
 .m-plan .m-stem { stroke: var(--ss-map-line); stroke-width: 1.5; }
+.m-plan .m-marks circle { fill: rgba(27,27,28,.75); stroke: var(--ss-map-line); stroke-width: 1.5; }
+.m-plan .m-marks text { fill: var(--ss-map-line); font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
 .m-plan.is-bad .m-house { fill: rgba(179,38,30,.55); }
 .m-grab { position: absolute; z-index: 8; touch-action: none; cursor: move; }
 .m-grab:focus-visible { outline: 2px solid var(--ss-focus); outline-offset: 2px; }
@@ -157,5 +159,6 @@ body::after { content: none; }
 .pl-ideas { list-style: none; margin: var(--ss-sp-2) 0 0; padding: 0; display: grid; gap: var(--ss-sp-2); }
 #card .pe-btn.pl-idea { display: grid; justify-items: start; gap: 2px; width: 100%; height: auto; min-height: var(--ss-hit); padding: var(--ss-sp-2) var(--ss-sp-3); text-align: left; border: 1px solid var(--ss-line); border-radius: var(--ss-r-12); background: var(--ss-panel); color: var(--ss-text); }
 #card .pe-btn.pl-idea[aria-pressed="true"] { border-color: var(--ss-accent-ink); }
+.pl-ideas + .pl-sub { margin-top: var(--ss-sp-3); }
 /* The rail shares its width among however many slots there are: Plan is a fifth one when there is a plan. */
 #card .v2-rail-slots { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }

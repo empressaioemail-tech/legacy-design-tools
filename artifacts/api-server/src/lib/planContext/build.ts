@@ -8,12 +8,14 @@
  *                  card draw's own envelope derivation.
  *   frontEdges     the record's boundary edges with role front (side_corner, the second street side, is not a front).
  *   buildings      the building-footprint atoms.
+ *   setbacks, easements, pipeline  the record's own figures; a pipeline is a distance from the lot, never a line.
  *
  * No owner data is read into the answer.
  */
 
 import { boundaryEdgeFactFromRecord } from "../boundaryEdgeFactRead";
 import { loadBuildingFootprintFactAtom } from "../buildingFootprintFactRead";
+import { loadPipelineFactAtom } from "../pipelineFactRead";
 import { tryComposeEnvelopeModelForDraw } from "../buildableEnvelope/parcelDrawEnvelopeModel";
 import { readOneDoorRecord, type OneDoorRecord } from "../oneDoor/oneDoorReaderClient";
 import { buildSiteFacts, ENVELOPE_BASIS_WHOLE_LOT } from "../siteFacts/build";
@@ -29,6 +31,13 @@ export type PlanContext = {
   buildings: Array<{ id: string; ring: LngLat[] }>;
   /** unknown: the footprint read refused, so "no buildings" must not be read from an empty list. */
   buildingsState: "present" | "none" | "unknown";
+  buildingsSource: string | null;
+  buildingsVintage: string | null;
+  /** The setback distances on record; null when none are. */
+  setbacks: { frontFt: number | null; sideFt: number | null; rearFt: number | null; streetSideFt: number | null } | null;
+  easements: { state: "on_record" | "none_on_record" | "unknown"; count: number };
+  /** nearestFt is from the lot itself (0: on or across it). searchFt is how far out the record looked. */
+  pipeline: { state: "near" | "none" | "unknown"; nearestFt: number | null; searchFt: number | null };
 };
 
 type Obj = Record<string, unknown>;
@@ -64,10 +73,13 @@ function frontEdgesOf(parcelNodeId: string, record: OneDoorRecord | null): PlanC
   return out;
 }
 
-async function buildingsOf(parcelNodeId: string): Promise<Pick<PlanContext, "buildings" | "buildingsState">> {
+type BuildingsPart = Pick<PlanContext, "buildings" | "buildingsState" | "buildingsSource" | "buildingsVintage">;
+
+async function buildingsOf(parcelNodeId: string): Promise<BuildingsPart> {
   const read = await loadBuildingFootprintFactAtom(parcelNodeId).catch(() => null);
-  if (!read || read.state === "refused") return { buildings: [], buildingsState: "unknown" };
-  if (read.state === "absent") return { buildings: [], buildingsState: "none" };
+  const none = { buildings: [], buildingsSource: null, buildingsVintage: null };
+  if (!read || read.state === "refused") return { ...none, buildingsState: "unknown" };
+  if (read.state === "absent") return { ...none, buildingsState: "none", buildingsSource: read.sourceAdapter ?? read.source };
   const buildings: PlanContext["buildings"] = [];
   for (const f of read.footprints) {
     const coords = f.footprintGeometry?.coordinates;
@@ -75,7 +87,54 @@ async function buildingsOf(parcelNodeId: string): Promise<Pick<PlanContext, "bui
     if (ring) buildings.push({ id: f.footprintId ?? f.structureRole ?? "building", ring });
   }
   // Footprints on record with no usable outline cannot be avoided: that is not "no buildings".
-  return { buildings, buildingsState: buildings.length ? "present" : "unknown" };
+  return {
+    buildings,
+    buildingsState: buildings.length ? "present" : "unknown",
+    buildingsSource: read.sourceAdapter ?? read.source,
+    buildingsVintage: read.sourceVintage,
+  };
+}
+
+const FT_PER_M = 3.28084;
+const numOrNull = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+function setbacksOf(facts: Record<string, unknown>): PlanContext["setbacks"] {
+  const sides = obj(facts.setbacksPerSideFt);
+  const side = (k: string) => numOrNull(obj(sides?.[k])?.value);
+  const out = { frontFt: side("front"), sideFt: side("side"), rearFt: side("rear"), streetSideFt: side("streetSide") };
+  return Object.values(out).some((v) => v !== null) ? out : null;
+}
+
+function easementsOf(record: OneDoorRecord): PlanContext["easements"] {
+  const f = record.facts.easements;
+  if (f?.state === "value" && Array.isArray(f.value) && f.value.length > 0) return { state: "on_record", count: f.value.length };
+  return { state: f?.state === "not-on-record" ? "none_on_record" : "unknown", count: 0 };
+}
+
+/** The nearest line from the record's pipeline rows (or value): near with a distance, none, or nothing to say. */
+function pipelineClaim(rows: Obj[]): PlanContext["pipeline"] | null {
+  const near = rows.filter((r) => r.nearPipeline === true);
+  const searchM = rows.map((r) => numOrNull(r.bufferMeters)).find((n) => n !== null) ?? null;
+  const searchFt = searchM === null ? null : Math.round(searchM * FT_PER_M);
+  if (near.length) {
+    const metres = near.map((r) => numOrNull(r.nearestPipelineDistanceMeters)).filter((n): n is number => n !== null);
+    return { state: "near", nearestFt: metres.length ? Math.round(Math.min(...metres) * FT_PER_M * 10) / 10 : null, searchFt };
+  }
+  return rows.some((r) => r.nearPipeline === false) ? { state: "none", nearestFt: null, searchFt } : null;
+}
+
+async function pipelineOf(parcelNodeId: string, record: OneDoorRecord): Promise<PlanContext["pipeline"]> {
+  const f = record.facts.pipelines;
+  if (f?.state === "value") {
+    const rows = (Array.isArray(f.value) ? f.value : [f.value]).map(obj).filter((r): r is Obj => r !== null);
+    const claim = pipelineClaim(rows);
+    if (claim) return claim;
+  }
+  const unknown = { state: "unknown" as const, nearestFt: null, searchFt: null };
+  // A county served by the record only: its word stands. Elsewhere the pipeline atom the property read already uses.
+  if (record.mode === "on") return unknown;
+  const atom = await loadPipelineFactAtom(parcelNodeId).catch(() => null);
+  return atom?.state === "present" ? (pipelineClaim([atom as unknown as Obj]) ?? unknown) : unknown;
 }
 
 async function envelopeOf(parcelNodeId: string, record: OneDoorRecord, lot: LngLat[] | null): Promise<PlanContext["envelope"]> {
@@ -103,11 +162,26 @@ export async function readPlanContext(parcelNodeId: string): Promise<PlanContext
   const geom = read.record.facts.parcelGeometry;
   const geometry = geom?.state === "value" ? obj(obj(geom.value)?.geometry) : null;
   const coords = geometry?.coordinates;
-  const siteLot = ringOf(obj(obj((buildSiteFacts(read.record).facts as Record<string, unknown>).parcelPolygon)?.value)?.ring);
+  const facts = buildSiteFacts(read.record).facts as Record<string, unknown>;
+  const siteLot = ringOf(obj(obj(facts.parcelPolygon)?.value)?.ring);
   const lot = siteLot ?? (geometry?.type === "Polygon" && Array.isArray(coords) ? ringOf(coords[0]) : null);
-  const [envelope, buildings] = await Promise.all([envelopeOf(parcelNodeId, read.record, lot), buildingsOf(parcelNodeId)]);
+  const [envelope, buildings, pipeline] = await Promise.all([
+    envelopeOf(parcelNodeId, read.record, lot),
+    buildingsOf(parcelNodeId),
+    pipelineOf(parcelNodeId, read.record),
+  ]);
   return {
     kind: "context",
-    context: { schema: "plan-context/1", parcelNodeId, lot, envelope, frontEdges: frontEdgesOf(parcelNodeId, read.record), ...buildings },
+    context: {
+      schema: "plan-context/1",
+      parcelNodeId,
+      lot,
+      envelope,
+      frontEdges: frontEdgesOf(parcelNodeId, read.record),
+      ...buildings,
+      setbacks: setbacksOf(facts),
+      easements: easementsOf(read.record),
+      pipeline,
+    },
   };
 }

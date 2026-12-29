@@ -115,3 +115,36 @@ describe("place_my_plan on the property card", () => {
     expect(JSON.parse(again.text)).toMatchObject({ kept: true, proposedBuilding: { status: "placed", widthFt: 32 } });
   });
 });
+
+describe("what the answer carries (QA 2026-12-29)", () => {
+  const two = {
+    ...planContext,
+    buildings: [...planContext.buildings, { id: "accessory-1", ring: ll(rect(25, 40, 45, 60)) }],
+    buildingsSource: "building-footprint-writer",
+    buildingsVintage: "2025",
+    easements: { state: "unknown", count: 0 },
+    pipeline: { state: "none", nearestFt: null, searchFt: 500 },
+    setbacks: { frontFt: 25, sideFt: 7.5, rearFt: 10, streetSideFt: null },
+  };
+
+  it("falsifier: outlines, count, distances, ranked spots and the four checks come back with no paid read", async () => {
+    const calls = stub(two);
+    const r = await call("place_my_plan", { parcelNodeId: PARCEL, footprint: FOOTPRINT, intent: "behind the house" });
+    const model = JSON.parse(r.text) as Record<string, any>;
+    expect(model.buildingCount).toBe(2);
+    expect(model.existingBuildings).toHaveLength(2);
+    expect(model.existingBuildings[0].ringFt).toHaveLength(4);
+    expect(model.existingBuildings[0].distanceFt).toBeGreaterThanOrEqual(5);
+    expect(model.nearestBuildingFt).toBeGreaterThanOrEqual(5);
+    expect(model.nearestLotLineFt).toBeGreaterThanOrEqual(0);
+    expect(model.candidates[0]).toMatchObject({ rank: 1, eastFt: model.spot.eastFt, northFt: model.spot.northFt });
+    expect(model.buildingsFrom).toEqual({ source: "building-footprint-writer", vintage: "2025" });
+    expect(model.fit.checks.map((c: any) => c.name)).toEqual(["setbacks", "easements", "pipeline", "slope"]);
+    expect(model.fit.words).toContain("Setbacks checked: front 25 ft, side 7.5 ft, rear 10 ft.");
+    expect(model.fit.words).toContain("Pipeline checked: no recorded pipeline within 500 ft of the lot.");
+    expect(model.fit.words).toContain("Slope was not checked.");
+    expect(model.fit.words).toContain("clear of the existing buildings");
+    expect(parseProperty(r.sc)!.plan!.candidates!.length).toBe(model.candidates.length);
+    expect(calls.some((c) => /research\/(brief|site-facts)/.test(c.path))).toBe(false);
+  });
+});

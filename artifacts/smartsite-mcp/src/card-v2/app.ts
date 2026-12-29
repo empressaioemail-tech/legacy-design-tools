@@ -263,6 +263,10 @@ function planShapes() {
     centre: centre!,
     handle: handle!,
     fits: checkState(plan).fits,
+    marks: (plan.view.candidates ?? [])
+      .map((c, i) => ({ c, n: i + 1 }))
+      .filter(({ c }) => c.eastFt !== plan!.spot.eastFt || c.northFt !== plan!.spot.northFt)
+      .map(({ c, n }) => ({ at: ll([[c.eastFt, c.northFt]])[0]!, n })),
   };
 }
 function drawPlanShapes() {
@@ -342,6 +346,10 @@ function planBody(): string {
   const list = ideas
     ? `<ul class="pl-ideas">${ideas.map((i, n) => `<li><button type="button" class="pe-btn pl-idea" data-variant="bare" data-act="plan-idea" data-i="${n}" aria-pressed="${n === planIdea}" ${i.plan ? "" : "disabled"}><b>${esc(i.label)}</b><span>${esc(i.size)}</span><span data-fits="${i.fits}">${esc(i.fits ? "Fits" : i.reason)}</span></button></li>`).join("")}</ul>`
     : "";
+  const ranked = plan.view.candidates ?? [];
+  const spots = ranked.length > 1
+    ? `<ul class="pl-ideas" aria-label="Spots">${ranked.map((s, n) => `<li><button type="button" class="pe-btn pl-idea" data-variant="bare" data-act="plan-spot" data-i="${n}" aria-pressed="${s.eastFt === plan!.spot.eastFt && s.northFt === plan!.spot.northFt && s.turnDeg === plan!.spot.turnDeg}"><b>Spot ${n + 1}</b><span>${esc(s.reason)}</span></button></li>`).join("")}</ul>`
+    : "";
   const street = faceStreet(plan) !== null;
   const keep = plan.kept
     ? `<p class="pl-sub" role="status">${ICONS.check} Kept on this property.</p>`
@@ -351,7 +359,7 @@ function planBody(): string {
   return `<div class="cs-pad pl">
 <p class="pl-size"><b>${esc(p.label)}</b> ${esc(`${ftIn(p.widthFt)} × ${ftIn(p.depthFt)}`)}</p>${parts ? `<ul class="pl-parts">${parts}</ul>` : ""}
 <p class="pl-fit" role="status" data-fits="${c.fits}">${esc(c.line)}</p>
-<p class="pl-sub">${esc(c.checked)}</p>
+${spots}<p class="pl-sub">${esc(c.checked)}</p>
 <p class="pl-sub pl-allowed">${esc(PLAN_FIT_NOT_ALLOWED)}</p>
 <div class="cs-actions" role="group" aria-label="Turn the plan">${btn("plan-left", "Turn left", "secondary")}${btn("plan-right", "Turn right", "secondary")}${street ? btn("plan-street", "Face the street", "secondary") : ""}${plan.moved ? btn("plan-reset", "Put it back", "secondary") : ""}</div>
 <p class="pl-sub">${show3d ? "Switch to the map to drag it." : "Drag the plan on the map to move it."}${street ? "" : " No street front is on record for this lot."}</p>
@@ -1142,6 +1150,11 @@ document.addEventListener("click", (e) => {
       if (plan) { setPlan({ ...plan, spot: { ...plan.start }, moved: false, kept: plan.view.kept }); tellAi(); }
       break;
     case "plan-keep": void keepPlan(); break;
+    case "plan-spot": {
+      const at = plan?.view.candidates?.[Number(el.dataset.i)];
+      if (plan && at) { setPlan(moveTo(plan, at)); tellAi(); }
+      break;
+    }
     case "plan-idea": {
       const view = model.plan;
       const n = Number(el.dataset.i);

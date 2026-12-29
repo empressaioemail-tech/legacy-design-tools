@@ -102,6 +102,25 @@ describe("POST research/plan-context", () => {
     expect(JSON.stringify(res.body)).not.toMatch(/owner|value/i);
   });
 
+  it("carries the record's footprint source, easements and pipeline distance in feet; no setbacks stay null", async () => {
+    seed({ pipelines: odValue([{ nearPipeline: true, nearestPipelineDistanceMeters: 8.6, bufferMeters: 152.4 }]), easements: odValue([{ kind: "utility" }]) });
+    const res = await post();
+    expect(res.body).toMatchObject({
+      buildingsSource: "building-footprint",
+      buildingsVintage: null,
+      setbacks: null,
+      easements: { state: "on_record", count: 1 },
+      pipeline: { state: "near", nearestFt: 28.2, searchFt: 500 },
+    });
+  });
+
+  it("a record with no pipeline or easement word says unknown, never none", async () => {
+    seed();
+    const res = await post();
+    expect(res.body.pipeline).toEqual({ state: "unknown", nearestFt: null, searchFt: null });
+    expect(res.body.easements).toEqual({ state: "unknown", count: 0 });
+  });
+
   it("no footprint atom: buildings are unknown, never an asserted none", async () => {
     seed({}, false);
     const res = await post();

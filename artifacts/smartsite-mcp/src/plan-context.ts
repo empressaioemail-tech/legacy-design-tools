@@ -27,6 +27,12 @@ export type PlanContext = {
   frontEdges: Array<[Pt, Pt]>;
   buildings: Array<{ id: string; ring: Pt[] }>;
   buildingsState: "present" | "none" | "unknown";
+  buildingsSource: string | null;
+  buildingsVintage: string | null;
+  setbacks: { frontFt: number | null; sideFt: number | null; rearFt: number | null; streetSideFt: number | null } | null;
+  easements: { state: "on_record" | "none_on_record" | "unknown"; count: number } | null;
+  /** nearestFt is from the lot itself. No line geometry is served. */
+  pipeline: { state: "near" | "none" | "unknown"; nearestFt: number | null; searchFt: number | null } | null;
   savedPlan: SavedPlan | null;
   /** This account has saved the property, so a placement can be kept on it. */
   propertySaved: boolean;
@@ -84,12 +90,24 @@ export function parsePlanContext(v: unknown): PlanContext | null {
     if (b && g) buildings.push({ id: typeof b.id === "string" ? b.id.slice(0, 60) : "building", ring: g });
   }
   const saved = parseSavedPlan(r.savedPlan);
+  const num = (v: unknown) => (fin(v) && v >= 0 ? v : null);
+  const word = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 80) : null);
+  const sb = rec(r.setbacks);
+  const ea = rec(r.easements);
+  const pl = rec(r.pipeline);
   return {
     lot: ring(r.lot),
     envelope: { state, ring: ring(env?.ring) },
     frontEdges,
     buildings,
     buildingsState: r.buildingsState === "present" || r.buildingsState === "none" ? r.buildingsState : "unknown",
+    buildingsSource: word(r.buildingsSource),
+    buildingsVintage: word(r.buildingsVintage),
+    setbacks: sb ? { frontFt: num(sb.frontFt), sideFt: num(sb.sideFt), rearFt: num(sb.rearFt), streetSideFt: num(sb.streetSideFt) } : null,
+    easements:
+      ea && (ea.state === "on_record" || ea.state === "none_on_record" || ea.state === "unknown") ? { state: ea.state, count: num(ea.count) ?? 0 } : null,
+    pipeline:
+      pl && (pl.state === "near" || pl.state === "none" || pl.state === "unknown") ? { state: pl.state, nearestFt: num(pl.nearestFt), searchFt: num(pl.searchFt) } : null,
     savedPlan: saved,
     propertySaved: r.propertySaved === true || saved !== null,
   };
