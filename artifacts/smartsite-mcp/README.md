@@ -33,13 +33,16 @@ The property card as its own page, for a public link and for a Naevus envelope. 
 | Route | What it serves |
 |---|---|
 | `GET /card/p/<parcelId>` | The public card: map, lot, public facts, bare 3D terrain. No study. Channel `public`. |
-| `GET /card/k/<key>` | The same plus the key's flood study on the 3D. Channel `public`; with `?frame=envelope`, `envelope` (no share button). The envelope sets this flag. |
+| `GET /card/k/<key>` | A shared link: the same card as the parcel page (`?in=page`): lot bar, studies ask to sign in, Share gives the public card link, plus a "See what you can build here" button. A key that carries the flood study opens Flood as ready: its water on the map and 3D, and "Download PDF". Channel `public`; with `?frame=envelope`, `envelope`: view only (no lot bar, share, sign-in or buttons). The envelope sets this flag. |
+| `GET /card/k/<key>/report/flood.pdf` | The flood study's PDF, for a live key that carries the study. No sign-in, no charge; a revoked key answers 410. |
 | same URLs + `?format=text` (or `Accept: text/plain`) | A facts summary. At most 8192 bytes, stated in `X-Max-Bytes`; longer text is cut at a line end. Use `?format=text`: the edge cache ignores `Vary: Accept`, so only that URL is shared-cached. |
-| `POST <page URL>/call` | The page's own `tools/call`. `site_model` for that page's parcel only; everything else is 403. |
+| `POST <page URL>/call` | The page's own `tools/call`. `site_model` for that page's parcel only, and `flood_map` on a key that carries the study; everything else is 403. |
 
 - Only Texas parcel ids. Facts come from the public parcel page on `smartsite.cloud` (`SMARTSITE_PUBLIC_SITE_URL` overrides), so its display rights apply; setbacks are left off.
+- `SS_PERMIT_PLANS_URL` (https): when set, shared links also show "Get permit-ready plans", opening it in a new tab. Unset: hidden.
 - No sign-in, no cookies, nothing that charges. `Content-Security-Policy: frame-ancestors https://naevus.io https://*.naevus.io https://smartsite.cloud https://www.smartsite.cloud`, `X-Content-Type-Options: nosniff`. Keyed pages are `no-store`, so a revoked key (410) stops at once.
 - `?frame=envelope` (on `/card/p` or `/card/k`): channel `envelope`, view only (never the parcel page's lot bar), and **no** `frame-ancestors`. The Naevus envelope page is sandboxed without `allow-same-origin`, so its origin is opaque and no `frame-ancestors` value can match it. Ruled by Nick 12-27.
+- Framed, the page posts `{type:"smartsite:card-height", height}` (whole CSS px, the content height with the map at its normal size) to its parent with `"*"`, on load, on resize and when the content changes. Identify it by `event.source`. A frame left shorter than that keeps a smaller map and the lot bar on top and scrolls the rest.
 - The page works in `<iframe sandbox="allow-scripts">`. Add `allow="clipboard-write"` for the Copy link button to copy; without it the link is shown to copy by hand.
 - Share keys: `create_card_link`, `list_card_links`, `revoke_card_link` (signed in, on `/mcp`). Only the key's SHA-256 is stored; the link is shown once. A study key shows the engine's current study for that parcel.
 - A bare terrain model that is not built yet is built on request, at most 10 builds a minute per instance.

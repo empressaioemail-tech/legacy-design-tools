@@ -78,6 +78,8 @@ function deps(paidNow: () => boolean) {
     floodAreas: async () => [],
     siteModel: async () => ({ content: [] }),
     studyHeadline: async () => null,
+    floodMap: async () => ({ content: [] }),
+    floodReport: async () => null,
     fullRead: async (owner) => { asked.push(owner); return paidNow() ? carriedFacts(RECORD) : null; },
     keys,
     cardHtml: () => "<!doctype html><html><head><title>Smart Site property</title></head><body></body></html>",

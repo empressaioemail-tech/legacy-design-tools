@@ -72,6 +72,9 @@ function fakeDeps(over: Partial<CardHostDeps> = {}) {
     },
     studyHeadline: async () => ({ storms: [{ years: 100, inches: 12.5, deepestFt: 2.1, pondedSqFt: 900 }], floorFt: 420.5, catchmentAcres: 7 }),
     fullRead: async () => null,
+    floodMap: async (parcelId) => ({ content: [{ type: "text", text: "ok" }], structuredContent: { parcelId, state: "ready" } }),
+    floodReport: async () => Buffer.from("%PDF-1.7 sample"),
+    permitPlansUrl: "",
     keys,
     cardHtml: () => CARD_HTML,
     ...over,
@@ -186,17 +189,30 @@ describe("card host: Smart Site's own parcel page (?in=page)", () => {
     });
   });
 
-  it("leaves bare links, share keys and envelopes view only", async () => {
+  it("leaves bare links and envelopes view only", async () => {
     const { deps, keys } = fakeDeps();
     const { key } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: false });
     await withHttpServer(appWith(deps), async (base) => {
-      for (const path of [`/card/p/${PARCEL}`, `/card/p/${PARCEL}?in=other`, `/card/k/${key}?in=page`, `/card/k/${key}?frame=envelope&in=page`]) {
+      for (const path of [`/card/p/${PARCEL}`, `/card/p/${PARCEL}?in=other`, `/card/p/${PARCEL}?frame=envelope&in=page`, `/card/k/${key}?frame=envelope`, `/card/k/${key}?frame=envelope&in=page`]) {
         const payload = payloadOf(await (await fetch(`${base}${path}`)).text());
         expect(payload.hostPage, path).toBeUndefined();
         expect(payload.studies, path).toEqual([]);
         expect(payload.account.creditsUrl, path).toBeNull();
+        expect(payload.link, path).toBeUndefined();
         expect(cardParts(parseProperty(payload)!), path).toEqual({ lotBar: false, moreRow: false, factsList: true });
       }
+    });
+  });
+
+  it("gives the parcel page no link extras and no study as ready", async () => {
+    const { deps } = fakeDeps({ permitPlansUrl: "https://plans.test.invalid/start" });
+    await withHttpServer(appWith(deps), async (base) => {
+      const payload = payloadOf(await (await fetch(`${base}/card/p/${PARCEL}?in=page`)).text());
+      expect(payload.link).toBeUndefined();
+      expect(payload.studies.map((s: { state: string }) => s.state)).toEqual(["not_started", "not_started", "not_started"]);
+      expect(parseProperty(payload)!.link).toBeNull();
+      expect((await call(base, `/card/p/${PARCEL}`, "flood_map")).status).toBe(403);
+      expect((await fetch(`${base}/card/p/${PARCEL}/report/flood.pdf`)).status).toBe(404);
     });
   });
 
@@ -204,6 +220,100 @@ describe("card host: Smart Site's own parcel page (?in=page)", () => {
     const base = { v: 2, parcel: { id: PARCEL }, hostPage: true };
     for (const channel of ["envelope", "chat", "web"]) expect(parseProperty({ ...base, channel })!.hostPage, channel).toBe(false);
     expect(cardParts(parseProperty({ ...base, channel: "chat" })!)).toEqual({ lotBar: true, moreRow: true, factsList: false });
+  });
+});
+
+describe("card host: a shared link (/card/k) is the parcel page's card", () => {
+  const payloadOf = (html: string) => JSON.parse(/var payload=(\{.*?\}),callUrl=/s.exec(html)![1]!);
+  const states = (p: { studies: { kind: string; state: string }[] }) => p.studies.map((s) => [s.kind, s.state]);
+
+  it("shows the lot bar, asks to sign in for studies not carried, and shares the public card link", async () => {
+    const { deps, keys } = fakeDeps();
+    const { key } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: false });
+    await withHttpServer(appWith(deps), async (base) => {
+      const res = await fetch(`${base}/card/k/${key}`);
+      expectCardHeaders(res);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      const payload = payloadOf(await res.text());
+      const page = payloadOf(await (await fetch(`${base}/card/p/${PARCEL}?in=page`)).text());
+      // the same card as the page, plus the link's own block
+      const { link, ...rest } = payload;
+      expect(rest).toEqual(page);
+      expect(payload.shareUrl).toBe(CARD.canonicalUrl);
+      expect(link).toEqual({ pdf: {}, buildUrl: page.account.creditsUrl, permitPlansUrl: null });
+      expect(cardParts(parseProperty(payload)!)).toEqual({ lotBar: true, moreRow: false, factsList: false });
+      for (const name of ["run_study", "study_status", "get_report", "property_details", "flood_map"]) expect((await call(base, `/card/k/${key}`, name)).status, name).toBe(403);
+      const pdf = await fetch(`${base}/card/k/${key}/report/flood.pdf`);
+      expect(pdf.status).toBe(404);
+      expect(await pdf.text()).toContain("report_not_on_this_link");
+    });
+  });
+
+  it("opens a carried flood study as ready, with its map and PDF", async () => {
+    const { deps, keys } = fakeDeps();
+    const { key } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: true });
+    await withHttpServer(appWith(deps), async (base) => {
+      const payload = payloadOf(await (await fetch(`${base}/card/k/${key}`)).text());
+      expect(states(payload)).toEqual([["siteplan", "not_started"], ["feasibility", "not_started"], ["flood", "ready"]]);
+      expect(payload.studyShared).toBe(true);
+      const model = parseProperty(payload)!;
+      expect(model.studies.flood.state).toBe("ready");
+      expect(model.link!.pdf.flood).toBe(`https://mcp.smartsite.cloud/card/k/${key}/report/flood.pdf`);
+      expect(model.link!.pdf.siteplan).toBeUndefined();
+      expect((await call(base, `/card/k/${key}`, "flood_map")).status).toBe(200);
+      expect((await call(base, `/card/k/${key}`, "flood_map", { parcelId: "48021:22222" })).status).toBe(403);
+      // inside an envelope the same key stays view only
+      const envelope = payloadOf(await (await fetch(`${base}/card/k/${key}?frame=envelope`)).text());
+      expect(envelope.link).toBeUndefined();
+      expect(envelope.hostPage).toBeUndefined();
+      expect(envelope.studies).toEqual([]);
+    });
+  });
+
+  it("serves the carried PDF without a sign-in until the key is revoked", async () => {
+    const report = vi.fn(async () => Buffer.from("%PDF-1.7 sample"));
+    const { deps, keys } = fakeDeps({ floodReport: report });
+    const { key, row } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: true });
+    await withHttpServer(appWith(deps), async (base) => {
+      const res = await fetch(`${base}/card/k/${key}/report/flood.pdf`);
+      expect(res.status).toBe(200);
+      expectCardHeaders(res);
+      expect(res.headers.get("content-type")).toBe("application/pdf");
+      expect(res.headers.get("content-disposition")).toMatch(/^attachment; filename="[^"]+\.pdf"$/);
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(await res.text()).toBe("%PDF-1.7 sample");
+      expect(report).toHaveBeenCalledWith(PARCEL);
+      await keys.revoke("u1", row.id, new Date());
+      expect((await fetch(`${base}/card/k/${key}/report/flood.pdf`)).status).toBe(410);
+      expect((await fetch(`${base}/card/k/ck_${"a".repeat(43)}/report/flood.pdf`)).status).toBe(404);
+      expect(report).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("answers 503 when the report cannot be read", async () => {
+    const { deps, keys } = fakeDeps({ floodReport: async () => null });
+    const { key } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: true });
+    await withHttpServer(appWith(deps), async (base) => {
+      expect((await fetch(`${base}/card/k/${key}/report/flood.pdf`)).status).toBe(503);
+    });
+  });
+
+  it("shows the permit plans button only when SS_PERMIT_PLANS_URL is an https address", async () => {
+    const { deps, keys } = fakeDeps({ permitPlansUrl: undefined });
+    const { key } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: false });
+    const read = async (base: string) => payloadOf(await (await fetch(`${base}/card/k/${key}`)).text()).link.permitPlansUrl;
+    await withHttpServer(appWith(deps), async (base) => {
+      try {
+        vi.stubEnv("SS_PERMIT_PLANS_URL", "");
+        expect(await read(base)).toBeNull();
+        vi.stubEnv("SS_PERMIT_PLANS_URL", "javascript:alert(1)");
+        expect(await read(base)).toBeNull();
+        vi.stubEnv("SS_PERMIT_PLANS_URL", "https://plans.test.invalid/start");
+        expect(await read(base)).toBe("https://plans.test.invalid/start");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
   });
 });
 

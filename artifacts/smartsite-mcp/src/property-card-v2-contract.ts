@@ -71,6 +71,17 @@ export type CardV2Payload = {
   /** A public card framed by Smart Site's own parcel page (/card/p?in=page): the lot bar shows, a study tap asks to
    * sign in (account.creditsUrl carries the sign-in link), and the facts stay off the card (the page lists them). */
   hostPage?: boolean;
+  /** A share-key card page (never inside an envelope). Only read with hostPage. */
+  link?: CardV2Link;
+};
+
+export type CardV2Link = {
+  /** The PDF of each study the key carries; those studies are ready, the others ask to sign in. */
+  pdf: Partial<Record<CardV2StudyKind, string>>;
+  /** "See what you can build here": the same sign-in link the parcel page uses. */
+  buildUrl: string;
+  /** "Get permit-ready plans"; null hides it. */
+  permitPlansUrl: string | null;
 };
 
 /** structuredContent of property_details {parcelId}. */

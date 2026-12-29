@@ -15,6 +15,7 @@ import credits from "./phone-css/credits.css";
 import layout from "./card.css";
 import inter from "./phone-css/fonts/InterVariable-latin.woff2";
 
+import { createHeightPoster, frameFit } from "./card-height.js";
 import { assembleReport, decodeBase64, type ReportFile } from "./chunks.js";
 import { escapeStep, exitFullButton } from "./fullscreen.js";
 import {
@@ -75,6 +76,26 @@ const V3D_CSS = `
 #sheet, #sheet .cs, .sh-blk, .sh-field { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .sh-note { margin: 0; overflow-wrap: anywhere; font-size: 13px; color: var(--ss-text-2); }
 #card .pe-btn.v3d-z { box-sizing: border-box; display: grid; place-items: center; width: var(--ss-hit); height: var(--ss-hit); border-radius: var(--ss-r-full); background: var(--ss-panel); color: var(--ss-text); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); font: 600 18px/1 var(--ss-font); padding: 0; }
+#card { --ss-stage: 440px; }
+@media (min-width: 600px) { #card { --ss-stage: 560px; } }
+/* A card page in a frame shorter than its content: map and lot bar stay on top, the rest scrolls beneath them. */
+html.ss-short #card:not(.is-full) { overflow: clip; }
+html.ss-short #card:not(.is-full) #stage { position: sticky; top: 0; z-index: 41; height: min(55vh, var(--ss-stage)); }
+html.ss-short #card:not(.is-full) .v2-rail { position: sticky; top: var(--ss-stage-now); z-index: 42; }
+/* The map's buttons take a second column rather than run past a short map. */
+html.ss-short #card:not(.is-full) .pe-map-view-controls.pe-map-view-controls--mobile { flex-wrap: wrap-reverse; align-content: flex-start; align-items: flex-start; max-height: calc(100% - 24px); }
+/* A shared link has no page around it naming the property: the address keeps its own line in the lot bar. */
+#card.is-link:not(.is-full) .v2-rail { height: auto; grid-template-rows: auto var(--v2-rail-slot); }
+#card.is-link:not(.is-full) .pe-btn.v2-rail-title { flex-direction: column; align-items: flex-start; height: auto; gap: 2px; padding-top: 6px; padding-bottom: 6px; }
+#card.is-link:not(.is-full) :is(.v2-rail-addr, .v2-rail-facts) { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-line-clamp: none; line-clamp: none; display: block; }
+/* The 3D reading box keeps to a few lines on a short map, so the map's buttons stay clear of it. */
+html.ss-short #card:not(.is-full) .v3d-read { max-height: 48px; overflow-y: auto; }
+html.ss-short #card:not(.is-full) #stage:has(#v3dbar:not([hidden])) .pe-map-view-controls.pe-map-view-controls--mobile { max-height: calc(100% - 130px); }
+.ss-cta:empty { display: none; }
+.ss-cta { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px var(--ss-sp-4); border-top: 1px solid var(--ss-line); background: var(--ss-panel); }
+#card a.pe-btn.ss-out { display: inline-flex; flex: 1 1 220px; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 var(--ss-fs-14)/1.2 var(--ss-font); text-align: center; text-decoration: none; box-sizing: border-box; }
+#card a.pe-btn.ss-out[data-variant=primary] { background: var(--ss-accent); border-color: transparent; color: var(--ss-on-accent); }
+.cs-actions a.pe-btn.ss-out { flex: 1 1 140px; }
 .ss-pub:empty { display: none; }
 .ss-pub { border-top: 1px solid var(--ss-line); background: var(--ss-panel); padding: 12px 0; }
 .ss-pub h1 { margin: 0; padding: 0 var(--ss-sp-4); font-size: var(--ss-fs-20); line-height: var(--ss-lh-20); }
@@ -163,6 +184,7 @@ document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening th
 <div id="below"></div>
 <div id="morebelow"></div>
 <div id="details"></div>
+<div class="ss-cta" id="cta"></div>
 <div class="v2-reader" role="dialog" aria-label="Report" id="reader" hidden>
 <header class="v2-reader-bar"><button type="button" class="pe-btn v2-reader-btn" data-variant="bare" data-act="reader-close" aria-label="Close the report">${ICONS.back}</button>
 <h1 class="v2-reader-title" id="reader-title"></h1><button type="button" class="pe-btn v2-reader-act" data-variant="bare" data-act="reader-full" id="reader-full">Full screen</button><button type="button" class="pe-btn v2-reader-act" data-variant="bare" data-act="download" id="reader-download" hidden>Download</button></header>
@@ -374,9 +396,36 @@ queueMicrotask(() => {
   takeResult(result);
 });
 
+/** A hosted card page inside another page's frame. */
+const framedPage = !!localHost() && window.parent !== window;
+/**
+ * The content height to report. On a framed card page it also picks the layout: a frame shorter than the content keeps
+ * the map on top at a smaller height with the lot bar under it, and the rest scrolls beneath (SHORT_CSS).
+ */
+function contentHeight(): number {
+  const cardHeight = card.getBoundingClientRect().height;
+  const stage = $("stage");
+  if (!framedPage || !stage) return Math.ceil(cardHeight);
+  const fit = frameFit({ cardHeight, stageHeight: stage.offsetHeight, stageNormal: parseFloat(getComputedStyle(card).getPropertyValue("--ss-stage")) || stage.offsetHeight, frameHeight: window.innerHeight });
+  root.classList.toggle("ss-short", fit.short);
+  // Read after the toggle: the lot bar sticks right under the map as it is now.
+  if (fit.short) card.style.setProperty("--ss-stage-now", `${stage.offsetHeight}px`);
+  return fit.natural;
+}
+const postHeight = createHeightPoster({
+  framed: framedPage,
+  height: () => (displayMode === "fullscreen" ? null : contentHeight()),
+  post: (message) => window.parent.postMessage(message, "*"),
+  frame: (run) => requestAnimationFrame(run),
+});
+
 function fitHost() {
-  if (displayMode === "fullscreen") return;
-  host.notifyHeight(Math.ceil(card.getBoundingClientRect().height));
+  if (displayMode === "fullscreen") {
+    root.classList.remove("ss-short");
+    return;
+  }
+  host.notifyHeight(contentHeight());
+  postHeight();
 }
 
 /* ---------- PROTOTYPE: More, and the lot in 3D ---------- */
@@ -620,9 +669,11 @@ function render() {
   // bar shows and a study asks to sign in.
   const env = model.channel === "envelope";
   const parts = cardParts(model);
+  card.classList.toggle("is-link", model.link !== null);
   if (!parts.lotBar) $("rail").hidden = true;
   if (!parts.moreRow) $("morerow").hidden = true;
   renderPublic();
+  renderCta();
   $("btn-share").hidden = env || !(model.shareUrl || canShareFiles(model));
   $("btn-share").setAttribute("aria-pressed", String(sheet === "share"));
   fitHost();
@@ -634,6 +685,16 @@ function renderPublic() {
   const el = $("pub");
   if (!cardParts(m).factsList || displayMode === "fullscreen") { el.innerHTML = ""; return; }
   el.innerHTML = `<h1>${esc(street(m.parcel.address))}</h1>${m.summary ? `<p>${esc(m.summary)}</p>` : ""}${m.studyShared ? "<p>A flood study is included: open 3D to see the water.</p>" : ""}<div class="v2c">${factSections(m.facts, false)}<p class="v2c-caveat">Derived from public records. Not a boundary survey and not for the legal record.</p></div>`;
+}
+
+/** A link out of a shared card: a real link, so it opens a new tab; a framing page is asked to open it instead. */
+function outLink(url: string, label: string, variant: "primary" | "secondary" = "primary"): string {
+  return `<a class="pe-btn ss-out" data-variant="${variant}" data-act="out" href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>`;
+}
+
+function renderCta() {
+  const link = model!.link;
+  $("cta").innerHTML = !link || displayMode === "fullscreen" ? "" : outLink(link.buildUrl, "See what you can build here") + (link.permitPlansUrl ? outLink(link.permitPlansUrl, "Get permit-ready plans", "secondary") : "");
 }
 
 function renderRail() {
@@ -694,6 +755,8 @@ function factSections(groups: FactGroup[], ids: boolean): string {
 
 /** The parcel page's signed-out answer to a study or More tap: one line and the sign-in button, nothing run or read. */
 function signInBlock(message: string): string {
+  const url = model!.account.creditsUrl;
+  if (model!.link && url) return `<div class="cr-confirm" role="alert"><p class="cr-confirm-text">${esc(message)}</p><div class="cr-btnrow">${outLink(url, "Sign in to run")}</div></div>`;
   return creditBlock({ message, button: "Sign in to run", url: model!.account.creditsUrl });
 }
 
@@ -705,15 +768,20 @@ function runQuestion(s: { kind: StudyKind; usesCredits: boolean }): string {
 
 function studyBody(kind: StudyKind): string {
   const m = model!;
-  if (m.hostPage) return `<div class="cs-pad">${signInBlock(`${m.studies[kind].label} runs in your Smart Site account.`)}</div>`;
   const s = m.studies[kind];
+  const pdf = m.link?.pdf[kind];
+  if (m.hostPage && !pdf) return `<div class="cs-pad">${signInBlock(`${s.label} runs in your Smart Site account.`)}</div>`;
   const credit = studyCredit[kind];
   let line = "";
   let below = "";
   let spin = "";
   const question = () =>
     `<div class="cr-confirm" role="alertdialog" aria-label="Confirm"><p class="cr-confirm-text">${esc(runQuestion(s))}</p><div class="cr-btnrow">${btn("run", "Continue", "primary", `data-kind="${kind}"`)}${btn("close", "Not now")}</div></div>`;
-  if (s.state === "preparing") {
+  if (pdf) {
+    // The study a shared link carries: its water is on the map and in 3D, and the report downloads from the link.
+    line = `<span class="ssw-line ssr-state--done">Ready</span>`;
+    below = `<div class="cs-actions">${outLink(pdf, "Download PDF")}${m.parcel.center ? btn("view3d", show3d ? "Back to the map" : "See the water in 3D") : ""}</div>`;
+  } else if (s.state === "preparing") {
     line = `<span class="ssw-line ssr-state--running" role="status">Preparing…</span>`;
     spin = `<span class="ssr-spin" aria-hidden="true"></span>`;
   } else if (s.state === "ready") {
@@ -1119,6 +1187,14 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (!el || !model) return;
+  if (el.dataset.act === "out") {
+    // Framed, the page around the card opens the link; on its own the link opens its new tab itself.
+    if (window.parent !== window) {
+      e.preventDefault();
+      host.openLink(el.getAttribute("href"), true);
+    }
+    return;
+  }
   const kind = el.dataset.kind as StudyKind;
   if (el.dataset.act === "more" && model.hostPage) {
     // The More row holds account reads; on the parcel page the slot goes straight to sign-in.
@@ -1253,6 +1329,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 window.addEventListener("resize", () => fitHost());
+window.addEventListener("load", () => fitHost());
 new ResizeObserver(() => fitHost()).observe(card);
 // The card never scrolls itself in the chat; the conversation scrolls.
 // A hosted page is its own document and scrolls like one.

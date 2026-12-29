@@ -47,6 +47,8 @@ export type PropertyModel = {
   hostPage: boolean;
   /** A share-key card carrying the flood study's overlay. */
   studyShared: boolean;
+  /** A share-key card page: the carried study's PDF and the two buttons. Null everywhere else. */
+  link: { pdf: Partial<Record<StudyKind, string>>; buildUrl: string; permitPlansUrl: string | null } | null;
   preview: boolean;
   /** place_my_plan: the plan on the lot. Null on a plain property card. */
   plan: PlanView | null;
@@ -118,6 +120,18 @@ function parseFloodAreas(v: unknown): FloodArea[] {
   return out;
 }
 
+function parseLink(v: unknown): PropertyModel["link"] {
+  const r = rec(v);
+  const buildUrl = httpsUrl(r?.buildUrl);
+  if (!r || !buildUrl) return null;
+  const pdf: Partial<Record<StudyKind, string>> = {};
+  for (const kind of STUDY_KINDS) {
+    const url = httpsUrl(rec(r.pdf)?.[kind]);
+    if (url) pdf[kind] = url;
+  }
+  return { pdf, buildUrl, permitPlansUrl: httpsUrl(r.permitPlansUrl) };
+}
+
 export function parseProperty(sc: unknown): PropertyModel | null {
   const r = rec(sc);
   if (!r || r.v !== 2) return null;
@@ -160,6 +174,7 @@ export function parseProperty(sc: unknown): PropertyModel | null {
     shareUrl: httpsUrl(r.shareUrl),
     channel: r.channel === "chat" || r.channel === "web" || r.channel === "envelope" ? r.channel : "public",
     hostPage: r.hostPage === true && r.channel === "public",
+    link: r.hostPage === true && r.channel === "public" ? parseLink(r.link) : null,
     plan: parsePlanView(r.plan),
   };
 }

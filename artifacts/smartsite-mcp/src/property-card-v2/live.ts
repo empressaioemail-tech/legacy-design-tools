@@ -394,6 +394,20 @@ async function floodMapText(parcelId: string, offset: number): Promise<string | 
   return text;
 }
 
+/** One chunk of the flood study's map, for a share link that carries the study. Never charges. */
+export async function sharedFloodMapChunk(parcelId: string, offset: number): Promise<ToolResult> {
+  const text = await floodMapText(parcelId, offset);
+  if (!text) return cardResult({ parcelId, state: "unknown", message: "The flood study map is not ready yet." }, "The flood study map is not ready yet.");
+  const chunk = chunkFloodMap(parcelId, text, offset);
+  return cardResult(chunk, `Flood study map: ${chunk.total} characters.`);
+}
+
+/** The flood study's PDF as already made (a read, never a run), for a share link that carries the study. */
+export function sharedFloodReport(parcelId: string): Promise<Buffer | null> {
+  // A positive offset takes the five-minute cache, so repeated downloads of one link do not each read the engine.
+  return reportBytes("card-link", "flood", parcelId, 1);
+}
+
 /** The card for one parcel from a free lookup already read: what open_property draws, and place_my_plan too. */
 async function payloadFor(body: Json, id: string, hit: Json): Promise<CardV2Payload> {
   const auth = requireAuthContext();
