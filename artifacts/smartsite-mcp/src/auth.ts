@@ -1,6 +1,7 @@
 /**
  * WorkOS AuthKit bearer validation + fail-closed gate (P-87 items 10/11).
  * Bearer-without-OAuth is 401; no silent public catalog.
+ * The one other way in is the web app server's signed assertion (web-assertion.ts).
  */
 
 import type { NextFunction, Request, Response } from "express";
@@ -12,6 +13,12 @@ import { noteMcpClientFromInitializeBody } from "./mcp-client-context.js";
 import { resolveSmartsiteUserFromClaims, type IdentityClaims } from "./identity.js";
 import { wwwAuthenticateHeader } from "./oauth-metadata.js";
 import { runWithAuth, type SmartsiteAuthContext } from "./request-context.js";
+import {
+  verifyWebAssertion,
+  WEB_ASSERTION_HEADER,
+  webAssertionAllows,
+  webAssertionSecret,
+} from "./web-assertion.js";
 import type { PeOidcProvider } from "@workspace/db/schema";
 
 export type AuthConfig = {
@@ -114,8 +121,62 @@ function unauthorized(res: Response, reason: string): void {
     });
 }
 
+/**
+ * The web app's card proxy. The same user lookup as AuthKit (by users.id), so the same credits, limits and saved
+ * properties. It is not an AI connection: nothing is recorded and no host session is remembered.
+ */
+async function webAssertionAuth(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+  token: string,
+  secret: Uint8Array,
+): Promise<void> {
+  // Two credentials name two possible users; refuse rather than pick one.
+  const userId = req.headers.authorization ? null : await verifyWebAssertion(token, secret);
+  if (!userId) {
+    unauthorized(res, "invalid_web_assertion");
+    return;
+  }
+  const resolved = await resolveSmartsiteUserFromClaims({ subject: userId });
+  if (!resolved.ok) {
+    unauthorized(res, resolved.reason);
+    return;
+  }
+  if (!webAssertionAllows(req.body)) {
+    const id = (req.body as { id?: unknown } | undefined)?.id;
+    res.status(403).json({
+      jsonrpc: "2.0",
+      id: typeof id === "string" || typeof id === "number" ? id : null,
+      error: {
+        code: -32601,
+        message: "Not allowed for a web app assertion: only the property card's own tools and resource.",
+      },
+    });
+    return;
+  }
+  const ctx: SmartsiteAuthContext = {
+    userId: resolved.userId,
+    email: null,
+    accountEmail: resolved.email,
+    devRole: resolved.entitlement.devRole,
+    hostSession: { clientName: "smartsite-web", uiCapable: true },
+    openAiRequest: false,
+    authVia: "web-assertion",
+  };
+  runWithAuth(ctx, () => next());
+}
+
 export function buildMcpAuthMiddleware(config: AuthConfig = loadAuthConfig()) {
   return async (req: Request, res: Response, next: NextFunction) => {
+    // With no secret the header is not read at all.
+    const assertion = req.headers[WEB_ASSERTION_HEADER];
+    const secret = assertion === undefined ? null : webAssertionSecret();
+    if (secret) {
+      await webAssertionAuth(req, res, next, String(assertion), secret);
+      return;
+    }
+
     const token = bearerToken(req);
     if (!token) {
       unauthorized(res, "missing_bearer");

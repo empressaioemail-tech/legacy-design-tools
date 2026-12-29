@@ -44,6 +44,66 @@ The property card as its own page, for a public link and for a Naevus envelope. 
 - Share keys: `create_card_link`, `list_card_links`, `revoke_card_link` (signed in, on `/mcp`). Only the key's SHA-256 is stored; the link is shown once. A study key shows the engine's current study for that parcel.
 - A bare terrain model that is not built yet is built on request, at most 10 builds a minute per instance.
 
+## Web app assertion (`X-Smartsite-Web-Assertion`)
+
+A second way into `POST /mcp`, for the Smart Site web app's **server** only (hauska-map's property card proxy). Never mint one in a browser.
+
+**Disabled until `SMARTSITE_WEB_ASSERTION_SECRET` is set** (at least 32 bytes; surrounding whitespace is trimmed). Unset or shorter, the header is ignored and the request gets the usual AuthKit answer.
+
+Send the token in `X-Smartsite-Web-Assertion` with **no** `Authorization` header (both together are refused). HS256 only. All claims are required:
+
+| Claim | Value |
+|---|---|
+| `iss` | `smartsite-web` |
+| `aud` | `smartsite-mcp` (a string) |
+| `sub` | the Smart Site user id, `users.id` (the id a `pe_session` resolves to, and the one sent to cortex as `X-PE-User-Id`) |
+| `iat` | now, in seconds |
+| `exp` | at most 300 s after `iat` (30 s clock skew allowed) |
+| `jti` | unique per request; a second use is refused |
+| `purpose` | `web-card` |
+
+Minting one (in the proxy):
+
+```js
+import { randomUUID } from "node:crypto";
+import { SignJWT } from "jose";
+
+const secret = new TextEncoder().encode(process.env.SMARTSITE_WEB_ASSERTION_SECRET.trim());
+
+export function mintWebAssertion(userId) {
+  return new SignJWT({ purpose: "web-card" })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuer("smartsite-web")
+    .setAudience("smartsite-mcp")
+    .setSubject(userId)
+    .setIssuedAt()
+    .setExpirationTime("60s")
+    .setJti(randomUUID())
+    .sign(secret);
+}
+
+// one assertion per forwarded request
+await fetch("https://mcp.smartsite.cloud/mcp", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+    "X-Smartsite-Web-Assertion": await mintWebAssertion(userId),
+  },
+  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "open_property", arguments: { query } } }),
+});
+```
+
+The proxy must take `userId` from its own checked session, never from the browser's request.
+
+Allowed with an assertion, and nothing else (`403`, JSON-RPC error `-32601`):
+
+- `initialize`, `notifications/initialized`, `tools/list`
+- `resources/read` of the card resource, `ui://smartsite/property-v2-<hash>`. The hash changes with the card, so take the URI from `open_property`'s `_meta.ui.resourceUri` in `tools/list`
+- `tools/call` of `open_property`, `property_details`, `run_study`, `study_status`, `get_report`, `flood_map`, `site_model`, `terrain_file`, `licensed_item`, `climate_facts`, `keep_plan`
+
+These tools exist only when the property card v2 flag is on. Calls run as that user: same credits, limits and saved properties as in an AI app. They are not recorded as an AI connection. The used-`jti` list is held in memory, so it is per instance.
+
 ## Local dev
 
 ```bash
@@ -86,6 +146,7 @@ pnpm --filter @workspace/smartsite-mcp test
 | `DATABASE_URL` (secret) | Neon cortex-prod for `pe_user_identities` join |
 | `CORTEX_API_BASE_URL` | Workbench backend URL (cortex-api Cloud Run) |
 | `SERVICE_API_KEY` (secret) | Service bearer for cortex property-explorer / brokerage routes |
+| `SMARTSITE_WEB_ASSERTION_SECRET` (secret, optional) | Turns on the web app assertion (above); unset = off |
 | `PORT` | `8080` (Cloud Run default) |
 
 Operator-owed before live Connect: WorkOS AuthKit project with CIMD, Google + Microsoft on AS, DNS `mcp.smartsite.cloud` → Cloud Run.

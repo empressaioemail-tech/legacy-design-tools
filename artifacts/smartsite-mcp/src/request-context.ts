@@ -12,6 +12,8 @@ export type SmartsiteAuthContext = {
   hostSession?: HostSessionSnapshot;
   /** This request itself came from ChatGPT (User-Agent or openai/* _meta); see isOpenAiRequest. */
   openAiRequest?: boolean;
+  /** Set when the web app's signed assertion signed this request in (web-assertion.ts); absent for AuthKit. */
+  authVia?: "web-assertion";
 };
 
 export const DEFAULT_HOST_SESSION: HostSessionSnapshot = {
