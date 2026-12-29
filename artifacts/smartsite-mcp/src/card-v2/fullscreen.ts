@@ -8,8 +8,8 @@ export function exitFullButton(displayMode: string): string {
   return `<button type="button" class="pe-btn cs-x cs-exit" data-variant="bare" data-act="expand" aria-label="Exit full screen" title="Exit full screen">${COLLAPSE}</button>`;
 }
 
-export type EscapeState = { displayMode: string; reader: boolean; details: boolean; asking: boolean; sheet: boolean };
-export type EscapeStep = "reader" | "details" | "asking" | "sheet" | "exit";
+export type EscapeState = { displayMode: string; reader: boolean; details: boolean; asking: boolean; sheet: boolean; menu: boolean };
+export type EscapeStep = "reader" | "details" | "asking" | "sheet" | "menu" | "exit";
 
 /** What one Esc does in full screen: close what is open on top, else leave full screen. Null in the chat. */
 export function escapeStep(s: EscapeState): EscapeStep | null {
@@ -17,5 +17,6 @@ export function escapeStep(s: EscapeState): EscapeStep | null {
   if (s.reader) return "reader";
   if (s.details) return "details";
   if (s.asking) return "asking";
-  return s.sheet ? "sheet" : "exit";
+  if (s.sheet) return "sheet";
+  return s.menu ? "menu" : "exit";
 }

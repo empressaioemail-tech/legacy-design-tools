@@ -388,10 +388,18 @@ const more = createMore({
   openRecord: () => { sheet = null; if (detailFacts || detailsBusy) detailsOpen = true; else askingDetails = true; },
   closeOthers: () => { if (sheet !== null) sheet = null; detailsOpen = false; askingDetails = false; },
   closeIcon: ICONS.close,
+  headExtra: () => exitFullButton(displayMode),
 });
 function renderMore() {
+  const across = $("morerow").querySelector(".mrow-bar")?.scrollLeft ?? 0;
   $("morerow").innerHTML = more.rowHtml();
-  $("morebelow").innerHTML = more.panelHtml();
+  const bar = $("morerow").querySelector(".mrow-bar");
+  if (bar) bar.scrollLeft = across;
+  const el = $("morebelow");
+  const scrolled = el.querySelector(".cs")?.scrollTop ?? 0;
+  el.innerHTML = more.panelHtml();
+  const panel = el.querySelector(".cs");
+  if (panel) panel.scrollTop = scrolled;
 }
 
 let view3d: Model3d | null = null;
@@ -588,6 +596,8 @@ function load(next: PropertyModel) {
 /* ---------- rendering ---------- */
 function render() {
   if (!model) return;
+  // Full screen lays panels over the map, one at a time: a sheet takes the More panel's place (the row stays).
+  if (displayMode === "fullscreen" && sheet !== null) more.closePanel();
   renderRail();
   renderSheet();
   renderAsk();
@@ -1228,7 +1238,7 @@ document.addEventListener("change", (e) => {
 // Esc, in full screen: first closes what is open on top, then leaves full screen (the map button's own host request).
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.defaultPrevented || !model) return;
-  const step = escapeStep({ displayMode, reader: !$("reader").hidden, details: detailsOpen, asking: askingDetails, sheet: sheet !== null });
+  const step = escapeStep({ displayMode, reader: !$("reader").hidden, details: detailsOpen, asking: askingDetails, sheet: sheet !== null, menu: more.open });
   if (!step) return;
   e.preventDefault();
   if (step === "reader") closeReport();
@@ -1236,7 +1246,8 @@ document.addEventListener("keydown", (e) => {
   else if (step === "exit") void host.requestDisplayMode("inline");
   else {
     if (step === "details") detailsOpen = false;
-    else askingDetails = false;
+    else if (step === "asking") askingDetails = false;
+    else more.close();
     render();
   }
 });
