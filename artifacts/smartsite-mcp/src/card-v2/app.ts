@@ -16,6 +16,7 @@ import layout from "./card.css";
 import inter from "./phone-css/fonts/InterVariable-latin.woff2";
 
 import { assembleReport, decodeBase64, type ReportFile } from "./chunks.js";
+import { escapeStep, exitFullButton } from "./fullscreen.js";
 import {
   STUDY_KINDS, STUDY_NAMES, type CreditNotice, type FactGroup, type PropertyModel, type StudyKind, type StudyState,
   cardParts, creditNotice, dateLabel, parseFacts, parseProperty, parseStudies, parseStudy, placeLabel, street, toolPayload, viewOnly,
@@ -785,7 +786,7 @@ function renderSheet() {
       if (groups.length) body += `<div class="v2c">${factSections(groups, false)}</div>`;
     }
   }
-  el.innerHTML = `<section class="cs${sheet === "layers" || sheet === "share" ? " cs-layer" : ""}" data-sheet="${sheet}" aria-label="${esc(title)}"><div class="cs-grab"><span class="ss-grab"></span></div><div class="cs-head"><span>${esc(title)}</span><button type="button" class="pe-btn cs-x" data-variant="bare" data-act="close" aria-label="Close ${esc(title.toLowerCase())}">${ICONS.close}</button></div><div class="cs-body">${body}</div></section>`;
+  el.innerHTML = `<section class="cs${sheet === "layers" || sheet === "share" ? " cs-layer" : ""}" data-sheet="${sheet}" aria-label="${esc(title)}"><div class="cs-grab"><span class="ss-grab"></span></div><div class="cs-head"><span>${esc(title)}</span>${exitFullButton(displayMode)}<button type="button" class="pe-btn cs-x" data-variant="bare" data-act="close" aria-label="Close ${esc(title.toLowerCase())}">${ICONS.close}</button></div><div class="cs-body">${body}</div></section>`;
   el.querySelector(".cs-body")!.scrollTop = scrolled;
 }
 
@@ -814,7 +815,7 @@ function renderDetails() {
   const chips = !detailsBusy && groups.length > 1
     ? `<nav class="v2c-sectionchips" aria-label="Sections">${groups.map((g, i) => `<button type="button" class="pe-btn v2c-chipbtn" data-variant="bare" data-act="section" data-i="${i}" aria-pressed="${i === 0}">${esc(g.group)}</button>`).join("")}</nav>`
     : "";
-  el.innerHTML = `<div class="cs-details"><div class="v2c v2c-rec v2c-rec--page"><div class="v2c-rec-top"><button type="button" class="pe-btn v2c-back" data-variant="bare" data-act="details-close">${ICONS.back}<span class="v2c-back-t">${esc(street(model!.parcel.address))}</span></button></div>${status}${detailsBusy ? "" : chips + factSections(groups, true)}</div></div>`;
+  el.innerHTML = `<div class="cs-details"><div class="v2c v2c-rec v2c-rec--page"><div class="v2c-rec-top"><button type="button" class="pe-btn v2c-back" data-variant="bare" data-act="details-close">${ICONS.back}<span class="v2c-back-t">${esc(street(model!.parcel.address))}</span></button>${exitFullButton(displayMode)}</div>${status}${detailsBusy ? "" : chips + factSections(groups, true)}</div></div>`;
 }
 
 /* ---------- studies ---------- */
@@ -1222,6 +1223,22 @@ document.addEventListener("change", (e) => {
   if ((id === "flood" || id === "study") && model) renderLegend();
   map.setLayer(id, box.checked);
   if (id === "lot") map.setLayer("parcels", box.checked);
+});
+
+// Esc, in full screen: first closes what is open on top, then leaves full screen (the map button's own host request).
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented || !model) return;
+  const step = escapeStep({ displayMode, reader: !$("reader").hidden, details: detailsOpen, asking: askingDetails, sheet: sheet !== null });
+  if (!step) return;
+  e.preventDefault();
+  if (step === "reader") closeReport();
+  else if (step === "sheet") closeSheet();
+  else if (step === "exit") void host.requestDisplayMode("inline");
+  else {
+    if (step === "details") detailsOpen = false;
+    else askingDetails = false;
+    render();
+  }
 });
 
 window.addEventListener("resize", () => fitHost());

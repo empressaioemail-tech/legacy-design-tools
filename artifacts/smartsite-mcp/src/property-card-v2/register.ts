@@ -7,6 +7,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 
 import { APP_MIME } from "../card/panel-lib.js";
+import { getAuthContext } from "../request-context.js";
 import type { CardV2Payload, CardV2RunStudy, CardV2Study, CardV2StudyKind } from "../property-card-v2-contract.js";
 import type { ToolResult } from "../tools-types.js";
 import { SMARTSITE_VOICE_LINE } from "../voice.js";
@@ -112,7 +113,8 @@ export function registerPropertyCardV2(
       const opened = await backend.open(query);
       if (!opened.ok) return opened.result;
       const payload = opened.payload;
-      if (opts.autoStart && payload.account.canRun) {
+      // On the web, opening is free and a study starts only when the person asks for it.
+      if (opts.autoStart && payload.account.canRun && getAuthContext()?.authVia !== "web-assertion") {
         payload.studies = await Promise.all(
           STUDY_KINDS.map(async (kind) => {
             const ran = (await backend.runStudy(payload.parcel.id, kind)).structuredContent as CardV2RunStudy;

@@ -60,7 +60,7 @@ import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
 import { trimModelText } from "./model-record.js";
 import { withExportHandoff, withReadId } from "./naevus-handoff.js";
-import { beginToolCharge, settleToolCharge } from "./credits.js";
+import { beginToolCharge, type BeginCharge, settleToolCharge } from "./credits.js";
 import {
   COVERAGE_CHECK_UNAVAILABLE_DISPLAY,
   COVERAGE_CHECK_UNAVAILABLE_GUIDANCE,
@@ -1616,7 +1616,7 @@ function registerCompareTool(server: McpServer): void {
 export async function runSmartsiteTool(
   toolName: SmartsiteToolName,
   args: Record<string, unknown>,
-  opts: { drawsCard?: boolean; drawsPlan?: boolean } = {},
+  opts: { drawsCard?: boolean; drawsPlan?: boolean; webFree?: boolean } = {},
 ): Promise<HandlerResult> {
   const tool = { name: toolName };
   const auth = requireAuthContext();
@@ -1648,12 +1648,12 @@ export async function runSmartsiteTool(
     const refused = refuseUnusableBuilding(askedKind, (args as { proposedBuilding?: unknown }).proposedBuilding);
     if (refused) return refused;
   }
-  const charged = await beginToolCharge({
-    userId: auth.userId,
-    devRole: auth.devRole === true,
-    tool: tool.name,
-    args,
-  });
+  // On the web, browsing is free and studies are paid (Nick). The card's browsing handlers pass webFree; it means
+  // nothing for any other caller.
+  const charged: BeginCharge =
+    opts.webFree && auth.authVia === "web-assertion"
+      ? { ok: true, charge: { refs: [], lookupPaid: false, paidParcels: [] } }
+      : await beginToolCharge({ userId: auth.userId, devRole: auth.devRole === true, tool: tool.name, args });
   if (!charged.ok) return charged.result;
   const entitlement = snapshotFromAuth(auth, charged.charge.lookupPaid);
 
