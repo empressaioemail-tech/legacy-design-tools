@@ -15,7 +15,7 @@ export const STUDY_NAMES: Record<StudyKind, string> = {
 
 export type FactRow = { label: string; value: string | null; state: "ok" | "not_on_record" | "not_available_yet" };
 export type FactGroup = { group: string; rows: FactRow[] };
-export type Study = { kind: StudyKind; label: string; state: StudyState; priceLabel: string | null; readyAt: string | null };
+export type Study = { kind: StudyKind; label: string; state: StudyState; usesCredits: boolean; readyAt: string | null };
 
 export type PropertyModel = {
   parcel: {
@@ -47,8 +47,6 @@ export type PropertyModel = {
   hostPage: boolean;
   /** A share-key card carrying the flood study's overlay. */
   studyShared: boolean;
-  /** Optional server text for the price of the full record; the card never writes an amount itself. */
-  detailsPriceLabel: string | null;
   preview: boolean;
   /** place_my_plan: the plan on the lot. Null on a plain property card. */
   plan: PlanView | null;
@@ -97,7 +95,7 @@ export function parseStudy(v: unknown): Study | null {
     kind,
     label: str(r.label) ?? STUDY_NAMES[kind],
     state: states.find((s) => s === r.state) ?? "unknown",
-    priceLabel: str(r.priceLabel),
+    usesCredits: r.usesCredits !== false,
     readyAt: str(r.readyAt),
   };
 }
@@ -130,7 +128,7 @@ export function parseProperty(sc: unknown): PropertyModel | null {
   const center = nums(p.center, 2) as [number, number] | null;
   const bbox = nums(p.bbox, 4) as [number, number, number, number] | null;
   const studies = {} as Record<StudyKind, Study>;
-  for (const kind of STUDY_KINDS) studies[kind] = { kind, label: STUDY_NAMES[kind], state: "unknown", priceLabel: null, readyAt: null };
+  for (const kind of STUDY_KINDS) studies[kind] = { kind, label: STUDY_NAMES[kind], state: "unknown", usesCredits: true, readyAt: null };
   for (const s of parseStudies(r.studies)) studies[s.kind] = s;
   const flood = rec(r.flood) ?? {};
   const map = rec(r.map) ?? {};
@@ -157,7 +155,6 @@ export function parseProperty(sc: unknown): PropertyModel | null {
     floodAreas: parseFloodAreas(map.floodAreas),
     attribution: str(map.attribution) ?? "",
     account: { signedIn: account.signedIn === true, canRun: account.canRun === true, creditsUrl: httpsUrl(account.creditsUrl) },
-    detailsPriceLabel: str(r.detailsPriceLabel),
     preview: r.preview === true,
     studyShared: r.studyShared === true,
     shareUrl: httpsUrl(r.shareUrl),

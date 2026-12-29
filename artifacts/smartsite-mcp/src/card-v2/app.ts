@@ -679,6 +679,12 @@ function signInBlock(message: string): string {
   return creditBlock({ message, button: "Sign in to run", url: model!.account.creditsUrl });
 }
 
+/** The question before a run: what you get, and that it uses credits. Never an amount (Nick 12-12). */
+const RUN_WHAT: Record<StudyKind, string> = { siteplan: "site plan", feasibility: "feasibility study", flood: "flood study" };
+function runQuestion(s: { kind: StudyKind; usesCredits: boolean }): string {
+  return `Run the ${RUN_WHAT[s.kind]}?${s.usesCredits ? " It uses your credits." : ""}`;
+}
+
 function studyBody(kind: StudyKind): string {
   const m = model!;
   if (m.hostPage) return `<div class="cs-pad">${signInBlock(`${m.studies[kind].label} runs in your Smart Site account.`)}</div>`;
@@ -688,7 +694,7 @@ function studyBody(kind: StudyKind): string {
   let below = "";
   let spin = "";
   const question = () =>
-    `<div class="cr-confirm" role="alertdialog" aria-label="Confirm"><p class="cr-confirm-text">${esc(`Run ${s.label}?${s.priceLabel ? " " + s.priceLabel : ""}`)}</p><div class="cr-btnrow">${btn("run", "Continue", "primary", `data-kind="${kind}"`)}${btn("close", "Not now")}</div></div>`;
+    `<div class="cr-confirm" role="alertdialog" aria-label="Confirm"><p class="cr-confirm-text">${esc(runQuestion(s))}</p><div class="cr-btnrow">${btn("run", "Continue", "primary", `data-kind="${kind}"`)}${btn("close", "Not now")}</div></div>`;
   if (s.state === "preparing") {
     line = `<span class="ssw-line ssr-state--running" role="status">Preparing…</span>`;
     spin = `<span class="ssr-spin" aria-hidden="true"></span>`;
@@ -781,8 +787,7 @@ function renderAsk() {
     $("ask").innerHTML = "";
     return;
   }
-  const price = model!.detailsPriceLabel;
-  $("ask").innerHTML = `<div class="cr-confirm v2-rail-confirm" role="alertdialog" aria-label="Confirm"><p class="cr-confirm-text">${esc(price ? `Read the full property record? ${price}` : "Read the full property record? It may use your Smart Site credit.")}</p><div class="cr-btnrow">${btn("details-yes", "Continue", "primary")}${btn("details-no", "Not now")}</div></div>`;
+  $("ask").innerHTML = `<div class="cr-confirm v2-rail-confirm" role="alertdialog" aria-label="Confirm"><p class="cr-confirm-text">Read the property details? It may use your credits.</p><div class="cr-btnrow">${btn("details-yes", "Continue", "primary")}${btn("details-no", "Not now")}</div></div>`;
 }
 
 function renderDetails() {
@@ -817,7 +822,7 @@ function merge(data: Record<string, unknown> | null, making?: StudyKind): boolea
   const list = parseStudies(data?.studies);
   for (const s of list) {
     if (s.kind === making && (s.state === "not_started" || s.state === "unknown")) continue;
-    // A null price is the server saying this run would not be charged again, so it replaces the old words.
+    // The server's latest word on whether a run would use credits replaces the old one.
     model!.studies[s.kind] = s;
   }
   return list.length > 0;

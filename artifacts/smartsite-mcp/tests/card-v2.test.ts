@@ -64,7 +64,7 @@ describe("card v2: contract parsing", () => {
     const url = "https://smartsite.cloud/account/credits";
     for (const data of [{ state: "credit_required", message: `Add a card. ${url}`, creditsUrl: url }, { state: "not_started", message: `Add a card. ${url}`, creditsUrl: url }])
       expect(creditNotice(data, null)).toEqual({ message: "Add a card.", button: "Add credit", url });
-    expect(creditNotice({ state: "ready", priceLabel: null }, url)).toBeNull();
+    expect(creditNotice({ state: "ready", usesCredits: false }, url)).toBeNull();
   });
 
   it("refuses anything that is not v2 and fills missing studies with unknown", () => {

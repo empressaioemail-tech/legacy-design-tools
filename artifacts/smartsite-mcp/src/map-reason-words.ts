@@ -49,7 +49,7 @@ export function mapGroundReasonWords(reason: string): string {
     case "map_located_unbound":
       return "An address was found but no parcel is bound to it yet, so there is no parcel map.";
     case "map_credit_required":
-      return "The full read for this parcel opens with its property lookup.";
+      return "The details for this parcel open with its property lookup.";
     case "map_parcel_not_found":
       return mapParcelNotFoundDisplayText(false);
     case "map_parcel_not_found_address":

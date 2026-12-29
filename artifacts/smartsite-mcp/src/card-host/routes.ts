@@ -40,7 +40,7 @@ export const CARD_PAGE_TOOLS: ReadonlySet<string> = new Set(["site_model"]);
 
 const PAGE_STUDIES: readonly CardV2Study[] = (
   [["siteplan", "Site plan"], ["feasibility", "Feasibility"], ["flood", "Flood and drainage"]] as const
-).map(([kind, label]) => ({ kind, label, state: "not_started", priceLabel: null, readyAt: null }));
+).map(([kind, label]) => ({ kind, label, state: "not_started", usesCredits: false, readyAt: null }));
 
 /** Sign in, then this property's studies: the same link form as the public parcel page's own actions. */
 export function pageSignInUrl(parcelId: string): string {

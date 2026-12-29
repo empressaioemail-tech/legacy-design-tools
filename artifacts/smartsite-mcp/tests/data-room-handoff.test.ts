@@ -144,7 +144,7 @@ describe("get_smart_site: readId and the AI's text", () => {
 });
 
 describe("an unzoned, whole-lot parcel on the card reads as site facts does", () => {
-  const studies = [{ kind: "flood" as const, label: "Flood and Drainage", state: "ready" as const, priceLabel: null, readyAt: null }];
+  const studies = [{ kind: "flood" as const, label: "Flood and Drainage", state: "ready" as const, usesCredits: false, readyAt: null }];
   const value = (groups: ReturnType<typeof freeFacts>, label: string) => groups.flatMap((g) => g.rows).find((r) => r.label === label)?.value;
 
   it("free card: zoning does not apply, the envelope is the whole lot, drainage points at the flood study", () => {

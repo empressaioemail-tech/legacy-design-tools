@@ -220,9 +220,9 @@ describe("property card v2: live study_status and get_report never charge", () =
     const seen = stubUpstream([spend]);
     await runWithAuth(auth, async () => {
       const b = liveBackend();
-      const status = (await b.studyStatus(PARCEL)).structuredContent as { studies: Array<{ kind: string; state: string; priceLabel: string | null }> };
+      const status = (await b.studyStatus(PARCEL)).structuredContent as { studies: Array<{ kind: string; state: string; usesCredits: boolean }> };
       expect(status.studies.map((s) => [s.kind, s.state])).toEqual([["siteplan", "not_started"], ["feasibility", "not_started"], ["flood", "ready"]]);
-      expect(status.studies[2]!.priceLabel).toBeNull();
+      expect(status.studies[2]!.usesCredits).toBe(false);
       expect((await b.report(PARCEL, "flood", 0)).structuredContent).toMatchObject({ mime: "application/pdf", next: null });
       expect((await b.report(PARCEL, "siteplan", 0)).structuredContent).toMatchObject({ state: "not_started" });
     });
