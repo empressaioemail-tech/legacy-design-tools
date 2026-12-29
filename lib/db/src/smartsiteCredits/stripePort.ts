@@ -27,7 +27,9 @@ export interface StripePort {
   /** Checkout mode=setup: put a new card on file (the "update the card" button). */
   createCardUpdateCheckout(input: {
     ownerUserId: string;
-    customerId: string;
+    /** Null when the account has none on this Stripe account: Stripe creates one. */
+    customerId: string | null;
+    customerEmail?: string | null;
     successUrl: string;
     cancelUrl: string;
   }): Promise<{ id: string; url: string }>;
@@ -142,7 +144,11 @@ export function makeStripePort(opts: { secretKey?: string; mode?: string; credit
       const b = new URLSearchParams();
       b.set("mode", "setup");
       b.set("currency", "usd");
-      b.set("customer", i.customerId);
+      if (i.customerId) b.set("customer", i.customerId);
+      else {
+        b.set("customer_creation", "always");
+        if (i.customerEmail) b.set("customer_email", i.customerEmail);
+      }
       b.set("success_url", i.successUrl);
       b.set("cancel_url", i.cancelUrl);
       b.set("client_reference_id", i.ownerUserId);

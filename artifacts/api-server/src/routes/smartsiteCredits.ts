@@ -215,7 +215,9 @@ router.post(
       return;
     }
     const st = await readState(pool, userId);
-    if (!st.stripeCustomerId) {
+    // An account that paid but holds no Stripe customer (the ids are cleared when
+    // the business moves Stripe accounts) still adds a card; Stripe makes the customer.
+    if (!st.stripeCustomerId && !st.hasPaid) {
       res.status(409).json({ error: "no_billing_account", message: "Add a card with your first $10 first." });
       return;
     }
@@ -223,6 +225,7 @@ router.post(
       const session = await smartsiteStripePort().createCardUpdateCheckout({
         ownerUserId: userId,
         customerId: st.stripeCustomerId,
+        customerEmail: st.stripeCustomerId ? null : await getPeUserEmail(userId),
         ...urls,
       });
       res.json({ checkoutUrl: session.url, sessionId: session.id });
