@@ -22,6 +22,7 @@ import { PROPERTY_CARD_V2_URI } from "../src/property-card-v2/resource.js";
 import { TEXT_ONLY_CARD_CONTRACT, TEXT_ONLY_VOICE_LINE } from "../src/one-card.js";
 import { runWithAuth } from "../src/request-context.js";
 import { shapeSmartSiteNodeResult } from "../src/tools.js";
+import { LIST_CONTRACT } from "../src/property-card-v2/list.js";
 import { SMARTSITE_INSTRUCTIONS, SMARTSITE_INSTRUCTIONS_ONE_CARD, SMARTSITE_VOICE_LINE } from "../src/voice.js";
 
 type Tool = { name: string; description?: string; _meta?: { ui?: { resourceUri?: string }; "openai/outputTemplate"?: string } };
@@ -48,7 +49,7 @@ afterEach(() => {
 });
 
 describe("one property card", () => {
-  it("flag on: find_parcel and get_smart_site carry no card; the lists keep the old one; place_my_plan draws the property card", async () => {
+  it("flag on: find_parcel and get_smart_site carry no card; the lists carry card v2; place_my_plan draws the property card", async () => {
     const tools = await listed("1");
     for (const name of ["find_parcel", "get_smart_site"]) {
       const t = tools.get(name)!;
@@ -59,7 +60,9 @@ describe("one property card", () => {
       expect(t.description, name).not.toMatch(/with a map card|the card shows|the card already shows/);
     }
     for (const name of ["find_parcels", "find_nearest_parcels", "create_screen", "list_screens", "compare_parcels"]) {
-      expect(oldCard(tools.get(name)), name).toBe(true);
+      const t = tools.get(name)!;
+      expect(t._meta?.ui?.resourceUri, name).toBe(PROPERTY_CARD_V2_URI);
+      expect(t._meta?.["openai/outputTemplate"], name).toBe(PROPERTY_CARD_V2_URI);
     }
     const plan = tools.get("place_my_plan")!;
     expect(plan._meta?.ui?.resourceUri).toBe(PROPERTY_CARD_V2_URI);
@@ -151,10 +154,13 @@ describe("compare_parcels", () => {
     return { body, types: content.map((p) => p.type), briefs, charged: [...charges.calls] };
   }
 
-  it("gives the grid exactly what get_smart_site gives it today, and charges the same way", async () => {
+  it("gives the list exactly what get_smart_site gives, bar the card words and rows, and charges the same way", async () => {
     const today = await call("", "get_smart_site", { parcelNodeId: ids, depth: "node" });
     const compare = await call("1", "compare_parcels", { parcelNodeIds: ids, depth: "node" });
-    expect(compare.body).toEqual(today.body);
+    const { cardContractText: listWords, ...compared } = compare.body;
+    const { cardContractText: _gridWords, ...was } = today.body;
+    expect(listWords).toBe(LIST_CONTRACT);
+    expect(compared).toEqual(was);
     expect(compare.types).toEqual(today.types);
     expect(compare.types).toContain("resource_link");
     expect(compare.briefs).toEqual(today.briefs);

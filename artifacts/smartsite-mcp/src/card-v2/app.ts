@@ -13,6 +13,7 @@ import reportsScreen from "./phone-css/reports-screen.css";
 import reader from "./phone-css/reader.css";
 import credits from "./phone-css/credits.css";
 import layout from "./card.css";
+import listCss from "./list.css";
 import inter from "./phone-css/fonts/InterVariable-latin.woff2";
 
 import { createHeightPoster, frameFit } from "./card-height.js";
@@ -26,6 +27,7 @@ import { copyText } from "./copy.js";
 import { createFallback } from "./fallback.js";
 import { createHost, localHost } from "./host.js";
 import { ICONS } from "./icons.js";
+import { createList, parseList } from "./list.js";
 import { createMap, type PlanDrag, type StudyLayers } from "./map.js";
 import {
   checkState, contextText, faceStreet, frameToLngLat, lngLatToFrame, moveTo, placedParts, planArg, planState,
@@ -105,7 +107,7 @@ html.ss-short #card:not(.is-full) #stage:has(#v3dbar:not([hidden])) .pe-map-view
 .cs-l3 h5 { margin: 8px 0 2px; font-size: var(--ss-fs-12); letter-spacing: .06em; text-transform: uppercase; color: var(--ss-text-2); }
 `;
 const style = document.createElement("style");
-style.textContent = [ssTokens, ssBase, peTokens, peTouch, peMobile, v2Tokens, rail, cardCss, opener, watching, reportsScreen, reader, credits, layout, MORE_CSS, V3D_CSS]
+style.textContent = [ssTokens, ssBase, peTokens, peTouch, peMobile, v2Tokens, rail, cardCss, opener, watching, reportsScreen, reader, credits, layout, MORE_CSS, V3D_CSS, listCss]
   .join("\n")
   // The font is added from bytes below; a url() would be a request the sandbox refuses.
   .replace(/@font-face\s*\{[^}]*\}/g, "");
@@ -164,7 +166,8 @@ const polls = new Map<StudyKind, { deadline: number; timer: number }>();
 const reports = new Map<string, ReportFile>();
 
 /* ---------- shell ---------- */
-document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening the property…</div><div id="ui" hidden>
+document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening the property…</div><div id="list" hidden></div><div id="ui" hidden>
+<div id="back" hidden><button type="button" class="ssl-btn" data-act="back">Back to list</button></div>
 <div id="stage">
 <div id="map" role="application" aria-label="Map"></div>
 <div class="boot" id="nomap" hidden>No map location on record for this property.</div>
@@ -207,8 +210,23 @@ const fallback = createFallback((html) => {
 let booted = false;
 let early: { result: unknown } | null = null;
 function takeResult(result: unknown) {
-  const next = parseProperty(toolPayload(result).data);
+  const data = toolPayload(result).data;
+  const next = parseProperty(data);
+  const rows = next ? null : parseList(data);
+  if (rows) {
+    try {
+      // A repeat of the list on screen (or behind an opened property) changes nothing.
+      if (list.set(rows)) showList();
+      fallback.drawn();
+    } catch (err) {
+      console.error("smart site card: draw failed", err);
+      fallback.failed(result);
+    }
+    return;
+  }
   if (!next) return fallback.undrawable(result);
+  $("back").hidden = true;
+  $("list").hidden = true;
   try {
     load(next);
     fallback.drawn();
@@ -224,7 +242,11 @@ const host = createHost({
     early = { result };
     fallback.input(result); // its parcel, for the link if the map never builds
   },
-  toolInput: (args) => fallback.input(args),
+  toolInput: (args) => {
+    const a = (args ?? {}) as Record<string, unknown>;
+    if (!model && (a.queries || a.parcelNodeIds || a.screenId || a.filters)) $("boot").textContent = "Opening your properties…";
+    fallback.input(args);
+  },
   theme: (t) => root.setAttribute("data-theme", t),
   displayMode: (mode) => {
     displayMode = mode;
@@ -387,6 +409,36 @@ ${spots}<p class="pl-sub">${esc(c.checked)}</p>
 <p class="pl-sub">${show3d ? "Switch to the map to drag it." : "Drag the plan on the map to move it."}${street ? "" : " No street front is on record for this lot."}</p>
 ${keep}${planNote ? `<p class="pl-sub" role="alert">${esc(planNote)}</p>` : ""}${list}</div>`;
 }
+/* ---------- the multi-property list ---------- */
+const list = createList({
+  el: $("list"),
+  call: (name, args) => host.callTool(name, args),
+  sendMessage: (text) => host.sendMessage(text),
+  openLink: (url) => host.openLink(url),
+  brand: ICONS.brand,
+  fit: () => fitHost(),
+  show: (next) => {
+    $("list").hidden = true;
+    $("boot").hidden = true;
+    $("ui").hidden = false;
+    $("back").hidden = false;
+    modelKey = "";
+    load(next);
+  },
+});
+function showList() {
+  closeReport();
+  for (const p of polls.values()) clearTimeout(p.timer);
+  polls.clear();
+  model = null;
+  modelKey = "";
+  $("boot").hidden = true;
+  $("ui").hidden = true;
+  $("back").hidden = true;
+  $("list").hidden = false;
+  list.render();
+}
+
 // load() uses state declared further down, so a held result is drawn once the whole module has run.
 queueMicrotask(() => {
   booted = true;
@@ -1186,6 +1238,8 @@ document.addEventListener("click", (e) => {
     }
     return;
   }
+  if (el?.dataset.act === "back") return showList();
+  if (el && list.handle(el)) return;
   if (!el || !model) return;
   if (el.dataset.act === "out") {
     // Framed, the page around the card opens the link; on its own the link opens its new tab itself.

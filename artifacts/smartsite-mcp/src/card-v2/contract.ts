@@ -239,7 +239,7 @@ export function cardParts(m: Pick<PropertyModel, "channel" | "hostPage">): { lot
 
 const KEEP_CAPS = new Set(["US", "FM", "RM", "CR", "SH", "IH", "TX", "N", "S", "E", "W", "NE", "NW", "SE", "SW", "PR"]);
 /** "380 WOODLANDS DR" to "380 Woodlands Dr". A string with any lower-case letter is left as written. */
-function titleCase(s: string): string {
+export function titleCase(s: string): string {
   if (/[a-z]/.test(s)) return s;
   return s.replace(/[A-Z0-9']+/g, (w) =>
     KEEP_CAPS.has(w) ? w : /^\d/.test(w) ? w.toLowerCase() : w.startsWith("MC") && w.length > 2 ? "Mc" + w[2] + w.slice(3).toLowerCase() : w[0] + w.slice(1).toLowerCase(),

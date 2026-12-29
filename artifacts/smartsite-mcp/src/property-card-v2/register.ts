@@ -107,7 +107,8 @@ export function registerPropertyCardV2(
       inputSchema: z.object({ query: z.string().min(1).max(300) }).strict(),
       // Charges what find_parcel charges, and carries the same annotation.
       annotations: { readOnlyHint: !opts.autoStart, destructiveHint: false },
-      _meta: { ui: { resourceUri: PROPERTY_CARD_V2_URI }, "openai/outputTemplate": PROPERTY_CARD_V2_URI },
+      // widgetAccessible: the list view's Open button calls this from inside ChatGPT.
+      _meta: { ui: { resourceUri: PROPERTY_CARD_V2_URI }, "openai/outputTemplate": PROPERTY_CARD_V2_URI, "openai/widgetAccessible": true },
     },
     async ({ query }) => {
       const opened = await backend.open(query);
