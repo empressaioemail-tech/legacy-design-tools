@@ -238,8 +238,10 @@ describe("card host: a shared link (/card/k) is the parcel page's card", () => {
       const page = payloadOf(await (await fetch(`${base}/card/p/${PARCEL}?in=page`)).text());
       // the same card as the page, plus the link's own block; Share gives this link, the page its public one
       const { link, shareUrl, ...rest } = payload;
-      const { shareUrl: pageShare, ...pageRest } = page;
+      // the sample houses are the public page's alone: a share link offers none
+      const { shareUrl: pageShare, ai: pageAi, ...pageRest } = page;
       expect(rest).toEqual(pageRest);
+      expect(pageAi).toBe("none");
       expect(shareUrl).toBe(`https://mcp.smartsite.cloud/card/k/${key}`);
       expect(parseProperty(payload)!.shareUrl).toBe(shareUrl);
       expect(pageShare).toBe(CARD.canonicalUrl);

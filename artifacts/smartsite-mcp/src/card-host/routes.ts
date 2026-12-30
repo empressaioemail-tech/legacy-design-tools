@@ -2,7 +2,8 @@
  * The dedicated card host.
  *
  *   GET  /card/p/<parcelId>[?in=page]     the public card (signed out, no study), channel "public"; in=page (set by
- *                                         Smart Site's own parcel page) adds hostPage: the lot bar, studies ask to sign in
+ *                                         Smart Site's own parcel page) adds hostPage: the lot bar, studies ask to sign in,
+ *                                         and "Place a house", which asks the same
  *   GET  /card/k/<key>[?frame=envelope]   a share-key card: the same card as in=page (lot bar, studies ask to sign in),
  *                                         plus that key's study overlay (ready, with its PDF), the "what you can build"
  *                                         button and, while the key's owner has paid for it, the full read's
@@ -79,7 +80,7 @@ export type CardHostDeps = {
 
 export function cardPagePayload(
   card: PublicCard,
-  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null; link?: CardV2Link | null; shareUrl?: string; startIn3d?: boolean },
+  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null; link?: CardV2Link | null; shareUrl?: string; startIn3d?: boolean; sampleHouses?: boolean },
 ): CardV2Payload {
   return {
     v: 2,
@@ -112,6 +113,7 @@ export function cardPagePayload(
     ...(opts.hostPage ? { hostPage: true } : {}),
     ...(opts.hostPage && opts.link ? { link: opts.link } : {}),
     ...(opts.startIn3d ? { startView: "3d" as const } : {}),
+    ...(opts.sampleHouses ? { ai: "none" as const } : {}),
   };
 }
 
@@ -195,7 +197,9 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       // The page's lot bar and sign-in never render inside an envelope. A shared link is the same card as the page.
       const hostPage = !envelope && (t.keyed || req.query.in === "page");
       const link = t.keyed && !envelope ? sharedLink(ref.ref, t.parcelId, t.overlay, deps.permitPlansUrl) : null;
-      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage, startIn3d: req.query.view === "3d", fullRead, link, ...(link ? { shareUrl: cardKeyUrl(ref.ref) } : {}) });
+      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage, startIn3d: req.query.view === "3d",
+        // Smart Site's own page only: "Place a house" (signed out, it asks to sign in). A share link does not offer it.
+        sampleHouses: hostPage && !t.keyed, fullRead, link, ...(link ? { shareUrl: cardKeyUrl(ref.ref) } : {}) });
       const html = hostedCardPage(deps.cardHtml(), payload, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`);
       if (!html) return refuse(res, 503, "card_not_built");
       res.setHeader("Cache-Control", cache);

@@ -75,6 +75,8 @@ export type CardV2Payload = {
   link?: CardV2Link;
   /** Open on the 3D view instead of the map. Set only by a host that asks (?view=3d on a card page, or the web app). */
   startView?: "3d";
+  /** "none": no AI acts for the person, so the card offers the sample houses. Set by /card/p?in=page and the web app. */
+  ai?: "none";
 };
 
 export type CardV2Link = {

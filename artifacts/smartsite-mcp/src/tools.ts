@@ -1567,7 +1567,8 @@ function registerPlanCardTool(server: McpServer, tool: (typeof SMARTSITE_MCP_TOO
       _meta: { ui: { resourceUri: PROPERTY_CARD_V2_URI }, "openai/outputTemplate": PROPERTY_CARD_V2_URI },
     },
     async (args: Record<string, unknown>) => {
-      const result = (await runSmartsiteTool(tool.name, args, { drawsPlan: true })) as PlaceResult;
+      // webFree: placing is free, and on the web the card calls it itself.
+      const result = (await runSmartsiteTool(tool.name, args, { drawsPlan: true, webFree: true })) as PlaceResult;
       const { planCard, ...plain } = result;
       // A refusal: its plain sentence, which the card shows and the AI reads.
       if (!planCard) return ensureStructuredContent(applyCreditRefusalWording(plain));

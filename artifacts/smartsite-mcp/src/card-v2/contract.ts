@@ -52,6 +52,8 @@ export type PropertyModel = {
   preview: boolean;
   /** The host asked for the 3D view first. */
   startIn3d: boolean;
+  /** The host has no AI: the card offers the sample houses. */
+  noAi: boolean;
   /** place_my_plan: the plan on the lot. Null on a plain property card. */
   plan: PlanView | null;
 };
@@ -178,6 +180,7 @@ export function parseProperty(sc: unknown): PropertyModel | null {
     hostPage: r.hostPage === true && r.channel === "public",
     link: r.hostPage === true && r.channel === "public" ? parseLink(r.link) : null,
     startIn3d: r.startView === "3d",
+    noAi: r.ai === "none",
     plan: parsePlanView(r.plan),
   };
 }
