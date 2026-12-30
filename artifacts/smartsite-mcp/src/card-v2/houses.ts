@@ -1,6 +1,6 @@
 /**
  * Card v2: "Place a house". A host with no AI (the Smart Site web card says so) has no one to call place_my_plan with a
- * footprint, so the card offers these sample houses. Rectangles, width along the front, in feet. Pure: no DOM.
+ * footprint, so the card offers these sample houses. Smart Site's public card page lists them too and asks to sign in. Rectangles, width along the front, in feet. Pure: no DOM.
  */
 
 export type SampleHouse = {
@@ -37,11 +37,11 @@ export const houseArgs = (parcelNodeId: string, h: SampleHouse): Record<string, 
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** The sheet's body. busy: the index being placed. */
-export function housesBody(busy: number | null, note: string | null): string {
+/** The sheet's body. busy: the index being placed. signIn: the signed-out card's sign-in prompt. */
+export function housesBody(busy: number | null, note: string | null, signIn = ""): string {
   const rows = SAMPLE_HOUSES.map(
     (h, i) =>
       `<li><button type="button" class="pe-btn pl-idea" data-variant="bare" data-act="house-pick" data-i="${i}"${busy === null ? "" : " disabled"}><b>${esc(h.label)}</b><span>${esc(busy === i ? "Placing…" : houseSize(h))}</span></button></li>`,
   ).join("");
-  return `<div class="cs-pad pl"><p class="pl-sub">Pick one to see if it fits on this lot. Then drag it, turn it and keep it.</p>${note ? `<p class="pl-fit" data-fits="false" role="alert">${esc(note)}</p>` : ""}<ul class="pl-ideas">${rows}</ul></div>`;
+  return `<div class="cs-pad pl"><p class="pl-sub">Pick one to see if it fits on this lot. Then drag it, turn it and keep it.</p>${signIn}${note ? `<p class="pl-fit" data-fits="false" role="alert">${esc(note)}</p>` : ""}<ul class="pl-ideas">${rows}</ul></div>`;
 }

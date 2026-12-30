@@ -437,9 +437,13 @@ ${spots}<p class="pl-sub">${esc(c.checked)}</p>
 ${keep}${planNote ? `<p class="pl-sub" role="alert">${esc(planNote)}</p>` : ""}${canPlaceHouse(model!) ? `<div class="cs-actions">${btn("houses", "Choose another house")}</div>` : ""}${list}</div>`;
 }
 /* ---------- sample houses (a host with no AI) ---------- */
-/** Only a signed-in card with a lot on the map, on a host that said it has no AI. */
+/**
+ * A lot on the map, on a host that said it has no AI: the signed-in web card, and Smart Site's own public card page
+ * (signed out, picking one asks to sign in). Never a share link or an envelope.
+ */
 function canPlaceHouse(m: PropertyModel): boolean {
-  return hostNoAi && m.account.signedIn && m.parcel.center !== null && !viewOnly(m.channel);
+  if (!hostNoAi || m.parcel.center === null) return false;
+  return m.hostPage ? !m.link : m.account.signedIn && !viewOnly(m.channel);
 }
 function renderHouseEntry() {
   const m = model!;
@@ -461,6 +465,8 @@ function openHouses() {
 async function placeHouse(i: number) {
   const house = SAMPLE_HOUSES[i];
   if (!house || houseBusy !== null) return;
+  // The public page places nothing: the same way out as a study's "Sign in to run".
+  if (model!.hostPage) return host.openLink(model!.account.creditsUrl, true);
   const owner = modelKey;
   houseBusy = i;
   houseNote = null;
@@ -903,10 +909,10 @@ function factSections(groups: FactGroup[], ids: boolean): string {
 }
 
 /** The parcel page's signed-out answer to a study or More tap: one line and the sign-in button, nothing run or read. */
-function signInBlock(message: string): string {
+function signInBlock(message: string, button = "Sign in to run"): string {
   const url = model!.account.creditsUrl;
-  if (model!.link && url) return `<div class="cr-confirm" role="alert"><p class="cr-confirm-text">${esc(message)}</p><div class="cr-btnrow">${outLink(url, "Sign in to run")}</div></div>`;
-  return creditBlock({ message, button: "Sign in to run", url: model!.account.creditsUrl });
+  if (model!.link && url) return `<div class="cr-confirm" role="alert"><p class="cr-confirm-text">${esc(message)}</p><div class="cr-btnrow">${outLink(url, button)}</div></div>`;
+  return creditBlock({ message, button, url: model!.account.creditsUrl });
 }
 
 /** The question before a run: what you get, and that it uses credits. Never an amount (Nick 12-12). */
@@ -988,7 +994,7 @@ function renderSheet() {
   if (sheet === "plan") {
     body = planBody();
   } else if (sheet === "houses") {
-    body = housesBody(houseBusy, houseNote);
+    body = housesBody(houseBusy, houseNote, m.hostPage ? signInBlock("Houses are placed in your Smart Site account.", "Sign in to place a house") : "");
   } else if (sheet === "share") {
     body = shareHtml(m);
   } else if (sheet === "account") {

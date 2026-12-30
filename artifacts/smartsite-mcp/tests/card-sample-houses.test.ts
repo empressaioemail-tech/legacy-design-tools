@@ -14,13 +14,19 @@ vi.mock("../src/credits.js", async (importOriginal) => ({
   settleToolCharge: async () => undefined,
 }));
 
+import express from "express";
+
 import { buildSmartsiteMcpServer } from "../src/app.js";
+import { CARD_KEY_RE, mintCardKey, type CardKeyStore, type CardShareKey } from "../src/card-host/keys.js";
+import type { PublicCard } from "../src/card-host/public-card.js";
+import { CARD_PAGE_TOOLS, pageSignInUrl, registerCardHost, type CardHostDeps } from "../src/card-host/routes.js";
 import { parseProperty } from "../src/card-v2/contract.js";
 import { houseArgs, housesBody, SAMPLE_HOUSES, storiesOf } from "../src/card-v2/houses.js";
 import { checkState, parsePlanView, planState } from "../src/card-v2/plan.js";
 import { frameToLngLat } from "../src/placed-building.js";
 import { runWithAuth, type SmartsiteAuthContext } from "../src/request-context.js";
 import { webAssertionAllows } from "../src/web-assertion.js";
+import { withHttpServer } from "./http-helper.js";
 
 const PARCEL = "48021:90001";
 const ANCHOR = { lat: 30.11, lon: -97.32 };
@@ -148,8 +154,71 @@ describe("the sheet", () => {
     expect(parseProperty(base)!.noAi).toBe(false);
     expect(parseProperty({ ...base, ai: "none" })!.noAi).toBe(true);
     const app = readFileSync(new URL("../src/card-v2/app.ts", import.meta.url), "utf8");
-    expect(app).toContain("return hostNoAi && m.account.signedIn");
+    expect(app).toContain("return m.hostPage ? !m.link : m.account.signedIn && !viewOnly(m.channel);");
     const host = readFileSync(new URL("../src/card-v2/host.ts", import.meta.url), "utf8");
     expect(host).toContain('if (c.ai === "none") events.noAi();');
+  });
+});
+
+describe("the public card page", () => {
+  const CARD: PublicCard = {
+    parcelId: PARCEL,
+    address: "100 EXAMPLE ST, BASTROP, TX 78602",
+    county: "Bastrop",
+    city: "BASTROP",
+    acres: 0.6,
+    zoning: null,
+    floodZone: "X",
+    center: [ANCHOR.lon, ANCHOR.lat],
+    outline: null,
+    facts: [],
+    summary: "A made-up lot.",
+    credits: [],
+    canonicalUrl: "https://smartsite.cloud/tx/bastrop/bastrop/100-example-st-48021_90001",
+  };
+  const rows: CardShareKey[] = [];
+  const keys: CardKeyStore = {
+    async insert(r) { rows.push({ ...r }); },
+    async listByOwner() { return rows; },
+    async findByHash(h) { return rows.find((r) => r.keyHash === h) ?? null; },
+    async revoke() { return false; },
+  };
+  const deps = {
+    publicCard: async () => ({ ok: true, card: CARD }),
+    floodAreas: async () => [],
+    fullRead: async () => null,
+    studyHeadline: async () => null,
+    keys,
+    permitPlansUrl: "",
+    cardHtml: () => "<!doctype html><html><head><title>Smart Site property</title></head><body></body></html>",
+  } as unknown as CardHostDeps;
+
+  it("falsifier: only Smart Site's own page offers the houses, never a bare page, an envelope or a share link", async () => {
+    const app = express();
+    registerCardHost(app, deps);
+    const { key } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: false });
+    expect(key).toMatch(CARD_KEY_RE);
+    await withHttpServer(app, async (url) => {
+      const read = async (path: string) => {
+        const res = await fetch(url + path);
+        expect(res.status, path).toBe(200);
+        return res.text();
+      };
+      const page = await read(`/card/p/${PARCEL}?in=page`);
+      expect(page).toContain('"ai":"none"');
+      expect(page).toContain('"hostPage":true');
+      for (const path of [`/card/p/${PARCEL}`, `/card/p/${PARCEL}?in=page&frame=envelope`, `/card/k/${key}`, `/card/k/${key}?in=page`, `/card/k/${key}?frame=envelope`]) {
+        expect(await read(path), path).not.toContain('"ai":"none"');
+      }
+    });
+  });
+
+  it("signed out, leaves for the same sign-in as a study does, and places nothing", () => {
+    const app = readFileSync(new URL("../src/card-v2/app.ts", import.meta.url), "utf8");
+    expect(app).toContain("if (model!.hostPage) return host.openLink(model!.account.creditsUrl, true);");
+    expect(app).toContain('signInBlock("Houses are placed in your Smart Site account.", "Sign in to place a house")');
+    expect(pageSignInUrl(PARCEL)).toContain("?signin=1&returnTo=");
+    expect(CARD_PAGE_TOOLS.has("place_my_plan")).toBe(false);
+    expect(housesBody(null, null, '<div class="cr-confirm"></div>')).toContain('<div class="cr-confirm"></div><ul');
   });
 });

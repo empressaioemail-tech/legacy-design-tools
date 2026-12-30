@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import express from "express";
 import { chromium } from "playwright-core";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -29,6 +30,7 @@ const { buildSmartsiteMcpServer } = await import("../../src/app.js");
 const { runWithAuth } = await import("../../src/request-context.js");
 const { frameToLngLat } = await import("../../src/placed-building.js");
 const { buildCardPayload, study, STUDY_KINDS } = await import("../../src/property-card-v2/shape.js");
+const { registerCardHost } = await import("../../src/card-host/routes.js");
 const { buildSiteModel, chunkSiteModel } = await import("../../src/property-card-v2/site-model.js");
 
 type Pt = [number, number];
@@ -55,6 +57,7 @@ const context = () => ({
   propertySaved: false,
   savedPlan: null,
 });
+const realFetch = globalThis.fetch;
 globalThis.fetch = (async (url: string | URL) => {
   const u = new URL(String(url));
   if (u.pathname.endsWith("situs-search")) return Response.json(lookup);
@@ -228,6 +231,84 @@ for (const width of [390, 1280, 320]) {
   await page.keyboard.press("Escape");
   report.checks.escClosesPickerFullscreen = (await frame.locator('[data-sheet="houses"]').count()) === 0;
   await ctx.close();
+}
+// The signed-out public card: the real /card/p?in=page route, framed sandboxed as smartsite.cloud frames it. Picking a
+// house must send the page the same ui/open-link a study's "Sign in to run" sends.
+{
+  const app = express();
+  registerCardHost(app, {
+    publicCard: async () => ({
+      ok: true,
+      card: {
+        parcelId: PARCEL,
+        address: "100 EXAMPLE ST, BASTROP, TX 78602",
+        county: "Bastrop",
+        city: "BASTROP",
+        acres: 0.6,
+        zoning: null,
+        floodZone: "X",
+        center: [ANCHOR.lon, ANCHOR.lat],
+        outline: { type: "Polygon", coordinates: [ring] },
+        facts: [],
+        summary: "A made-up lot.",
+        credits: [],
+        canonicalUrl: "https://smartsite.cloud/tx/bastrop/bastrop/100-example-st-48021_90001",
+      },
+    }),
+    floodAreas: async () => [],
+    cardHtml: () => fs.readFileSync(path.join(pkgRoot, "dist/card-v2/index.html"), "utf8"),
+    aerialTemplate: "https://mcp.smartsite.cloud/tiles/aerial/{z}/{x}/{y}.jpg",
+  } as unknown as Parameters<typeof registerCardHost>[1]);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const local = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+
+  for (const width of [390, 1280]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    const page = await context.newPage();
+    await page.route("**/*", async (route) => {
+      const u = new URL(route.request().url());
+      const tile = /\/aerial\/(\d+)\/(\d+)\/(\d+)\./.exec(u.pathname);
+      if (tile) {
+        const fill = (Number(tile[2]) + Number(tile[3])) % 2 ? "#566b4a" : "#60764f";
+        return route.fulfill({ status: 200, contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="${fill}"/></svg>` });
+      }
+      if (u.host === "smartsite.cloud") {
+        return route.fulfill({
+          status: 200,
+          contentType: "text/html",
+          body: `<!DOCTYPE html><body style="margin:0;background:#fff"><iframe id="f" sandbox="allow-scripts" style="width:${width}px;height:600px;border:0;display:block" src="https://mcp.smartsite.cloud/card/p/${PARCEL}?in=page"></iframe>
+<script>window.__opened=[];const f=document.getElementById("f");addEventListener("message",(e)=>{if(e.source!==f.contentWindow)return;const m=e.data;if(!m||m.jsonrpc!=="2.0")return;
+if(m.method==="ui/notifications/size-changed")f.style.height=m.params.height+"px";else if(m.id!==undefined){if(m.method==="ui/open-link")window.__opened.push(m.params.url);f.contentWindow.postMessage({jsonrpc:"2.0",id:m.id,result:{}},"*");}});</script>`,
+        });
+      }
+      if (u.host === "mcp.smartsite.cloud") {
+        const res = await realFetch(local + u.pathname + u.search);
+        return route.fulfill({ status: res.status, headers: Object.fromEntries(res.headers), body: Buffer.from(await res.arrayBuffer()) });
+      }
+      return route.abort();
+    });
+    page.on("pageerror", (e) => report.errors.push(e.message));
+    await page.goto("https://smartsite.cloud/look-stand-in");
+    const frame = await (await page.$("#f"))!.contentFrame();
+    if (!frame) throw new Error("no frame");
+    await frame.waitForSelector('#housebar [data-act="houses"]', { timeout: 20_000 });
+    const shot = async (name: string) => {
+      await page.waitForTimeout(700);
+      await page.locator("#f").screenshot({ path: path.join(outDir, `${name}-${width}.png`) });
+    };
+    await shot("public-entry");
+    await frame.locator('#housebar [data-act="houses"]').click();
+    await shot("public-sheet");
+    await frame.locator('[data-sheet="houses"] .cr-confirm').screenshot({ path: path.join(outDir, `public-signin-prompt-${width}.png`) });
+    await frame.locator('[data-act="house-pick"]').first().click();
+    await frame.locator('[data-sheet="houses"] [data-act="credits"]').click();
+    await page.waitForTimeout(500);
+    const opened = await page.evaluate(() => (window as unknown as { __opened: string[] }).__opened);
+    report.checks[`public-${width}-opened`] = opened;
+    await context.close();
+  }
+  server.close();
 }
 await browser.close();
 console.log(JSON.stringify(report, null, 1));
