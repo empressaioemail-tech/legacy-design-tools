@@ -19,6 +19,7 @@ import inter from "./phone-css/fonts/InterVariable-latin.woff2";
 import { createHeightPoster, frameFit } from "./card-height.js";
 import { assembleReport, decodeBase64, type ReportFile } from "./chunks.js";
 import { escapeStep, exitFullButton } from "./fullscreen.js";
+import { houseArgs, housesBody, SAMPLE_HOUSES, storiesOf } from "./houses.js";
 import {
   STUDY_KINDS, STUDY_NAMES, type CreditNotice, type FactGroup, type PropertyModel, type StudyKind, type StudyState,
   cardParts, creditNotice, dateLabel, parseFacts, parseProperty, parseStudies, parseStudy, placeLabel, street, toolPayload, viewOnly,
@@ -30,7 +31,7 @@ import { ICONS } from "./icons.js";
 import { createList, parseList } from "./list.js";
 import { createMap, type PlanDrag, type StudyLayers } from "./map.js";
 import {
-  checkState, contextText, faceStreet, frameToLngLat, lngLatToFrame, moveTo, placedParts, planArg, planState,
+  checkState, contextText, faceStreet, frameToLngLat, lngLatToFrame, moveTo, parsePlanView, placedParts, planArg, planState,
   PLAN_FIT_NOT_ALLOWED, type PlanState, type Pt,
 } from "./plan.js";
 import { showPdf, type PdfView } from "./viewer.js";
@@ -93,6 +94,13 @@ html.ss-short #card:not(.is-full) .pe-map-view-controls.pe-map-view-controls--mo
 /* The 3D reading box keeps to a few lines on a short map, so the map's buttons stay clear of it. */
 html.ss-short #card:not(.is-full) .v3d-read { max-height: 48px; overflow-y: auto; }
 html.ss-short #card:not(.is-full) #stage:has(#v3dbar:not([hidden])) .pe-map-view-controls.pe-map-view-controls--mobile { max-height: calc(100% - 130px); }
+/* The map's rotate handle is not part of the 3D view. */
+#card.is-noai:has(#v3d:not([hidden])) :is(.m-knob, .m-grab) { display: none; }
+.ss-house:empty { display: none; }
+.ss-house { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px var(--ss-sp-4); border-top: 1px solid var(--ss-line); background: var(--ss-panel); }
+#card .ss-house .cs-btn { flex: 1 1 200px; height: 40px; min-height: 40px; gap: 8px; }
+.ss-house svg { width: 20px; height: 20px; flex: none; }
+#card .pe-btn#btn-house svg { width: 22px; height: 22px; }
 .ss-cta:empty { display: none; }
 .ss-cta { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px var(--ss-sp-4); border-top: 1px solid var(--ss-line); background: var(--ss-panel); }
 #card a.pe-btn.ss-out { display: inline-flex; flex: 1 1 220px; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: var(--ss-r-full); border: 1px solid var(--ss-line); background: var(--ss-panel); color: var(--ss-accent); font: 600 var(--ss-fs-14)/1.2 var(--ss-font); text-align: center; text-decoration: none; box-sizing: border-box; }
@@ -136,7 +144,7 @@ const SHARE_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" 
 let model: PropertyModel | null = null;
 let modelKey = "";
 let displayMode = "inline";
-type Sheet = "layers" | "share" | "account" | "plan" | StudyKind | null;
+type Sheet = "layers" | "share" | "account" | "plan" | "houses" | StudyKind | null;
 let sheet: Sheet = null;
 /** place_my_plan: the plan on the lot, where it is now. */
 let plan: PlanState | null = null;
@@ -145,6 +153,11 @@ let planNote: string | null = null;
 let planSaving = false;
 let planCredit: CreditNotice | null = null;
 let contextTimer: number | undefined;
+/** The host has no AI (hostContext.ai or payload ai "none"): the card offers the sample houses itself. */
+let hostNoAi = false;
+/** The sample house being placed, and why the last one could not be. */
+let houseBusy: number | null = null;
+let houseNote: string | null = null;
 let detailsOpen = false;
 let askingDetails = false;
 let detailFacts: FactGroup[] | null = null;
@@ -173,7 +186,7 @@ document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening th
 <div class="boot" id="nomap" hidden>No map location on record for this property.</div>
 <div class="ss-brand">${ICONS.brand}<span>SMART SITE</span><span id="preview" hidden>· PREVIEW DATA</span></div>
 <div class="pe-map-view-controls pe-map-view-controls--mobile" id="controls">
-<button type="button" class="pe-btn ss-mapbtn ss-no-hit" data-variant="bare" data-act="layers" id="btn-layers" aria-label="Layers" aria-pressed="false">${ICONS.layers}</button><button type="button" class="pe-btn ss-mapbtn" data-variant="bare" data-act="share" id="btn-share" aria-label="Share" aria-pressed="false" hidden>${SHARE_ICON}</button><button type="button" class="pe-btn btn-2d" data-variant="bare" data-act="view3d" id="btn-3d" aria-pressed="false">3D</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="expand" id="btn-expand" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-n" id="v3d-n" aria-label="North up, from above" hidden><svg id="v3d-n-i" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3l4 9h-8z" fill="#E53935"/><path d="M12 21l-4-9h8z" fill="currentColor" opacity=".35"/><text x="12" y="10.5" font-size="0" /></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-in" id="v3d-in" aria-label="Closer" hidden>+</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-out" id="v3d-out" aria-label="Farther" hidden>−</button><button type="button" class="pe-btn v2-locate-me" data-variant="subtle" data-act="locate" id="btn-locate" aria-label="Center on the lot" title="Center on the lot">${ICONS.locate}</button></div>
+<button type="button" class="pe-btn ss-mapbtn ss-no-hit" data-variant="bare" data-act="layers" id="btn-layers" aria-label="Layers" aria-pressed="false">${ICONS.layers}</button><button type="button" class="pe-btn ss-mapbtn" data-variant="bare" data-act="share" id="btn-share" aria-label="Share" aria-pressed="false" hidden>${SHARE_ICON}</button><button type="button" class="pe-btn btn-2d" data-variant="bare" data-act="view3d" id="btn-3d" aria-pressed="false">3D</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="houses" id="btn-house" aria-label="Place a house" title="Place a house" hidden>${PLAN_ICON}</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="expand" id="btn-expand" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-n" id="v3d-n" aria-label="North up, from above" hidden><svg id="v3d-n-i" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 3l4 9h-8z" fill="#E53935"/><path d="M12 21l-4-9h8z" fill="currentColor" opacity=".35"/><text x="12" y="10.5" font-size="0" /></svg></button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-in" id="v3d-in" aria-label="Closer" hidden>+</button><button type="button" class="pe-btn v3d-z" data-variant="bare" data-act="v3d-out" id="v3d-out" aria-label="Farther" hidden>−</button><button type="button" class="pe-btn v2-locate-me" data-variant="subtle" data-act="locate" id="btn-locate" aria-label="Center on the lot" title="Center on the lot">${ICONS.locate}</button></div>
 <div class="cs-mapbox" id="attr"></div>
 <div class="v2-legend" id="legend" hidden></div>
 <div id="v3d" hidden></div>
@@ -181,6 +194,7 @@ document.body.innerHTML = `<div id="card"><div class="boot" id="boot">Opening th
 <div id="sheet"></div>
 </div>
 <nav class="v2-rail" id="rail" aria-label="Selected parcel"></nav>
+<div class="ss-house" id="housebar"></div>
 <div class="ss-pub" id="pub"></div>
 <div id="morerow"></div>
 <div id="ask"></div>
@@ -255,6 +269,11 @@ const host = createHost({
     hostStartIn3d = true;
     if (model) open3d(); // the answer came after the property did
   },
+  noAi: () => {
+    if (hostNoAi) return;
+    hostNoAi = true;
+    if (model) render();
+  },
   displayMode: (mode) => {
     displayMode = mode;
     card.classList.toggle("is-full", mode === "fullscreen");
@@ -311,6 +330,7 @@ function planShapes() {
     area: ll(plan.view.site.area),
     buildings: plan.view.site.buildings.map((b) => ll(b.ringFt)),
     parts: placedParts(plan).map((p) => ll(p.ringFt)),
+    stories: storiesOf(plan.plan.label),
     centre: centre!,
     handle: handle!,
     fits: checkState(plan).fits,
@@ -377,7 +397,7 @@ async function keepPlan() {
     planNote = ok ? null : typeof data?.message === "string" ? data.message : "That could not be saved just now.";
   } catch {
     if (owner !== modelKey) return;
-    planNote = "That could not be saved from here. Ask your AI to save this property with the plan.";
+    planNote = hostNoAi ? "That could not be saved just now." : "That could not be saved from here. Ask your AI to save this property with the plan.";
   }
   planSaving = false;
   renderSheet();
@@ -414,8 +434,66 @@ ${spots}<p class="pl-sub">${esc(c.checked)}</p>
 <p class="pl-sub pl-allowed">${esc(PLAN_FIT_NOT_ALLOWED)}</p>
 <div class="cs-actions" role="group" aria-label="Turn the plan">${btn("plan-left", "Turn left", "secondary")}${btn("plan-right", "Turn right", "secondary")}${street ? btn("plan-street", "Face the street", "secondary") : ""}${plan.moved ? btn("plan-reset", "Put it back", "secondary") : ""}</div>
 <p class="pl-sub">${show3d ? "Switch to the map to drag it." : "Drag the plan on the map to move it."}${street ? "" : " No street front is on record for this lot."}</p>
-${keep}${planNote ? `<p class="pl-sub" role="alert">${esc(planNote)}</p>` : ""}${list}</div>`;
+${keep}${planNote ? `<p class="pl-sub" role="alert">${esc(planNote)}</p>` : ""}${canPlaceHouse(model!) ? `<div class="cs-actions">${btn("houses", "Choose another house")}</div>` : ""}${list}</div>`;
 }
+/* ---------- sample houses (a host with no AI) ---------- */
+/** Only a signed-in card with a lot on the map, on a host that said it has no AI. */
+function canPlaceHouse(m: PropertyModel): boolean {
+  return hostNoAi && m.account.signedIn && m.parcel.center !== null && !viewOnly(m.channel);
+}
+function renderHouseEntry() {
+  const m = model!;
+  const can = canPlaceHouse(m);
+  const full = displayMode === "fullscreen";
+  card.classList.toggle("is-noai", hostNoAi);
+  $("btn-house").hidden = !can || full === false;
+  $("housebar").innerHTML = can && !full && sheet !== "houses" && sheet !== "plan" ? btn("houses", `${PLAN_ICON}<span>Place a house</span>`, "primary") : "";
+}
+function openHouses() {
+  sheet = "houses";
+  houseNote = null;
+  more.closePanel();
+  askingDetails = false;
+  detailsOpen = false;
+  render();
+  map.fit();
+}
+async function placeHouse(i: number) {
+  const house = SAMPLE_HOUSES[i];
+  if (!house || houseBusy !== null) return;
+  const owner = modelKey;
+  houseBusy = i;
+  houseNote = null;
+  renderSheet();
+  let note: string | null = "That could not be placed just now. Try again.";
+  try {
+    const { data } = toolPayload(await host.callTool("place_my_plan", houseArgs(model!.parcel.id, house)));
+    if (owner !== modelKey) return;
+    const view = parsePlanView(data?.plan);
+    const next = view ? planState(view) : null;
+    if (view && next) {
+      model!.plan = view;
+      planIdea = 0;
+      note = null;
+      setPlan(next);
+      // Another sheet may have been opened while the house was on its way.
+      if (sheet === "houses") sheet = "plan";
+    } else {
+      const why = data?.reasonDisplayText ?? data?.message;
+      if (typeof why === "string" && why) note = why;
+    }
+  } catch {
+    if (owner !== modelKey) return;
+  }
+  houseBusy = null;
+  houseNote = note;
+  render();
+  if (!note) {
+    map.fit();
+    tellAi();
+  }
+}
+
 /* ---------- the multi-property list ---------- */
 const list = createList({
   el: $("list"),
@@ -681,6 +759,9 @@ function load(next: PropertyModel) {
   detailFacts = null;
   planIdea = next.plan?.ideas?.findIndex((i) => i.plan !== null) ?? 0;
   plan = next.plan ? planState(next.plan, next.plan.ideas?.[planIdea]) : null;
+  if (next.noAi) hostNoAi = true;
+  houseBusy = null;
+  houseNote = null;
   planNote = null;
   planCredit = null;
   planSaving = false;
@@ -715,6 +796,7 @@ function render() {
   // Full screen lays panels over the map, one at a time: a sheet takes the More panel's place (the row stays).
   if (displayMode === "fullscreen" && sheet !== null) more.closePanel();
   renderRail();
+  renderHouseEntry();
   renderSheet();
   renderAsk();
   renderDetails();
@@ -725,7 +807,7 @@ function render() {
   maybeLoadStudyMap();
   // Only full screen lays a study panel over the map; in the chat it opens below, so the map keeps its buttons.
   // The plan's panel leaves the map's controls up: the map is what is being worked on.
-  const study = sheet !== null && sheet !== "layers" && sheet !== "share" && sheet !== "plan" && displayMode === "fullscreen";
+  const study = sheet !== null && sheet !== "layers" && sheet !== "share" && sheet !== "plan" && sheet !== "houses" && displayMode === "fullscreen";
   $("controls").hidden = study;
   $("btn-locate").hidden = study || show3d || !mapMoved || model.parcel.center === null;
   // Full screen: the layers sheet takes the bar's place (phone). In the chat it opens below the bar.
@@ -901,10 +983,12 @@ function renderSheet() {
   }
   const m = model!;
   const scrolled = el.querySelector(".cs-body")?.scrollTop ?? 0;
-  const title = sheet === "layers" ? "Layers" : sheet === "share" ? "Share" : sheet === "account" ? "More" : sheet === "plan" ? "Plan" : STUDY_NAMES[sheet];
+  const title = sheet === "layers" ? "Layers" : sheet === "share" ? "Share" : sheet === "account" ? "More" : sheet === "plan" ? "Plan" : sheet === "houses" ? "Place a house" : STUDY_NAMES[sheet];
   let body = "";
   if (sheet === "plan") {
     body = planBody();
+  } else if (sheet === "houses") {
+    body = housesBody(houseBusy, houseNote);
   } else if (sheet === "share") {
     body = shareHtml(m);
   } else if (sheet === "account") {
@@ -1310,6 +1394,8 @@ document.addEventListener("click", (e) => {
       if (plan) { setPlan({ ...plan, spot: { ...plan.start }, moved: false, kept: plan.view.kept }); tellAi(); }
       break;
     case "plan-keep": void keepPlan(); break;
+    case "houses": openHouses(); break;
+    case "house-pick": void placeHouse(Number(el.dataset.i)); break;
     case "plan-spot": {
       const at = plan?.view.candidates?.[Number(el.dataset.i)];
       if (plan && at) { setPlan(moveTo(plan, at)); tellAi(); }
@@ -1383,6 +1469,12 @@ document.addEventListener("change", (e) => {
 // Esc, in full screen: first closes what is open on top, then leaves full screen (the map button's own host request).
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.defaultPrevented || !model) return;
+  // The house picker closes on Esc in the chat column too.
+  if (sheet === "houses" && displayMode !== "fullscreen") {
+    e.preventDefault();
+    closeSheet();
+    return;
+  }
   const step = escapeStep({ displayMode, reader: !$("reader").hidden, details: detailsOpen, asking: askingDetails, sheet: sheet !== null, menu: more.open });
   if (!step) return;
   e.preventDefault();

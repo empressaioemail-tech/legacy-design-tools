@@ -11,6 +11,8 @@ export type HostEvents = {
   displayMode(mode: string): void;
   /** hostContext.startView "3d": the embedding host asks for the 3D view first. */
   startIn3d(): void;
+  /** hostContext.ai "none": the embedding host has no AI to act for the person. */
+  noAi(): void;
   insets(i: { top: number; right: number; bottom: number; left: number }): void;
 };
 
@@ -73,6 +75,7 @@ export function createHost(events: HostEvents) {
     if (c.theme === "light" || c.theme === "dark") events.theme(c.theme);
     if (typeof c.displayMode === "string") events.displayMode(c.displayMode);
     if (c.startView === "3d") events.startIn3d();
+    if (c.ai === "none") events.noAi();
     const i = rec(c.safeAreaInsets);
     if (i) events.insets({ top: Number(i.top) || 0, right: Number(i.right) || 0, bottom: Number(i.bottom) || 0, left: Number(i.left) || 0 });
   }

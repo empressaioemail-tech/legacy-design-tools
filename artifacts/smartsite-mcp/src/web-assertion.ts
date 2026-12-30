@@ -30,6 +30,8 @@ export const WEB_ASSERTION_TOOLS: readonly string[] = [
   "licensed_item",
   "climate_facts",
   "keep_plan",
+  // The card's "Place a house" on the web, where no AI is there to call it.
+  "place_my_plan",
 ];
 
 /** The signing secret, or null when the path is off. */

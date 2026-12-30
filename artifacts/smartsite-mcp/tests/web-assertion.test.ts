@@ -71,7 +71,7 @@ async function post(app: express.Express, headers: Record<string, string>, body:
       body: JSON.stringify(body),
     });
     const text = await res.text();
-    const data = text.startsWith("event:") || text.startsWith("data:") ? text.split("data: ")[1]! : text;
+    const data = text.startsWith("event:") || text.startsWith("data:") ? text.slice(text.indexOf("data: ") + 6) : text;
     out = { status: res.status, body: data ? JSON.parse(data) : null };
   });
   return out;
@@ -188,7 +188,8 @@ describe("web app assertion", () => {
   });
 
   it("allows exactly the card's tools", () => {
-    expect([...WEB_ASSERTION_TOOLS].sort()).toEqual([...PROPERTY_CARD_V2_TOOLS].sort());
+    // place_my_plan is registered by the tool list, not the card: the card calls it where there is no AI.
+    expect([...WEB_ASSERTION_TOOLS].sort()).toEqual([...PROPERTY_CARD_V2_TOOLS, "place_my_plan"].sort());
   });
 
   it.each([

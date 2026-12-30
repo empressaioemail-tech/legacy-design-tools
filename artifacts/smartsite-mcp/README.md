@@ -103,9 +103,9 @@ Allowed with an assertion, and nothing else (`403`, JSON-RPC error `-32601`):
 
 - `initialize`, `notifications/initialized`, `tools/list`
 - `resources/read` of the card resource, `ui://smartsite/property-v2-<hash>`. The hash changes with the card, so take the URI from `open_property`'s `_meta.ui.resourceUri` in `tools/list`
-- `tools/call` of `open_property`, `property_details`, `run_study`, `study_status`, `get_report`, `flood_map`, `site_model`, `terrain_file`, `licensed_item`, `climate_facts`, `keep_plan`
+- `tools/call` of `open_property`, `property_details`, `run_study`, `study_status`, `get_report`, `flood_map`, `site_model`, `terrain_file`, `licensed_item`, `climate_facts`, `keep_plan`, `place_my_plan` (the card's "Place a house", for a host with no AI)
 
-These tools exist only when the property card v2 flag is on. Calls run as that user: same limits and saved properties as in an AI app. On the web, browsing is free and studies are paid: `open_property` and `keep_plan` are never charged, and opening never starts a study. `property_details` and `run_study` charge exactly as in an AI app. They are not recorded as an AI connection. The used-`jti` list is held in memory, so it is per instance.
+These tools exist only when the property card v2 flag is on. Calls run as that user: same limits and saved properties as in an AI app. On the web, browsing is free and studies are paid: `open_property`, `keep_plan` and `place_my_plan` are never charged, and opening never starts a study. `property_details` and `run_study` charge exactly as in an AI app. They are not recorded as an AI connection. The used-`jti` list is held in memory, so it is per instance.
 
 ## Local dev
 
