@@ -1,0 +1,52 @@
+/* The multi-property list (board approved 12-29). Colours, type and corners are the phone tokens; this file places things. */
+#list { padding: var(--ss-sp-4); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-sp-2); container-type: inline-size; }
+.ssl-brand { display: flex; align-items: center; gap: 6px; font-size: var(--ss-fs-12); line-height: var(--ss-lh-12); font-weight: 600; letter-spacing: .08em; color: var(--ss-text-2); }
+.ssl-brand svg { width: 16px; height: 16px; }
+.ssl-title { margin: var(--ss-sp-2) 0 0; font-size: var(--ss-fs-24); line-height: var(--ss-lh-24); font-weight: 600; overflow-wrap: anywhere; }
+.ssl-sum { margin: 0 0 var(--ss-sp-1); font-size: var(--ss-fs-14); line-height: var(--ss-lh-14); color: var(--ss-text-2); }
+.ssl-group { margin: var(--ss-sp-3) 0 0; font-size: var(--ss-fs-12); line-height: var(--ss-lh-12); font-weight: 600; color: var(--ss-text-3); }
+
+.ssl-row { background: var(--ss-panel); border: 1px solid var(--ss-line); border-radius: var(--ss-r-12); padding: var(--ss-sp-3); display: grid; gap: var(--ss-sp-2) var(--ss-sp-4);
+  grid-template-columns: 80px minmax(0, 1fr) auto; grid-template-areas: "map who open" "map facts open"; align-items: center; }
+.ssl-thumb { grid-area: map; width: 80px; height: 80px; border-radius: var(--ss-r-8); overflow: hidden; display: block; }
+.ssl-thumb .ssl-ground { fill: var(--ss-raised); }
+.ssl-thumb polygon { fill: rgba(255, 255, 255, .13); stroke: var(--ss-map-line); stroke-width: 2; stroke-linejoin: round; }
+/* With no imagery behind it the white line would vanish on the light ground. */
+.ssl-thumb[data-imagery="false"] polygon { stroke: var(--ss-text-2); fill: none; }
+.ssl-who { grid-area: who; min-width: 0; align-self: end; }
+.ssl-addr { margin: 0; font-size: var(--ss-fs-16); line-height: var(--ss-lh-16); font-weight: 600; overflow-wrap: anywhere; }
+.ssl-city { margin: 0; font-size: var(--ss-fs-12); line-height: var(--ss-lh-12); color: var(--ss-text-3); }
+.ssl-facts { grid-area: facts; margin: 0; display: grid; grid-template-columns: 1.35fr 1fr .8fr; gap: var(--ss-sp-3); align-self: start; min-width: 0; }
+.ssl-facts div { min-width: 0; }
+.ssl-facts dt { font-size: var(--ss-fs-12); line-height: var(--ss-lh-12); color: var(--ss-text-3); }
+.ssl-facts dd { margin: 0; font-size: var(--ss-fs-14); line-height: var(--ss-lh-14); font-weight: 500; overflow-wrap: anywhere; }
+.ssl-facts dd.ssl-none { font-weight: 400; color: var(--ss-text-3); }
+.ssl-facts dd.ssl-warn { color: var(--ss-warn); font-weight: 600; }
+#card .ssl-btn { height: var(--ss-h-button); min-width: var(--ss-h-button); padding: 0 var(--ss-sp-4); border-radius: var(--ss-r-full); border: 1px solid var(--ss-outline); background: transparent;
+  color: var(--ss-accent-ink); font: 600 var(--ss-fs-14)/1 var(--ss-font); cursor: pointer; white-space: nowrap; }
+#card .ssl-btn.ssl-primary { background: var(--ss-accent); border-color: var(--ss-accent); color: var(--ss-on-accent); }
+#card .ssl-btn:disabled { opacity: .6; cursor: default; }
+.ssl-open { grid-area: open; }
+.ssl-line { grid-column: 1 / -1; margin: 0; font-size: var(--ss-fs-14); line-height: var(--ss-lh-14); color: var(--ss-text-2); }
+
+@container (max-width: 520px) {
+  .ssl-row { grid-template-columns: 56px minmax(0, 1fr) auto; grid-template-areas: "map who open" "facts facts facts"; gap: var(--ss-sp-3); }
+  .ssl-thumb { width: 56px; height: 56px; }
+  .ssl-who { align-self: center; }
+  .ssl-facts { border-top: 1px solid var(--ss-line); padding-top: var(--ss-sp-2); gap: var(--ss-sp-2); }
+}
+
+.ssl-miss { background: var(--ss-panel); border: 1px solid var(--ss-line); border-radius: var(--ss-r-12); padding: var(--ss-sp-3) var(--ss-sp-3) var(--ss-sp-3) var(--ss-sp-4);
+  display: flex; flex-wrap: wrap; gap: var(--ss-sp-3); align-items: center; justify-content: space-between; }
+.ssl-miss p { margin: 0; font-size: var(--ss-fs-14); line-height: var(--ss-lh-14); flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.ssl-miss p b { font-weight: 600; }
+.ssl-find { display: flex; gap: var(--ss-sp-2); width: 100%; }
+#card .ssl-find input { flex: 1; min-width: 0; box-sizing: border-box; height: var(--ss-h-button); border-radius: var(--ss-r-8); border: 1px solid var(--ss-outline); background: var(--ss-panel);
+  color: var(--ss-text); padding: 0 var(--ss-sp-3); font: 400 var(--ss-fs-16)/1 var(--ss-font); }
+.ssl-empty { background: var(--ss-panel); border: 1px solid var(--ss-line); border-radius: var(--ss-r-12); padding: var(--ss-sp-6) var(--ss-sp-4); text-align: center; }
+.ssl-empty p { margin: 0; font-size: var(--ss-fs-14); line-height: var(--ss-lh-14); color: var(--ss-text-2); }
+.ssl-empty p.ssl-h { font-size: var(--ss-fs-16); line-height: var(--ss-lh-16); font-weight: 600; color: var(--ss-text); margin-bottom: var(--ss-sp-1); }
+
+#back { padding: var(--ss-sp-2) var(--ss-sp-3); border-bottom: 1px solid var(--ss-line); background: var(--ss-panel); }
+#card.is-full #back { position: absolute; left: 12px; top: 48px; z-index: 12; padding: 0; border: 0; background: transparent; }
+#card.is-full #back .ssl-btn { background: var(--ss-panel); }

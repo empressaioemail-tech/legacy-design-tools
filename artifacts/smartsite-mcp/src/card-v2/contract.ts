@@ -47,7 +47,11 @@ export type PropertyModel = {
   hostPage: boolean;
   /** A share-key card carrying the flood study's overlay. */
   studyShared: boolean;
+  /** A share-key card page: the carried study's PDF and the two buttons. Null everywhere else. */
+  link: { pdf: Partial<Record<StudyKind, string>>; buildUrl: string; permitPlansUrl: string | null } | null;
   preview: boolean;
+  /** The host asked for the 3D view first. */
+  startIn3d: boolean;
   /** place_my_plan: the plan on the lot. Null on a plain property card. */
   plan: PlanView | null;
 };
@@ -118,6 +122,18 @@ function parseFloodAreas(v: unknown): FloodArea[] {
   return out;
 }
 
+function parseLink(v: unknown): PropertyModel["link"] {
+  const r = rec(v);
+  const buildUrl = httpsUrl(r?.buildUrl);
+  if (!r || !buildUrl) return null;
+  const pdf: Partial<Record<StudyKind, string>> = {};
+  for (const kind of STUDY_KINDS) {
+    const url = httpsUrl(rec(r.pdf)?.[kind]);
+    if (url) pdf[kind] = url;
+  }
+  return { pdf, buildUrl, permitPlansUrl: httpsUrl(r.permitPlansUrl) };
+}
+
 export function parseProperty(sc: unknown): PropertyModel | null {
   const r = rec(sc);
   if (!r || r.v !== 2) return null;
@@ -160,6 +176,8 @@ export function parseProperty(sc: unknown): PropertyModel | null {
     shareUrl: httpsUrl(r.shareUrl),
     channel: r.channel === "chat" || r.channel === "web" || r.channel === "envelope" ? r.channel : "public",
     hostPage: r.hostPage === true && r.channel === "public",
+    link: r.hostPage === true && r.channel === "public" ? parseLink(r.link) : null,
+    startIn3d: r.startView === "3d",
     plan: parsePlanView(r.plan),
   };
 }
@@ -224,7 +242,7 @@ export function cardParts(m: Pick<PropertyModel, "channel" | "hostPage">): { lot
 
 const KEEP_CAPS = new Set(["US", "FM", "RM", "CR", "SH", "IH", "TX", "N", "S", "E", "W", "NE", "NW", "SE", "SW", "PR"]);
 /** "380 WOODLANDS DR" to "380 Woodlands Dr". A string with any lower-case letter is left as written. */
-function titleCase(s: string): string {
+export function titleCase(s: string): string {
   if (/[a-z]/.test(s)) return s;
   return s.replace(/[A-Z0-9']+/g, (w) =>
     KEEP_CAPS.has(w) ? w : /^\d/.test(w) ? w.toLowerCase() : w.startsWith("MC") && w.length > 2 ? "Mc" + w[2] + w.slice(3).toLowerCase() : w[0] + w.slice(1).toLowerCase(),

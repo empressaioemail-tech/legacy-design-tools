@@ -1,7 +1,7 @@
 /**
  * One property card (Nick 12-27: "one card + keep the list"). With property card v2 on, open_property is the only card for
- * one property: find_parcel and get_smart_site answer in text. The list tools keep the list board, and place_my_plan draws
- * the same card as open_property with the plan on it (tools.ts). get_smart_site's side-by-side grid lives on as
+ * one property: find_parcel and get_smart_site answer in text. The list tools draw the card's list view, and place_my_plan draws
+ * the same card as open_property with the plan on it (tools.ts). get_smart_site's side-by-side compare lives on as
  * compare_parcels, which runs get_smart_site itself. With the flag off nothing here applies.
  */
 
@@ -16,7 +16,7 @@ export const COMPARE_TOOL = {
   title: "Compare properties",
   description:
     SMARTSITE_VOICE_LINE +
-    " Use when the user wants two or more properties compared side by side; the card shows them as a grid. Give parcelNodeIds (from find_parcel or a list). " +
+    " Use when the user wants two or more properties compared side by side; the card lists them with zoning, flood zone and lot size. Give parcelNodeIds (from find_parcel or a list). " +
     "This is get_smart_site's read of the same list: the same facts, limits and charge (the full read uses the account's credits once per property per 30 days; reading it again within 30 days is free). " +
     "depth is as on get_smart_site: left out, a short list gets the full read and a long one the short read. To look at one property, use open_property.",
 } as const;

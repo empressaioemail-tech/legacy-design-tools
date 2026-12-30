@@ -34,6 +34,6 @@ export function hostedCardPage(cardHtml: string, payload: CardV2Payload, callPat
   if (cardHtml === PLACEHOLDER_HTML) return null;
   const title = String(payload.parcel.address ?? "Property").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   return cardHtml
-    .replace("<title>Smart Site property</title>", () => `<title>${title} · Smart Site</title>\n<meta name="robots" content="noindex">\n<style>body{margin:0}#card{max-width:760px;margin:0 auto}</style>`)
+    .replace("<title>Smart Site property</title>", () => `<title>${title} · Smart Site</title>\n<meta name="robots" content="noindex">\n<style>html:root{overflow-x:hidden;overflow-y:auto}html body{margin:0;overflow:visible}#card{max-width:760px;margin:0 auto}</style>`)
     .replace("<body>", () => `<body>\n<script>${hostScript(payload, callPath)}</script>`);
 }

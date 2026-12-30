@@ -3,9 +3,13 @@
  *
  *   GET  /card/p/<parcelId>[?in=page]     the public card (signed out, no study), channel "public"; in=page (set by
  *                                         Smart Site's own parcel page) adds hostPage: the lot bar, studies ask to sign in
- *   GET  /card/k/<key>[?frame=envelope]   a share-key card: public view plus that key's study overlay and, while the
- *                                         key's owner has paid for it, the full read's public-record facts (full-read.ts);
- *                                         channel "envelope" with frame=envelope (set by the Naevus envelope), else "public"
+ *   GET  /card/k/<key>[?frame=envelope]   a share-key card: the same card as in=page (lot bar, studies ask to sign in),
+ *                                         plus that key's study overlay (ready, with its PDF), the "what you can build"
+ *                                         button and, while the key's owner has paid for it, the full read's
+ *                                         public-record facts (full-read.ts). With frame=envelope (set by the Naevus
+ *                                         envelope) it is view-only, channel "envelope". Share gives this same link
+ *   GET  /card/k/<key>/report/flood.pdf   the PDF of the flood study, only for a live key that carries it
+ *   ?view=3d (on /p or /k): the card opens on its 3D view instead of the map.
  *   ?frame=envelope (on /p or /k): view-only, never the page's lot bar, and NO frame-ancestors. The Naevus envelope page
  *   runs in a CSP sandbox without allow-same-origin, so its origin is opaque and no frame-ancestors value can match it.
  *   These answers carry no sign-in, cookie, form or paid action (Nick ruled 12-27: both /p and /k, as Naevus asked).
@@ -13,29 +17,35 @@
  *   GET  (same URLs)?format=text          a facts summary of at most 8 KB (X-Max-Bytes); Accept: text/plain
  *                                         also works. The edge cache (Cloudflare) ignores Vary: Accept, so only
  *                                         ?format=text is shared-cached; negotiated answers are private.
- *   POST (same URLs)/call                 the in-page host's tools/call; site_model only
+ *   POST (same URLs)/call                 the in-page host's tools/call; site_model, and flood_map on a study key
  *
- * No sign-in, no cookies, nothing that charges. Framable by Naevus only.
+ * No sign-in, no cookies, nothing that charges. Framable by Naevus only. No owner, value or sale figure in anything
+ * served (withheld.ts).
  */
 
 import express, { type Express, type Request, type Response } from "express";
 
 import { GROUND_TILE_URL_TEMPLATE } from "../card/panel-lib.js";
 import { PLAN_FIT_ORIGIN } from "../card/answer-first-html.js";
-import type { CardV2FactGroup, CardV2FloodArea, CardV2Payload, CardV2Study } from "../property-card-v2-contract.js";
+import type { CardV2FactGroup, CardV2FloodArea, CardV2Link, CardV2Payload, CardV2Study } from "../property-card-v2-contract.js";
+import { exportFileName, formatsFor } from "../export-formats.js";
 import { MAP_ATTRIBUTION, bboxOf } from "../property-card-v2/shape.js";
 import type { ToolResult } from "../tools-types.js";
 import { fullValue, withFullRead } from "./full-read.js";
 import { CARD_TEXT_MAX_BYTES, cardFactsText, type StudyHeadline } from "./facts-text.js";
-import { lookupCardKey, type CardKeyStore } from "./keys.js";
+import { cardKeyUrl, lookupCardKey, type CardKeyStore } from "./keys.js";
 import { hostedCardPage } from "./page.js";
 import type { PublicCard, PublicCardRead } from "./public-card.js";
 import { PUBLIC_PARCEL_ID_RE } from "./public-parcel-url.js";
+import { safeSummary, withoutWithheld } from "./withheld.js";
 
 /** Naevus envelopes, and Smart Site's own public parcel pages (hauska-map frames /card/p). */
 export const CARD_FRAME_ANCESTORS = "https://naevus.io https://*.naevus.io https://smartsite.cloud https://www.smartsite.cloud";
 
-/** The only tools a hosted card page may call. Never a paid action, a study run, a report or a licensed item. */
+/**
+ * The only tools every hosted card page may call. Never a paid action, a study run or a licensed item. A share key that
+ * carries the flood study also gets flood_map, the study's drawing (handled in the route).
+ */
 export const CARD_PAGE_TOOLS: ReadonlySet<string> = new Set(["site_model"]);
 
 const PAGE_STUDIES: readonly CardV2Study[] = (
@@ -54,16 +64,22 @@ export type CardHostDeps = {
   /** A chunk of the terrain model. overlay false: bare ground, never water. */
   siteModel(parcelId: string, offset: number, overlay: boolean): Promise<ToolResult>;
   studyHeadline(parcelId: string): Promise<StudyHeadline | null>;
+  /** A chunk of the flood study's map layers. Asked only for a key that carries the study. Never charges. */
+  floodMap(parcelId: string, offset: number): Promise<ToolResult>;
+  /** The flood study's PDF as already made. Asked only for a key that carries the study. Never charges. */
+  floodReport(parcelId: string): Promise<Buffer | null>;
   /** The carried full-read facts when the key's owner has paid for them now; null serves the public card. */
   fullRead(ownerUserId: string, parcelId: string): Promise<CardV2FactGroup[] | null>;
   keys: CardKeyStore;
   cardHtml(): string;
   aerialTemplate?: string;
+  /** "Get permit-ready plans" opens this. Unset: read from SS_PERMIT_PLANS_URL; empty hides the button. */
+  permitPlansUrl?: string;
 };
 
 export function cardPagePayload(
   card: PublicCard,
-  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null },
+  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null; link?: CardV2Link | null; shareUrl?: string; startIn3d?: boolean },
 ): CardV2Payload {
   return {
     v: 2,
@@ -81,7 +97,8 @@ export function cardPagePayload(
     flood: { zone: card.floodZone, readAt: null, share: null },
     summary: card.summary,
     facts: opts.fullRead ? withFullRead(card.facts, opts.fullRead) : card.facts,
-    studies: opts.hostPage ? [...PAGE_STUDIES] : [],
+    // A study a share key carries is ready: its panel shows it instead of asking to sign in.
+    studies: opts.hostPage ? PAGE_STUDIES.map((s) => (opts.link?.pdf[s.kind] ? { ...s, state: "ready" as const } : s)) : [],
     map: {
       tiles: { aerial: opts.aerialTemplate ?? GROUND_TILE_URL_TEMPLATE, parcels: null, flood: null },
       attribution: MAP_ATTRIBUTION,
@@ -89,10 +106,12 @@ export function cardPagePayload(
     },
     account: { signedIn: false, canRun: false, creditsUrl: opts.hostPage ? pageSignInUrl(card.parcelId) : null },
     preview: false,
-    shareUrl: card.canonicalUrl,
+    shareUrl: opts.shareUrl ?? card.canonicalUrl,
     channel: opts.channel,
     ...(opts.studyShared ? { studyShared: true } : {}),
     ...(opts.hostPage ? { hostPage: true } : {}),
+    ...(opts.hostPage && opts.link ? { link: opts.link } : {}),
+    ...(opts.startIn3d ? { startView: "3d" as const } : {}),
   };
 }
 
@@ -110,6 +129,16 @@ function commonHeaders(res: Response): void {
 function refuse(res: Response, status: number, error: string): void {
   res.setHeader("Cache-Control", "no-store");
   res.status(status).type("text/plain").send(error + "\n");
+}
+
+/** What a shared link adds to the parcel page's card: the carried study's PDF and the two buttons. */
+function sharedLink(key: string, parcelId: string, overlay: boolean, permitPlansUrl: string | undefined): CardV2Link {
+  const plans = (permitPlansUrl ?? process.env.SS_PERMIT_PLANS_URL ?? "").trim();
+  return {
+    pdf: overlay ? { flood: `${cardKeyUrl(key)}/report/flood.pdf` } : {},
+    buildUrl: pageSignInUrl(parcelId),
+    permitPlansUrl: /^https:\/\/[^\s"'<>]+$/i.test(plans) ? plans : null,
+  };
 }
 
 export function registerCardHost(app: Express, deps: CardHostDeps): void {
@@ -140,9 +169,11 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       if (!read.ok) {
         return read.reason === "not_found" ? refuse(res, 404, "card_not_found") : refuse(res, 503, "card_unavailable");
       }
-      const card = read.card;
+      // Every output below is built from these two, so no owner, value or sale figure reaches any of them.
+      const card = { ...read.card, facts: withoutWithheld(read.card.facts), summary: safeSummary(read.card.summary) };
       // Checked again on every view: a lapsed payment serves the public card.
-      const fullRead = t.fullReadOwner ? await deps.fullRead(t.fullReadOwner, t.parcelId).catch(() => null) : null;
+      const full = t.fullReadOwner ? await deps.fullRead(t.fullReadOwner, t.parcelId).catch(() => null) : null;
+      const fullRead = full ? withoutWithheld(full) : null;
       // A keyed card is never cached: a revoked link stops at once. The edge cache ignores Vary: Accept, so an
       // answer chosen by the Accept header is never shared-cached (a cached HTML page would answer a text read).
       // Only the explicit ?format=text URL, which has its own cache key, is public.
@@ -160,16 +191,36 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
 
       const channel = envelope ? "envelope" : "public";
       const floodAreas = await deps.floodAreas(card.center).catch(() => []);
-      // The page's lot bar and sign-in never render inside an envelope.
-      const hostPage = !t.keyed && !envelope && req.query.in === "page";
-      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage, fullRead });
       const ref = (req.params as { kind: string; ref: string });
+      // The page's lot bar and sign-in never render inside an envelope. A shared link is the same card as the page.
+      const hostPage = !envelope && (t.keyed || req.query.in === "page");
+      const link = t.keyed && !envelope ? sharedLink(ref.ref, t.parcelId, t.overlay, deps.permitPlansUrl) : null;
+      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage, startIn3d: req.query.view === "3d", fullRead, link, ...(link ? { shareUrl: cardKeyUrl(ref.ref) } : {}) });
       const html = hostedCardPage(deps.cardHtml(), payload, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`);
       if (!html) return refuse(res, 503, "card_not_built");
       res.setHeader("Cache-Control", cache);
       res.type("text/html; charset=utf-8").send(html);
     } catch {
       refuse(res, 503, "card_unavailable");
+    }
+  });
+
+  // The key is checked on every download, so revoking the link stops the PDF with it.
+  router.get("/k/:ref/report/flood.pdf", async (req, res) => {
+    commonHeaders(res);
+    try {
+      const t = await target({ params: { kind: "k", ref: (req.params as { ref: string }).ref } } as unknown as Request);
+      if (!t.ok) return refuse(res, t.status, t.error);
+      if (!t.overlay) return refuse(res, 404, "report_not_on_this_link");
+      const read = await deps.publicCard(t.parcelId);
+      if (!read.ok) return refuse(res, read.reason === "not_found" ? 404 : 503, "card_unavailable");
+      const bytes = await deps.floodReport(t.parcelId);
+      if (!bytes) return refuse(res, 503, "report_unavailable");
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("Content-Disposition", `attachment; filename="${exportFileName(formatsFor("flood")[0]!, t.parcelId)}"`);
+      res.type("application/pdf").send(bytes);
+    } catch {
+      refuse(res, 503, "report_unavailable");
     }
   });
 
@@ -187,17 +238,19 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
     } catch {
       return void say(400, "bad_request");
     }
-    if (typeof body?.name !== "string" || !CARD_PAGE_TOOLS.has(body.name)) return void say(403, "tool_not_offered_on_this_page");
+    const name = typeof body?.name === "string" ? body.name : "";
+    if (!CARD_PAGE_TOOLS.has(name) && name !== "flood_map") return void say(403, "tool_not_offered_on_this_page");
     try {
       const t = await target(req);
       if (!t.ok) return void say(t.status, t.error);
+      if (name === "flood_map" && !t.overlay) return void say(403, "tool_not_offered_on_this_page");
       const args = (body.arguments ?? {}) as { parcelId?: unknown; offset?: unknown };
       if (args.parcelId !== t.parcelId) return void say(403, "parcel_not_on_this_page");
       const offset = Number.isInteger(args.offset) && (args.offset as number) >= 0 ? (args.offset as number) : 0;
       // Only a parcel the public card serves (the served-county gate and the page's own 404 apply).
       const read = await deps.publicCard(t.parcelId);
       if (!read.ok) return void say(read.reason === "not_found" ? 404 : 503, "card_unavailable");
-      res.json(await deps.siteModel(t.parcelId, offset, t.overlay));
+      res.json(name === "flood_map" ? await deps.floodMap(t.parcelId, offset) : await deps.siteModel(t.parcelId, offset, t.overlay));
     } catch {
       say(503, "card_unavailable");
     }

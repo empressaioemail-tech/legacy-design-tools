@@ -62,7 +62,7 @@ export type CardV2Payload = {
   };
   account: { signedIn: boolean; canRun: boolean; creditsUrl: string | null };
   preview: boolean;
-  /** The free public card for this property, the link anyone can share (no account needed). Absent: no link on the Share sheet. */
+  /** The link the Share sheet gives (no account needed): the free public card, or on a share-key page that same link. */
   shareUrl?: string | null;
   /** A share-key card that carries the flood study's overlay on the 3D view. */
   studyShared?: boolean;
@@ -71,6 +71,19 @@ export type CardV2Payload = {
   /** A public card framed by Smart Site's own parcel page (/card/p?in=page): the lot bar shows, a study tap asks to
    * sign in (account.creditsUrl carries the sign-in link), and the facts stay off the card (the page lists them). */
   hostPage?: boolean;
+  /** A share-key card page (never inside an envelope). Only read with hostPage. */
+  link?: CardV2Link;
+  /** Open on the 3D view instead of the map. Set only by a host that asks (?view=3d on a card page, or the web app). */
+  startView?: "3d";
+};
+
+export type CardV2Link = {
+  /** The PDF of each study the key carries; those studies are ready, the others ask to sign in. */
+  pdf: Partial<Record<CardV2StudyKind, string>>;
+  /** "See what you can build here": the same sign-in link the parcel page uses. */
+  buildUrl: string;
+  /** "Get permit-ready plans"; null hides it. */
+  permitPlansUrl: string | null;
 };
 
 /** structuredContent of property_details {parcelId}. */
@@ -119,4 +132,40 @@ export type CardV2ReportState = {
   kind: CardV2StudyKind;
   state: CardV2StudyState;
   message: string;
+};
+
+/** The multi-property list (create_screen, list_screens, find_parcels, find_nearest_parcels, compare_parcels): `structuredContent.listCard`. */
+export type CardV2ListFlood = { text: string; warn: boolean };
+
+export type CardV2ListFact = "zoning" | "flood" | "lot";
+
+export type CardV2ListRow =
+  | {
+      kind: "property";
+      parcelId: string;
+      /** As the record writes it; the card puts it in title case. */
+      address: string | null;
+      city: string | null;
+      county: string | null;
+      /** The district, "County does not zone", or null. */
+      zoning: string | null;
+      flood: CardV2ListFlood | null;
+      acres: number | null;
+      outline: CardV2Outline | null;
+      /** Facts that were not read: an empty one says "Not available yet", any other empty one "Not on record". */
+      unread: CardV2ListFact[];
+    }
+  | { kind: "not_found"; query: string }
+  | { kind: "choose"; query: string; candidates: Array<{ parcelId: string; label: string }> };
+
+export type CardV2List = {
+  v: 2;
+  view: "list";
+  title: string;
+  rows: CardV2ListRow[];
+  /** list_screens with no screen: the saved lists, instead of rows. */
+  lists: Array<{ screenId: string; name: string; count: number | null }> | null;
+  /** A refusal or credit line, shown in place of rows. */
+  note: { message: string; url: string | null; button: string | null } | null;
+  tiles: { aerial: string };
 };

@@ -5,18 +5,18 @@
  * still inside the 30-day window. Reading for a link never charges: the charge is a separate call (credits.ts).
  *
  * WHITELIST. Only the rows named in CARRIED reach a link, from the county, city and utility records the full read
- * already holds. Never a licensed item (those are served by their own tools, never by this read), never the owner's
- * mailing address, never a sale price, and never an owner name the record withholds.
+ * already holds. Never a licensed item (those are served by their own tools, never by this read), and never an owner
+ * name or mailing address, an appraisal or market value, or a sale price (Nick, 12-29; withheld.ts).
  */
 
 import { LOOKUP_WINDOW_DAYS, REPORT_KIND_ACTION } from "@workspace/db/smartsite-credits";
 
-import { ownerDisplayFrom, ownerDisplayFromOneDoor } from "../card/panel-lib.js";
 import { cortexFetch, loadCortexClientConfig } from "../cortex-client.js";
 import { customerizePayload } from "../customer-payload.js";
 import type { CardV2FactGroup } from "../property-card-v2-contract.js";
 import { fullFacts, rec } from "../property-card-v2/shape.js";
 import { normalizeGetSmartSiteResponseText } from "../tool-honesty.js";
+import { withoutWithheld } from "./withheld.js";
 
 const READ_TIMEOUT_MS = 8_000;
 
@@ -27,27 +27,13 @@ export const CARRIED: Readonly<Record<string, readonly string[]>> = {
   "Flood and drainage": ["Flood zone", "Floodway", "Base flood elevation", "Read at", "Drainage"],
   Utilities: ["Water", "Sewer", "Electric"],
   "Structure and district": ["Year built", "Living area", "School district"],
-  "County appraisal": ["Market value", "Assessed value", "Land value", "Improvement value"],
 };
-
-/** The owner's name as the record publishes it, or null. The one-door reader's answer wins when it is on. */
-function publishedOwnerName(data: Record<string, unknown>): string | null {
-  if (data.oneDoorMode === "on") {
-    const shown = ownerDisplayFromOneDoor(rec(data.facts).owner);
-    return shown?.kind === "present" && shown.name ? shown.name : null;
-  }
-  const fact = rec(data.ownerFact);
-  const shown = ownerDisplayFrom(fact);
-  return shown?.kind === "present" && typeof fact.ownerName === "string" && fact.ownerName.trim() ? shown.name : null;
-}
 
 /** The carried groups from a full read record (already in customer words). */
 export function carriedFacts(data: Record<string, unknown>): CardV2FactGroup[] {
-  const groups = fullFacts(data)
-    .facts.map((g) => ({ group: g.group, rows: g.rows.filter((r) => CARRIED[g.group]?.includes(r.label)) }))
-    .filter((g) => g.rows.length > 0);
-  const owner = publishedOwnerName(data);
-  return owner ? [...groups, { group: "Owner", rows: [{ label: "Owner of record", value: owner, state: "ok" }] }] : groups;
+  return withoutWithheld(
+    fullFacts(data).facts.map((g) => ({ group: g.group, rows: g.rows.filter((r) => CARRIED[g.group]?.includes(r.label)) })),
+  );
 }
 
 /**
