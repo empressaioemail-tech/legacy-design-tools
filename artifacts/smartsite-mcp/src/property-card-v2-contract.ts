@@ -14,6 +14,8 @@ export type CardV2Study = {
   /** True when running it would use the account's credits. No amount travels to the card or the model (Nick 12-12). */
   usesCredits: boolean;
   readyAt: string | null;
+  /** Flood only, when ready: the study's own headline figures, two or three lines. */
+  headline?: string;
 };
 
 export type CardV2FactState = "ok" | "not_on_record" | "not_available_yet";
@@ -73,6 +75,8 @@ export type CardV2Payload = {
   hostPage?: boolean;
   /** A share-key card page (never inside an envelope). Only read with hostPage. */
   link?: CardV2Link;
+  /** "Get permit-ready plans", on the public lot card and a shared one. Only read with hostPage. */
+  permitPlansUrl?: string;
   /** Open on the 3D view instead of the map. Set only by a host that asks (?view=3d on a card page, or the web app). */
   startView?: "3d";
   /** "none": no AI acts for the person, so the card offers the sample houses. Set by /card/p?in=page and the web app. */
@@ -84,8 +88,6 @@ export type CardV2Link = {
   pdf: Partial<Record<CardV2StudyKind, string>>;
   /** "See what you can build here": the same sign-in link the parcel page uses. */
   buildUrl: string;
-  /** "Get permit-ready plans"; null hides it. */
-  permitPlansUrl: string | null;
 };
 
 /** structuredContent of property_details {parcelId}. */

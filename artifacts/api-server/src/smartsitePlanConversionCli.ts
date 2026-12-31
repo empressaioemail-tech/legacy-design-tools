@@ -56,7 +56,7 @@ async function main(): Promise<number> {
         parts.push(`cancel-at-period-end ${r.cancelScheduled ? "yes" : r.cancelAlreadySet ? "already set" : "no"}`);
         parts.push(`credits ${r.credits}${r.alreadyConverted ? " (already granted)" : ""}`);
       }
-      if (r.action !== "skip") parts.push(`free $10 ${r.freeGrant}`);
+      if (r.action !== "skip") parts.push(`free credit ${r.freeGrant}`);
       if (r.error) parts.push(`ERROR ${r.error} (nothing written for this account)`);
       console.log(parts.join(" | "));
     }

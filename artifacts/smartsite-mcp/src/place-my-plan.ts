@@ -11,7 +11,7 @@
  * which passes its overall dimensions as `footprint`: that needs no file and no room.
  *
  * Nick 12-29: the starting spot is chosen (plan-place.ts): clear of the existing buildings and inside the setbacks, behind the
- * building on an improved lot, on the front setback line facing the street on a bare one. eastFt and northFt, when given, are
+ * main building on an improved lot (Nick 12-30: behind first), on the front setback line facing the street on a bare one. eastFt and northFt, when given, are
  * the plan's centre measured from the middle of the lot. A placement is kept by saving the property (save_property with
  * `plan`); where the property is already saved, place and move keep it there. A job room still keeps placed-building.json.
  * Every result says whether it fits at the spot drawn and what was checked.

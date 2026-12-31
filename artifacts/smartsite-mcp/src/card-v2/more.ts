@@ -53,6 +53,16 @@ type Result = { fields: [string, string][]; asOf: string | null; note: string | 
 type ClimateRow = { label: string; value: string | null; status: "ok" | "demo" | "coming"; source: string | null };
 type Climate = { groups: { group: string; rows: ClimateRow[] }[]; note: string | null };
 
+/** The More row's groups. A card with no licensed data to show draws no licensed group at all. */
+export function moreGroups(licensed: boolean): MoreGroup[] {
+  return licensed ? ["Record", "Ownership", "Building", "Market", "Climate"] : ["Record", "Climate"];
+}
+
+/** Licensed groups: a signed-in person's own card only. Never the public parcel page, a share link or an envelope. */
+export function showsLicensed(m: { account: { signedIn: boolean }; hostPage?: boolean; channel?: string } | null | undefined): boolean {
+  return !!m && m.account.signedIn && !m.hostPage && m.channel !== "public" && m.channel !== "envelope";
+}
+
 export function createMore(deps: { esc: (s: unknown) => string; call: Tool; signedIn: () => boolean; render: () => void; openRecord: () => void; closeOthers: () => void; closeIcon: string; headExtra?: () => string }) {
   const { esc } = deps;
   let open = false;
@@ -72,7 +82,7 @@ export function createMore(deps: { esc: (s: unknown) => string; call: Tool; sign
   let climate: Climate | null = null;
   let climateBusy = false;
 
-  const groups = (): MoreGroup[] => (deps.signedIn() ? ["Record", "Ownership", "Building", "Market", "Climate"] : ["Record", "Climate"]);
+  const groups = (): MoreGroup[] => moreGroups(deps.signedIn());
 
   async function look(key: string) {
     busy.add(key);

@@ -45,7 +45,7 @@ import {
 import { executeMyAccount } from "./my-account.js";
 import { COMPARE_TOOL, ONE_CARD_TEXT_TOOLS, TEXT_ONLY_CARD_CONTRACT, textOnlyDescription, textOnlyResultText } from "./one-card.js";
 import { propertyCardV2Enabled } from "./property-card-v2/flags.js";
-import { attachListCard, LIST_CARD_TOOLS, type ListCardTool } from "./property-card-v2/list.js";
+import { attachListCard, compareAsTable, LIST_CARD_TOOLS, type ListCardTool } from "./property-card-v2/list.js";
 import { executePlaceMyPlan, PLACE_ACTIONS, readPlacedBuilding, type PlaceMyPlanArgs, type PlaceResult } from "./place-my-plan.js";
 import { ATTACHMENT_SIDES, FOOTPRINT_SOURCES } from "./plan-footprint.js";
 import { existingBuildingsFor, lngLatToFrame, readPlanContext } from "./plan-fit.js";
@@ -61,6 +61,7 @@ import { resolveExportDescriptor } from "./export-descriptor.js";
 import { executeFeasibilityExport } from "./feasibility-export.js";
 import { trimModelText } from "./model-record.js";
 import { withExportHandoff, withReadId } from "./naevus-handoff.js";
+import type { CardV2Payload } from "./property-card-v2-contract.js";
 import { beginToolCharge, type BeginCharge, settleToolCharge } from "./credits.js";
 import {
   COVERAGE_CHECK_UNAVAILABLE_DISPLAY,
@@ -1542,12 +1543,17 @@ export function registerTools(server: McpServer, opts: { planCardPayload?: PlanC
 /** The keys of place_my_plan's answer the AI reads; the rest of it (the lot drawing) goes to the card. */
 const PLAN_MODEL_KEYS = ["planFitNote", "fit", "spot", "buildingCount", "existingBuildings", "nearestBuildingFt", "nearestLotLineFt", "candidates", "buildingsFrom", "keepPlan", "saveOffer", "placed", "kept", "planIdeas", "answerGuidance"] as const;
 
-export function planModelText(out: Record<string, unknown>, parcelId: string): string {
+export function planModelText(out: Record<string, unknown>, parcelId: string, card?: object): string {
+  const shown = card as Partial<CardV2Payload> | undefined;
+  const property = shown?.parcel
+    ? { address: shown.parcel.address, acres: shown.parcel.acres, zoning: shown.parcel.zoning, floodZone: shown.flood?.zone ?? null, summary: shown.summary }
+    : null;
   const building = out.proposedBuilding as Record<string, unknown> | undefined;
   const { ringFt: _r, attachments, ...words } = building ?? {};
   return JSON.stringify({
     status: "ok",
     parcelId,
+    ...(property ? { property } : {}),
     ...(building
       ? { proposedBuilding: { ...words, ...(Array.isArray(attachments) ? { attachments: attachments.map((a: { label?: unknown }) => ({ label: a.label })) } : {}) } }
       : {}),
@@ -1575,7 +1581,7 @@ function registerPlanCardTool(server: McpServer, tool: (typeof SMARTSITE_MCP_TOO
       const out = JSON.parse(plain.content[0]?.type === "text" ? plain.content[0].text : "{}") as Record<string, unknown>;
       const card = await payload(planCard.lookup, planCard.view.parcelId);
       return {
-        content: [{ type: "text" as const, text: planModelText(out, planCard.view.parcelId) }],
+        content: [{ type: "text" as const, text: planModelText(out, planCard.view.parcelId, card) }],
         structuredContent: { ...card, plan: planCard.view } as Record<string, unknown>,
         isError: false,
       };
@@ -1600,9 +1606,20 @@ function withListCard(tool: ListCardTool, handler: ToolHandler): ToolHandler {
 
 /**
  * compare_parcels IS get_smart_site on a list: the same run, so the same charge, 30-day re-read, give-back and result
- * shaping (hence the "get_smart_site" name below). The only difference is that it keeps the compare grid.
+ * shaping (hence the "get_smart_site" name below). It keeps the compare grid, and its text is a short table (property-card-v2/list.ts).
  */
 function registerCompareTool(server: McpServer): void {
+  const run = withListCard(
+    "compare_parcels",
+    attachStandingVocabBlock("get_smart_site", (args: Record<string, unknown>) =>
+      runSmartsiteTool(
+        "get_smart_site",
+        // Never the paid full read by default (QA 12-30): a short list would otherwise get it from get_smart_site's own default.
+        { parcelNodeId: args.parcelNodeIds, depth: args.depth ?? "stub" },
+        { drawsCard: true },
+      ),
+    ),
+  );
   server.registerTool(
     COMPARE_TOOL.name,
     {
@@ -1617,16 +1634,7 @@ function registerCompareTool(server: McpServer): void {
       annotations: annotationsFor("get_smart_site"),
       _meta: LIST_CARD_META,
     },
-    withListCard(
-      "compare_parcels",
-      attachStandingVocabBlock("get_smart_site", (args: Record<string, unknown>) =>
-        runSmartsiteTool(
-          "get_smart_site",
-          { parcelNodeId: args.parcelNodeIds, ...(args.depth ? { depth: args.depth } : {}) },
-          { drawsCard: true },
-        ),
-      ),
-    ),
+    async (args: Record<string, unknown>) => compareAsTable(await run(args)),
   );
 }
 
@@ -2314,6 +2322,7 @@ export async function runSmartsiteTool(
             callerTier: "public-paid",
             lookupPaidParcel: charged.charge.paidParcels.includes(parcelNodeId) || auth.devRole ? parcelNodeId : undefined,
             entitlement,
+            newRunPaid: charged.charge.refs.length > 0,
             resolveDescriptor,
           }),
         ));
@@ -2324,6 +2333,8 @@ export async function runSmartsiteTool(
             parcelNodeId,
             callerTier: "public-paid",
             lookupPaidParcel: charged.charge.paidParcels.includes(parcelNodeId) || auth.devRole ? parcelNodeId : undefined,
+            // No ledger reference = this call cost nothing: the run is already paid for, so it is reused.
+            newRunPaid: charged.charge.refs.length > 0,
             format: (args as { format?: string }).format,
             resolveDescriptor,
             proposedBuilding: buildingArg(args),
@@ -2369,6 +2380,7 @@ export async function runSmartsiteTool(
               callerTier: "public-paid",
               format: (args as { format?: string }).format,
               proposedBuilding: buildingArg(args),
+              newRunPaid: charged.charge.refs.length > 0,
             },
             // a terrain build that fails after "being prepared" was answered gives this call's charge back
             { onLateFailure: () => void settleToolCharge({ userId: auth.userId, charge: charged.charge, result: exportFailedResult(kind, "drawing_failed") }) },

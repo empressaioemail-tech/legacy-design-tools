@@ -5,11 +5,20 @@
  * Text here passes the customer-words filter (customer-payload.ts), so it names no tool.
  */
 
+import { FILE_LINK_TTL_MS } from "./file-links.js";
 import { exportFileName, formatsFor, type ExportKindName } from "./export-formats.js";
 import type { ToolResult } from "./tools-types.js";
 
 export const FILE_FILING_NOTE =
   "To file this in Naevus, give Naevus this link to import, with the file name, type and sha256 shown here. Never download, paste or re-encode the file.";
+/** Asking again inside the study's 30 days uses no credits, and hands out a newly signed link. */
+export const SHORT_LINK_NOTE = "This link works for 15 minutes. Ask again within 30 days for a new one at no charge.";
+
+function isShortLink(expiresAt: unknown): boolean {
+  const at = typeof expiresAt === "string" ? Date.parse(expiresAt) : NaN;
+  return Number.isFinite(at) && at - Date.now() <= FILE_LINK_TTL_MS;
+}
+
 export const CARD_FILING_NOTE =
   "This link is the live property card. Give the link to Naevus for the property room. Never download, save or paste the page.";
 
@@ -88,6 +97,7 @@ export function withExportHandoff(result: ToolResult): ToolResult {
     ...(run ? { readId: `${kind}:${parcelNodeId}:${run}` } : {}),
     download: { ...download, fileName: str(download.fileName) ?? exportFileName(spec, parcelNodeId) },
     ...(csv ? { dataCsv: { ...csv, fileName: str(csv.fileName) ?? exportFileName(csvSpec, parcelNodeId) } } : {}),
+    ...(str(download.url) && isShortLink(download.expiresAt) ? { linkNote: SHORT_LINK_NOTE } : {}),
     ...(str(download.url) ? { filing: FILE_FILING_NOTE } : {}),
   };
   return { ...result, content: [{ type: "text", text: JSON.stringify(next) }, ...result.content.slice(1)] };

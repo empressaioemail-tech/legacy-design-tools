@@ -36,7 +36,7 @@ export const SMARTSITE_PROMPTS = [
     title: "Compare parcels",
     description: "Several properties side by side as a card grid.",
     args: { addresses: "Two or more addresses or parcel ids, separated by commas" },
-    text: (a: Record<string, string>) => `Compare these in Smart Site, with full detail on each: ${a.addresses}.`,
+    text: (a: Record<string, string>) => `Compare these in Smart Site: ${a.addresses}.`,
   },
   {
     name: "my_saved_properties",

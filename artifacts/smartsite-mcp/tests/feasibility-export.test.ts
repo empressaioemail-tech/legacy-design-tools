@@ -222,7 +222,7 @@ describe("feasibility-export (P-119 / OPS-16 A-103, async since P-155)", () => {
   // failed) and passes against the fix (a `ready` job older than
   // FEASIBILITY_READY_REUSE_WINDOW_MS is treated like `failed` — re-tried,
   // never silently re-served).
-  it("ready with a STALE completedAt (older than the reuse window) triggers a fresh refresh and returns the NEW document, never the old bytes", async () => {
+  it("a newly charged run: ready with a STALE completedAt (older than 15 minutes) triggers a fresh refresh and returns the NEW document, never the old bytes", async () => {
     const staleCompletedAt = new Date(Date.now() - 2 * 60 * 60_000).toISOString(); // 2h old
     const freshCompletedAt = new Date().toISOString();
     let refreshCalled = false;
@@ -257,7 +257,7 @@ describe("feasibility-export (P-119 / OPS-16 A-103, async since P-155)", () => {
         }),
     });
 
-    const result = await executeFeasibilityExport(ARGS, { loadConfig: () => CONFIG, fetchImpl });
+    const result = await executeFeasibilityExport({ ...ARGS, newRunPaid: true }, { loadConfig: () => CONFIG, fetchImpl });
 
     expect(refreshCalled).toBe(true);
     expect(result.isError).toBe(false);

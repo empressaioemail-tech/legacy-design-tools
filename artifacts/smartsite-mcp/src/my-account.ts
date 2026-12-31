@@ -106,6 +106,8 @@ export async function executeMyAccount(
   const hasPaid = credits ? credits.hasPaidFirstTenDollars === true : null;
   const hasCard = credits ? credits.hasCard === true : null;
   const paused = credits ? credits.paused === true : null;
+  const starterPackGranted = credits ? credits.starterPackGranted === true : null;
+  const starterPackCredits = credits ? num(credits.starterPackCredits) : null;
 
   const connRows = Array.isArray(connections?.connections)
     ? (connections.connections as unknown[])
@@ -132,6 +134,7 @@ export async function executeMyAccount(
             : "Credit left: none. Add a card to keep going.",
       );
     }
+    if (starterPackGranted && starterPackCredits !== null) lines.push(`Free starter credit given to this account: ${formatCredits(starterPackCredits)}.`);
     if (monthUse !== null) lines.push(`Used this month: ${formatCredits(monthUse)}.`);
     if (owed !== null && owed > 0) lines.push(`Owed so far: ${formatCredits(owed)}.`);
     const billDate = nextBill ? formatAccountDate(nextBill + "T12:00:00-06:00") : null;
@@ -167,6 +170,8 @@ export async function executeMyAccount(
           hasPaidFirstTenDollars: hasPaid,
           hasCard,
           paused,
+          starterPackGranted,
+          starterPackCredits,
           aiConnected: connRows === null ? null : aiConnected,
           creditsUrl: SMARTSITE_CREDITS_URL,
           summary: lines.join("\n"),

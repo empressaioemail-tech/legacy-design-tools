@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 
 import type { StudyHeadline } from "../card-host/facts-text.js";
-import { lotRing, readPublicCard } from "../card-host/public-card.js";
+import { publicCardWithin, lotRing, readPublicCard } from "../card-host/public-card.js";
 import { GROUND_TILE_URL_TEMPLATE } from "../card/panel-lib.js";
 import { cortexFetch, loadCortexClientConfig } from "../cortex-client.js";
 import { buildEngineGateHeaders, loadEngineApiConfig } from "../engine-client.js";
@@ -17,7 +17,9 @@ import { exportFileName, formatsFor } from "../export-formats.js";
 import { engineStreamRoutes } from "../export-link-routes.js";
 import { FEASIBILITY_PACKAGE_ID } from "../feasibility-export.js";
 import { mintFileLink } from "../file-links.js";
+import { floodReadingOf } from "../flood-reading.js";
 import { FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID } from "../flood-drainage-export.js";
+import { floodHeadlineLines } from "../flood-headline.js";
 import { probeCspDomains, resourceCspDomains } from "../mcp-app.js";
 import { applyCreditRefusalWording } from "../plan-refusal.js";
 import { requireAuthContext } from "../request-context.js";
@@ -38,7 +40,7 @@ import { chunkFloodMap, floodMapLayers } from "./flood-map.js";
 import { pickParcel } from "./open-outcome.js";
 import { cardResult, type CardV2Backend } from "./register.js";
 import { paidStudies, READ_TIMEOUT_MS, readRoute } from "./paid-studies.js";
-import { anchorOf, buildCardPayload, chunkPdf, fullFacts, rec, study, STUDY_KINDS } from "./shape.js";
+import { anchorOf, buildCardPayload, chunkPdf, floodFromValue, fullFacts, rec, study, STUDY_KINDS } from "./shape.js";
 
 export { paidStudies };
 
@@ -135,7 +137,10 @@ async function statuses(userId: string, devRole: boolean, parcelId: string): Pro
       if (!paid) return study(kind, "unknown");
       if (!paid.has(kind)) return study(kind, "not_started");
       const job = await jobState(kind, parcelId);
-      return study(kind, job.state, { paid: true, readyAt: job.readyAt });
+      const found = study(kind, job.state, { paid: true, readyAt: job.readyAt });
+      if (kind !== "flood" || job.state !== "ready") return found;
+      const headline = await floodHeadlineText(parcelId);
+      return headline ? { ...found, headline } : found;
     }),
   );
 }
@@ -187,6 +192,12 @@ async function floodStudy(parcelId: string): Promise<unknown | null> {
   } catch {
     return null;
   }
+}
+
+/** The paid flood study's headline figures, or null when the study cannot be read. Callers check it is paid for. */
+async function floodHeadlineText(parcelId: string): Promise<string | null> {
+  const found = await floodStudy(parcelId);
+  return found ? (floodHeadlineLines(found)?.join("\n") ?? null) : null;
 }
 
 const siteModelCache = new Map<string, { at: number; text: string }>();
@@ -376,6 +387,7 @@ export async function studyHeadline(parcelId: string): Promise<StudyHeadline | n
     })),
     floorFt: n(rec(rec(s.reportExtras).floor).suggestedFt),
     catchmentAcres: area === null ? null : Math.round((area / 43560) * 10) / 10,
+    reading: floodReadingOf(study),
   };
 }
 
@@ -430,9 +442,33 @@ async function payloadFor(body: Json, id: string, hit: Json): Promise<CardV2Payl
   });
 }
 
-export function planCardPayload(lookup: Record<string, unknown>, parcelId: string): Promise<CardV2Payload> {
+/**
+ * The free lookup carries no acreage (find_parcel and open_property add the public card's to the hit), so the plan card
+ * takes it from the same public card, with its zoning and flood zone where the lookup has none.
+ */
+export async function planCardPayload(lookup: Record<string, unknown>, parcelId: string): Promise<CardV2Payload> {
+  const auth = requireAuthContext();
   const picked = pickParcel(lookup);
-  return payloadFor(lookup, parcelId, picked.ok && picked.id === parcelId ? picked.hit : { parcelNodeId: parcelId });
+  const hit: Json = picked.ok && picked.id === parcelId ? picked.hit : { parcelNodeId: parcelId };
+  const known = [rec(lookup.acreage).value, lookup.acres, hit.acres].find((v) => typeof v === "number");
+  const values = rec(lookup.values);
+  const needsPublic = known === undefined || !values.zoning || !values.flood;
+  const pub = needsPublic ? await publicCardWithin(parcelId) : null;
+  const acres = typeof known === "number" ? known : (pub?.acres ?? null);
+  const payload = await payloadFor(lookup, parcelId, acres === null ? hit : { ...hit, acres });
+  const zoning = payload.parcel.zoning ?? pub?.zoning ?? null;
+  const flood = payload.flood.zone ? payload.flood : pub?.floodZone ? floodFromValue(`Zone ${pub.floodZone}`) : payload.flood;
+  const summary = [zoning, flood.zone ? `Flood zone ${flood.zone}` : null, acres !== null ? `${acres.toFixed(2)} acres` : null]
+    .filter(Boolean)
+    .join(" \u00b7 ");
+  return {
+    ...payload,
+    parcel: { ...payload.parcel, zoning },
+    flood,
+    summary: summary || payload.summary,
+    // The card's study states are read now, as open_property's are.
+    studies: await statuses(auth.userId, auth.devRole === true, parcelId),
+  };
 }
 
 export function liveBackend(): CardV2Backend {
@@ -472,13 +508,15 @@ export function liveBackend(): CardV2Backend {
     async runStudy(parcelId, kind) {
       const auth = requireAuthContext();
       reportCache.delete(`${auth.userId}|${kind}|${parcelId}`);
+      if (kind === "flood") studyCache.delete(parcelId);
       const result = applyCreditRefusalWording(
         await runSmartsiteTool("export_instrument", { parcelNodeId: parcelId, kind, format: "pdf" }),
       );
       const body = bodyOf(result);
       let out: CardV2RunStudy;
       if (body.status === "ok") {
-        out = { parcelId, ...study(kind, "ready", { paid: true, readyAt: String(rec(body.download).generatedAt ?? new Date().toISOString()) }) };
+        out = { parcelId, ...study(kind, "ready", { paid: true, readyAt: String(body.generatedAt ?? rec(body.download).generatedAt ?? rec(body.studyRun).ranAt ?? new Date().toISOString()) }) };
+        if (typeof body.headline === "string") out.headline = body.headline;
       } else if (body.status === "in_progress") {
         out = { parcelId, ...study(kind, "preparing", { paid: true }), message: String(body.message ?? "") };
       } else if (body.status === "credit_required") {
@@ -486,13 +524,24 @@ export function liveBackend(): CardV2Backend {
       } else {
         out = { parcelId, ...study(kind, "failed"), message: String(body.message ?? "The study could not be produced just now.") };
       }
-      return cardResult(out, `${out.label}: ${out.state}.`);
+      return cardResult(out, [`${out.label}: ${out.state}.`, out.headline].filter(Boolean).join("\n"));
+    },
+
+    async floodReading(parcelId) {
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<null>((done) => {
+        timer = setTimeout(done, READ_TIMEOUT_MS, null);
+      });
+      const found = await Promise.race([floodStudy(parcelId), late]);
+      clearTimeout(timer);
+      return found ? floodReadingOf(found) : null;
     },
 
     async studyStatus(parcelId) {
       const auth = requireAuthContext();
       const studies = await statuses(auth.userId, auth.devRole === true, parcelId);
-      return cardResult({ parcelId, studies }, studies.map((s) => `${s.label}: ${s.state}`).join("; "));
+      const states = studies.map((s) => `${s.label}: ${s.state}`).join("; ");
+      return cardResult({ parcelId, studies }, [states, ...studies.map((s) => s.headline)].filter(Boolean).join("\n"));
     },
 
     async report(parcelId, kind, offset) {
@@ -514,7 +563,8 @@ export function liveBackend(): CardV2Backend {
         url: spec.linkKind ? (mintFileLink(spec.linkKind, parcelId)?.url ?? null) : null,
         expectedSha256: createHash("sha256").update(bytes).digest("hex"),
       });
-      return cardResult(chunk, `${chunk.fileName}: ${chunk.total} bytes.`);
+      const headline = kind === "flood" && offset === 0 ? await floodHeadlineText(parcelId) : null;
+      return cardResult(chunk, [`${chunk.fileName}: ${chunk.total} bytes.`, headline].filter(Boolean).join("\n"));
     },
 
     async floodMap(parcelId, offset) {

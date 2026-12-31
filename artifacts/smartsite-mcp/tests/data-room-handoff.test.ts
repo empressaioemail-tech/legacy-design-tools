@@ -156,7 +156,7 @@ describe("an unzoned, whole-lot parcel on the card reads as site facts does", ()
     const out = withDrainageFromStudy(free, studies);
     expect(value(out, "Zoning")).toBe("Does not apply: the county does not zone");
     expect(value(out, "Setbacks and envelope")).toContain("Whole lot: no setbacks on record");
-    expect(value(out, "Drainage")).toBe("Not read separately. See the Flood and Drainage study");
+    expect(value(out, "Drainage")).toBe("Covered by the Flood and Drainage study");
     expect(value(withDrainageFromStudy(free, []), "Drainage")).toBeNull();
   });
 

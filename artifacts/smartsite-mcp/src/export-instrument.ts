@@ -11,6 +11,7 @@ import { mintFileLink } from "./file-links.js";
 import { engineStreamRoutes } from "./export-link-routes.js";
 import { sha256OfBody } from "./file-hash.js";
 import { checkProposedBuilding, type ProposedBuildingInput } from "./proposed-building-input.js";
+import { NEW_RUN_READY_WINDOW_MS, readyWindowMs, reusedStudyRun } from "./study-reuse.js";
 
 /**
  * The kinds export_instrument lists to a customer, in the word list's names
@@ -70,6 +71,11 @@ export type ExportInstrumentArgs = {
    * defaulted here, exactly as flood and feasibility do.
    */
   callerTier: "public-free" | "public-paid";
+  /**
+   * Site plan only: true when this call was charged for a new run. Absent or false = the call cost nothing, so a ready
+   * plan from the last 30 days is reused (study-reuse.ts). Terrain keeps its own 30-day stored-file rule.
+   */
+  newRunPaid?: boolean;
   /**
    * Site plan only: the building the person placed on their lot. When present the job is always refreshed with it (a plain
    * ready job is never reused) and the footprintKey the refresh returns rides on every status and download call.
@@ -152,8 +158,6 @@ const TOTAL_BUDGET_MS = 40_000;
 const POLL_BUDGET_MS = 25_000;
 const POLL_MIN_INTERVAL_MS = 2_000;
 const POLL_MAX_INTERVAL_MS = 6_000;
-/** A ready site plan finished within this window is the one this caller asked for and is served as is (F23). */
-const READY_REUSE_WINDOW_MS = 15 * 60_000;
 /** Budget for a status read or a refresh accept (the engine answers these at once; composition runs after). */
 const ACK_TIMEOUT_MS = 10_000;
 /**
@@ -286,8 +290,8 @@ function downloadData(spec: FormatSpec, path: string, file: Extract<EngineFile, 
 }
 
 /**
- * Site plan: refresh only starts a job, so the file is fetched once the status says ready. A ready, recent job is reused
- * without a new refresh. Terrain: a stored file drawn within 30 days is served as is; otherwise refresh builds it (one build
+ * Site plan: refresh only starts a job, so the file is fetched once the status says ready. A ready job is reused without
+ * a new refresh: for 30 days on a call that cost nothing, for 15 minutes on a newly charged one. Terrain: a stored file drawn within 30 days is served as is; otherwise refresh builds it (one build
  * per lot, held open in the background when it outlasts the call). Either way the answer is the
  * file, "being prepared" (not an error; asking again in the charge window is free and returns it), or a declared failure
  * (given back by the charge wrapper). Never "ok" without a file.
@@ -323,6 +327,8 @@ export async function executeExportInstrument(
   const downloadPath = () => `${base}/download?format=${encodeURIComponent(spec.upstream)}${footprintQuery("&")}`;
   const left = () => Math.max(1_000, started + TOTAL_BUDGET_MS - now());
 
+  // set when the engine says the finished file is no longer there
+  let fileGone = false;
   const download = async (timeoutMs: number): Promise<ToolResult> => {
     const path = downloadPath();
     const got = await engine.file(path, timeoutMs);
@@ -331,6 +337,7 @@ export async function executeExportInstrument(
       console.warn(`[export] ${args.kind} download refused for ${args.parcelNodeId}: ${got.text.slice(0, 400)}`);
       // The job is still being drawn: a declared wait, not a failure.
       if (got.status === 404 && got.body.error === "export_in_progress") return exportInProgress(args.kind, got.body.state, got.body.pollAfterMs);
+      fileGone = got.status === 404 || got.status === 410;
       return exportFailedResult(args.kind, "download_failed");
     }
     return withLinkedHash(fileOrFailure(args.kind, spec, args.parcelNodeId, downloadData(spec, path, got), footprintKey));
@@ -398,15 +405,30 @@ export async function executeExportInstrument(
     const st = await engine.json("GET", `${base}${footprintQuery("?")}`, { timeoutMs: Math.min(ACK_TIMEOUT_MS, left()) });
     return st.ok ? upstreamData(st.body) : null;
   };
-  const freshReady = (st: Record<string, unknown>) => {
-    if (st.state !== "ready") return false;
-    const at = typeof st.completedAt === "string" ? Date.parse(st.completedAt) : typeof st.generatedAt === "string" ? Date.parse(st.generatedAt) : NaN;
-    return Number.isFinite(at) && now() - at <= READY_REUSE_WINDOW_MS;
+  // when a ready job was drawn, if it is one and says so
+  const readyAt = (st: Record<string, unknown>): string | null => {
+    if (st.state !== "ready") return null;
+    const at = typeof st.completedAt === "string" ? st.completedAt : typeof st.generatedAt === "string" ? st.generatedAt : null;
+    return at && Number.isFinite(Date.parse(at)) ? at : null;
   };
   // With a building there is nothing plain to read or reuse: refresh with it first, then follow its footprintKey.
   let st = building ? null : await statusOf();
-  if (st && freshReady(st)) return download(Math.min(DOWNLOAD_TIMEOUT_MS, left()));
-  if (building || !st || !(st.state === "queued" || st.state === "running")) {
+  const drawnAt = st ? readyAt(st) : null;
+  let redraw = false;
+  if (drawnAt && now() - Date.parse(drawnAt) <= readyWindowMs(args.newRunPaid)) {
+    const served = await download(Math.min(DOWNLOAD_TIMEOUT_MS, left()));
+    // An OLDER plan whose file is gone is drawn again (before the 30-day reuse it would have been redrawn anyway).
+    redraw = served.isError === true && fileGone && now() - Date.parse(drawnAt) > NEW_RUN_READY_WINDOW_MS;
+    if (!redraw) {
+      const first = served.content[0];
+      if (args.newRunPaid || served.isError || first?.type !== "text") return served;
+      const body = rec(JSON.parse(first.text));
+      if (body.status !== "ok") return served;
+      return { ...served, content: [{ type: "text", text: JSON.stringify({ ...body, studyRun: reusedStudyRun(drawnAt) }) }] };
+    }
+    st = null;
+  }
+  if (building || redraw || !st || !(st.state === "queued" || st.state === "running")) {
     const refreshed = await engine.json("POST", `${base}/refresh`, {
       body: building ? { proposedFootprint: { ring: building.ring, label: building.label } } : {},
       timeoutMs: Math.min(ACK_TIMEOUT_MS, left()),

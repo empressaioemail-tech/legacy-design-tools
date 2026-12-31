@@ -35,7 +35,7 @@ import {
   PLAN_FIT_NOT_ALLOWED, type PlanState, type Pt,
 } from "./plan.js";
 import { showPdf, type PdfView } from "./viewer.js";
-import { MORE_CSS, MORE_ICON, createMore } from "./more.js";
+import { MORE_CSS, MORE_ICON, createMore, showsLicensed } from "./more.js";
 import { createModel3d, modelLegend, type Model3d, type ModelBase, type ModelData, type ModelOver, type ModelProbe } from "./model3d.js";
 import { loadSiteModel } from "./site-model-load.js";
 
@@ -575,7 +575,7 @@ function fitHost() {
 const more = createMore({
   esc,
   call,
-  signedIn: () => model?.account.signedIn === true,
+  signedIn: () => showsLicensed(model),
   render: () => render(),
   openRecord: () => { sheet = null; if (detailFacts || detailsBusy) detailsOpen = true; else askingDetails = true; },
   closeOthers: () => { if (sheet !== null) sheet = null; detailsOpen = false; askingDetails = false; },
@@ -848,8 +848,9 @@ function outLink(url: string, label: string, variant: "primary" | "secondary" = 
 }
 
 function renderCta() {
-  const link = model!.link;
-  $("cta").innerHTML = !link || displayMode === "fullscreen" ? "" : outLink(link.buildUrl, "See what you can build here") + (link.permitPlansUrl ? outLink(link.permitPlansUrl, "Get permit-ready plans", "secondary") : "");
+  const { link, permitPlansUrl } = model!;
+  // On a shared link the sign-in button leads; on the lot card the plans button is the only one here.
+  $("cta").innerHTML = displayMode === "fullscreen" ? "" : (link ? outLink(link.buildUrl, "See what you can build here") : "") + (permitPlansUrl ? outLink(permitPlansUrl, "Get permit-ready plans", link ? "secondary" : "primary") : "");
 }
 
 function renderRail() {
@@ -900,7 +901,7 @@ function factSections(groups: FactGroup[], ids: boolean): string {
   return groups
     .map((g, i) => `<section class="v2c-sec"${ids ? ` id="sec-${i}"` : ""}><h4>${esc(g.group)}</h4><dl>${g.rows
       .map((r) => r.label === "Drainage" && r.state !== "ok" && model?.studies.flood.state === "ready"
-        ? `<div class="row"><dt>${esc(r.label)}</dt><dd>Not read separately. See the Flood and Drainage study</dd></div>`
+        ? `<div class="row"><dt>${esc(r.label)}</dt><dd>Covered by the Flood and Drainage study</dd></div>`
         : r.state === "ok"
         ? `<div class="row"><dt>${esc(r.label)}</dt><dd>${esc(r.value)}</dd></div>`
         : `<div class="row" data-tone="absent"><dt>${esc(r.label)}</dt><dd>${r.state === "not_available_yet" ? "Not available yet" : "Not on record"}</dd></div>`)

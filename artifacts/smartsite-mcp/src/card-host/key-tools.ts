@@ -23,6 +23,9 @@ export type CardKeyToolDeps = {
 
 export const CARD_KEY_TOOLS = ["create_card_link", "list_card_links", "revoke_card_link"] as const;
 
+/** Said beside includesPublicRecordFacts, so a link is never taken for the whole full read (#1017 strips these). */
+export const LINK_NEVER_INCLUDES = ["owner name", "appraisal or market value", "sale price"];
+
 function answer(body: Record<string, unknown>, isError = false): ToolResult {
   return { content: [{ type: "text", text: JSON.stringify(body) }], isError };
 }
@@ -33,7 +36,7 @@ export function registerCardKeyTools(server: McpServer, deps: CardKeyToolDeps): 
     {
       title: "Make a property card link",
       description:
-        "Make a revocable link to one property's card: the public card, plus, when includeStudy is true (the study must already be run), the flood study's water on the map and 3D view and its PDF to download. Anyone with the link sees that card only. When the user has paid for the property's full read, the link also carries its public-record facts for as long as that payment is current, including zoning, setbacks and utilities (includesFullRead says so); tell the user that. It never carries an owner name, an appraisal or market value, or a sale price. The link is shown once. Only when the user asks to share or put the card somewhere, including a data room or package: give this link to Naevus build_property_room; if that is not offered, find or create the property's room in Naevus and call import_from_url with this link (it becomes a live card document). A data room takes this link and the studies' PDF reports only: never JSON, GLB, F32, CSV, GeoJSON, DXF or IFC files unless the user asks for that file by name. Never download, paste or re-encode the page.",
+        "Make a revocable link to one property's card: the public card, plus, when includeStudy is true (the study must already be run), the flood study's water on the map and 3D view and its PDF to download. Anyone with the link sees that card only. When the user has paid for the property's full read, the link also carries its public-record facts for as long as that payment is current, including zoning, setbacks and utilities (includesPublicRecordFacts says so); tell the user that. That is not the whole full read: a link never carries an owner name, an appraisal or market value, or a sale price. The link is shown once. Only when the user asks to share or put the card somewhere, including a data room or package: give this link to Naevus build_property_room; if that is not offered, find or create the property's room in Naevus and call import_from_url with this link (it becomes a live card document). A data room takes this link and the studies' PDF reports only: never JSON, GLB, F32, CSV, GeoJSON, DXF or IFC files unless the user asks for that file by name. Never download, paste or re-encode the page.",
       inputSchema: z.object({ parcelId: z.string().regex(PUBLIC_PARCEL_ID_RE), includeStudy: z.boolean().optional() }).strict(),
       annotations: { readOnlyHint: false, destructiveHint: false },
     },
@@ -55,7 +58,7 @@ export function registerCardKeyTools(server: McpServer, deps: CardKeyToolDeps): 
       }
       const includeFullRead = await deps.fullReadPaid(auth.userId, auth.devRole === true, parcelId);
       const { key, row } = await mintCardKey(deps.keys, { ownerUserId: auth.userId, parcelNodeId: parcelId, includeStudy: includeStudy === true, includeFullRead });
-      return answer({ status: "ok", id: row.id, parcelId, includeStudy: row.includeStudy, includesFullRead: row.includeFullRead, url: cardKeyUrl(key), envelopeUrl: `${cardKeyUrl(key)}?frame=envelope`, ...cardFileFields(parcelId, row.id) });
+      return answer({ status: "ok", id: row.id, parcelId, includeStudy: row.includeStudy, includesPublicRecordFacts: row.includeFullRead, neverIncludes: LINK_NEVER_INCLUDES, url: cardKeyUrl(key), envelopeUrl: `${cardKeyUrl(key)}?frame=envelope`, ...cardFileFields(parcelId, row.id) });
     },
   );
 
@@ -79,7 +82,7 @@ export function registerCardKeyTools(server: McpServer, deps: CardKeyToolDeps): 
         label: labels.get(k.parcelNodeId) ?? null,
         startsWith: k.keyPrefix,
         includeStudy: k.includeStudy,
-        includesFullRead: k.includeFullRead,
+        includesPublicRecordFacts: k.includeFullRead,
         createdAt: k.createdAt.toISOString(),
         revokedAt: k.revokedAt ? k.revokedAt.toISOString() : null,
       }));
