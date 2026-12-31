@@ -100,3 +100,25 @@ export const smartsiteCreditLedger = pgTable(
 
 export type SmartsiteCreditLedgerRow = typeof smartsiteCreditLedger.$inferSelect;
 export type SmartsiteCreditAccount = typeof smartsiteCreditAccounts.$inferSelect;
+
+/** Runtime settings changed without a deploy (migration 0124). `starter_pack_credits` is the only key. */
+export const smartsiteSettings = pgTable("smartsite_settings", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * Hashed guard keys of every starter pack given (migration 0124). The primary key makes a grant once per person.
+ * No FK to users on purpose: the keys outlive a deleted account.
+ */
+export const smartsiteSignupGrantKeys = pgTable(
+  "smartsite_signup_grant_keys",
+  {
+    keyHash: text("key_hash").primaryKey(),
+    keyKind: text("key_kind").notNull().$type<"email" | "google" | "phone" | "card">(),
+    ownerUserId: text("owner_user_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [check("smartsite_signup_grant_keys_kind_chk", sql`${t.keyKind} IN ('email', 'google', 'phone', 'card')`)],
+);

@@ -2491,6 +2491,26 @@ CREATE TABLE @@SCHEMA@@.smartsite_report_runs (
 );
 
 
+-- Name: smartsite_settings; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE @@SCHEMA@@.smartsite_settings (
+    key text NOT NULL,
+    value text NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+-- Name: smartsite_signup_grant_keys; Type: TABLE; Schema: public; Owner: -
+
+CREATE TABLE @@SCHEMA@@.smartsite_signup_grant_keys (
+    key_hash text NOT NULL,
+    key_kind text NOT NULL,
+    owner_user_id text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT smartsite_signup_grant_keys_kind_chk CHECK ((key_kind = ANY (ARRAY['email'::text, 'google'::text, 'phone'::text, 'card'::text])))
+);
+
+
 -- Name: snapshot_ifc_files; Type: TABLE; Schema: public; Owner: -
 
 CREATE TABLE @@SCHEMA@@.snapshot_ifc_files (
@@ -3913,6 +3933,18 @@ ALTER TABLE ONLY @@SCHEMA@@.smartsite_credit_ledger
 
 ALTER TABLE ONLY @@SCHEMA@@.smartsite_report_runs
     ADD CONSTRAINT smartsite_report_runs_pkey PRIMARY KEY (run_id);
+
+
+-- Name: smartsite_settings smartsite_settings_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.smartsite_settings
+    ADD CONSTRAINT smartsite_settings_pkey PRIMARY KEY (key);
+
+
+-- Name: smartsite_signup_grant_keys smartsite_signup_grant_keys_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+
+ALTER TABLE ONLY @@SCHEMA@@.smartsite_signup_grant_keys
+    ADD CONSTRAINT smartsite_signup_grant_keys_pkey PRIMARY KEY (key_hash);
 
 
 -- Name: snapshot_ifc_files snapshot_ifc_files_pkey; Type: CONSTRAINT; Schema: public; Owner: -

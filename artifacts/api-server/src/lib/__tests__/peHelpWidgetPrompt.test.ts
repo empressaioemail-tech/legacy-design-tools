@@ -57,7 +57,10 @@ describe("P-118: Help widget system prompt — pricing facts are exact, not para
   it("carries the real credit prices and billing shape", () => {
     const P = PE_HELP_WIDGET_SYSTEM_PROMPT;
     expect(P).toMatch(/1 credit = 1 cent/);
-    expect(P).toMatch(/\$10 of credit \(1,000 credits\) free/);
+    // The free starter credit is a runtime setting: the prompt states no amount for it.
+    expect(P).toMatch(/free starter credit, once per person; never say how much/);
+    expect(P).toMatch(/no cash value, and cannot be refunded or cashed out/);
+    expect(P).not.toMatch(/\$10 of credit|free \$10|\$10 is free/);
     expect(P).toMatch(/Feasibility study: 1,000/);
     expect(P).toMatch(/Flood and Drainage study: 700/);
     expect(P).toMatch(/Site plan with CAD: 700/);

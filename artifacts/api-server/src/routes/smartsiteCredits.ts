@@ -27,6 +27,7 @@ import {
   REPORT_REUSE_WINDOW_DAYS,
   SAFETY_LIMIT_CREDITS,
   isRunPaid,
+  readStarterPackSetting,
   readState,
   runMonthEndBilling,
   setMonthlyCap,
@@ -60,10 +61,12 @@ const WEB_CHARGEABLE: readonly CreditActionKey[] = [
   "terrain_export",
 ];
 
-router.get("/property-explorer/v1/credits/catalog", (_req: Request, res: Response) => {
+router.get("/property-explorer/v1/credits/catalog", async (_req: Request, res: Response) => {
+  // The free grant a new account gets now: the runtime setting, or the catalog value when none is set.
+  const freeGrantCredits = (await readStarterPackSetting(pool).catch(() => null)) ?? FREE_GRANT_CREDITS;
   res.json({
     creditUsdCents: 1,
-    freeGrantCredits: FREE_GRANT_CREDITS,
+    freeGrantCredits,
     continueChargeCredits: CONTINUE_CHARGE_CREDITS,
     minBillCredits: MIN_BILL_CREDITS,
     safetyLimitCredits: SAFETY_LIMIT_CREDITS,

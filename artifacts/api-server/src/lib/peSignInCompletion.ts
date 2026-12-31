@@ -18,6 +18,7 @@ import { notifyLifecycleOfNewPeSignup } from "./peSignupLifecycle";
 import { dispatchLifecycleEvent } from "./peLifecycleDispatch";
 import { e6IdempotencyKey } from "./peLifecycleOutbox";
 import { logger } from "./logger";
+import { signInCredits } from "./smartsiteCredits";
 import { LIFECYCLE_EVENT_ID_FIELD } from "./peLifecycleTypes";
 import type { AdMatch } from "./peAdMatch";
 
@@ -38,6 +39,12 @@ export type PeSignInCompletionBody = {
   email: string | null;
   displayName: string;
   claimedInstallHistory: boolean;
+  /** This account holds the starter pack. The three credit fields are absent when credits could not be read. */
+  starterPackGranted?: boolean;
+  /** What the pack gave, in credits (0 when none). */
+  starterPackCredits?: number;
+  /** The real balance now, in credits. */
+  balanceCredits?: number;
   /** Present on a new signup when E1 was enqueued. P-414's pixel uses this id. */
   [LIFECYCLE_EVENT_ID_FIELD]?: string;
 };
@@ -144,12 +151,21 @@ export async function completePeSignIn(
     }
   }
 
+  // The one free grant, claimed at sign-in. Fail-open: the first credits read or charge claims it otherwise.
+  let credits: Awaited<ReturnType<typeof signInCredits>> | undefined;
+  try {
+    credits = await signInCredits(identity.userId);
+  } catch (err) {
+    logger.error({ err }, "pe sign-in: starter credits could not be claimed or read (fail-open)");
+  }
+
   return {
     token,
     userId: identity.userId,
     email: identity.email,
     displayName: identity.displayName,
     claimedInstallHistory,
+    ...credits,
     ...(lifecycleEventId ? { [LIFECYCLE_EVENT_ID_FIELD]: lifecycleEventId } : {}),
   };
 }

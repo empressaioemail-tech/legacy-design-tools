@@ -29,7 +29,7 @@ const { setupRouteTests } = await import("./setup");
 const { handleStripeWebhook } = await import("../lib/brokerageStripe");
 const { setSmartsiteStripePortForTest } = await import("../lib/smartsiteCredits");
 import { eq } from "drizzle-orm";
-import { peUserEntitlements, peUserIdentities, users } from "@workspace/db";
+import { peUserEntitlements, peUserIdentities, smartsiteSettings, users } from "@workspace/db";
 import { readState } from "@workspace/db/smartsite-credits";
 import type { StripePort } from "@workspace/db/smartsite-credits";
 
@@ -247,5 +247,47 @@ describe("QA 12-11 Q12: a dev-role account says so, because its balance never mo
     expect(run.body.charged).toBe(false);
     expect(run.body.reason).toBe("dev_role");
     expect((await readState(ctx.schema!.pool, USER)).balance).toBe(before);
+  });
+});
+
+describe("the starter pack (amount from the smartsite_settings row)", () => {
+  const setAmount = (value: string) => ctx.schema!.db.insert(smartsiteSettings).values({ key: "starter_pack_credits", value });
+  const signIn = () =>
+    request(getApp())
+      .post("/api/auth/session-exchange")
+      .set("authorization", "Bearer exchange-test-secret")
+      .send({ provider: "google", subject: "sub-ss-new", email: "newcomer@example.test", emailVerified: true });
+
+  beforeEach(() => {
+    process.env.PE_SESSION_EXCHANGE_SECRET = "exchange-test-secret";
+  });
+
+  it("the first sign-in grants it and says so with the real balance; the next one grants nothing more", async () => {
+    await setAmount("300");
+    const first = await signIn();
+    expect(first.status).toBe(201);
+    expect(first.body).toMatchObject({ starterPackGranted: true, starterPackCredits: 300, balanceCredits: 300 });
+    const second = await signIn();
+    expect(second.body).toMatchObject({ starterPackGranted: true, starterPackCredits: 300, balanceCredits: 300 });
+    const credits = await asUser(request(getApp()).get("/api/property-explorer/v1/credits"), first.body.userId);
+    expect(credits.body).toMatchObject({ starterPackGranted: true, starterPackCredits: 300, balanceCredits: 300 });
+  });
+
+  it("a paid tool call draws the starter balance down", async () => {
+    await setAmount("300");
+    const r = await charge({ callId: "starter-001", tool: "get_smart_site", kind: "lookup", parcelNodeIds: [PARCEL] });
+    expect(r.body).toMatchObject({ charged: true, credits: 100, balanceCredits: 200, starterPackGranted: true, starterPackCredits: 300 });
+  });
+
+  it("amount 0: the sign-in grants nothing", async () => {
+    await setAmount("0");
+    const r = await signIn();
+    expect(r.body).toMatchObject({ starterPackGranted: false, starterPackCredits: 0, balanceCredits: 0 });
+  });
+
+  it("the price list states the amount in force", async () => {
+    await setAmount("300");
+    const r = await request(getApp()).get("/api/property-explorer/v1/credits/catalog");
+    expect(r.body.freeGrantCredits).toBe(300);
   });
 });

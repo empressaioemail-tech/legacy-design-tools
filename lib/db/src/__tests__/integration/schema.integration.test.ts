@@ -382,6 +382,9 @@ describe("lib/db schema integration", () => {
         "smartsite_credit_ledger",
         // 0119 Smart Site report push: one row per report run the sweep tracks.
         "smartsite_report_runs",
+        // Starter pack (migration 0124): the runtime setting and the hashed once-per-person keys.
+        "smartsite_settings",
+        "smartsite_signup_grant_keys",
         // IFC ingest metadata keyed off snapshots (parse status, global ids).
         "snapshot_ifc_files",
         "snapshots",
