@@ -41,11 +41,11 @@ import {
 } from "./engine-client.js";
 import { createHash } from "node:crypto";
 import { LONG_LINK_TTL_MS, mintFileLink } from "./file-links.js";
-import { REPORT_REUSE_WINDOW_DAYS } from "@workspace/db/smartsite-credits";
 import { exportFileName, formatsFor, type FormatSpec } from "./export-formats.js";
 import { engineRefreshBody, type DescriptorResolver } from "./export-descriptor.js";
 import { checkProposedBuilding, proposedBuildingHash, type ProposedBuildingInput } from "./proposed-building-input.js";
 import { floodHeadlineLines } from "./flood-headline.js";
+import { NEW_RUN_READY_WINDOW_MS, readyWindowMs, reusedStudyRun } from "./study-reuse.js";
 
 /** Same package id the web app's flood BFF sends, so engine logs line up. */
 export const FLOOD_DRAINAGE_PACKAGE_ID = "flood-drainage-report";
@@ -72,18 +72,6 @@ const POLL_BUDGET_MS = 20_000;
 const MIN_DOWNLOAD_MS = 3_000;
 const POLL_MIN_INTERVAL_MS = 3_000;
 const POLL_MAX_INTERVAL_MS = 8_000;
-/**
- * A call that was just CHARGED for a new run takes a `ready` job only when it finished within this window (it is the
- * run this caller, or one moments before it, asked for). Older than that, a fresh one is composed: a new charge never
- * buys an old file (F23, same window as feasibility-export.ts).
- */
-const NEW_RUN_READY_WINDOW_MS = 15 * 60_000;
-/**
- * A call that was NOT charged is covered by a run already paid for, so it is served from that run's results: one run
- * covers every format of the study for 30 days (the ledger's own reuse window). Recomposing here would answer
- * "being prepared" and replace the study the person already has.
- */
-const COVERED_READY_WINDOW_MS = REPORT_REUSE_WINDOW_DAYS * 86_400_000;
 /** Below this much time left the headline numbers are not read; the file is still returned. */
 const MIN_HEADLINE_MS = 1_000;
 const HEADLINE_TIMEOUT_MS = 8_000;
@@ -752,7 +740,7 @@ async function runFloodDrainageExport(
     building !== null ||
     current.state === "never-requested" ||
     current.state === "failed" ||
-    isStaleReady(current, now(), args.newRunPaid ? NEW_RUN_READY_WINDOW_MS : COVERED_READY_WINDOW_MS);
+    isStaleReady(current, now(), readyWindowMs(args.newRunPaid));
   if (startRun) {
     // The web sends address, county and live-view link; without them the sheet
     // prints "PARCEL <id>" and, stored per property, replaces a good sheet.
@@ -837,13 +825,7 @@ async function runFloodDrainageExport(
       ...(lines ? { headline: lines.join("\n") } : {}),
       // A run this call did not start, and did not pay for: say so, with its date.
       ...(!startRun && !args.newRunPaid && current.completedAt
-        ? {
-            studyRun: {
-              ranAt: current.completedAt,
-              reused: true,
-              note: "This file comes from the study already run on this date. No new study was run and this file cost nothing.",
-            },
-          }
+        ? { studyRun: reusedStudyRun(current.completedAt) }
         : {}),
     });
   }

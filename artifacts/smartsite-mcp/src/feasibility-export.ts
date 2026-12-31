@@ -58,6 +58,10 @@
  * `X-Feasibility-Generated-At` download header when present, else the
  * status read's own completedAt) so a caller can see the served document's
  * actual age without guessing.
+ *
+ * 30-DAY REUSE (QA 12-30): the 15-minute staleness rule above now applies only to a call that was charged for a new
+ * run. A call that cost nothing is covered by a paid run and is served from a `ready` job of the last 30 days
+ * (study-reuse.ts).
  */
 
 import { sha256OfBody } from "./file-hash.js";
@@ -71,6 +75,7 @@ import { creditRequiredResult } from "./credits.js";
 import type { SmartsiteEntitlementSnapshot } from "./entitlement.js";
 import { mintFileLink } from "./file-links.js";
 import { engineRefreshBody, type DescriptorResolver } from "./export-descriptor.js";
+import { NEW_RUN_READY_WINDOW_MS, readyWindowMs, reusedStudyRun } from "./study-reuse.js";
 
 export const FEASIBILITY_PACKAGE_ID = "feasibility-export";
 const FEASIBILITY_TOOL = "export_instrument";
@@ -111,23 +116,6 @@ const DOWNLOAD_TIMEOUT_MS = 30_000;
 const FEASIBILITY_POLL_BUDGET_MS = 20_000;
 const POLL_MIN_INTERVAL_MS = 3_000;
 const POLL_MAX_INTERVAL_MS = 8_000;
-/**
- * P-155 wave-5 (F23). A `ready` job whose `completedAt` is within this
- * window of "now" is treated as a live continuation of a job THIS caller
- * (or one moments before it) just triggered, and is served straight from
- * the job with no new refresh — the original, still-correct P-155 intent.
- * Older than this, it is treated as stale and a fresh refresh is issued
- * instead of silently re-serving old bytes.
- *
- * Set well above the slowest composition observed live (629.6s / ~10.5 min,
- * 48453:113408, wave-1 P-155 close profiling) so a caller genuinely still
- * polling a real in-flight-turned-ready job is never mistaken for asking
- * for a fresh one, while anything on the order of hours/days (the actual
- * F23 symptom: PDFs served identically 4+ hours and 7+ separate call pairs
- * after the one job that ever produced them) is unambiguously stale.
- */
-const FEASIBILITY_READY_REUSE_WINDOW_MS = 15 * 60_000;
-
 export type FeasibilityExportArgs = {
   parcelNodeId: string;
   /**
@@ -140,6 +128,11 @@ export type FeasibilityExportArgs = {
    * own independent tier check refuses it (defense in depth).
    */
   callerTier: "public-free" | "public-paid";
+  /**
+   * True when this call was charged for a new run. Absent or false = the call cost nothing, so a ready study from the
+   * last 30 days is reused.
+   */
+  newRunPaid?: boolean;
   /** Credits: the parcel whose lookup is paid, when it is. Owner and the dollar rails open on this alone. */
   lookupPaidParcel?: string;
   /**
@@ -276,7 +269,7 @@ interface StatusRead {
   entitlement?: EngineEntitlementMarker;
   /** P-155 wave-5 (F23). When present on a `ready` job, this is when THAT
    * job's composition finished (the engine's job row completedAt) — used
-   * both to decide staleness (see FEASIBILITY_READY_REUSE_WINDOW_MS) and,
+   * both to decide staleness (see study-reuse.ts) and,
    * on success, surfaced to the caller as `generatedAt`. Absent only for
    * the legacy no-job-row case. */
   completedAt?: string;
@@ -286,11 +279,11 @@ interface StatusRead {
  * old enough that serving it without a fresh refresh would be presenting
  * stale bytes as current. A `ready` job with no completedAt at all (the
  * legacy no-job-row case) is NOT stale — see the module doc. */
-function isStaleReadyJob(status: StatusRead, now: number = Date.now()): boolean {
+function isStaleReadyJob(status: StatusRead, windowMs: number, now: number = Date.now()): boolean {
   if (status.state !== "ready" || !status.completedAt) return false;
   const completedAtMs = Date.parse(status.completedAt);
   if (!Number.isFinite(completedAtMs)) return false;
-  return now - completedAtMs > FEASIBILITY_READY_REUSE_WINDOW_MS;
+  return now - completedAtMs > windowMs;
 }
 
 /** Mirrors tools.ts's own `upgradeRequiredResult` exactly (duplicated
@@ -494,9 +487,27 @@ async function downloadReady(
   };
 }
 
+/** The finished file is gone from the engine: only a new run brings it back. */
+function fileIsGone(result: ToolResult): boolean {
+  const first = result.content[0];
+  if (!result.isError || first?.type !== "text") return false;
+  const reason = asRecord(JSON.parse(first.text)).reason;
+  return reason === "artifact_evicted" || reason === "artifact_unavailable";
+}
+
+/** Says on a finished ("ok") answer that it came from the earlier run and cost nothing. */
+function markReused(result: ToolResult, ranAt: string): ToolResult {
+  const first = result.content[0];
+  if (result.isError || first?.type !== "text") return result;
+  const body = asRecord(JSON.parse(first.text));
+  return { ...result, content: [{ type: "text", text: JSON.stringify({ ...body, studyRun: reusedStudyRun(ranAt) }) }] };
+}
+
 export async function executeFeasibilityExport(
   args: FeasibilityExportArgs,
   deps: FeasibilityExportDeps = {},
+  /** Set on the one retry after a reused run's file turned out to be gone. */
+  recompose = false,
 ): Promise<ToolResult> {
   const loadConfig = deps.loadConfig ?? loadEngineApiConfig;
   const fetchImpl = deps.fetchImpl ?? fetch;
@@ -519,12 +530,17 @@ export async function executeFeasibilityExport(
 
   // 2) Nothing in flight and nothing to serve -> start a job. A `failed`
   // job is also re-tried here rather than reported stale forever. P-155
-  // wave-5 (F23): a `ready` job past FEASIBILITY_READY_REUSE_WINDOW_MS is
+  // wave-5 (F23): a `ready` job past its reuse window (study-reuse.ts) is
   // ALSO re-tried here -- without this, once any job for a parcel first
   // reaches ready, refresh is never called again and the same bytes are
   // served forever, no matter how old (the exact production symptom this
   // fix addresses; see CP1 for the live log trail).
-  if (current.state === "never-requested" || current.state === "failed" || isStaleReadyJob(current)) {
+  const startRun =
+    recompose ||
+    current.state === "never-requested" ||
+    current.state === "failed" ||
+    isStaleReadyJob(current, readyWindowMs(args.newRunPaid));
+  if (startRun) {
     let refreshRes: Response;
     const descriptor = args.resolveDescriptor ? await args.resolveDescriptor(8_000) : null;
     const t = timeoutSignal(ACK_TIMEOUT_MS);
@@ -598,7 +614,11 @@ export async function executeFeasibilityExport(
     if (current.entitlement && current.entitlement.granted === false) {
       return engineUpgradeRequiredResult(args.entitlement);
     }
-    return downloadReady(args.parcelNodeId, parcelPath, headers, config, fetchImpl, current.result, current.completedAt, current.jobRef);
+    const delivered = await downloadReady(args.parcelNodeId, parcelPath, headers, config, fetchImpl, current.result, current.completedAt, current.jobRef);
+    if (startRun) return delivered;
+    // An OLDER run whose file is gone is made again (before the 30-day reuse it would have been recomposed anyway).
+    if (isStaleReadyJob(current, NEW_RUN_READY_WINDOW_MS) && fileIsGone(delivered)) return executeFeasibilityExport(args, deps, true);
+    return !args.newRunPaid && current.completedAt ? markReused(delivered, current.completedAt) : delivered;
   }
   if (current.state === "failed") {
     return declaredResult({

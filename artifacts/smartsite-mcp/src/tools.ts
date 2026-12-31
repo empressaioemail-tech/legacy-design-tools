@@ -2314,6 +2314,7 @@ export async function runSmartsiteTool(
             callerTier: "public-paid",
             lookupPaidParcel: charged.charge.paidParcels.includes(parcelNodeId) || auth.devRole ? parcelNodeId : undefined,
             entitlement,
+            newRunPaid: charged.charge.refs.length > 0,
             resolveDescriptor,
           }),
         ));
@@ -2371,6 +2372,7 @@ export async function runSmartsiteTool(
               callerTier: "public-paid",
               format: (args as { format?: string }).format,
               proposedBuilding: buildingArg(args),
+              newRunPaid: charged.charge.refs.length > 0,
             },
             // a terrain build that fails after "being prepared" was answered gives this call's charge back
             { onLateFailure: () => void settleToolCharge({ userId: auth.userId, charge: charged.charge, result: exportFailedResult(kind, "drawing_failed") }) },
