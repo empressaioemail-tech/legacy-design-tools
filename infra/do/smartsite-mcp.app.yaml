@@ -1,3 +1,10 @@
+# This file records the live env names. Values live in DigitalOcean.
+# Keep in sync when adding a process.env read.
+#
+# Secrets are listed by name only (`type: SECRET`, no value). Never put a secret
+# value in this file. A GENERAL entry with no value means the live value is set
+# in DO and is not recorded in the repo.
+#
 # smartsite-mcp — DigitalOcean App Platform spec, AS CODE. D-21 (OPS-25), wave 1.
 #
 # Drafted from `P:/tmp/DO migration/current/smartsite-mcp.yaml` and CORRECTED
@@ -9,10 +16,9 @@
 # WHAT IS DELIBERATE HERE:
 #
 # 1. IMAGE, NOT SOURCE — the digest `.github/workflows/do-image.yml` pushed to the
-#    DigitalOcean registry `hauska` (service=smartsite-mcp). This replaces
-#    `cloud-run-deploy-smartsite-mcp.yml`, which is disabled (D-30 says so in as
-#    many words) and is NOT edited by this lane. `digest:` below is OWED from that
-#    workflow's run artifact.
+#    DigitalOcean registry `hauska` (service=smartsite-mcp). This replaced the
+#    Cloud Run deploy workflow, which is now deleted. `digest:` below is OWED from
+#    the do-image.yml run artifact.
 #
 # 2. SIZE AND COUNT ARE UNCHANGED from the capture and from D-30: shared
 #    1 vCPU / 1 GiB, fixed 2 instances. No autoscaling block, deliberately —
@@ -111,9 +117,58 @@ services:
       - { key: CORTEX_API_BASE_URL, scope: RUN_TIME, type: GENERAL, value: "https://api.empressa.io" }
       - { key: PARCEL_TILES_ORIGIN, scope: RUN_TIME, type: GENERAL, value: "https://hauska-artifacts.nyc3.digitaloceanspaces.com" }
 
-      # ---- OWED: names this spec must carry, values that do not exist yet ----
-      # Not omitted by oversight, and NOT a silent gap: each is a dependency with an
-      # owner, and each is absent so the code's named refusal is what happens.
+      # ---- LIVE IN PROD, recorded 2026-12-31 (data seat's live list + code reads) ----
+      # Secrets: set in DO. Names only.
+      # file-links.ts: signs study file links. Unset: no link is minted.
+      - { key: SMARTSITE_FILE_LINK_SECRET, scope: RUN_TIME, type: SECRET } # set in DO
+      # mcp-card-link.ts: signs card share links. PE_MCP_CARD_SECRET first, then PE_SHARE_SECRET.
+      - { key: PE_MCP_CARD_SECRET, scope: RUN_TIME, type: SECRET } # set in DO
+      - { key: PE_SHARE_SECRET, scope: RUN_TIME, type: SECRET } # set in DO
+      # naevus-b1.ts: rooms need SS_ROOMS_ENABLED=1 AND an https NAEVUS_B1_BASE_URL AND this key, or rooms stay off.
+      - { key: NAEVUS_B1_APP_KEY, scope: RUN_TIME, type: SECRET } # set in DO
+      # web-assertion.ts: the web app's server calling /mcp for a signed-in user. Unset: that path is off.
+      - { key: SMARTSITE_WEB_ASSERTION_SECRET, scope: RUN_TIME, type: SECRET } # set in DO
+
+      # Switches and URLs.
+      # naevus-b1.ts:66 reads exactly "1".
+      - { key: SS_ROOMS_ENABLED, scope: RUN_TIME, type: GENERAL, value: "1" }
+      # Value set in DO; not recorded in the repo. Must be https.
+      - { key: NAEVUS_B1_BASE_URL, scope: RUN_TIME, type: GENERAL }
+      # property-card-v2/flags.ts: "1" or "true" turns on the card host (/card/*). README: SMARTSITE_CARD_HOST=1.
+      - { key: SMARTSITE_CARD_HOST, scope: RUN_TIME, type: GENERAL, value: "1" }
+      # README: https URL for "Get permit-ready plans" on the public lot card. Unset: hidden. Value set in DO.
+      - { key: SS_PERMIT_PLANS_URL, scope: RUN_TIME, type: GENERAL }
+      # engine-client.ts: all four exports (flood, feasibility, site plan, terrain). Falls back to ENGINE_API_URL.
+      # Value set in DO; see the OWED note below for why no host is typed here.
+      - { key: HAUSKA_ENGINE_API_URL, scope: RUN_TIME, type: GENERAL }
+
+      # ---- READ BY THE CODE, OPTIONAL: unset = the code default ----
+      # Not entries, so applying this spec cannot blank a live value. Add an entry
+      # here when a value is set in DO.
+      #   SMARTSITE_PROPERTY_CARD_V2, SMARTSITE_PROPERTY_CARD_V2_AUTOSTART  (property-card-v2/flags.ts; off unless 1/true)
+      #   SS_CARD_PLAN_FIT        (mcp-app.ts; plan fit row on the card; off unless "1")
+      #   SS_HOME_SCORE           (home-score/home-score.ts; off unless set)
+      #   SS_CARD_FRAME_ANCESTORS (card-host/routes.ts; default Naevus, smartsite.cloud, centexblueprint.net)
+      #   SMARTSITE_CARD_PAGE_ORIGIN (mcp-card-link.ts; default https://smartsite.cloud)
+      #   SMARTSITE_PUBLIC_SITE_URL  (card-host/public-parcel-url.ts; default smartsite.cloud)
+      #   SMARTSITE_MAP_WIRE      (map-tool-wire.ts; on unless "0")
+      #   SMARTSITE_CARD_DIAGNOSTICS (mcp-app.ts; off unless "1")
+      #   SMARTSITE_CARD_V2_HTML  (property-card-v2/resource.ts; default dist/card-v2/index.html)
+      #   PLAN_REVIEW_PREVIEW_EMAILS (plan-review-preview.ts; empty = nobody)
+      #   MAPBOX_SERVER_TOKEN     (tile-proxy.ts; SECRET if set; falls back to MAPBOX_CARD_TOKEN)
+      #   MAPBOX_TILE_REFERER     (tile-proxy.ts; has a default)
+      #   SMARTSITE_MCP_SEAT_METRICS_KEY (seat-metrics-auth.ts; SECRET if set; falls back to SERVICE_API_KEY)
+      #   HAUSKA_MCP_DATABASE_URL, HAUSKA_ADMIN_BOOTSTRAP_KEY (hauska-keys/; SECRET; /auth/whoami and /admin/keys answer 503 until set)
+      #   HAUSKA_MCP_DATABASE_POOL_MAX (default 5); HAUSKA_{FREE_IP,FREE_KEY,DEVELOPER_PRO,TEAM,EMBEDDER}_{RPM,DAILY} (hauska-keys/tiers.ts)
+      #   ENGINE_API_URL, ENGINE_API_GATE_TOKEN (engine-client.ts; fallbacks for HAUSKA_ENGINE_API_URL / _KEY)
+      #   PORT (default 8080), SOURCE_REVISION (baked in by do-image.yml)
+      # Local or test only, never set in prod: SMARTSITE_MCP_DEV_MODE, SMARTSITE_MCP_DEV_TOKEN,
+      #   SMARTSITE_PREVIEW, SMARTSITE_PREVIEW_PDF_DIR, SMARTSITE_PREVIEW_AERIAL_TEMPLATE,
+      #   SMARTSITE_CARD_V2_DEMO_DATA, K_REVISION (retired Cloud Run name).
+
+      # ---- WHY NO ENGINE HOST IS TYPED (history) ----
+      # HAUSKA_ENGINE_API_URL is now listed above by name; its value is set in DO.
+      # The note below is why the repo still does not carry a host for it.
       #
       #   (PARCEL_TILES_ORIGIN committed above — P-421 / P-428.)
       #

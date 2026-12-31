@@ -138,32 +138,9 @@ curl -s -X POST http://localhost:8080/mcp \
 pnpm --filter @workspace/smartsite-mcp test
 ```
 
-## Production env (Cloud Run)
+## Production env and deploy
 
-| Variable / secret | Purpose |
-|---|---|
-| `WORKOS_CLIENT_ID` (secret) | AuthKit OAuth client id; JWT audience verification uses `SMARTSITE_MCP_RESOURCE` |
-| `WORKOS_ISSUER` | `https://happy-asteroid-26.authkit.app` |
-| `WORKOS_JWKS_URI` | `https://happy-asteroid-26.authkit.app/oauth2/jwks` |
-| `SMARTSITE_MCP_RESOURCE` | `https://mcp.smartsite.cloud/mcp` (JWT audience) |
-| `SMARTSITE_MCP_PUBLIC_URL` | `https://mcp.smartsite.cloud` (llms.txt + OAuth metadata) |
-| `DATABASE_URL` (secret) | Neon cortex-prod for `pe_user_identities` join |
-| `CORTEX_API_BASE_URL` | Workbench backend URL (cortex-api Cloud Run) |
-| `SERVICE_API_KEY` (secret) | Service bearer for cortex property-explorer / brokerage routes |
-| `SMARTSITE_WEB_ASSERTION_SECRET` (secret, optional) | Turns on the web app assertion (above); unset = off |
-| `PORT` | `8080` (Cloud Run default) |
-
-Operator-owed before live Connect: WorkOS AuthKit project with CIMD, Google + Microsoft on AS, DNS `mcp.smartsite.cloud` → Cloud Run.
-
-## Deploy
-
-Separate Cloud Run service **`smartsite-mcp`** (not cortex-api).
-
-Workflow: `.github/workflows/cloud-run-deploy-smartsite-mcp.yml`
-
-1. **Push to `main`** (paths under `artifacts/smartsite-mcp/`) — builds and pushes image to Artifact Registry (`apps/smartsite-mcp`).
-2. **`workflow_dispatch` → `deploy-canary`** — deploys a 0%-traffic canary revision tagged `canary`.
-3. **`workflow_dispatch` → `shift-traffic`** — routes 100% to canary and smoke-probes `GET /health`.
+Live env names (values live in DigitalOcean): [`infra/do/smartsite-mcp.app.yaml`](../../infra/do/smartsite-mcp.app.yaml). The image is built by `.github/workflows/do-image.yml`.
 
 Docker build from monorepo root:
 

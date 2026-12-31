@@ -823,8 +823,7 @@ jobs:
         # a passing service, a failing one, four refusal shapes, and an executed
         # reverted-predicate falsifier proving the check is not syntax-only.
         #
-        # The LIVE half runs in cloud-run-deploy.yml and
-        # cloud-run-deploy-smartsite-mcp.yml, after the canary deploy and again
+        # The LIVE half runs in cloud-run-deploy.yml, after the canary deploy and again
         # after the traffic shift, where the exit code fails the job. What is here
         # keeps the RULE from rotting; it does not watch a deploy.
         #

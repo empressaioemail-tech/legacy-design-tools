@@ -22,8 +22,8 @@
  * `RESULT=did-not-run` and fails the step with that text. A violation is a violation only when
  * the predicate itself said FAIL.
  *
- * ONE TABLE. Both live call sites (cloud-run-deploy.yml and cloud-run-deploy-smartsite-mcp.yml,
- * each twice: after the canary deploy and after the shift) run THIS script. There is no second
+ * ONE TABLE. The live call site (cloud-run-deploy.yml, twice: after the canary deploy and
+ * after the shift) runs THIS script. There is no second
  * copy of the exit-code case statement to drift (DEV_PROCESS 2.4).
  *
  * WINDOWS. `check-tagged-revision-env.mjs` reads `P279_GCLOUD || "gcloud"` and builds a shell
