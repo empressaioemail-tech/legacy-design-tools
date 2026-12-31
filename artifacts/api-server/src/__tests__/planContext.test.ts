@@ -114,6 +114,7 @@ describe("POST research/plan-context", () => {
     expect(res.body.envelope.state).toBe("whole_lot");
     expect(res.body.envelope.ring).toEqual(res.body.lot);
     expect(res.body.frontEdges).toEqual([[ll(-50, -100), ll(50, -100)]]);
+    expect(res.body.frontEdgesSource).toBe("record");
     expect(res.body.buildings.map((b: { id: string }) => b.id)).toEqual(["primary"]);
     expect(JSON.stringify(res.body)).not.toMatch(/owner|value/i);
   });
@@ -179,6 +180,7 @@ describe("no front on the record: the street is read from road centrelines", () 
     nearbyRoads.mockImplementation(async () => [driveway, westUnnamed, north]);
     const res = await post();
     expect(res.body.frontEdges).toEqual(northEdge);
+    expect(res.body.frontEdgesSource).toBe("osm_road");
     expect(nearbyRoads.mock.calls[0]![0].radiusMeters).toBeGreaterThan(250);
   });
 
@@ -193,7 +195,7 @@ describe("no front on the record: the street is read from road centrelines", () 
   it("a driveway or no road at all is no front: nothing is guessed from the lot's shape", async () => {
     seed(unincorporated());
     nearbyRoads.mockImplementation(async () => [driveway]);
-    expect((await post()).body.frontEdges).toEqual([]);
+    expect((await post()).body).toMatchObject({ frontEdges: [], frontEdgesSource: null });
     nearbyRoads.mockImplementation(async () => []);
     expect((await post()).body.frontEdges).toEqual([]);
   });

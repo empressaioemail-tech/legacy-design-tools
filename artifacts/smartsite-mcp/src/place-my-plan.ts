@@ -381,6 +381,10 @@ function siteAnswer(site: PlanSite, r: PlacedBuildingRecord, candidates: Candida
   };
 }
 
+const ROAD_FRONT_NOTE = "The street side is taken from the road map; no front is on record for this lot.";
+/** Said whenever the street side was inferred, so it is never taken for a front on record. */
+const roadFrontNotes = (site: PlanSite): string[] => (site.frontsSource === "osm_road" ? [ROAD_FRONT_NOTE] : []);
+
 function answer(card: Record<string, unknown>, b: Building, parcelNodeId: string, a: Answered, extra: Record<string, unknown>): PlaceResult {
   const fromDimensions = b.format === "dimensions";
   const plan = savedPlanOf(a.record);
@@ -394,7 +398,8 @@ function answer(card: Record<string, unknown>, b: Building, parcelNodeId: string
         : `Say: ${SAVE_TO_KEEP} If they say yes, call save_property with this parcelNodeId and plan = keepPlan. To try another spot, call again with action place, the same footprint, and eastFt, northFt or turnDeg. `;
   const out = {
     ...card,
-    proposedBuilding: { ...b, ...(b.status === "placed" ? { kept: a.kept } : {}), parcelNodeId },
+    // First, so the card's three-note limit never drops it.
+    proposedBuilding: { ...b, notes: [...roadFrontNotes(a.site), ...b.notes], ...(b.status === "placed" ? { kept: a.kept } : {}), parcelNodeId },
     planFitNote: PLAN_FIT_NOT_ALLOWED,
     fit: a.fit,
     ...siteAnswer(a.site, a.record, a.candidates),
@@ -475,7 +480,13 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
     const out = {
       ...card,
       planFitNote: PLAN_FIT_NOT_ALLOWED,
-      planIdeas: { parcelNodeId, checkedAgainst: site.basis, notChecked: checkedWords(site), ideas: checked },
+      planIdeas: {
+        parcelNodeId,
+        checkedAgainst: site.basis,
+        notChecked: checkedWords(site),
+        ideas: checked,
+        ...(roadFrontNotes(site).length ? { notes: roadFrontNotes(site) } : {}),
+      },
       answerGuidance:
         "Say planFitNote once, at the top. Then list the ideas in the order given: the ones that fit first, each with its reason. Say planIdeas.notChecked once. Nothing was saved or placed. " +
         "When the user picks one, call show with that idea as footprint, plus its eastFt, northFt and turnDeg.",

@@ -25,6 +25,8 @@ export type PlanContext = {
   lot: Pt[] | null;
   envelope: { state: "setbacks" | "whole_lot" | "not_drawn"; ring: Pt[] | null };
   frontEdges: Array<[Pt, Pt]>;
+  /** Where the front edges came from. Absent or null when there are none, or an older cortex did not say. */
+  frontEdgesSource?: "record" | "osm_road" | null;
   buildings: Array<{ id: string; ring: Pt[] }>;
   buildingsState: "present" | "none" | "unknown";
   buildingsSource: string | null;
@@ -99,6 +101,7 @@ export function parsePlanContext(v: unknown): PlanContext | null {
     lot: ring(r.lot),
     envelope: { state, ring: ring(env?.ring) },
     frontEdges,
+    frontEdgesSource: frontEdges.length && (r.frontEdgesSource === "record" || r.frontEdgesSource === "osm_road") ? r.frontEdgesSource : null,
     buildings,
     buildingsState: r.buildingsState === "present" || r.buildingsState === "none" ? r.buildingsState : "unknown",
     buildingsSource: word(r.buildingsSource),
