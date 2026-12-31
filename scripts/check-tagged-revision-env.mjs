@@ -8,8 +8,8 @@
  * predicate over checked-in JSON, so the control is testable with no cloud access.
  *
  * WHAT TRIGGERS IT, per service — this list is the whole control surface, and it is not uniform:
- *   - cortex-api: legacy-design-tools' .github/workflows/cloud-run-deploy.yml runs it
- *     live (exit code fails the job) after canary deploy
+ *   - cortex-api and smartsite-mcp: legacy-design-tools' .github/workflows/cloud-run-deploy.yml and
+ *     cloud-run-deploy-smartsite-mcp.yml run it live (exit code fails the job) after canary deploy
  *     and again after the traffic shift, because a variable ADDED by the new revision is invisible
  *     to the comparison until traffic moves.
  *   - hauska-engine-api, hauska-retrieval-api: hauska-engine carries NO deploy
