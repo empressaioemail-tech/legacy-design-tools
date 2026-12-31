@@ -138,6 +138,14 @@ services:
       - { key: STRIPE_TEAM_PRICE_ID, scope: RUN_TIME, type: SECRET }
       - { key: STRIPE_TEAM_SEAT_PRICE_ID, scope: RUN_TIME, type: SECRET }
       - { key: STRIPE_WEBHOOK_SECRET, scope: RUN_TIME, type: SECRET }
+      # OPTIONAL, the OLD Stripe account (billing moved accounts on 12-29; the old
+      # one still bills the Studio Annual subscriptions and its webhook still posts
+      # to /api/brokerage/v1/billing/stripe/webhook). _LEGACY is that endpoint's
+      # signing secret, tried when STRIPE_WEBHOOK_SECRET does not match;
+      # STRIPE_SECRET_KEY_LEGACY is the old account's key for the follow-up calls
+      # its events need. Both unset = old-account events are refused as before.
+      - { key: STRIPE_WEBHOOK_SECRET_LEGACY, scope: RUN_TIME, type: SECRET }
+      - { key: STRIPE_SECRET_KEY_LEGACY, scope: RUN_TIME, type: SECRET }
 
       # ---- GENERAL, carried over from the capture unchanged ----
       - { key: AIR_FINDING_LLM_MODE, scope: RUN_TIME, type: GENERAL, value: "anthropic" }
