@@ -176,7 +176,7 @@ export function freeFacts(body: Json, id: string, address: string | null, acres:
   ];
 }
 
-export const DRAINAGE_IN_STUDY = "Not read separately. See the Flood and Drainage study";
+export const DRAINAGE_IN_STUDY = "Covered by the Flood and Drainage study";
 
 /**
  * Drainage is not read on its own. Once the flood study is ready (or paid for), the row points to it instead of

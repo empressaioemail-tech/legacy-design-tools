@@ -9,6 +9,7 @@ import { GROUND_TILE_URL_TEMPLATE } from "../card/panel-lib.js";
 import { SMARTSITE_CREDITS_URL } from "../entitlement.js";
 import type { CardV2List, CardV2ListFact, CardV2ListFlood, CardV2ListRow, CardV2Outline } from "../property-card-v2-contract.js";
 import type { ToolResult } from "../tools-types.js";
+import { STANDING_VOCAB_CONTENT_PART } from "../vocabulary.js";
 import { anchorOf, countyOfId, fullFacts, outlineFromDraw } from "./shape.js";
 
 export const LIST_CARD_TOOLS = ["create_screen", "list_screens", "find_parcels", "find_nearest_parcels", "compare_parcels"] as const;
@@ -158,6 +159,25 @@ function ringOutline(outline: CardV2Outline | null): CardV2Outline | null {
 
 type PropertyRow = Extract<CardV2ListRow, { kind: "property" }>;
 
+/** "20501 POST OAK DR, TX 78645" with a city known: "20501 POST OAK DR, Lago Vista, TX 78645". */
+export function withCity(address: string | null, city: string | null): string | null {
+  if (!address || !city) return address;
+  const parts = address.split(",").map((p) => p.trim()).filter(Boolean);
+  return parts.length === 2 && /^TX\b/i.test(parts[1]!) ? `${parts[0]}, ${city}, ${parts[1]}` : address;
+}
+
+/** The city in the public page's own address, /tx/{county}/{city}/...: the city the public site itself names for the lot. */
+function cityFromPublicUrl(url: string | undefined): string | null {
+  const slug = /\/tx\/[^/]+\/([a-z0-9-]+)\/[^/]+$/.exec(url ?? "")?.[1];
+  if (!slug || slug === "other" || slug === "x" || slug === "unincorporated") return null;
+  return slug.split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}
+
+const recordCity = (full: Json) => {
+  const city = rec(full.cityLimitsFact);
+  return city.status === "incorporated" ? str(city.cityName) : null;
+};
+
 const ALL_FACTS: CardV2ListFact[] = ["zoning", "flood", "lot"];
 /** A public page value that only says there is no value is not shown as one. */
 const NOT_READ = /^not (available|read)\b/i;
@@ -174,7 +194,8 @@ export function rowFromFull(parcelId: string, label: string | null, full: Json):
   if (notRead("Zoning")) unread.push("zoning");
   if (notRead("Flood zone")) unread.push("flood");
   if (notRead("Acreage")) unread.push("lot");
-  const address = str(rec(full.draw).label) ?? label;
+  const line = str(rec(full.draw).label) ?? label;
+  const address = withCity(line, recordCity(full));
   return {
     kind: "property",
     parcelId,
@@ -192,12 +213,15 @@ export function rowFromFull(parcelId: string, label: string | null, full: Json):
 export function rowFromPublic(parcelId: string, label: string | null, card: PublicCard | null): PropertyRow {
   const flood = card?.facts.flatMap((g) => g.rows).find((r) => r.label === "Flood")?.value ?? (card?.floodZone ? `Zone ${card.floodZone}` : null);
   const zoning = card?.zoning ?? null;
-  const address = card?.address ?? label;
+  // The card's address, or the record's label when only that one names the city.
+  const line = cityOf(card?.address ?? null) ? card!.address : cityOf(label) ? label : (card?.address ?? label);
+  const known = card?.city ?? cityOf(line) ?? cityFromPublicUrl(card?.canonicalUrl);
+  const address = withCity(line, known);
   return {
     kind: "property",
     parcelId,
     address,
-    city: card?.city ?? cityOf(address),
+    city: known,
     county: card?.county ?? countyOfId(parcelId),
     zoning: zoningWord(held(zoning)),
     flood: floodWord(held(flood)),
@@ -250,7 +274,8 @@ export async function buildListCard(
     if (!full) return rowFromPublic(i.parcelId, i.label, card);
     return {
       ...full,
-      city: full.city ?? card?.city ?? null,
+      city: full.city ?? card?.city ?? cityFromPublicUrl(card?.canonicalUrl),
+      address: withCity(full.address, full.city ?? card?.city ?? cityFromPublicUrl(card?.canonicalUrl)),
       outline: full.outline ?? ringOutline(card?.outline ?? null),
       acres: full.acres ?? card?.acres ?? null,
       // A public read that succeeded and holds no lot size settles it: not on record.
@@ -286,6 +311,38 @@ function withListContract(result: ToolResult): ToolResult["content"] {
       return part;
     }
   });
+}
+
+export const COMPARE_GUIDANCE =
+  "Answer in a few sentences from this table and never estimate a figure it does not give. When the card shows the list, do not repeat the table.";
+
+/** A record's state code in plain words; null for a state that says nothing more than the value itself. */
+export function railWords(state: unknown): string | null {
+  if (state === "refused") return "not available for this property yet";
+  if (state === "unread") return "not read yet";
+  if (state === "absent-verified") return "not on record";
+  return null;
+}
+
+/**
+ * compare_parcels' text: address, acres and flood zone, and one short instruction. No vocabulary block and no state codes;
+ * the records stay in structuredContent. A result with no rows (a refusal, a credit notice) keeps its own words.
+ */
+export function compareAsTable<T extends ToolResult>(result: T): T {
+  const content = result.content.filter((p) => !(p.type === "text" && p.text === STANDING_VOCAB_CONTENT_PART.text));
+  const data = rec(result.structuredContent);
+  const rows = (data.listCard as CardV2List | undefined)?.rows;
+  if (result.isError || !rows?.length) return { ...result, content };
+  const records = new Map(arr(data.parcels).map((p) => [str(rec(p).parcelNodeId), rec(p)]));
+  const cell = (v: string) => v.replace(/[|\r\n]+/g, " ").trim();
+  const lines = rows.map((r) => {
+    if (r.kind !== "property") return `| ${cell(r.query)} | not found | not found |`;
+    const gap = (fact: CardV2ListFact) => (r.unread.includes(fact) ? "not read yet" : "not on record");
+    const flood = r.flood?.text ?? railWords(records.get(r.parcelId)?.flood) ?? gap("flood");
+    return `| ${cell(r.address ?? `Parcel ${r.parcelId}`)} | ${r.acres === null ? gap("lot") : r.acres.toFixed(2)} | ${cell(flood)} |`;
+  });
+  const table = ["| Address | Acres | Flood zone |", "| --- | --- | --- |", ...lines].join("\n");
+  return { ...result, content: [{ type: "text" as const, text: `${table}\n\n${COMPARE_GUIDANCE}` }, ...content.filter((p) => p.type !== "text")] };
 }
 
 /** Adds `listCard` to structuredContent, and points any card link in the result at card v2. */

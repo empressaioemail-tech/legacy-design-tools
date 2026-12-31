@@ -16,9 +16,8 @@ export const COMPARE_TOOL = {
   title: "Compare properties",
   description:
     SMARTSITE_VOICE_LINE +
-    " Use when the user wants two or more properties compared side by side; the card lists them with zoning, flood zone and lot size. Give parcelNodeIds (from find_parcel or a list). " +
-    "This is get_smart_site's read of the same list: the same facts, limits and charge (the full read uses the account's credits once per property per 30 days; reading it again within 30 days is free). " +
-    "depth is as on get_smart_site: left out, a short list gets the full read and a long one the short read. To look at one property, use open_property.",
+    " Use when the user wants two or more properties compared side by side; the card lists them with zoning, flood zone and lot size, and the text is a table of address, acres and flood zone. Give parcelNodeIds (from find_parcel or a list). " +
+    "Left out, depth is the short read. depth node is get_smart_site's full read of the same list (it uses the account's credits once per property per 30 days; reading it again within 30 days is free): ask for it only when the user asks for the full read. To look at one property, use open_property.",
 } as const;
 
 export const TEXT_ONLY_VOICE_LINE =

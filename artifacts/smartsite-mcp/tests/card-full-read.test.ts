@@ -319,7 +319,11 @@ describe("who has the full read", () => {
     const tool = (server as unknown as { _registeredTools: Record<string, { handler: (a: unknown, e: unknown) => Promise<{ content: { text: string }[] }> }> })._registeredTools.create_card_link!;
     for (const [userId, want] of [["paid", true], ["free", false]] as const) {
       const out = await runWithAuth({ userId, email: null, devRole: false }, () => tool.handler({ parcelId: PARCEL }, {}));
-      expect(JSON.parse(out.content[0]!.text).includesFullRead).toBe(want);
+      const made = JSON.parse(out.content[0]!.text);
+      expect(made.includesPublicRecordFacts).toBe(want);
+      // never claimed: the link leaves the owner and values out (#1017)
+      expect(made).not.toHaveProperty("includesFullRead");
+      expect(made.neverIncludes).toEqual(["owner name", "appraisal or market value", "sale price"]);
     }
     expect(keys.rows.map((r) => r.includeFullRead)).toEqual([true, false]);
   });
