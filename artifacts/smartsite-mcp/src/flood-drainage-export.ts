@@ -14,10 +14,12 @@
  * and composes for about 56 to 75 seconds (measured on Travis parcels). That
  * is longer than a calling host will wait on one tool call, so this follows
  * the pattern feasibility-export.ts already uses:
- *   1. Read job status first. A job already `ready` and recent is served as
- *      is, never recomposed. A running job is joined, never restarted.
- *   2. Nothing in flight, the last job failed, or the ready job is old: start
- *      one (POST refresh).
+ *   1. Read job status first. A job already `ready` is served as is, never
+ *      recomposed: one run covers every format of the study for 30 days. (A
+ *      call that was charged for a new run takes only a job finished in the
+ *      last 15 minutes.) A running job is joined, never restarted.
+ *   2. Nothing in flight, the last job failed, the ready job is too old, or its
+ *      file is gone: start one (POST refresh).
  *   3. Poll inside this call's own budget. Ready: return the PDF (a short
  *      link when links are configured, else the bytes).
  *   4. Still running at the end of the budget: return a declared
@@ -42,6 +44,8 @@ import { LONG_LINK_TTL_MS, mintFileLink } from "./file-links.js";
 import { exportFileName, formatsFor, type FormatSpec } from "./export-formats.js";
 import { engineRefreshBody, type DescriptorResolver } from "./export-descriptor.js";
 import { checkProposedBuilding, proposedBuildingHash, type ProposedBuildingInput } from "./proposed-building-input.js";
+import { floodHeadlineLines } from "./flood-headline.js";
+import { NEW_RUN_READY_WINDOW_MS, readyWindowMs, reusedStudyRun } from "./study-reuse.js";
 
 /** Same package id the web app's flood BFF sends, so engine logs line up. */
 export const FLOOD_DRAINAGE_PACKAGE_ID = "flood-drainage-report";
@@ -68,14 +72,9 @@ const POLL_BUDGET_MS = 20_000;
 const MIN_DOWNLOAD_MS = 3_000;
 const POLL_MIN_INTERVAL_MS = 3_000;
 const POLL_MAX_INTERVAL_MS = 8_000;
-/**
- * A `ready` job finished within this window is a continuation of the request
- * this caller (or one moments before it) made, and is served as is. Older
- * than this, the study is treated as old and a fresh one is composed, so a
- * file made days ago is never presented as current. Same window and same
- * reason as feasibility-export.ts (F23).
- */
-const READY_REUSE_WINDOW_MS = 15 * 60_000;
+/** Below this much time left the headline numbers are not read; the file is still returned. */
+const MIN_HEADLINE_MS = 1_000;
+const HEADLINE_TIMEOUT_MS = 8_000;
 
 export type FloodDrainageExportArgs = {
   parcelNodeId: string;
@@ -83,6 +82,11 @@ export type FloodDrainageExportArgs = {
   callerTier: "public-free" | "public-paid";
   /** The customer's word: pdf (default), csv or geojson. The caller has already validated it. */
   format?: string;
+  /**
+   * True when this call was charged for a new run. Absent or false = the call cost nothing (the run is already paid
+   * for, or the account is not charged), so a ready study from the last 30 days is reused.
+   */
+  newRunPaid?: boolean;
   /** Credits: the parcel whose lookup is paid, when it is. */
   lookupPaidParcel?: string;
   /** Address, county and live-view link, as the web sends. Called only when a new study is started. */
@@ -183,11 +187,28 @@ function clampPollInterval(pollAfterMs: unknown): number {
 }
 
 /** A ready study with no usable completion time is undated, so it is never served as current. */
-function isStaleReady(status: StatusRead, now: number): boolean {
+function isStaleReady(status: StatusRead, now: number, windowMs: number): boolean {
   if (status.state !== "ready") return false;
   if (!status.completedAt) return true;
   const at = Date.parse(status.completedAt);
-  return !Number.isFinite(at) || now - at > READY_REUSE_WINDOW_MS;
+  return !Number.isFinite(at) || now - at > windowMs;
+}
+
+/** Adds fields to a finished ("ok") answer. Anything else (in progress, a refusal, an error) is returned as it is. */
+function addToOk(result: ToolResult, fields: Record<string, unknown>): ToolResult {
+  const first = result.content[0];
+  if (result.isError || first?.type !== "text") return result;
+  const body = asRecord(JSON.parse(first.text));
+  if (body.status !== "ok") return result;
+  return { ...result, content: [{ type: "text", text: JSON.stringify({ ...body, ...fields }) }, ...result.content.slice(1)] };
+}
+
+/** The file is gone from the engine (not merely "that format was never made"): only a new run brings it back. */
+function fileIsGone(result: ToolResult, spec: FormatSpec): boolean {
+  const first = result.content[0];
+  if (!result.isError || first?.type !== "text") return false;
+  const reason = asRecord(JSON.parse(first.text)).reason;
+  return reason === "artifact_evicted" || (spec.word === "pdf" && reason === "artifact_unavailable");
 }
 
 async function readStatus(
@@ -660,6 +681,8 @@ export function executeFloodDrainageExport(
 async function runFloodDrainageExport(
   args: FloodDrainageExportArgs,
   deps: FloodDrainageExportDeps,
+  /** Set on the one retry after a reused run's file turned out to be gone. */
+  recompose = false,
 ): Promise<ToolResult> {
   const loadConfig = deps.loadConfig ?? loadEngineApiConfig;
   const fetchImpl = deps.fetchImpl ?? fetch;
@@ -712,12 +735,13 @@ async function runFloodDrainageExport(
     current = { state: "never-requested" };
   }
 
-  if (
-    building ||
+  const startRun =
+    recompose ||
+    building !== null ||
     current.state === "never-requested" ||
     current.state === "failed" ||
-    isStaleReady(current, now())
-  ) {
+    isStaleReady(current, now(), readyWindowMs(args.newRunPaid));
+  if (startRun) {
     // The web sends address, county and live-view link; without them the sheet
     // prints "PARCEL <id>" and, stored per property, replaces a good sheet.
     const descriptor = args.resolveDescriptor ? await args.resolveDescriptor(slice(8_000)) : null;
@@ -779,9 +803,31 @@ async function runFloodDrainageExport(
   if (current.state === "ready") {
     if (left() < MIN_DOWNLOAD_MS) return inProgress("running", current.jobRef, current.pollAfterMs);
     const spec = floodSpec(args.format);
-    if (spec.word === "flood-study") return deliverFloodStudy(spec, args.parcelNodeId, path, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), current.jobRef);
-    if (spec.word === "geojson") return deliverZones(spec, args.parcelNodeId, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), scenario, current.jobRef);
-    return downloadReady(spec, args.parcelNodeId, path, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), current.completedAt, scenario, current.jobRef);
+    const delivered =
+      spec.word === "flood-study"
+        ? await deliverFloodStudy(spec, args.parcelNodeId, path, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), current.jobRef)
+        : spec.word === "geojson"
+          ? await deliverZones(spec, args.parcelNodeId, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), scenario, current.jobRef)
+          : await downloadReady(spec, args.parcelNodeId, path, headers, config, fetchImpl, slice(DOWNLOAD_TIMEOUT_MS), current.completedAt, scenario, current.jobRef);
+    // An OLDER run whose file is gone is made again (before the 30-day reuse it would have been recomposed anyway).
+    if (!startRun && isStaleReady(current, now(), NEW_RUN_READY_WINDOW_MS) && fileIsGone(delivered, spec)) {
+      return runFloodDrainageExport(args, deps, true);
+    }
+    if (delivered.isError) return delivered;
+
+    // The study's own figures, so the AI can answer from the result and not only hand over a file.
+    let lines: string[] | null = null;
+    if (left() >= MIN_HEADLINE_MS) {
+      const read = await readFloodStudy(config, args.parcelNodeId, headers, fetchImpl, slice(HEADLINE_TIMEOUT_MS), scenario);
+      if (read.ok) lines = floodHeadlineLines(read.study);
+    }
+    return addToOk(delivered, {
+      ...(lines ? { headline: lines.join("\n") } : {}),
+      // A run this call did not start, and did not pay for: say so, with its date.
+      ...(!startRun && !args.newRunPaid && current.completedAt
+        ? { studyRun: reusedStudyRun(current.completedAt) }
+        : {}),
+    });
   }
   if (current.state === "failed") {
     return declared({

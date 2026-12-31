@@ -145,7 +145,7 @@ describe("property card v2: what open_property tells the model", () => {
           return out;
         },
         async studyStatus(parcelId) {
-          const studies = [study("siteplan", "not_started"), study("feasibility", "preparing", { paid: true }), study("flood", "ready", { paid: true, readyAt })];
+          const studies = [study("siteplan", "not_started"), study("feasibility", "preparing", { paid: true }), { ...study("flood", "ready", { paid: true, readyAt }), headline: "Suggested minimum floor elevation: 412.3 ft NAVD88." }];
           return { content: [], structuredContent: { parcelId, studies }, isError: false };
         },
       },
@@ -159,7 +159,7 @@ describe("property card v2: what open_property tells the model", () => {
     expect(JSON.parse(text).studies).toEqual([
       { kind: "siteplan", state: "not_started" },
       { kind: "feasibility", state: "preparing" },
-      { kind: "flood", state: "ready", readyAt },
+      { kind: "flood", state: "ready", readyAt, headline: "Suggested minimum floor elevation: 412.3 ft NAVD88." },
     ]);
     expect(text).not.toMatch(/creditsUrl|credits\.test|priceLabel|\$/);
     const card = res.structuredContent as { studies: Array<{ state: string }> };

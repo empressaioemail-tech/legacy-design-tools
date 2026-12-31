@@ -204,7 +204,7 @@ describe("flood-drainage-export (Flood and Drainage, async like the web app's st
     expect(e.calls.some((c) => c.path.endsWith("/refresh"))).toBe(false);
   });
 
-  it("a ready job older than the reuse window is recomposed, never served as current", async () => {
+  it("a newly charged run never gets an old ready job: it is recomposed", async () => {
     const e = engine({
       status: (n) =>
         n === 1
@@ -213,7 +213,7 @@ describe("flood-drainage-export (Flood and Drainage, async like the web app's st
       refresh: () => json({ state: "queued", jobRef: "j2", pollAfterMs: 5000 }, 202),
       download: () => pdf(),
     });
-    const r = await executeFloodDrainageExport(ARGS, { ...FAST, fetchImpl: e.fetchImpl });
+    const r = await executeFloodDrainageExport({ ...ARGS, newRunPaid: true }, { ...FAST, fetchImpl: e.fetchImpl });
     expect(parse(r).status).toBe("ok");
     expect(e.calls.filter((c) => c.path.endsWith("/refresh"))).toHaveLength(1);
   });

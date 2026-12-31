@@ -14,6 +14,8 @@ export type CardV2Study = {
   /** True when running it would use the account's credits. No amount travels to the card or the model (Nick 12-12). */
   usesCredits: boolean;
   readyAt: string | null;
+  /** Flood only, when ready: the study's own headline figures, two or three lines. */
+  headline?: string;
 };
 
 export type CardV2FactState = "ok" | "not_on_record" | "not_available_yet";
