@@ -24,7 +24,7 @@ export type PlanSite = {
   lotLinesWhy: "not_drawn" | "not_read" | null;
   buildings: Building[];
   buildingsKnown: boolean;
-  /** Street front edges of the lot, from the property record. Empty when none is on record. */
+  /** Street front edges of the lot, from the property record, else from the road centreline by the lot. Empty when neither. */
   fronts: Array<[Pt, Pt]>;
   /** A parcel-wide flood statement, when the record shows hazard. */
   flood: string | null;
@@ -353,8 +353,8 @@ type Scored = { x: number; y: number; where: SpotWhere; score: number; near: num
  *
  * Bare lot: the front to the street, on the front setback line, centred in the buildable width, then either side of centre.
  * A lot with buildings: near them. Behind the main one (the side away from the street, near it) when it fits there, else between
- * two of them, else beside it, else in front (Nick 12-30); a hint moves one of these first. With no street front on record
- * "behind" is not known, so the score alone ranks. Spots close to a building, not against a lot line, flatter,
+ * two of them, else beside it, else in front (Nick 12-30); a hint moves one of these first. Asked for behind, no spot on the
+ * street side of the main building is offered at all. With no street front known "behind" is not known, so the score alone ranks. Spots close to a building, not against a lot line, flatter,
  * higher and out of the flood area score better. turnDeg fixes the turn; left out, the front faces the street, and other turns
  * are tried only if that does not fit.
  */
@@ -418,9 +418,11 @@ export function findCandidates(site: PlanSite, parts: Part[], opts: FindOpts = {
     if (room.maxX - box.maxX < x0 - EDGE_TOLERANCE_FT || room.maxY - box.maxY < y0 - EDGE_TOLERANCE_FT) continue;
     const at = (x: number, y: number) => shaped.map((p) => ({ name: p.name, ringFt: p.ringFt.map(([px, py]) => [px + x, py + y] as Pt) }));
     const scored = (x: number, y: number, where: SpotWhere | null): Scored | null => {
+      const centre: Pt = [x + (box.minX + box.maxX) / 2, y + (box.minY + box.maxY) / 2];
+      // Asked for behind the house: never between the house and the street.
+      if (opts.intent === "behind" && street !== null && houseMid && centre[1] < houseMid[1]) return null;
       const placed = at(x, y);
       if (!checkPlacement(world, placed).fits) return null;
-      const centre: Pt = [x + (box.minX + box.maxX) / 2, y + (box.minY + box.maxY) / 2];
       const near = nearestBuildingFt(world, placed) ?? Infinity;
       const under = groundUnder(ground, placed.map((p) => p.ringFt));
       const flood = (world.floodRings ?? []).some((f) => placed.some((p) => tooClose(p.ringFt, f, 0)));
@@ -438,6 +440,10 @@ export function findCandidates(site: PlanSite, parts: Part[], opts: FindOpts = {
         } else if (y + box.maxY > house.minY && y + box.minY < house.maxY) {
           tier = "beside";
           shape = Math.abs(centre[1] - houseMid[1]) * 0.4;
+        } else if (opts.intent === "behind" && y + box.minY >= house.maxY) {
+          // Behind, but well off to one side.
+          tier = "behind";
+          shape = Math.abs(centre[0] - houseMid[0]) * 0.4;
         }
       }
       let score = shape;
@@ -572,11 +578,13 @@ export const planSize = (widthFt: number, depthFt: number) => `${feetNumber(widt
 const LINE_WORD: Record<FitBasis, string> = { setbacks: "setbacks", whole_lot_no_setbacks_on_record: "lot lines", lot_lines: "lot lines" };
 
 /** One plain sentence for a lot with no spot at all. */
-export function noSpotSentence(site: PlanSite, widthFt: number, depthFt: number, hasExtras: boolean): string {
+export function noSpotSentence(site: PlanSite, widthFt: number, depthFt: number, hasExtras: boolean, intent: SpotIntent | null = null): string {
   const size = `${planSize(widthFt, depthFt)} spot${hasExtras ? " with its porches and patios" : ""}`;
   const n = buildingsOnLot(site).length;
+  // Asked for behind, only the back was searched, so only the back is spoken for.
+  const behind = intent === "behind" && streetTurn(site) !== null ? " behind the main building" : "";
   return n
-    ? `The existing building${n > 1 ? "s" : ""} and ${LINE_WORD[site.basis]} leave no ${size}.`
+    ? `The existing building${n > 1 ? "s" : ""} and ${LINE_WORD[site.basis]} leave no ${size}${behind}.`
     : `The ${LINE_WORD[site.basis]} leave no ${size} on this lot.`;
 }
 

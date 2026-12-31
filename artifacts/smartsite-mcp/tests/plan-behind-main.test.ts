@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { houseArgs, SAMPLE_HOUSES } from "../src/card-v2/houses.js";
 import { parsePlanContext } from "../src/plan-context.js";
 import { siteFor } from "../src/plan-fit.js";
-import { bounds, checkPlacement, findCandidates, fitLine, parseIntent, placeParts, type PlanSite, type Pt } from "../src/plan-place.js";
+import { bounds, checkPlacement, findCandidates, fitLine, noSpotSentence, parseIntent, placeParts, type PlanSite, type Pt } from "../src/plan-place.js";
 import { viewParts } from "../src/plan-view.js";
 import { LONG_ANCHOR, LONG_BUILDINGS, longContext, longLl } from "./fixtures/long-lot.js";
 
@@ -44,6 +44,17 @@ describe("behind the main house first", () => {
     const got = findCandidates(full, plan(32, 32));
     expect(got.length).toBeGreaterThan(0);
     expect(got[0]!.where).not.toBe("behind");
+  });
+
+  it("falsifier: asked for behind, no spot is between the house and the street, with room behind or without", () => {
+    const houseMidY = (bounds(house.ringFt).minY + HOUSE_BACK) / 2;
+    const behind = { intent: parseIntent("behind the house") };
+    for (const c of findCandidates(site, plan(32, 32), behind)) expect(c.center.y).toBeGreaterThanOrEqual(houseMidY - 0.1);
+    // The back is full: nothing is offered on the street side instead, and the sentence speaks only for the back.
+    const full: PlanSite = { ...site, buildings: [...site.buildings, { id: "back", ringFt: [[-130, HOUSE_BACK + 1], [130, HOUSE_BACK + 1], [130, 725], [-130, 725]] }] };
+    expect(findCandidates(full, plan(32, 32)).length).toBeGreaterThan(0);
+    for (const c of findCandidates(full, plan(32, 32), behind)) expect(c.center.y).toBeGreaterThanOrEqual(houseMidY - 0.1);
+    expect(noSpotSentence(full, 32, 32, false, "behind")).toMatch(/behind the main building\.$/);
   });
 
   it("with no street front on record, neither the back nor the front is claimed", () => {

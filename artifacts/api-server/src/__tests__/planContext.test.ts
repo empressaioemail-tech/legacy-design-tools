@@ -33,6 +33,12 @@ vi.mock("../lib/peEntitlement", async (importOriginal) => ({
   requirePeAuthenticated: (_req: Request, _res: Response, next: NextFunction) => next(),
 }));
 
+const nearbyRoads = vi.fn(async (_input: { radiusMeters?: number }) => [] as unknown[]);
+vi.mock("../lib/buildableEnvelope/roads", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../lib/buildableEnvelope/roads")>()),
+  fetchNearbyRoads: nearbyRoads,
+}));
+
 const { default: propertyExplorerRouter } = await import("../routes/propertyExplorer");
 const { setOneDoorFetcherForTests, resetOneDoorModeMemoryForTests } = await import("../lib/oneDoor/oneDoorReaderClient");
 const { setBuildingFootprintFactAtomQueryableForTests, resetBuildingFootprintFactAtomQueryableForTests, memoryBuildingFootprintFactAtoms } =
@@ -94,6 +100,8 @@ afterEach(() => {
   resetOneDoorModeMemoryForTests();
   resetBuildingFootprintFactAtomQueryableForTests();
   charge.mockClear();
+  nearbyRoads.mockReset();
+  nearbyRoads.mockImplementation(async () => []);
 });
 
 describe("POST research/plan-context", () => {
@@ -148,6 +156,52 @@ describe("POST research/plan-context", () => {
     const res = await post();
     expect(res.body.buildings).toEqual([]);
     expect(res.body.buildingsState).toBe("unknown");
+  });
+});
+
+describe("no front on the record: the street is read from road centrelines", () => {
+  /** Acreage, about 175 by 460 m: the street runs past the north end, far from the middle of the lot. */
+  const acreage = rect(-300, -900, 300, 600);
+  const street = (name: string | null, highway: string, a: [number, number], b: [number, number]) => ({ name, highway, classification: "local", polyline: [ll(...a), ll(...b)] });
+  const north = street("Synth Road", "tertiary", [-900, 640], [900, 640]);
+  const westUnnamed = street(null, "residential", [-320, -900], [-320, 600]);
+  const driveway = street(null, "service", [-300, -915], [300, -915]);
+  const northEdge = [[ll(300, 600), ll(-300, 600)]];
+  const unincorporated = (over: Record<string, unknown> = {}) => ({
+    parcelGeometry: odValue({ geometry: { type: "Polygon", coordinates: [acreage] }, placementPoint: { lng: LON, lat: LAT }, partCount: 1 }),
+    boundaryEdges: undefined,
+    situsAddress: odValue("100 SYNTH RD"),
+    ...over,
+  });
+
+  it("falsifier: the situs street is the front, searched out to the lot's far corners", async () => {
+    seed(unincorporated());
+    nearbyRoads.mockImplementation(async () => [driveway, westUnnamed, north]);
+    const res = await post();
+    expect(res.body.frontEdges).toEqual(northEdge);
+    expect(nearbyRoads.mock.calls[0]![0].radiusMeters).toBeGreaterThan(250);
+  });
+
+  it("the same with the outline wound the other way", async () => {
+    seed(unincorporated({ parcelGeometry: odValue({ geometry: { type: "Polygon", coordinates: [[...acreage].reverse()] }, placementPoint: { lng: LON, lat: LAT }, partCount: 1 }) }));
+    nearbyRoads.mockImplementation(async () => [north]);
+    const res = await post();
+    expect(res.body.frontEdges).toHaveLength(1);
+    expect(new Set(res.body.frontEdges[0].map(String))).toEqual(new Set(northEdge[0]!.map(String)));
+  });
+
+  it("a driveway or no road at all is no front: nothing is guessed from the lot's shape", async () => {
+    seed(unincorporated());
+    nearbyRoads.mockImplementation(async () => [driveway]);
+    expect((await post()).body.frontEdges).toEqual([]);
+    nearbyRoads.mockImplementation(async () => []);
+    expect((await post()).body.frontEdges).toEqual([]);
+  });
+
+  it("a front on the record is kept and no road is looked up", async () => {
+    seed();
+    await post();
+    expect(nearbyRoads).not.toHaveBeenCalled();
   });
 });
 
