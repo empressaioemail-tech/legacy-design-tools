@@ -2324,6 +2324,8 @@ export async function runSmartsiteTool(
             parcelNodeId,
             callerTier: "public-paid",
             lookupPaidParcel: charged.charge.paidParcels.includes(parcelNodeId) || auth.devRole ? parcelNodeId : undefined,
+            // No ledger reference = this call cost nothing: the run is already paid for, so it is reused.
+            newRunPaid: charged.charge.refs.length > 0,
             format: (args as { format?: string }).format,
             resolveDescriptor,
             proposedBuilding: buildingArg(args),

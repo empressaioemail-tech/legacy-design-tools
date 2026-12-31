@@ -81,10 +81,11 @@ async function studiesForModel(backend: CardV2Backend, payload: CardV2Payload) {
       /* stays unknown; the card asks again */
     }
   }
-  return studies.map(({ kind, state, readyAt }) => ({
+  return studies.map(({ kind, state, readyAt, headline }) => ({
     kind,
     state: payload.account.signedIn ? state : "sign_in_needed",
     ...(readyAt ? { readyAt } : {}),
+    ...(headline && payload.account.signedIn ? { headline } : {}),
   }));
 }
 
