@@ -7,6 +7,13 @@
  *   STRIPE_SECRET_KEY
  *   STRIPE_PUBLISHABLE_KEY
  *   STRIPE_WEBHOOK_SECRET
+ *
+ * Optional, for the OLD Stripe account (the one billing left on 12-29, kept
+ * for the Studio Annual subscriptions still billed there). Its webhook still
+ * posts here, signed with its own secret:
+ *   STRIPE_WEBHOOK_SECRET_LEGACY  the old account endpoint's signing secret
+ *   STRIPE_SECRET_KEY_LEGACY      the old account's key, for the follow-up
+ *                                 API calls an old-account event needs
  */
 
 import { adMatchFromStripeMetadata } from "./peAdMatch";
@@ -245,6 +252,36 @@ function isIgnoredTestEvent(event: { livemode?: boolean }): boolean {
   return mode === "live" || (!mode && process.env.NODE_ENV === "production");
 }
 
+/** Which Stripe account signed the event: today's, or the old one billing left. */
+export type StripeWebhookAccount = "current" | "legacy";
+
+/**
+ * Verify against today's signing secret first, then the old account's.
+ * Fails closed: no match on either throws. Secrets are never logged.
+ */
+function verifyStripeEvent(
+  rawBody: Buffer,
+  signatureHeader: string,
+  currentSecret: string,
+): { event: ReturnType<typeof parseStripeEvent>; account: StripeWebhookAccount } {
+  try {
+    return { event: parseStripeEvent(rawBody, signatureHeader, currentSecret), account: "current" };
+  } catch (err) {
+    const legacySecret = process.env.STRIPE_WEBHOOK_SECRET_LEGACY?.trim();
+    if (!legacySecret || legacySecret === currentSecret) throw err;
+    return { event: parseStripeEvent(rawBody, signatureHeader, legacySecret), account: "legacy" };
+  }
+}
+
+/** The key for follow-up API calls on an event: the old account's key for its events, or null if unset. */
+function stripeKeyForAccount(account: StripeWebhookAccount): string | null {
+  const key =
+    account === "legacy"
+      ? process.env.STRIPE_SECRET_KEY_LEGACY?.trim()
+      : process.env.STRIPE_SECRET_KEY?.trim();
+  return key ? key : null;
+}
+
 export async function handleStripeWebhook(
   rawBody: Buffer,
   signatureHeader: string | undefined,
@@ -260,21 +297,17 @@ export async function handleStripeWebhook(
     return { handled: false, reason: "missing_stripe_signature" };
   }
 
-  let event: {
-    id?: string;
-    type: string;
-    livemode?: boolean;
-    data: {
-      object: Record<string, unknown>;
-      previous_attributes?: Record<string, unknown>;
-    };
-  };
+  let event: ReturnType<typeof parseStripeEvent>;
+  let account: StripeWebhookAccount;
 
   try {
-    event = parseStripeEvent(rawBody, signatureHeader, webhookSecret);
+    ({ event, account } = verifyStripeEvent(rawBody, signatureHeader, webhookSecret));
   } catch (err) {
     logger.warn({ err }, "stripe: webhook signature verification failed");
     return { handled: false, reason: "invalid_signature" };
+  }
+  if (account === "legacy") {
+    logger.info({ eventType: event.type, eventId: event.id }, "stripe: event from the old Stripe account");
   }
 
   const type = event.type;
@@ -293,6 +326,13 @@ export async function handleStripeWebhook(
     // are routed by `metadata.checkout_kind`. The amount is fixed by us in the
     // ledger module, never read from the event; a replay grants once.
     if (isSmartsiteCheckoutKind(obj.metadata && (obj.metadata as Record<string, unknown>).checkout_kind)) {
+      // Credits checkouts are only ever opened on today's account. One signed by
+      // the old account grants nothing (the ledger's follow-up calls would use
+      // the wrong account); acknowledged so Stripe stops retrying.
+      if (account === "legacy") {
+        logger.error({ eventId: event.id }, "stripe: smart site credits checkout from the old Stripe account ignored");
+        return { handled: true, eventType: "legacy_account_credits_checkout_ignored" };
+      }
       // An event from the other Stripe mode never grants: STRIPE_MODE says which one this deploy is.
       const declaredMode = process.env.STRIPE_MODE?.trim().toLowerCase();
       if (event.livemode !== undefined && declaredMode && event.livemode !== (declaredMode === "live")) {
@@ -358,9 +398,20 @@ export async function handleStripeWebhook(
         reason: "ignored_invoice_payment_failed_non_subscription",
       };
     }
+    const apiKey = stripeKeyForAccount(account);
+    if (!apiKey) {
+      // Old-account event and STRIPE_SECRET_KEY_LEGACY is unset: the subscription
+      // cannot be read, so its status (past_due or not) is unknown and nothing is
+      // emitted. Acknowledged so Stripe stops retrying.
+      logger.warn(
+        { eventId: event.id, invoiceId, subId },
+        "stripe: invoice.payment_failed from the old Stripe account not processed; set STRIPE_SECRET_KEY_LEGACY",
+      );
+      return { handled: true, eventType: "legacy_payment_failed_no_key" };
+    }
     let sub: Record<string, unknown> = {};
     try {
-      sub = await fetchStripeSubscription(subId);
+      sub = await fetchStripeSubscription(subId, apiKey);
     } catch (err) {
       logger.warn({ err, subId }, "stripe: invoice.payment_failed subscription fetch failed");
       return { handled: false, reason: "subscription_fetch_failed" };
@@ -395,8 +446,8 @@ export async function handleStripeWebhook(
 
 async function fetchStripeSubscription(
   subscriptionId: string,
+  secret: string,
 ): Promise<Record<string, unknown>> {
-  const secret = process.env.STRIPE_SECRET_KEY!.trim();
   const res = await fetch(
     `https://api.stripe.com/v1/subscriptions/${subscriptionId}?expand[]=items.data.price`,
     { headers: { Authorization: `Bearer ${secret}` } },
@@ -432,7 +483,12 @@ function parseStripeEvent(
   rawBody: Buffer,
   signatureHeader: string,
   secret: string,
-): { id?: string; type: string; data: { object: Record<string, unknown> } } {
+): {
+  id?: string;
+  type: string;
+  livemode?: boolean;
+  data: { object: Record<string, unknown>; previous_attributes?: Record<string, unknown> };
+} {
   const parts = signatureHeader.split(",").map((p) => p.trim());
   const tPart = parts.find((p) => p.startsWith("t="));
   const v1Parts = parts.filter((p) => p.startsWith("v1="));
@@ -458,7 +514,7 @@ function parseStripeEvent(
     id?: string;
     type: string;
     livemode?: boolean;
-    data: { object: Record<string, unknown> };
+    data: { object: Record<string, unknown>; previous_attributes?: Record<string, unknown> };
   };
   return parsed;
 }
