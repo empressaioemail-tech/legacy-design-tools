@@ -45,18 +45,26 @@ const LON = -97.9;
 const LAT = 30.05;
 const ll = (x: number, y: number): [number, number] => [LON + x * 3e-6, LAT + y * 2.75e-6];
 const rect = (x0: number, y0: number, x1: number, y1: number) => [ll(x0, y0), ll(x1, y0), ll(x1, y1), ll(x0, y1), ll(x0, y0)];
+/** Edge atoms carry local metres in their own frame (hauska-engine `projectRing`), shifted from the record's placement point. */
+const M_PER_DEG = (Math.PI / 180) * 6_378_137;
+const enu = ([lo, la]: [number, number]): [number, number] => [(lo - LON) * M_PER_DEG * Math.cos((LAT * Math.PI) / 180) + 7, (la - LAT) * M_PER_DEG - 4];
 const edge = (i: number, role: string, a: [number, number], b: [number, number]) => ({
   entityType: "property-boundary-edge",
   edgeIndex: i,
   role,
   adjacencyKind: role === "front" ? "ROW" : "neighbor-parcel",
-  interior: { edgeEndpoints: [a, b] },
+  interior: { edgeEndpoints: [enu(a), enu(b)] },
   status: "active",
 });
 const facts = (over: Record<string, unknown> = {}) => ({
   parcelGeometry: odValue({ geometry: { type: "Polygon", coordinates: [rect(-50, -100, 50, 100)] }, placementPoint: { lng: LON, lat: LAT }, partCount: 1 }),
   envelopeBasis: odValue("whole_lot_no_setbacks_on_record"),
-  boundaryEdges: odValue([edge(0, "front", ll(-50, -100), ll(50, -100)), edge(1, "side", ll(50, -100), ll(50, 100))]),
+  boundaryEdges: odValue([
+    edge(0, "front", ll(-50, -100), ll(50, -100)),
+    edge(1, "side", ll(50, -100), ll(50, 100)),
+    edge(2, "rear", ll(50, 100), ll(-50, 100)),
+    edge(3, "side", ll(-50, 100), ll(-50, -100)),
+  ]),
   ...over,
 });
 
@@ -100,6 +108,20 @@ describe("POST research/plan-context", () => {
     expect(res.body.frontEdges).toEqual([[ll(-50, -100), ll(50, -100)]]);
     expect(res.body.buildings.map((b: { id: string }) => b.id)).toEqual(["primary"]);
     expect(JSON.stringify(res.body)).not.toMatch(/owner|value/i);
+  });
+
+  it("falsifier: front edges are [lng, lat] inside the lot's box, never the atoms' local metres", async () => {
+    seed();
+    const res = await post();
+    const xs = res.body.lot.map((p: number[]) => p[0]);
+    const ys = res.body.lot.map((p: number[]) => p[1]);
+    expect(res.body.frontEdges.length).toBeGreaterThan(0);
+    for (const [x, y] of res.body.frontEdges.flat()) {
+      expect(x).toBeGreaterThanOrEqual(Math.min(...xs));
+      expect(x).toBeLessThanOrEqual(Math.max(...xs));
+      expect(y).toBeGreaterThanOrEqual(Math.min(...ys));
+      expect(y).toBeLessThanOrEqual(Math.max(...ys));
+    }
   });
 
   it("carries the record's footprint source, easements and pipeline distance in feet; no setbacks stay null", async () => {

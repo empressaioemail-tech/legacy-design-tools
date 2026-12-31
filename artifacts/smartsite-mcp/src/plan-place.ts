@@ -271,9 +271,20 @@ export function buildingsOnLot(site: Pick<PlanSite, "lot" | "buildings">): Build
   return site.buildings.filter((b) => inside(centroidOf(b.ringFt), site.lot));
 }
 
-function mainBuilding(site: PlanSite): Building | null {
+/** A footprint smaller than this is taken for a shed or garage when looking for the house by the street. */
+const HOUSE_MIN_SQFT = 800;
+
+/**
+ * The main building: with a street front on record, the house-sized building nearest it (a barn at the back can be bigger than
+ * the house); else the record's primary footprint, else the largest.
+ */
+function mainBuilding(site: Pick<PlanSite, "lot" | "buildings" | "fronts">): Building | null {
   const on = buildingsOnLot(site);
-  return on.find((b) => b.id === "primary") ?? [...on].sort((a, b) => areaOf(b.ringFt) - areaOf(a.ringFt))[0] ?? null;
+  const bySize = [...on].sort((a, b) => areaOf(b.ringFt) - areaOf(a.ringFt));
+  if (!site.fronts.length) return on.find((b) => b.id === "primary") ?? bySize[0] ?? null;
+  const toStreet = (b: Building) => Math.min(...site.fronts.map(([p, q]) => distanceToEdge(centroidOf(b.ringFt), p, q)));
+  const houses = bySize.filter((b, i) => i === 0 || areaOf(b.ringFt) >= HOUSE_MIN_SQFT);
+  return houses.sort((a, b) => toStreet(a) - toStreet(b))[0] ?? null;
 }
 
 export type SpotWhere = "front_setback" | "between" | "behind" | "beside" | "in_front" | "none";
@@ -341,8 +352,9 @@ type Scored = { x: number; y: number; where: SpotWhere; score: number; near: num
  * Up to three ranked places for the plan's parts (in the plan's own frame, front south), best first. Empty when nothing fits.
  *
  * Bare lot: the front to the street, on the front setback line, centred in the buildable width, then either side of centre.
- * A lot with buildings: near them. Between two of them, else behind the main one (the side away from the street, near it),
- * else beside it, else in front; a hint moves one of these first. Spots close to a building, not against a lot line, flatter,
+ * A lot with buildings: near them. Behind the main one (the side away from the street, near it) when it fits there, else between
+ * two of them, else beside it, else in front (Nick 12-30); a hint moves one of these first. With no street front on record
+ * "behind" is not known, so the score alone ranks. Spots close to a building, not against a lot line, flatter,
  * higher and out of the flood area score better. turnDeg fixes the turn; left out, the front faces the street, and other turns
  * are tried only if that does not fit.
  */
@@ -417,12 +429,12 @@ export function findCandidates(site: PlanSite, parts: Part[], opts: FindOpts = {
       if (!where && house && houseMid) {
         const spansX = x + box.maxX >= house.minX - 60 && x + box.minX <= house.maxX + 60;
         const between = other ? betweenness(centre, houseMid, other) : null;
-        if (between && between.t >= 0.2 && between.t <= 0.8 && between.offFt <= 50 && centre[1] >= house.minY) {
-          tier = "between";
-          shape = between.offFt + Math.abs(between.t - 0.5) * 40;
-        } else if (y + box.minY >= house.maxY && spansX) {
+        if (y + box.minY >= house.maxY && spansX) {
           tier = "behind";
           shape = Math.abs(centre[0] - houseMid[0]) * 0.4;
+        } else if (between && between.t >= 0.2 && between.t <= 0.8 && between.offFt <= 50 && centre[1] >= house.minY) {
+          tier = "between";
+          shape = between.offFt + Math.abs(between.t - 0.5) * 40;
         } else if (y + box.maxY > house.minY && y + box.minY < house.maxY) {
           tier = "beside";
           shape = Math.abs(centre[1] - houseMid[1]) * 0.4;
@@ -481,7 +493,7 @@ export function findCandidates(site: PlanSite, parts: Part[], opts: FindOpts = {
       if (c && picks.length < 3 && picks.every((p) => Math.hypot(p.x - c.x, p.y - c.y) >= DISTINCT_FT)) picks.push(c);
     };
     if (house) {
-      const order: SpotWhere[] = ["between", "behind", "beside", "in_front"];
+      const order: SpotWhere[] = street === null ? [] : ["behind", "between", "beside", "in_front"];
       const first: SpotWhere | null = opts.intent === "behind" || opts.intent === "beside" || opts.intent === "between" ? opts.intent : null;
       // Near the road: score alone decides (the road weighs heavily in it).
       if (opts.intent === "road") add(found[0]);
@@ -510,6 +522,8 @@ function reasonFor(c: Scored, buildings: number, hasStreet: boolean): string {
   const tail = `${c.slopePct === null ? "" : `, about ${Math.round(c.slopePct)}% slope`}${c.flood ? ", in the mapped flood area" : ""}.`;
   if (c.where === "front_setback") return `On the front setback line${hasStreet ? ", facing the street" : ""}${tail}`;
   if (c.where === "between") return `Between two existing buildings, ${ft} ft from the closest${tail}`;
+  // No street front on record: which side is the back or the front is not known, so neither is said.
+  if (!hasStreet && (c.where === "behind" || c.where === "in_front")) return `Clear of the existing building${buildings > 1 ? "s" : ""}, ${ft} ft from ${buildings > 1 ? "the closest" : "it"}${tail}`;
   if (c.where === "behind") return `Behind the main building, away from the street, ${ft} ft from ${buildings > 1 ? "the closest building" : "it"}${tail}`;
   if (c.where === "beside") return `Beside the main building, ${ft} ft from ${buildings > 1 ? "the closest building" : "it"}${tail}`;
   return `On the street side of the main building, ${ft} ft from ${buildings > 1 ? "the closest building" : "it"}${tail}`;
@@ -529,10 +543,13 @@ export function findSpot(site: PlanSite, parts: Part[], opts: FindOpts = {}): Sp
 export function fallbackSpot(site: PlanSite, parts: Part[], turnDeg?: number): Spot {
   const base = streetTurn(site) ?? squareTurn(site.area);
   const back = (r: Pt[]) => r.map((p) => rotate(p, -base));
-  const world = { lot: back(site.lot), buildings: site.buildings.map((b) => ({ id: b.id, ringFt: back(b.ringFt) })) };
+  const world = {
+    lot: back(site.lot),
+    buildings: site.buildings.map((b) => ({ id: b.id, ringFt: back(b.ringFt) })),
+    fronts: site.fronts.map(([a, b]) => back([a, b]) as [Pt, Pt]),
+  };
   const room = bounds(back(site.area));
-  const on = buildingsOnLot(world);
-  const main = on.find((b) => b.id === "primary") ?? [...on].sort((a, b) => areaOf(b.ringFt) - areaOf(a.ringFt))[0];
+  const main = mainBuilding(world);
   const house = main ? bounds(main.ringFt) : null;
   const rel = turnDeg !== undefined ? normalizeDeg(turnDeg - base) : 0;
   const box = bounds(parts.flatMap((p) => p.ringFt.map((q) => rotate(q, rel))));

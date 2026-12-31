@@ -6,7 +6,8 @@
  *   lot, envelope  site-facts/1 over the one-door record (parcelPolygon, envelopePolygon: the setback inset, or the whole
  *                  lot when no setbacks are on record). Where setbacks are on record but no inset polygon is served, the
  *                  card draw's own envelope derivation.
- *   frontEdges     the record's boundary edges with role front (side_corner, the second street side, is not a front).
+ *   frontEdges     the parcel outline's segments under the record's boundary edges with role front (side_corner, the second
+ *                  street side, is not a front). The edges' own end points are local metres and are never served.
  *   buildings      the building-footprint atoms.
  *   setbacks, easements, pipeline  the record's own figures; a pipeline is a distance from the lot, never a line.
  *
@@ -19,6 +20,7 @@ import { loadPipelineFactAtom } from "../pipelineFactRead";
 import { tryComposeEnvelopeModelForDraw } from "../buildableEnvelope/parcelDrawEnvelopeModel";
 import { readOneDoorRecord, type OneDoorRecord } from "../oneDoor/oneDoorReaderClient";
 import { buildSiteFacts, ENVELOPE_BASIS_WHOLE_LOT } from "../siteFacts/build";
+import { matchEdgesToRing, outerRingOf, type EdgeEndpoints } from "../siteFacts/geometry";
 
 export type LngLat = [number, number];
 
@@ -59,18 +61,30 @@ function ringOf(v: unknown): LngLat[] | null {
   return out.length >= 3 ? out : null;
 }
 
+/**
+ * The edge atoms' end points are local metres in their own frame, not [lng, lat]. They are laid onto the parcel outline
+ * (as site-facts does) and the front is the outline's own segments. Nothing is returned when they cannot be laid on it.
+ */
 function frontEdgesOf(parcelNodeId: string, record: OneDoorRecord | null): PlanContext["frontEdges"] {
   const read = boundaryEdgeFactFromRecord(parcelNodeId, record);
   if (read.state !== "present") return [];
-  const out: PlanContext["frontEdges"] = [];
+  const geom = record?.facts.parcelGeometry;
+  const value = geom?.state === "value" ? obj(geom.value) : null;
+  const outer = value ? outerRingOf(value.geometry) : null;
+  const place = obj(value?.placementPoint);
+  if (!outer || typeof place?.lng !== "number" || typeof place?.lat !== "number") return [];
+  const ends: EdgeEndpoints[] = [];
   for (const e of read.edges) {
-    if (e.role !== "front") continue;
-    const ends = obj(e.interior)?.edgeEndpoints;
-    const a = Array.isArray(ends) ? point(ends[0]) : null;
-    const b = Array.isArray(ends) ? point(ends[1]) : null;
-    if (a && b) out.push([a, b]);
+    const raw = obj(e.interior)?.edgeEndpoints;
+    const a = Array.isArray(raw) ? point(raw[0]) : null;
+    const b = Array.isArray(raw) ? point(raw[1]) : null;
+    // Every edge is needed to register the outline: one without end points leaves the front untied.
+    if (!a || !b) return [];
+    ends.push({ edgeIndex: e.edgeIndex, start: a, end: b });
   }
-  return out;
+  const front = new Set(read.edges.filter((e) => e.role === "front").map((e) => e.edgeIndex));
+  const segs = new Set(matchEdgesToRing(outer.ring, [place.lng, place.lat], ends).flatMap((m) => (front.has(m.edgeIndex) ? (m.segs ?? []) : [])));
+  return [...segs].sort((a, b) => a - b).map((k) => [outer.ring[k]!, outer.ring[(k + 1) % outer.ring.length]!]);
 }
 
 type BuildingsPart = Pick<PlanContext, "buildings" | "buildingsState" | "buildingsSource" | "buildingsVintage">;
