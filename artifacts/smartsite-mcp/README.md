@@ -138,7 +138,9 @@ curl -s -X POST http://localhost:8080/mcp \
 pnpm --filter @workspace/smartsite-mcp test
 ```
 
-## Production env (Cloud Run)
+## Production env (DigitalOcean App Platform)
+
+The full list of keys on the live apps is in [`infra/do/smartsite-mcp.app.yaml`](../../infra/do/smartsite-mcp.app.yaml) (v2test: [`smartsite-mcp-v2test.app.yaml`](../../infra/do/smartsite-mcp-v2test.app.yaml)).
 
 | Variable / secret | Purpose |
 |---|---|
@@ -147,23 +149,21 @@ pnpm --filter @workspace/smartsite-mcp test
 | `WORKOS_JWKS_URI` | `https://happy-asteroid-26.authkit.app/oauth2/jwks` |
 | `SMARTSITE_MCP_RESOURCE` | `https://mcp.smartsite.cloud/mcp` (JWT audience) |
 | `SMARTSITE_MCP_PUBLIC_URL` | `https://mcp.smartsite.cloud` (llms.txt + OAuth metadata) |
-| `DATABASE_URL` (secret) | Neon cortex-prod for `pe_user_identities` join |
-| `CORTEX_API_BASE_URL` | Workbench backend URL (cortex-api Cloud Run) |
+| `DATABASE_URL` (secret) | Neon cortex-prod (direct endpoint) for `pe_user_identities` join |
+| `CORTEX_API_BASE_URL` | Workbench backend URL (cortex-api) |
 | `SERVICE_API_KEY` (secret) | Service bearer for cortex property-explorer / brokerage routes |
 | `SMARTSITE_WEB_ASSERTION_SECRET` (secret, optional) | Turns on the web app assertion (above); unset = off |
-| `PORT` | `8080` (Cloud Run default) |
+| `PORT` | Not set on the live app; the service listens on `8080` |
 
-Operator-owed before live Connect: WorkOS AuthKit project with CIMD, Google + Microsoft on AS, DNS `mcp.smartsite.cloud` → Cloud Run.
+Operator-owed before live Connect: WorkOS AuthKit project with CIMD, Google + Microsoft on AS, DNS `mcp.smartsite.cloud` → the App Platform app.
 
 ## Deploy
 
-Separate Cloud Run service **`smartsite-mcp`** (not cortex-api).
+DigitalOcean App Platform app **`smartsite-mcp`** (not cortex-api), deployed from a registry image by digest.
 
-Workflow: `.github/workflows/cloud-run-deploy-smartsite-mcp.yml`
-
-1. **Push to `main`** (paths under `artifacts/smartsite-mcp/`) — builds and pushes image to Artifact Registry (`apps/smartsite-mcp`).
-2. **`workflow_dispatch` → `deploy-canary`** — deploys a 0%-traffic canary revision tagged `canary`.
-3. **`workflow_dispatch` → `shift-traffic`** — routes 100% to canary and smoke-probes `GET /health`.
+1. Run [`.github/workflows/do-image.yml`](../../.github/workflows/do-image.yml) (`workflow_dispatch`, service `smartsite-mcp`). It pushes the image to the `hauska` registry and reports the digest. A push to `main` builds and deploys nothing.
+2. The deploy seat sets that digest on the app, v2test first.
+3. Check `GET /health` and read `status` in the body; the route answers 200 even when degraded.
 
 Docker build from monorepo root:
 

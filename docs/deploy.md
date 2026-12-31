@@ -28,8 +28,9 @@ below and `doc_repo/90_runbooks/cloud_run_canary_deploy.md`.
 Every `deploy-canary` and every `shift-traffic` dispatch runs
 `scripts/check-tagged-revision-env.mjs` against the service it just touched (the
 `Tagged-revision credential check (P-279)` steps in
-[`cloud-run-deploy.yml`](../.github/workflows/cloud-run-deploy.yml) and
-[`cloud-run-deploy-smartsite-mcp.yml`](../.github/workflows/cloud-run-deploy-smartsite-mcp.yml)).
+[`cloud-run-deploy.yml`](../.github/workflows/cloud-run-deploy.yml)). `smartsite-mcp`
+now deploys on DigitalOcean App Platform
+([spec](../infra/do/smartsite-mcp.app.yaml)) and no workflow runs this check for it.
 It FAILS the job when a traffic tag points at a revision that is missing an auth
 or secret variable the SERVING revision carries, and it names the tag, the
 revision and the missing variable names.

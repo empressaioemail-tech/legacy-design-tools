@@ -1,0 +1,76 @@
+# smartsite-mcp v2test - DigitalOcean App Platform spec, AS CODE.
+#
+# A RECORD OF THE LIVE APP, NOT A FILE TO APPLY AS IS: SECRET entries carry no value
+# and `digest:` is a placeholder. Env keys, types, plain values, region, size, count,
+# port and health path match the live spec as reported on 2026-12-31. Health check
+# timings and any `domains:` block were not part of that report; compare them with
+# the live spec before applying this file.
+#
+# Differs from `smartsite-mcp.app.yaml` (production) by: one instance, its own
+# SMARTSITE_MCP_PUBLIC_URL / _RESOURCE, and SMARTSITE_CARD_V2_DEMO_DATA.
+# The app `name:` below is taken from the app's default hostname.
+
+name: smartsite-mcp-v2test
+region: nyc
+
+services:
+  - name: smartsite-mcp
+    image:
+      registry_type: DOCR
+      registry: hauska
+      repository: smartsite-mcp
+      # Deploys pin the digest reported by `.github/workflows/do-image.yml`
+      # (service=smartsite-mcp). Full form `sha256:...`.
+      digest: OWED_FROM_DO_IMAGE_WORKFLOW
+    http_port: 8080
+    instance_size_slug: apps-s-1vcpu-1gb
+    instance_count: 1
+    health_check:
+      http_path: /health
+      initial_delay_seconds: 30
+      period_seconds: 10
+      timeout_seconds: 5
+      success_threshold: 1
+      failure_threshold: 3
+
+    envs:
+      # ---- SECRET, BY NAME ONLY (no value is ever committed) ----
+      # DATABASE_URL is the UNPOOLED `_DIRECT` endpoint, not the pooler: the pooled
+      # string was injected read-only on 2026-08-31 and this service writes.
+      # MAPBOX_CARD_TOKEN is a public, URL-restricted pk token, never an sk token. Unset refuses boot.
+      # HAUSKA_MCP_SERVICE_KEY / HAUSKA_MCP_BASE_URL are still set on the live app, though no
+      # source file reads them. Recorded as they are.
+      # PLAN_REVIEW_PREVIEW_EMAILS is SECRET here because its value is personal data.
+      - { key: DATABASE_URL, scope: RUN_TIME, type: SECRET }
+      - { key: HAUSKA_ENGINE_API_KEY, scope: RUN_TIME, type: SECRET }
+      - { key: HAUSKA_MCP_SERVICE_KEY, scope: RUN_TIME, type: SECRET }
+      - { key: MAPBOX_CARD_TOKEN, scope: RUN_TIME, type: SECRET }
+      - { key: NAEVUS_B1_APP_KEY, scope: RUN_TIME, type: SECRET }
+      - { key: PE_MCP_CARD_SECRET, scope: RUN_TIME, type: SECRET }
+      - { key: PLAN_REVIEW_PREVIEW_EMAILS, scope: RUN_TIME, type: SECRET }
+      - { key: SERVICE_API_KEY, scope: RUN_TIME, type: SECRET }
+      - { key: SMARTSITE_FILE_LINK_SECRET, scope: RUN_TIME, type: SECRET }
+      - { key: SMARTSITE_WEB_ASSERTION_SECRET, scope: RUN_TIME, type: SECRET }
+      - { key: WORKOS_CLIENT_ID, scope: RUN_TIME, type: SECRET }
+
+      # ---- GENERAL ----
+      - { key: NODE_ENV, scope: RUN_AND_BUILD_TIME, type: GENERAL, value: "production" }
+      - { key: SMARTSITE_MCP_PUBLIC_URL, scope: RUN_TIME, type: GENERAL, value: "https://smartsite-mcp-v2test-mt5do.ondigitalocean.app" }
+      - { key: SMARTSITE_MCP_RESOURCE, scope: RUN_TIME, type: GENERAL, value: "https://smartsite-mcp-v2test-mt5do.ondigitalocean.app/mcp" }
+      - { key: WORKOS_ISSUER, scope: RUN_TIME, type: GENERAL, value: "https://happy-asteroid-26.authkit.app" }
+      - { key: WORKOS_JWKS_URI, scope: RUN_TIME, type: GENERAL, value: "https://happy-asteroid-26.authkit.app/oauth2/jwks" }
+      - { key: CORTEX_API_BASE_URL, scope: RUN_TIME, type: GENERAL, value: "https://api.empressa.io" }
+      - { key: HAUSKA_ENGINE_API_URL, scope: RUN_TIME, type: GENERAL, value: "https://engine.hauska.dev" }
+      - { key: HAUSKA_MCP_BASE_URL, scope: RUN_TIME, type: GENERAL, value: "https://hauska-mcp-server-cxyhw.ondigitalocean.app" }
+      - { key: NAEVUS_B1_BASE_URL, scope: RUN_TIME, type: GENERAL, value: "https://naevus.io" }
+      - { key: PARCEL_TILES_ORIGIN, scope: RUN_TIME, type: GENERAL, value: "https://hauska-artifacts.nyc3.digitaloceanspaces.com" }
+      - { key: SS_PERMIT_PLANS_URL, scope: RUN_TIME, type: GENERAL, value: "https://centexblueprint.net/services?utm_source=smartsite&utm_medium={medium}&parcel={parcel}&address={address}" }
+      - { key: SMARTSITE_CARD_HOST, scope: RUN_TIME, type: GENERAL, value: "1" }
+      - { key: SMARTSITE_PROPERTY_CARD_V2, scope: RUN_TIME, type: GENERAL, value: "1" }
+      - { key: SS_ROOMS_ENABLED, scope: RUN_TIME, type: GENERAL, value: "1" }
+
+      # v2test ONLY. NEVER set this on the production app: licensed items answer with demo data.
+      - { key: SMARTSITE_CARD_V2_DEMO_DATA, scope: RUN_TIME, type: GENERAL, value: "1" }
+
+      # Optional, not set on the live app: PORT, SS_CARD_FRAME_ANCESTORS,
+      # SMARTSITE_PROPERTY_CARD_V2_AUTOSTART.
