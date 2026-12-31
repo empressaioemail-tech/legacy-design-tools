@@ -232,7 +232,7 @@ describe("6: a short download link says so", () => {
       isError: false,
     });
   it("adds the sentence to a 15-minute link and not to a 30-day one", () => {
-    expect(JSON.parse((exported(15 * 60_000).content[0] as { text: string }).text).linkNote).toBe("This link works for 15 minutes; ask again any time for a new one.");
+    expect(JSON.parse((exported(15 * 60_000).content[0] as { text: string }).text).linkNote).toBe("This link works for 15 minutes. Ask again within 30 days for a new one at no charge.");
     expect(JSON.parse((exported(30 * 86_400_000).content[0] as { text: string }).text)).not.toHaveProperty("linkNote");
   });
 });

@@ -12,7 +12,7 @@ import type { ToolResult } from "./tools-types.js";
 export const FILE_FILING_NOTE =
   "To file this in Naevus, give Naevus this link to import, with the file name, type and sha256 shown here. Never download, paste or re-encode the file.";
 /** Asking again inside the study's 30 days uses no credits, and hands out a newly signed link. */
-export const SHORT_LINK_NOTE = "This link works for 15 minutes; ask again any time for a new one.";
+export const SHORT_LINK_NOTE = "This link works for 15 minutes. Ask again within 30 days for a new one at no charge.";
 
 function isShortLink(expiresAt: unknown): boolean {
   const at = typeof expiresAt === "string" ? Date.parse(expiresAt) : NaN;
