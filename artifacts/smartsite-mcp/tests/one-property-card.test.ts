@@ -150,24 +150,28 @@ describe("compare_parcels", () => {
       async () => (await connected()).callTool({ name, arguments: args }),
     );
     const content = out.content as Array<{ type: string; text?: string }>;
-    const { mapRenderReport: _random, ...body } = JSON.parse(content[0]!.text!) as Record<string, unknown>;
-    return { body, types: content.map((p) => p.type), briefs, charged: [...charges.calls] };
+    // compare_parcels' text is a table; its records are in structuredContent.
+    const source = name === "compare_parcels" ? (out.structuredContent as Record<string, unknown>) : (JSON.parse(content[0]!.text!) as Record<string, unknown>);
+    const { mapRenderReport: _random, listCard: _rows, readId: _id, ...body } = source;
+    return { body, text: content[0]!.text!, types: content.map((p) => p.type), briefs, charged: [...charges.calls] };
   }
 
   it("gives the list exactly what get_smart_site gives, bar the card words and rows, and charges the same way", async () => {
     const today = await call("", "get_smart_site", { parcelNodeId: ids, depth: "node" });
     const compare = await call("1", "compare_parcels", { parcelNodeIds: ids, depth: "node" });
-    const { cardContractText: listWords, ...compared } = compare.body;
-    const { cardContractText: _gridWords, ...was } = today.body;
-    expect(listWords).toBe(LIST_CONTRACT);
+    const { cardContractText: _listWords, parcels: _p, ...compared } = compare.body;
+    const { cardContractText: _gridWords, parcels: _q, ...was } = today.body;
     expect(compared).toEqual(was);
-    expect(compare.types).toEqual(today.types);
+    expect(compare.text.startsWith("| Address | Acres | Flood zone |")).toBe(true);
+    // the table and the board link: no record dump and no vocabulary block
+    expect(compare.types).toEqual(["text", "resource_link"]);
     expect(compare.types).toContain("resource_link");
     expect(compare.briefs).toEqual(today.briefs);
     expect(compare.charged).toEqual(["get_smart_site"]);
     expect(today.charged).toEqual(["get_smart_site"]);
     expect(compare.body.cardContract).toBe("parcel-set");
     const model = parseToolResult(JSON.stringify(compare.body));
+    expect(LIST_CONTRACT).toContain("lists the properties");
     expect(model.kind).toBe("parcels");
 
     const text = await call("1", "get_smart_site", { parcelNodeId: ids, depth: "node" });

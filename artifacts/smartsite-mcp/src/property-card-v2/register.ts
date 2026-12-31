@@ -9,6 +9,7 @@ import { z } from "zod";
 import { APP_MIME } from "../card/panel-lib.js";
 import { getAuthContext } from "../request-context.js";
 import type { CardV2Payload, CardV2RunStudy, CardV2Study, CardV2StudyKind } from "../property-card-v2-contract.js";
+import type { FloodReading } from "../flood-reading.js";
 import type { ToolResult } from "../tools-types.js";
 import { SMARTSITE_VOICE_LINE } from "../voice.js";
 import { cardV2Html, PROPERTY_CARD_V2_URI } from "./resource.js";
@@ -24,6 +25,8 @@ export type CardV2Backend = {
   details(parcelId: string): Promise<ToolResult>;
   runStudy(parcelId: string, kind: CardV2StudyKind): Promise<ToolResult>;
   studyStatus(parcelId: string): Promise<ToolResult>;
+  /** A paid, ready flood study's figures in words. A free read; absent on the preview backend. */
+  floodReading?(parcelId: string): Promise<FloodReading | null>;
   report(parcelId: string, kind: CardV2StudyKind, offset: number): Promise<ToolResult>;
   /** The paid flood study's map layers (the phone's flood drawing), as one JSON string in chunks. Never charges. */
   floodMap(parcelId: string, offset: number): Promise<ToolResult>;
@@ -67,21 +70,23 @@ export function cardResult(data: object, text: string): ToolResult {
 }
 
 /**
- * The study states for the model's text: kind, state, ready date, never prices or links. A live open leaves a paid study
- * "unknown" until the card asks study_status, so the same free read is made here or the model cannot say what the card says.
+ * The one source of the study states: what this returns goes on the card (structuredContent) and, from there, into the
+ * model's text. A live open leaves a paid study "unknown" until study_status is asked, so that free read is made here.
  */
-async function studiesForModel(backend: CardV2Backend, payload: CardV2Payload) {
-  let studies = payload.studies;
+async function readStudies(backend: CardV2Backend, payload: CardV2Payload): Promise<CardV2Study[]> {
   // An unknown study that would not use credits: paid for, state not read yet.
-  if (studies.some((s) => s.state === "unknown" && !s.usesCredits)) {
-    try {
-      const read = (await backend.studyStatus(payload.parcel.id)).structuredContent as { studies?: CardV2Study[] } | undefined;
-      studies = read?.studies ?? studies;
-    } catch {
-      /* stays unknown; the card asks again */
-    }
+  if (!payload.studies.some((s) => s.state === "unknown" && !s.usesCredits)) return payload.studies;
+  try {
+    const read = (await backend.studyStatus(payload.parcel.id)).structuredContent as { studies?: CardV2Study[] } | undefined;
+    return read?.studies ?? payload.studies;
+  } catch {
+    return payload.studies; // stays unknown on both; the card asks again
   }
-  return studies.map(({ kind, state, readyAt }) => ({
+}
+
+/** The study states for the model's text: kind, state, ready date, never prices or links. */
+function studiesForModel(payload: CardV2Payload) {
+  return payload.studies.map(({ kind, state, readyAt }) => ({
     kind,
     state: payload.account.signedIn ? state : "sign_in_needed",
     ...(readyAt ? { readyAt } : {}),
@@ -124,13 +129,17 @@ export function registerPropertyCardV2(
           }),
         );
       }
+      payload.studies = await readStudies(backend, payload);
+      const floodReady = payload.account.signedIn && payload.studies.some((s) => s.kind === "flood" && s.state === "ready");
+      const floodReading = floodReady ? ((await backend.floodReading?.(payload.parcel.id).catch(() => null)) ?? null) : null;
       const forModel = {
         status: "ok",
         parcelId: payload.parcel.id,
         address: payload.parcel.address,
         summary: payload.summary,
         facts: payload.facts,
-        studies: await studiesForModel(backend, payload),
+        studies: studiesForModel(payload),
+        ...(floodReading ? { floodReading } : {}),
         answerGuidance: SMARTSITE_VOICE_LINE,
         ...(payload.preview
           ? { preview: "PREVIEW: fixture data, not a live read." }

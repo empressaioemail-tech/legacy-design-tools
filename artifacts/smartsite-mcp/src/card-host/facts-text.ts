@@ -1,5 +1,6 @@
 /** The card as short plain text (Accept: text/plain). Naevus reads it once when it seals an envelope. */
 
+import type { FloodReading } from "../flood-reading.js";
 import type { CardV2FactGroup } from "../property-card-v2-contract.js";
 import { fullValue, withFullRead } from "./full-read.js";
 import type { PublicCard } from "./public-card.js";
@@ -10,6 +11,8 @@ export type StudyHeadline = {
   storms: { years: number; inches: number; deepestFt: number; pondedSqFt: number }[];
   floorFt: number | null;
   catchmentAcres: number | null;
+  /** FEMA and the rain study said apart, with what the concern rating rests on. */
+  reading?: FloodReading | null;
 };
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -47,6 +50,9 @@ export function cardFactsText(card: PublicCard, study: StudyHeadline | null, ful
   if (shared.length) lines.push("", "Full record:", ...shared.map((r) => `- ${r.label}: ${r.value}`));
   if (study) {
     lines.push("", "Flood and drainage study:");
+    if (study.reading) lines.push(`- ${study.reading.fema}`);
+    if (study.reading?.rainStudy) lines.push(`- ${study.reading.rainStudy}`);
+    if (study.reading?.rating) lines.push(`- ${study.reading.rating}`);
     for (const s of study.storms) {
       lines.push(`- ${s.years}-year storm, ${s.inches} in of rain: water stands on ${s.pondedSqFt} sq ft, up to ${s.deepestFt} ft deep`);
     }

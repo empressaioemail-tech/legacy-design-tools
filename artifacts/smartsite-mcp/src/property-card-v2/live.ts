@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 
 import type { StudyHeadline } from "../card-host/facts-text.js";
-import { lotRing, readPublicCard } from "../card-host/public-card.js";
+import { publicCardWithin, lotRing, readPublicCard } from "../card-host/public-card.js";
 import { GROUND_TILE_URL_TEMPLATE } from "../card/panel-lib.js";
 import { cortexFetch, loadCortexClientConfig } from "../cortex-client.js";
 import { buildEngineGateHeaders, loadEngineApiConfig } from "../engine-client.js";
@@ -17,6 +17,7 @@ import { exportFileName, formatsFor } from "../export-formats.js";
 import { engineStreamRoutes } from "../export-link-routes.js";
 import { FEASIBILITY_PACKAGE_ID } from "../feasibility-export.js";
 import { mintFileLink } from "../file-links.js";
+import { floodReadingOf } from "../flood-reading.js";
 import { FLOOD_DRAINAGE_CREDENTIAL_ID, FLOOD_DRAINAGE_FORMAT, FLOOD_DRAINAGE_PACKAGE_ID } from "../flood-drainage-export.js";
 import { probeCspDomains, resourceCspDomains } from "../mcp-app.js";
 import { applyCreditRefusalWording } from "../plan-refusal.js";
@@ -38,7 +39,7 @@ import { chunkFloodMap, floodMapLayers } from "./flood-map.js";
 import { pickParcel } from "./open-outcome.js";
 import { cardResult, type CardV2Backend } from "./register.js";
 import { paidStudies, READ_TIMEOUT_MS, readRoute } from "./paid-studies.js";
-import { anchorOf, buildCardPayload, chunkPdf, fullFacts, rec, study, STUDY_KINDS } from "./shape.js";
+import { anchorOf, buildCardPayload, chunkPdf, floodFromValue, fullFacts, rec, study, STUDY_KINDS } from "./shape.js";
 
 export { paidStudies };
 
@@ -376,6 +377,7 @@ export async function studyHeadline(parcelId: string): Promise<StudyHeadline | n
     })),
     floorFt: n(rec(rec(s.reportExtras).floor).suggestedFt),
     catchmentAcres: area === null ? null : Math.round((area / 43560) * 10) / 10,
+    reading: floodReadingOf(study),
   };
 }
 
@@ -430,9 +432,33 @@ async function payloadFor(body: Json, id: string, hit: Json): Promise<CardV2Payl
   });
 }
 
-export function planCardPayload(lookup: Record<string, unknown>, parcelId: string): Promise<CardV2Payload> {
+/**
+ * The free lookup carries no acreage (find_parcel and open_property add the public card's to the hit), so the plan card
+ * takes it from the same public card, with its zoning and flood zone where the lookup has none.
+ */
+export async function planCardPayload(lookup: Record<string, unknown>, parcelId: string): Promise<CardV2Payload> {
+  const auth = requireAuthContext();
   const picked = pickParcel(lookup);
-  return payloadFor(lookup, parcelId, picked.ok && picked.id === parcelId ? picked.hit : { parcelNodeId: parcelId });
+  const hit: Json = picked.ok && picked.id === parcelId ? picked.hit : { parcelNodeId: parcelId };
+  const known = [rec(lookup.acreage).value, lookup.acres, hit.acres].find((v) => typeof v === "number");
+  const values = rec(lookup.values);
+  const needsPublic = known === undefined || !values.zoning || !values.flood;
+  const pub = needsPublic ? await publicCardWithin(parcelId) : null;
+  const acres = typeof known === "number" ? known : (pub?.acres ?? null);
+  const payload = await payloadFor(lookup, parcelId, acres === null ? hit : { ...hit, acres });
+  const zoning = payload.parcel.zoning ?? pub?.zoning ?? null;
+  const flood = payload.flood.zone ? payload.flood : pub?.floodZone ? floodFromValue(`Zone ${pub.floodZone}`) : payload.flood;
+  const summary = [zoning, flood.zone ? `Flood zone ${flood.zone}` : null, acres !== null ? `${acres.toFixed(2)} acres` : null]
+    .filter(Boolean)
+    .join(" \u00b7 ");
+  return {
+    ...payload,
+    parcel: { ...payload.parcel, zoning },
+    flood,
+    summary: summary || payload.summary,
+    // The card's study states are read now, as open_property's are.
+    studies: await statuses(auth.userId, auth.devRole === true, parcelId),
+  };
 }
 
 export function liveBackend(): CardV2Backend {
@@ -487,6 +513,16 @@ export function liveBackend(): CardV2Backend {
         out = { parcelId, ...study(kind, "failed"), message: String(body.message ?? "The study could not be produced just now.") };
       }
       return cardResult(out, `${out.label}: ${out.state}.`);
+    },
+
+    async floodReading(parcelId) {
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<null>((done) => {
+        timer = setTimeout(done, READ_TIMEOUT_MS, null);
+      });
+      const found = await Promise.race([floodStudy(parcelId), late]);
+      clearTimeout(timer);
+      return found ? floodReadingOf(found) : null;
     },
 
     async studyStatus(parcelId) {

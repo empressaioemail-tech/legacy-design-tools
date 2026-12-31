@@ -39,6 +39,7 @@ import {
 } from "./engine-client.js";
 import { createHash } from "node:crypto";
 import { LONG_LINK_TTL_MS, mintFileLink } from "./file-links.js";
+import { floodReadingOf, type FloodReading } from "./flood-reading.js";
 import { exportFileName, formatsFor, type FormatSpec } from "./export-formats.js";
 import { engineRefreshBody, type DescriptorResolver } from "./export-descriptor.js";
 import { checkProposedBuilding, proposedBuildingHash, type ProposedBuildingInput } from "./proposed-building-input.js";
@@ -303,6 +304,8 @@ async function downloadReady(
     requestedFormat: spec.word,
   };
   const fileName = exportFileName(spec, parcelNodeId);
+  // The study's own figures beside the file, so the rating inside it is never read without its basis. A free read.
+  const floodReading = await readingFor(parcelNodeId, headers, config, fetchImpl, Math.min(timeoutMs, READING_TIMEOUT_MS), scenario);
 
   // The data table CSV rides along with the PDF when the engine has it (a 404 data_table_unavailable, or any failure, leaves it off).
   const csv = spec.word === "pdf" ? await probeDataCsv(path, headers, config, fetchImpl, timeoutMs, scenario) : null;
@@ -328,6 +331,7 @@ async function downloadReady(
               ...(Number.isFinite(length) && length > 0 ? { byteCount: length } : {}),
             },
             ...(csv ? { dataCsv: csvDownload(parcelNodeId, csv, scenario) } : {}),
+            ...(floodReading ? { floodReading } : {}),
             ...(generatedAt ? { generatedAt } : {}),
             ...(jobRef ? { jobRef } : {}),
           }),
@@ -353,6 +357,7 @@ async function downloadReady(
             sha256: createHash("sha256").update(Buffer.from(buf)).digest("hex"),
           },
           ...(csv ? { dataCsv: csvDownload(parcelNodeId, csv, scenario) } : {}),
+          ...(floodReading ? { floodReading } : {}),
           ...(generatedAt ? { generatedAt } : {}),
           ...(jobRef ? { jobRef } : {}),
         }),
@@ -360,6 +365,21 @@ async function downloadReady(
     ],
     isError: false,
   };
+}
+
+const READING_TIMEOUT_MS = 5_000;
+
+/** Null when the study cannot be read; the file is handed out either way. Never throws. */
+async function readingFor(
+  parcelNodeId: string,
+  headers: Record<string, string>,
+  config: EngineApiConfig,
+  fetchImpl: typeof fetch,
+  timeoutMs: number,
+  scenario?: string,
+): Promise<FloodReading | null> {
+  const read = await readFloodStudy(config, parcelNodeId, headers, fetchImpl, timeoutMs, scenario);
+  return read.ok ? floodReadingOf(read.study) : null;
 }
 
 /** The CSV, or null when the engine has none for this study. Bounded by the same timeout; never throws. */

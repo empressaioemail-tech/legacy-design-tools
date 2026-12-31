@@ -441,7 +441,7 @@ describe("card share keys", () => {
     // the Naevus handoff: the key's own id is the read id; the card is a page, so it has no sha256
     expect(made).toMatchObject({ readId: made.id, parcelId: PARCEL, contentType: "text/html", fileName: `property-card-${PARCEL.replace(":", "_")}.html` });
     expect(made.expectedSha256).toBeUndefined();
-    expect(made.includesFullRead).toBe(false);
+    expect(made.includesPublicRecordFacts).toBe(false);
     const listed = await as("u1", "list_card_links", {});
     expect(listed.links).toHaveLength(1);
     expect(JSON.stringify(listed)).not.toContain(made.url.split("/").pop());
