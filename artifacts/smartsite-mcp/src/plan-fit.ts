@@ -9,7 +9,7 @@
 
 import { cortexFetch, type CortexClientConfig } from "./cortex-client.js";
 import { lngLatToFrame } from "./placed-building.js";
-import { checkPlacement, checkedWords, fitLine, planChecks, type Building, type FitBasis, type FitCheck, type Part, type PlanSite, type Pt } from "./plan-place.js";
+import { bounds, checkPlacement, checkedWords, fitLine, planChecks, type Building, type FitBasis, type FitCheck, type Part, type PlanSite, type Pt } from "./plan-place.js";
 import { parsePlanContext, type PlanContext, type SavedPlan } from "./plan-context.js";
 
 export { within, type PlanSite } from "./plan-place.js";
@@ -43,6 +43,17 @@ function floodWords(card: Record<string, unknown>): string | null {
   return m ? `Zone ${m[1]}` : null;
 }
 
+/** How far past the lot's box a front line may sit and still be this lot's. */
+const FRONT_SLACK_FT = 25;
+
+/** The front edges in the lot's frame. One that does not land on the lot is not in [lng, lat] and is left out, never drawn. */
+function frontsFor(edges: Array<[Pt, Pt]>, lot: Pt[], anchor: { lat: number; lon: number }): Array<[Pt, Pt]> {
+  const b = bounds(lot);
+  const near = ([x, y]: Pt) =>
+    x >= b.minX - FRONT_SLACK_FT && x <= b.maxX + FRONT_SLACK_FT && y >= b.minY - FRONT_SLACK_FT && y <= b.maxY + FRONT_SLACK_FT;
+  return edges.map((e) => lngLatToFrame(anchor, e) as [Pt, Pt]).filter((e) => e.every(near));
+}
+
 /** The site from the plan-context read, else from the free lookup's lot lines. Null when there is no lot outline at all. */
 export function siteFor(card: Record<string, unknown>, context: PlanContext | null, anchor: { lat: number; lon: number }): PlanSite | null {
   const toFt = (r: Pt[] | null | undefined) => (r ? ringOf(lngLatToFrame(anchor, r)) : null);
@@ -74,7 +85,7 @@ export function siteFor(card: Record<string, unknown>, context: PlanContext | nu
     lotLinesWhy: basis === "lot_lines" ? "not_drawn" : null,
     buildings,
     buildingsKnown: context.buildingsState !== "unknown",
-    fronts: context.frontEdges.map((e) => lngLatToFrame(anchor, e) as [Pt, Pt]),
+    fronts: frontsFor(context.frontEdges, lot, anchor),
     flood,
   };
 }

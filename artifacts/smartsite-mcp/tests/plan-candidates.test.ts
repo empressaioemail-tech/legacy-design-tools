@@ -49,11 +49,12 @@ const OWNER_SPOT = { x: -93, y: 435 };
 const from = (c: { center: { x: number; y: number } }, at: { x: number; y: number }) => Math.hypot(c.center.x - at.x, c.center.y - at.y);
 
 describe("ranked spots on a lot with buildings", () => {
-  it("falsifier: the first spot is between the two buildings near the road, not the far south tip", () => {
+  it("falsifier: the first spot is behind the main house, then between the buildings, never the far south tip", () => {
     const got = findCandidates(site, parts);
     expect(got.length).toBeGreaterThanOrEqual(2);
-    expect(got[0]!.where).toBe("between");
-    expect(from(got[0]!, OWNER_SPOT)).toBeLessThanOrEqual(25);
+    expect(got[0]!.where).toBe("behind");
+    expect(got[1]!.where).toBe("between");
+    expect(from(got[1]!, OWNER_SPOT)).toBeLessThanOrEqual(25);
     for (const c of got) {
       expect(checkPlacement(site, placeParts(parts, c.center, c.turnDeg)).fits).toBe(true);
       expect(c.center.y).toBeGreaterThan(200); // the far tip is at y = -560
