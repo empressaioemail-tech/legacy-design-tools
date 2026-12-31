@@ -26,6 +26,8 @@ export type PlanSite = {
   buildingsKnown: boolean;
   /** Street front edges of the lot, from the property record, else from the road centreline by the lot. Empty when neither. */
   fronts: Array<[Pt, Pt]>;
+  /** Which of those two the fronts are; null or absent when there are none or it was not said. */
+  frontsSource?: "record" | "osm_road" | null;
   /** A parcel-wide flood statement, when the record shows hazard. */
   flood: string | null;
   /** FEMA high-risk areas around the lot (frame feet), when they could be read. Placement stays out of them. */

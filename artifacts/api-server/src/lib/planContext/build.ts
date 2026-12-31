@@ -10,6 +10,7 @@
  *                  street side, is not a front). The edges' own end points are local metres and are never served. Where the
  *                  record names no front, the segments along the street centreline that runs by the lot (the situs street
  *                  first), read as the envelope draw reads it. Never from lot shape or a point: no road, no front.
+ *                  frontEdgesSource says which of the two it was, so an inferred front is never taken for a recorded one.
  *   buildings      the building-footprint atoms.
  *   setbacks, easements, pipeline  the record's own figures; a pipeline is a distance from the lot, never a line.
  *
@@ -34,6 +35,8 @@ export type PlanContext = {
   lot: LngLat[] | null;
   envelope: { state: "setbacks" | "whole_lot" | "not_drawn"; ring: LngLat[] | null };
   frontEdges: Array<[LngLat, LngLat]>;
+  /** record: the property record names the front. osm_road: read from the road map. null when frontEdges is empty. */
+  frontEdgesSource: "record" | "osm_road" | null;
   buildings: Array<{ id: string; ring: LngLat[] }>;
   /** unknown: the footprint read refused, so "no buildings" must not be read from an empty list. */
   buildingsState: "present" | "none" | "unknown";
@@ -231,6 +234,7 @@ export async function readPlanContext(parcelNodeId: string): Promise<PlanContext
       lot,
       envelope,
       frontEdges,
+      frontEdgesSource: frontEdges.length ? (recorded.length ? "record" : "osm_road") : null,
       ...buildings,
       setbacks: setbacksOf(facts),
       easements: easementsOf(read.record),

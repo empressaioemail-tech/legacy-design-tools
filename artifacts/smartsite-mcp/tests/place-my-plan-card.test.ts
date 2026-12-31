@@ -148,3 +148,39 @@ describe("what the answer carries (QA 2026-12-29)", () => {
     expect(calls.some((c) => /research\/(brief|site-facts)/.test(c.path))).toBe(false);
   });
 });
+
+describe("where the street side came from", () => {
+  const NOTE = "The street side is taken from the road map; no front is on record for this lot.";
+  const asked = [
+    { footprint: FOOTPRINT },
+    { footprint: FOOTPRINT, action: "place" },
+    { footprint: FOOTPRINT, turnDeg: 90 },
+    { ideas: [{ label: "cabin", widthFt: 20, depthFt: 24 }] },
+  ];
+  const notesOf = (text: string): string[] => {
+    const m = JSON.parse(text) as Record<string, any>;
+    return (m.proposedBuilding ?? m.planIdeas).notes ?? [];
+  };
+
+  it("falsifier: a front read from the road map is said so, on every answer", async () => {
+    for (const args of asked) {
+      stub({ ...planContext, frontEdgesSource: "osm_road" });
+      const r = await call("place_my_plan", { parcelNodeId: PARCEL, ...args });
+      expect(notesOf(r.text)).toEqual([NOTE]);
+    }
+  });
+
+  it("a front on record, no front, or a cortex that does not say, carries no such note", async () => {
+    for (const context of [
+      { ...planContext, frontEdgesSource: "record" },
+      { ...planContext, frontEdges: [], frontEdgesSource: "osm_road" },
+      planContext,
+    ]) {
+      for (const args of asked) {
+        stub(context);
+        const r = await call("place_my_plan", { parcelNodeId: PARCEL, ...args });
+        expect(r.text).not.toContain("road map");
+      }
+    }
+  });
+});

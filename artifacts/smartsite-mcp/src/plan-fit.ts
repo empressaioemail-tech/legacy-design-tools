@@ -68,6 +68,7 @@ export function siteFor(card: Record<string, unknown>, context: PlanContext | nu
     const ringFt = toFt(b.ring);
     if (ringFt) buildings.push({ id: b.id, ringFt });
   }
+  const fronts = frontsFor(context.frontEdges, lot, anchor);
   const sb = context.setbacks;
   const setbackWords = sb
     ? ([["front", sb.frontFt], ["side", sb.sideFt], ["rear", sb.rearFt], ["street side", sb.streetSideFt]] as const)
@@ -85,7 +86,8 @@ export function siteFor(card: Record<string, unknown>, context: PlanContext | nu
     lotLinesWhy: basis === "lot_lines" ? "not_drawn" : null,
     buildings,
     buildingsKnown: context.buildingsState !== "unknown",
-    fronts: frontsFor(context.frontEdges, lot, anchor),
+    fronts,
+    frontsSource: fronts.length ? (context.frontEdgesSource ?? null) : null,
     flood,
   };
 }
