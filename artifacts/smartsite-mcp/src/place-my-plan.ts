@@ -527,7 +527,7 @@ export async function executePlaceMyPlan(args: PlaceMyPlanArgs, deps: PlaceMyPla
     const fit = fitOf(site, r, ground);
     if (!noSpot) return fit;
     const dims = r.source.kind !== "listing" && r.source.format === "dimensions" ? r.source : null;
-    return { ...fit, words: `${noSpotSentence(site, r.widthFt, r.depthFt, Boolean(dims?.attachments.length))} ${checkedWords(site, fit.checks)}` };
+    return { ...fit, words: `${noSpotSentence(site, r.widthFt, r.depthFt, Boolean(dims?.attachments.length), intent)} ${checkedWords(site, fit.checks)}` };
   };
   const frontNotes = () =>
     streetTurn(site) === null && turnAsked === undefined ? ["No street front is on record for this lot, so the front is drawn facing south."] : [];

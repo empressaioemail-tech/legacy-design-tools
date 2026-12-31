@@ -7,7 +7,9 @@
  *                  lot when no setbacks are on record). Where setbacks are on record but no inset polygon is served, the
  *                  card draw's own envelope derivation.
  *   frontEdges     the parcel outline's segments under the record's boundary edges with role front (side_corner, the second
- *                  street side, is not a front). The edges' own end points are local metres and are never served.
+ *                  street side, is not a front). The edges' own end points are local metres and are never served. Where the
+ *                  record names no front, the segments along the street centreline that runs by the lot (the situs street
+ *                  first), read as the envelope draw reads it. Never from lot shape or a point: no road, no front.
  *   buildings      the building-footprint atoms.
  *   setbacks, easements, pipeline  the record's own figures; a pipeline is a distance from the lot, never a line.
  *
@@ -18,6 +20,8 @@ import { boundaryEdgeFactFromRecord } from "../boundaryEdgeFactRead";
 import { loadBuildingFootprintFactAtom } from "../buildingFootprintFactRead";
 import { loadPipelineFactAtom } from "../pipelineFactRead";
 import { tryComposeEnvelopeModelForDraw } from "../buildableEnvelope/parcelDrawEnvelopeModel";
+import { labelEdges } from "../buildableEnvelope/edgeLabeling";
+import { fetchNearbyRoads, namedRoadsToCandidates, type NamedRoad } from "../buildableEnvelope/roads";
 import { readOneDoorRecord, type OneDoorRecord } from "../oneDoor/oneDoorReaderClient";
 import { buildSiteFacts, ENVELOPE_BASIS_WHOLE_LOT } from "../siteFacts/build";
 import { matchEdgesToRing, outerRingOf, type EdgeEndpoints } from "../siteFacts/geometry";
@@ -85,6 +89,38 @@ function frontEdgesOf(parcelNodeId: string, record: OneDoorRecord | null): PlanC
   const front = new Set(read.edges.filter((e) => e.role === "front").map((e) => e.edgeIndex));
   const segs = new Set(matchEdgesToRing(outer.ring, [place.lng, place.lat], ends).flatMap((m) => (front.has(m.edgeIndex) ? (m.segs ?? []) : [])));
   return [...segs].sort((a, b) => a - b).map((k) => [outer.ring[k]!, outer.ring[(k + 1) % outer.ring.length]!]);
+}
+
+/** OSM ways a lot does not front on: driveways and tracks (often the lot's own), paths, and roads with no access. */
+const NOT_A_STREET = new Set([
+  "service", "track", "footway", "path", "cycleway", "bridleway", "steps", "pedestrian", "corridor", "platform",
+  "proposed", "construction", "abandoned", "raceway", "motorway", "motorway_link",
+]);
+/** How far past the lot's farthest corner a street centreline may run; the labeller's own frontage bound is 45 m. */
+const ROAD_REACH_M = 45;
+const ROAD_RADIUS_MAX_M = 800;
+const M_PER_DEG_LAT = 111_320;
+
+/**
+ * The front from road centrelines, for a lot whose record names none (unincorporated lots with no street read). The search
+ * reaches the lot's farthest corner: on acreage the street is far outside a small circle round the middle.
+ */
+async function roadFrontEdges(lot: LngLat[] | null, situsAddress: string | null): Promise<PlanContext["frontEdges"]> {
+  if (!lot) return [];
+  const lat = lot.reduce((s, p) => s + p[1], 0) / lot.length;
+  const lng = lot.reduce((s, p) => s + p[0], 0) / lot.length;
+  const k = Math.cos((lat * Math.PI) / 180);
+  const reach = Math.max(...lot.map(([x, y]) => Math.hypot((x - lng) * k, y - lat) * M_PER_DEG_LAT));
+  // Counter-clockwise, as the labeller numbers its edges.
+  const area = lot.reduce((s, [x, y], i) => s + (x - lng) * (lot[(i + 1) % lot.length]![1] - lat) - (lot[(i + 1) % lot.length]![0] - lng) * (y - lat), 0);
+  const ring = area < 0 ? [...lot].reverse() : lot;
+  const radiusMeters = Math.min(ROAD_RADIUS_MAX_M, Math.ceil(reach + ROAD_REACH_M));
+  // Bounded under the caller's 30 s: one try and one retry.
+  const roads = (await fetchNearbyRoads({ lat, lng, radiusMeters, timeoutMs: 8_000 }).catch((): NamedRoad[] => [])).filter((r) => !NOT_A_STREET.has(r.highway ?? ""));
+  if (!roads.length) return [];
+  const labeled = labelEdges({ ring, roads: namedRoadsToCandidates(roads), situsAddress });
+  if (labeled?.signal !== "road") return [];
+  return labeled.edges.filter((e) => e.label === "front").map((e) => [ring[e.index]!, ring[(e.index + 1) % ring.length]!]);
 }
 
 type BuildingsPart = Pick<PlanContext, "buildings" | "buildingsState" | "buildingsSource" | "buildingsVintage">;
@@ -179,7 +215,10 @@ export async function readPlanContext(parcelNodeId: string): Promise<PlanContext
   const facts = buildSiteFacts(read.record).facts as Record<string, unknown>;
   const siteLot = ringOf(obj(obj(facts.parcelPolygon)?.value)?.ring);
   const lot = siteLot ?? (geometry?.type === "Polygon" && Array.isArray(coords) ? ringOf(coords[0]) : null);
-  const [envelope, buildings, pipeline] = await Promise.all([
+  const recorded = frontEdgesOf(parcelNodeId, read.record);
+  const situs = read.record.facts.situsAddress;
+  const [frontEdges, envelope, buildings, pipeline] = await Promise.all([
+    recorded.length ? recorded : roadFrontEdges(lot, situs?.state === "value" && typeof situs.value === "string" ? situs.value : null),
     envelopeOf(parcelNodeId, read.record, lot),
     buildingsOf(parcelNodeId),
     pipelineOf(parcelNodeId, read.record),
@@ -191,7 +230,7 @@ export async function readPlanContext(parcelNodeId: string): Promise<PlanContext
       parcelNodeId,
       lot,
       envelope,
-      frontEdges: frontEdgesOf(parcelNodeId, read.record),
+      frontEdges,
       ...buildings,
       setbacks: setbacksOf(facts),
       easements: easementsOf(read.record),
