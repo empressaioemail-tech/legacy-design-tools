@@ -98,7 +98,7 @@ describe.skipIf(!HAS_DB)("smartsite plan conversion", () => {
       owner_user_id text PRIMARY KEY REFERENCES users(id), access_tier text NOT NULL DEFAULT 'free', dev_role boolean NOT NULL DEFAULT false,
       entitlement_source text, stripe_customer_id text, subscription_tier text, seats_purchased integer, billing_interval text,
       updated_at timestamptz NOT NULL DEFAULT now())`);
-    await pool.query(`CREATE TABLE pe_user_identities (user_id text NOT NULL REFERENCES users(id), email text, email_verified boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now())`);
+    await pool.query(`CREATE TABLE pe_user_identities (user_id text NOT NULL REFERENCES users(id), provider text NOT NULL DEFAULT 'email', subject text, email text, email_verified boolean NOT NULL DEFAULT false, created_at timestamptz NOT NULL DEFAULT now())`);
     await pool.query(MIGRATION);
   });
   afterAll(async () => {

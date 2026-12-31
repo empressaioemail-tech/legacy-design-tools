@@ -67,6 +67,13 @@ describe("my_account", () => {
     expect(r.calls.map((c) => c.userId)).toEqual(["user-1", "user-1"]);
   });
 
+  it("says what the starter pack gave, from the account read, and keeps the real balance", async () => {
+    const r = reads({ "/credits": { ...CREDITS, balanceCredits: 250, starterPackGranted: true, starterPackCredits: 300 }, "/ai-connections": { connections: [] } });
+    const body = parse(await executeMyAccount({ userId: "u3", email: "a@example.com", entitlement: ENT }, { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW }));
+    expect(body).toMatchObject({ starterPackGranted: true, starterPackCredits: 300, balanceCredits: 250 });
+    expect(body.summary).toContain("Free starter credit given to this account: $3.");
+  });
+
   it("out of credit before the first $10 is paid says to add a card and $10", async () => {
     const r = reads({ "/credits": { ...CREDITS, balanceCredits: 0 }, "/ai-connections": { connections: [] } });
     const body = parse(await executeMyAccount({ userId: "u2", email: "a@example.com", entitlement: ENT }, { loadConfig: () => CONFIG, fetchImpl: r.fetchImpl, now: () => NOW }));

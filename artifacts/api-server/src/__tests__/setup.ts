@@ -39,6 +39,9 @@ export const TRUNCATE_TABLES: readonly string[] = [
   // Smart Site credits (Dec 6): the ledger and accounts the credit gates read.
   "smartsite_credit_ledger",
   "smartsite_credit_accounts",
+  // Starter pack (0124): the runtime setting and the once-per-person keys (no FK, so nothing cascades to them).
+  "smartsite_settings",
+  "smartsite_signup_grant_keys",
   // Smart Site report push (0119): the runs the sweep tracks.
   "smartsite_report_runs",
   "engagements",

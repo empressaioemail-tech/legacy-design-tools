@@ -25,7 +25,8 @@ import {
   formatCredits,
   SAFETY_LIMIT_CREDITS,
   chargeSafetyLimit,
-  grantFree,
+  grantSignupCredits,
+  readStarterPack,
 } from "@workspace/db/smartsite-credits";
 import { logger } from "./logger";
 
@@ -142,6 +143,7 @@ export async function creditsBlock(userId: string) {
     hasCard: s.hasCard,
     paused: s.paused,
     safetyLimitCredits: SAFETY_LIMIT_CREDITS,
+    ...(await readStarterPack(pool, userId)),
   };
 }
 
@@ -180,11 +182,11 @@ export async function chargeOrRefuse(
 }
 
 /**
- * The free $10, once per verified email. Lazily claimed on the first read or
- * charge: the account's own verified identity email is what counts (the IdP's
- * claim as `pe_user_identities.email_verified` already records it, with
- * Microsoft never trusted and an email-code sign-in proven by construction).
- * Idempotent: the second call finds the grant and writes nothing.
+ * The one free grant of a new account, once per person: the starter pack, its amount from the
+ * `starter_pack_credits` setting (see `starterPack.ts`). Claimed at sign-in, and lazily on a read or charge.
+ * The account's own verified identity email is what counts (the IdP's claim as
+ * `pe_user_identities.email_verified` already records it, with Microsoft never trusted and an email-code
+ * sign-in proven by construction). Idempotent: the second call finds the grant and writes nothing.
  */
 export async function ensureFreeGrant(userId: string): Promise<void> {
   const have = await pool.query(
@@ -192,11 +194,14 @@ export async function ensureFreeGrant(userId: string): Promise<void> {
     [userId],
   );
   if (have.rows.length > 0) return;
-  const id = await pool.query(
-    `SELECT email FROM pe_user_identities WHERE user_id = $1 AND email_verified = true AND email IS NOT NULL ORDER BY created_at LIMIT 1`,
-    [userId],
-  );
-  const email = id.rows[0]?.email;
-  if (typeof email !== "string" || !email) return;
-  await grantFree(pool, { owner: userId, email, emailVerified: true });
+  const r = await grantSignupCredits(pool, { owner: userId });
+  if (r.granted) logger.info({ userId, program: r.program, credits: r.credits }, "smartsite credits: free grant made");
+  else if (r.reason === "already_claimed") logger.info({ userId }, "smartsite credits: free grant refused, already claimed by this person");
+}
+
+/** For the sign-in response: claims the grant if due, then reports it with the real balance. */
+export async function signInCredits(userId: string) {
+  await ensureFreeGrant(userId);
+  const [starter, state] = await Promise.all([readStarterPack(pool, userId), readState(pool, userId)]);
+  return { ...starter, balanceCredits: state.balance };
 }

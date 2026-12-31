@@ -105,7 +105,7 @@ export async function ensureAccount(q: Queryable, owner: string): Promise<void> 
 }
 
 /** The per-account lock. Concurrent spends for one account run one after another. */
-async function lockAccount(client: Queryable, owner: string): Promise<void> {
+export async function lockAccount(client: Queryable, owner: string): Promise<void> {
   await ensureAccount(client, owner);
   await client.query(`SELECT 1 FROM smartsite_credit_accounts WHERE owner_user_id = $1 FOR UPDATE`, [owner]);
 }

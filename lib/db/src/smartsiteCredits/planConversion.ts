@@ -20,7 +20,8 @@
  * No half state: Stripe is touched first; if it throws, nothing is written to
  * the ledger or the entitlement row for that account.
  */
-import { grantConversion, grantFree, type PoolLike } from "./ledger";
+import { grantConversion, type PoolLike } from "./ledger";
+import { grantSignupCredits } from "./starterPack";
 import type { PlanConversionStripePort } from "./planConversionStripe";
 
 export const CONVERSION_REF_PREFIX = "plan-conversion:";
@@ -54,7 +55,7 @@ export type ConversionSkipReason =
   | "multiple_live_subscriptions"
   | "no_paid_invoice";
 
-export type FreeGrantOutcome = "would_grant" | "granted" | "already_granted" | "pending_no_verified_email";
+export type FreeGrantOutcome = "would_grant" | "granted" | "already_granted" | "pending_no_verified_email" | "disabled";
 
 export interface ConversionResult {
   userId: string;
@@ -87,15 +88,6 @@ interface Candidate {
   customerId: string | null;
 }
 
-async function verifiedEmail(pool: PoolLike, userId: string): Promise<string | null> {
-  const { rows } = await pool.query(
-    `SELECT email FROM pe_user_identities WHERE user_id = $1 AND email_verified = true AND email IS NOT NULL ORDER BY created_at LIMIT 1`,
-    [userId],
-  );
-  const email = rows[0]?.email;
-  return typeof email === "string" && email ? email : null;
-}
-
 async function freeState(pool: PoolLike, userId: string): Promise<boolean> {
   const { rows } = await pool.query(`SELECT 1 FROM smartsite_credit_ledger WHERE owner_user_id = $1 AND kind = 'grant_free' LIMIT 1`, [userId]);
   return rows.length > 0;
@@ -111,11 +103,12 @@ async function conversionExists(pool: PoolLike, userId: string): Promise<boolean
 
 async function applyFree(pool: PoolLike, userId: string, now: Date): Promise<FreeGrantOutcome> {
   if (await freeState(pool, userId)) return "already_granted";
-  const email = await verifiedEmail(pool, userId);
-  // No verified email: the account claims its free $10 on first sign-in (the lazy claim).
-  if (!email) return "pending_no_verified_email";
-  const r = await grantFree(pool, { owner: userId, email, emailVerified: true, now });
-  return r.granted ? "granted" : "already_granted";
+  // The same one grant, amount and guards a sign-in uses.
+  const r = await grantSignupCredits(pool, { owner: userId, now });
+  if (r.granted) return "granted";
+  // No verified email: the account claims its free credit on first sign-in (the lazy claim).
+  if (r.reason === "no_verified_email") return "pending_no_verified_email";
+  return r.reason === "disabled" ? "disabled" : "already_granted";
 }
 
 /**
