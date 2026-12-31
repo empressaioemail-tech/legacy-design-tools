@@ -47,8 +47,10 @@ export type PropertyModel = {
   hostPage: boolean;
   /** A share-key card carrying the flood study's overlay. */
   studyShared: boolean;
-  /** A share-key card page: the carried study's PDF and the two buttons. Null everywhere else. */
-  link: { pdf: Partial<Record<StudyKind, string>>; buildUrl: string; permitPlansUrl: string | null } | null;
+  /** A share-key card page: the carried study's PDF and the sign-in button. Null everywhere else. */
+  link: { pdf: Partial<Record<StudyKind, string>>; buildUrl: string } | null;
+  /** "Get permit-ready plans": Smart Site's own lot card and shared links only. Null hides it. */
+  permitPlansUrl: string | null;
   preview: boolean;
   /** The host asked for the 3D view first. */
   startIn3d: boolean;
@@ -133,7 +135,7 @@ function parseLink(v: unknown): PropertyModel["link"] {
     const url = httpsUrl(rec(r.pdf)?.[kind]);
     if (url) pdf[kind] = url;
   }
-  return { pdf, buildUrl, permitPlansUrl: httpsUrl(r.permitPlansUrl) };
+  return { pdf, buildUrl };
 }
 
 export function parseProperty(sc: unknown): PropertyModel | null {
@@ -179,6 +181,7 @@ export function parseProperty(sc: unknown): PropertyModel | null {
     channel: r.channel === "chat" || r.channel === "web" || r.channel === "envelope" ? r.channel : "public",
     hostPage: r.hostPage === true && r.channel === "public",
     link: r.hostPage === true && r.channel === "public" ? parseLink(r.link) : null,
+    permitPlansUrl: r.hostPage === true && r.channel === "public" ? httpsUrl(r.permitPlansUrl) : null,
     startIn3d: r.startView === "3d",
     noAi: r.ai === "none",
     plan: parsePlanView(r.plan),

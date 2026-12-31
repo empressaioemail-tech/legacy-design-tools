@@ -14,13 +14,13 @@
  *   ?frame=envelope (on /p or /k): view-only, never the page's lot bar, and NO frame-ancestors. The Naevus envelope page
  *   runs in a CSP sandbox without allow-same-origin, so its origin is opaque and no frame-ancestors value can match it.
  *   These answers carry no sign-in, cookie, form or paid action (Nick ruled 12-27: both /p and /k, as Naevus asked).
- *   Every other request keeps the frame-ancestors list.
+ *   Every other request keeps the frame-ancestors list (cardFrameAncestors: SS_CARD_FRAME_ANCESTORS, or the default).
  *   GET  (same URLs)?format=text          a facts summary of at most 8 KB (X-Max-Bytes); Accept: text/plain
  *                                         also works. The edge cache (Cloudflare) ignores Vary: Accept, so only
  *                                         ?format=text is shared-cached; negotiated answers are private.
  *   POST (same URLs)/call                 the in-page host's tools/call; site_model, and flood_map on a study key
  *
- * No sign-in, no cookies, nothing that charges. Framable by Naevus only. No owner, value or sale figure in anything
+ * No sign-in, no cookies, nothing that charges. Framable by the frame-ancestors list only. No owner, value or sale figure in anything
  * served (withheld.ts).
  */
 
@@ -40,8 +40,24 @@ import type { PublicCard, PublicCardRead } from "./public-card.js";
 import { PUBLIC_PARCEL_ID_RE } from "./public-parcel-url.js";
 import { safeSummary, withoutWithheld } from "./withheld.js";
 
-/** Naevus envelopes, and Smart Site's own public parcel pages (hauska-map frames /card/p). */
-export const CARD_FRAME_ANCESTORS = "https://naevus.io https://*.naevus.io https://smartsite.cloud https://www.smartsite.cloud";
+/**
+ * Naevus envelopes, Smart Site's own pages (hauska-map frames /card/p), and Centex Blueprint, which frames
+ * smartsite.cloud/look: frame-ancestors checks every ancestor, so the outer site must be listed here too.
+ */
+export const DEFAULT_CARD_FRAME_ANCESTORS =
+  "https://naevus.io https://*.naevus.io https://smartsite.cloud https://www.smartsite.cloud https://centexblueprint.net https://www.centexblueprint.net";
+
+/** An https origin, optionally with a leading "*." label and a port. No path, no keyword, no bare scheme. */
+const FRAME_ORIGIN_RE = /^https:\/\/(\*\.)?([a-z0-9-]+\.)+[a-z][a-z0-9-]*(:\d{1,5})?$/i;
+
+/**
+ * The one frame-ancestors list: SS_CARD_FRAME_ANCESTORS (space-separated origins), or the default. It replaces the
+ * default, it does not add to it. Anything that is not an https origin is dropped; with nothing left, the default.
+ */
+export function cardFrameAncestors(value: string | undefined = process.env.SS_CARD_FRAME_ANCESTORS): string {
+  const origins = (value ?? "").split(/\s+/).filter((o) => FRAME_ORIGIN_RE.test(o));
+  return origins.length ? origins.join(" ") : DEFAULT_CARD_FRAME_ANCESTORS;
+}
 
 /**
  * The only tools every hosted card page may call. Never a paid action, a study run or a licensed item. A share key that
@@ -74,13 +90,16 @@ export type CardHostDeps = {
   keys: CardKeyStore;
   cardHtml(): string;
   aerialTemplate?: string;
-  /** "Get permit-ready plans" opens this. Unset: read from SS_PERMIT_PLANS_URL; empty hides the button. */
+  /**
+   * "Get permit-ready plans" opens this; {medium}, {parcel} and {address} are filled in. Unset: read from
+   * SS_PERMIT_PLANS_URL; empty hides the button.
+   */
   permitPlansUrl?: string;
 };
 
 export function cardPagePayload(
   card: PublicCard,
-  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null; link?: CardV2Link | null; shareUrl?: string; startIn3d?: boolean; sampleHouses?: boolean },
+  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null; link?: CardV2Link | null; permitPlansUrl?: string | null; shareUrl?: string; startIn3d?: boolean; sampleHouses?: boolean },
 ): CardV2Payload {
   return {
     v: 2,
@@ -112,6 +131,7 @@ export function cardPagePayload(
     ...(opts.studyShared ? { studyShared: true } : {}),
     ...(opts.hostPage ? { hostPage: true } : {}),
     ...(opts.hostPage && opts.link ? { link: opts.link } : {}),
+    ...(opts.hostPage && opts.permitPlansUrl ? { permitPlansUrl: opts.permitPlansUrl } : {}),
     ...(opts.startIn3d ? { startView: "3d" as const } : {}),
     ...(opts.sampleHouses ? { ai: "none" as const } : {}),
   };
@@ -122,7 +142,7 @@ type Target =
   | { ok: false; status: number; error: string };
 
 function commonHeaders(res: Response): void {
-  res.setHeader("Content-Security-Policy", `frame-ancestors ${CARD_FRAME_ANCESTORS}`);
+  res.setHeader("Content-Security-Policy", `frame-ancestors ${cardFrameAncestors()}`);
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "no-referrer");
   res.setHeader("X-Robots-Tag", "noindex");
@@ -133,13 +153,29 @@ function refuse(res: Response, status: number, error: string): void {
   res.status(status).type("text/plain").send(error + "\n");
 }
 
-/** What a shared link adds to the parcel page's card: the carried study's PDF and the two buttons. */
-function sharedLink(key: string, parcelId: string, overlay: boolean, permitPlansUrl: string | undefined): CardV2Link {
-  const plans = (permitPlansUrl ?? process.env.SS_PERMIT_PLANS_URL ?? "").trim();
+/** encodeURIComponent leaves the apostrophe, which the card's URL check refuses (O'CONNOR DR). */
+const urlValue = (v: string) => encodeURIComponent(v).replace(/'/g, "%27");
+
+/**
+ * The permit-ready plans link for one property, from the SS_PERMIT_PLANS_URL template. medium: "lot_view" on the
+ * public lot card, "share_link" on a shared one. With no address, a query param that is only {address} is left out.
+ * Null unless the result is an https address.
+ */
+export function permitPlansLink(
+  template: string | undefined,
+  values: { medium: "lot_view" | "share_link"; parcel: string; address: string | null },
+): string | null {
+  let url = (template ?? "").trim();
+  if (!values.address) url = url.replace(/([?&])[^?&#=]*=\{address\}(&|(?=#)|$)/g, (_, lead: string, tail: string) => (tail ? lead : ""));
+  url = url.replace(/\{(medium|parcel|address)\}/g, (_, name: keyof typeof values) => urlValue(values[name] ?? ""));
+  return /^https:\/\/[^\s"'<>]+$/i.test(url) ? url : null;
+}
+
+/** What a shared link adds to the parcel page's card: the carried study's PDF and the sign-in button. */
+function sharedLink(key: string, parcelId: string, overlay: boolean): CardV2Link {
   return {
     pdf: overlay ? { flood: `${cardKeyUrl(key)}/report/flood.pdf` } : {},
     buildUrl: pageSignInUrl(parcelId),
-    permitPlansUrl: /^https:\/\/[^\s"'<>]+$/i.test(plans) ? plans : null,
   };
 }
 
@@ -196,10 +232,14 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       const ref = (req.params as { kind: string; ref: string });
       // The page's lot bar and sign-in never render inside an envelope. A shared link is the same card as the page.
       const hostPage = !envelope && (t.keyed || req.query.in === "page");
-      const link = t.keyed && !envelope ? sharedLink(ref.ref, t.parcelId, t.overlay, deps.permitPlansUrl) : null;
+      const link = t.keyed && !envelope ? sharedLink(ref.ref, t.parcelId, t.overlay) : null;
+      // The public lot card and a shared link only; never an envelope or a bare card, and no AI host comes through here.
+      const permitPlansUrl = hostPage
+        ? permitPlansLink(deps.permitPlansUrl ?? process.env.SS_PERMIT_PLANS_URL, { medium: t.keyed ? "share_link" : "lot_view", parcel: t.parcelId, address: card.address })
+        : null;
       const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage, startIn3d: req.query.view === "3d",
         // Smart Site's own page only: "Place a house" (signed out, it asks to sign in). A share link does not offer it.
-        sampleHouses: hostPage && !t.keyed, fullRead, link, ...(link ? { shareUrl: cardKeyUrl(ref.ref) } : {}) });
+        sampleHouses: hostPage && !t.keyed, fullRead, link, permitPlansUrl, ...(link ? { shareUrl: cardKeyUrl(ref.ref) } : {}) });
       const html = hostedCardPage(deps.cardHtml(), payload, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`);
       if (!html) return refuse(res, 503, "card_not_built");
       res.setHeader("Cache-Control", cache);

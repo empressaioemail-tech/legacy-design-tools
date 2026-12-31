@@ -13,7 +13,7 @@ import { registerCardKeyTools, type CardKeyToolDeps } from "../src/card-host/key
 import { CARD_KEY_RE, hashCardKey, mintCardKey, type CardKeyStore, type CardShareKey } from "../src/card-host/keys.js";
 import { lotRing, parsePublicPage, type PublicCard } from "../src/card-host/public-card.js";
 import { publicParcelUrl } from "../src/card-host/public-parcel-url.js";
-import { registerCardHost, type CardHostDeps } from "../src/card-host/routes.js";
+import { cardFrameAncestors, DEFAULT_CARD_FRAME_ANCESTORS, permitPlansLink, registerCardHost, type CardHostDeps } from "../src/card-host/routes.js";
 import { cardParts, parseProperty, placeLabel } from "../src/card-v2/contract.js";
 import { executeExportInstrument } from "../src/export-instrument.js";
 import { sha256OfBody } from "../src/file-hash.js";
@@ -92,7 +92,9 @@ const call = (base: string, path: string, name: string, args: Record<string, unk
   fetch(`${base}${path}/call`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ name, arguments: args }) });
 
 function expectCardHeaders(res: Response) {
-  expect(res.headers.get("content-security-policy")).toBe("frame-ancestors https://naevus.io https://*.naevus.io https://smartsite.cloud https://www.smartsite.cloud");
+  expect(res.headers.get("content-security-policy")).toBe(
+    "frame-ancestors https://naevus.io https://*.naevus.io https://smartsite.cloud https://www.smartsite.cloud https://centexblueprint.net https://www.centexblueprint.net",
+  );
   expect(res.headers.get("x-content-type-options")).toBe("nosniff");
   expect(res.headers.get("set-cookie")).toBeNull();
   expect(res.headers.get("x-frame-options")).toBeNull();
@@ -137,6 +139,29 @@ describe("card host: pages and headers", () => {
       expectCardHeaders(missing);
       expect(missing.headers.get("cache-control")).toBe("no-store");
     });
+  });
+
+  it("takes the frame list from SS_CARD_FRAME_ANCESTORS on every framed route", async () => {
+    const { deps, keys } = fakeDeps();
+    const { key } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: true });
+    await withHttpServer(appWith(deps), async (base) => {
+      try {
+        vi.stubEnv("SS_CARD_FRAME_ANCESTORS", "  https://one.test.invalid   https://*.two.test.invalid ");
+        const want = "frame-ancestors https://one.test.invalid https://*.two.test.invalid";
+        for (const path of [`/card/p/${PARCEL}`, `/card/p/${PARCEL}?in=page`, `/card/k/${key}`, `/card/k/${key}/report/flood.pdf`, "/card/p/48021:99999"]) {
+          expect((await fetch(`${base}${path}`)).headers.get("content-security-policy"), path).toBe(want);
+        }
+        expect((await call(base, `/card/p/${PARCEL}`, "site_model")).headers.get("content-security-policy")).toBe(want);
+        expect((await fetch(`${base}/card/k/${key}?frame=envelope`)).headers.get("content-security-policy")).toBeNull();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+  });
+
+  it("keeps only https origins in the frame list, and the default when none is left", () => {
+    expect(cardFrameAncestors("https://a.example.com:8443 http://b.example.com * https: 'self' https://c.example.com/path https://d.example.com; https://*")).toBe("https://a.example.com:8443");
+    for (const value of [undefined, "", "   ", "*", "http://centexblueprint.net"]) expect(cardFrameAncestors(value), String(value)).toBe(DEFAULT_CARD_FRAME_ANCESTORS);
   });
 
   it("answers 503 when the card bundle is not built", async () => {
@@ -205,7 +230,7 @@ describe("card host: Smart Site's own parcel page (?in=page)", () => {
   });
 
   it("gives the parcel page no link extras and no study as ready", async () => {
-    const { deps } = fakeDeps({ permitPlansUrl: "https://plans.test.invalid/start" });
+    const { deps } = fakeDeps();
     await withHttpServer(appWith(deps), async (base) => {
       const payload = payloadOf(await (await fetch(`${base}/card/p/${PARCEL}?in=page`)).text());
       expect(payload.link).toBeUndefined();
@@ -245,7 +270,7 @@ describe("card host: a shared link (/card/k) is the parcel page's card", () => {
       expect(shareUrl).toBe(`https://mcp.smartsite.cloud/card/k/${key}`);
       expect(parseProperty(payload)!.shareUrl).toBe(shareUrl);
       expect(pageShare).toBe(CARD.canonicalUrl);
-      expect(link).toEqual({ pdf: {}, buildUrl: page.account.creditsUrl, permitPlansUrl: null });
+      expect(link).toEqual({ pdf: {}, buildUrl: page.account.creditsUrl });
       expect(cardParts(parseProperty(payload)!)).toEqual({ lotBar: true, moreRow: false, factsList: false });
       for (const name of ["run_study", "study_status", "get_report", "property_details", "flood_map"]) expect((await call(base, `/card/k/${key}`, name)).status, name).toBe(403);
       const pdf = await fetch(`${base}/card/k/${key}/report/flood.pdf`);
@@ -306,19 +331,54 @@ describe("card host: a shared link (/card/k) is the parcel page's card", () => {
   it("shows the permit plans button only when SS_PERMIT_PLANS_URL is an https address", async () => {
     const { deps, keys } = fakeDeps({ permitPlansUrl: undefined });
     const { key } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: false });
-    const read = async (base: string) => payloadOf(await (await fetch(`${base}/card/k/${key}`)).text()).link.permitPlansUrl;
+    const read = async (base: string, path: string) => parseProperty(payloadOf(await (await fetch(`${base}${path}`)).text()))!.permitPlansUrl;
     await withHttpServer(appWith(deps), async (base) => {
       try {
-        vi.stubEnv("SS_PERMIT_PLANS_URL", "");
-        expect(await read(base)).toBeNull();
-        vi.stubEnv("SS_PERMIT_PLANS_URL", "javascript:alert(1)");
-        expect(await read(base)).toBeNull();
-        vi.stubEnv("SS_PERMIT_PLANS_URL", "https://plans.test.invalid/start");
-        expect(await read(base)).toBe("https://plans.test.invalid/start");
+        for (const [value, want] of [["", null], ["javascript:alert(1)", null], ["http://plans.test.invalid/start", null], ["https://plans.test.invalid/start", "https://plans.test.invalid/start"]] as const) {
+          vi.stubEnv("SS_PERMIT_PLANS_URL", value);
+          for (const path of [`/card/p/${PARCEL}?in=page`, `/card/k/${key}`]) expect(await read(base, path), `${value} ${path}`).toBe(want);
+        }
       } finally {
         vi.unstubAllEnvs();
       }
     });
+  });
+
+  const TEMPLATE = "https://plans.test.invalid/services?utm_source=smartsite&utm_medium={medium}&parcel={parcel}&address={address}";
+
+  it("fills the lot view and share link mediums, and offers no button on a bare card or an envelope", async () => {
+    const { deps, keys } = fakeDeps({ permitPlansUrl: TEMPLATE });
+    const { key } = await mintCardKey(keys, { ownerUserId: "u1", parcelNodeId: PARCEL, includeStudy: false });
+    const filled = (medium: string) =>
+      `https://plans.test.invalid/services?utm_source=smartsite&utm_medium=${medium}&parcel=48021%3A11111&address=100%20SAMPLE%20CREEK%20DR%2C%20BASTROP%2C%20TX%2078602`;
+    await withHttpServer(appWith(deps), async (base) => {
+      const read = async (path: string) => payloadOf(await (await fetch(`${base}${path}`)).text());
+      expect((await read(`/card/p/${PARCEL}?in=page`)).permitPlansUrl).toBe(filled("lot_view"));
+      expect((await read(`/card/k/${key}`)).permitPlansUrl).toBe(filled("share_link"));
+      for (const path of [`/card/p/${PARCEL}`, `/card/p/${PARCEL}?frame=envelope&in=page`, `/card/k/${key}?frame=envelope`]) {
+        expect((await read(path)).permitPlansUrl, path).toBeUndefined();
+      }
+    });
+  });
+
+  it("encodes the values and leaves the address param out when there is no address", () => {
+    const values = { medium: "lot_view" as const, parcel: "48491:R1", address: "7 O'CONNOR & SONS #2 <A>" };
+    const url = new URL(permitPlansLink(TEMPLATE, values)!);
+    expect(url.searchParams.get("address")).toBe(values.address);
+    expect(url.searchParams.get("parcel")).toBe(values.parcel);
+    expect([...url.searchParams.keys()]).toEqual(["utm_source", "utm_medium", "parcel", "address"]);
+    expect(url.href).toContain("O%27CONNOR%20%26%20SONS%20%232");
+    const none = { ...values, address: null };
+    expect(permitPlansLink(TEMPLATE, none)).toBe("https://plans.test.invalid/services?utm_source=smartsite&utm_medium=lot_view&parcel=48491%3AR1");
+    expect(permitPlansLink("https://p.test.invalid/s?address={address}&parcel={parcel}", none)).toBe("https://p.test.invalid/s?parcel=48491%3AR1");
+    expect(permitPlansLink("https://p.test.invalid/s?address={address}", none)).toBe("https://p.test.invalid/s");
+    expect(permitPlansLink("https://p.test.invalid/s?a=1&address={address}#top", none)).toBe("https://p.test.invalid/s?a=1#top");
+  });
+
+  it("never reads a permit link into a chat or envelope card", () => {
+    const base = { v: 2, parcel: { id: PARCEL }, hostPage: true, permitPlansUrl: "https://plans.test.invalid/start" };
+    for (const channel of ["envelope", "chat", "web"]) expect(parseProperty({ ...base, channel })!.permitPlansUrl, channel).toBeNull();
+    expect(parseProperty({ ...base, channel: "public" })!.permitPlansUrl).toBe(base.permitPlansUrl);
   });
 });
 

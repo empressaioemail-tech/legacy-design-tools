@@ -848,8 +848,9 @@ function outLink(url: string, label: string, variant: "primary" | "secondary" = 
 }
 
 function renderCta() {
-  const link = model!.link;
-  $("cta").innerHTML = !link || displayMode === "fullscreen" ? "" : outLink(link.buildUrl, "See what you can build here") + (link.permitPlansUrl ? outLink(link.permitPlansUrl, "Get permit-ready plans", "secondary") : "");
+  const { link, permitPlansUrl } = model!;
+  // On a shared link the sign-in button leads; on the lot card the plans button is the only one here.
+  $("cta").innerHTML = displayMode === "fullscreen" ? "" : (link ? outLink(link.buildUrl, "See what you can build here") : "") + (permitPlansUrl ? outLink(permitPlansUrl, "Get permit-ready plans", link ? "secondary" : "primary") : "");
 }
 
 function renderRail() {
