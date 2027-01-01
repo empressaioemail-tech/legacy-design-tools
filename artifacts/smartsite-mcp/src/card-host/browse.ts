@@ -5,6 +5,7 @@
  *
  *   ?lat=&lng=&z=   the starting view (both lat and lng, or neither); default the Austin metro at zoom 9
  *   ?p=<parcelId>   open straight on that lot ("All lots" still goes back to browsing)
+ *   ?gestures=page  the card is the page's main viewer: inline gestures are full screen's (also on /card/p; pageGestures)
  */
 
 import type { CardV2Browse, CardV2BrowsePayload } from "../property-card-v2-contract.js";
@@ -50,4 +51,17 @@ export function browseInfo(q: Pick<BrowseQuery, "center" | "zoom">, frameAncesto
 /** The card with no lot: the map's tiles and the starting view. */
 export function browsePayload(browse: CardV2Browse, tiles: { aerial: string; parcels: string | null }, attribution: string): CardV2BrowsePayload {
   return { v: 2, view: "browse", browse, map: { tiles: { aerial: tiles.aerial, parcels: tiles.parcels, flood: null }, attribution }, channel: "public" };
+}
+
+/** ?gestures=page, exactly; anything else (or nothing) keeps the chat's gesture rule. */
+export function pageGestures(query: Record<string, unknown>): { gestures?: "page" } {
+  return query.gestures === "page" ? { gestures: "page" } : {};
+}
+
+/**
+ * ?bridge=parent on /card/p and /card/browse: the card's tool calls go to the page that frames it (page.ts), which
+ * answers them with its own signed-in session. The parent is trusted only from the frame-ancestors list. Else null.
+ */
+export function parentBridge(query: Record<string, unknown>, frameAncestors: string): string[] | null {
+  return query.bridge === "parent" ? frameAncestors.split(/\s+/).filter(Boolean) : null;
 }

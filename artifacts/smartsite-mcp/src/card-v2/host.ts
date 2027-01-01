@@ -9,8 +9,6 @@ export type HostEvents = {
   toolInput(args: unknown): void;
   theme(theme: "light" | "dark"): void;
   displayMode(mode: string): void;
-  /** hostContext.startView "3d": the embedding host asks for the 3D view first. */
-  startIn3d(): void;
   /** hostContext.ai "none": the embedding host has no AI to act for the person. */
   noAi(): void;
   insets(i: { top: number; right: number; bottom: number; left: number }): void;
@@ -29,7 +27,12 @@ type OpenAi = {
 const openai = (): OpenAi | undefined => (window as unknown as { openai?: OpenAi }).openai;
 
 /** The in-page host of the hosted card pages (card-host/page.ts): the card talks to it, not to a parent frame. */
-type LocalHost = { initialResult: unknown; request(method: string, params: unknown): Promise<unknown> };
+type LocalHost = {
+  initialResult: unknown;
+  request(method: string, params: unknown): Promise<unknown>;
+  /** ?bridge=parent: the card again, as the parent's signed-in session makes it (page.ts). */
+  subscribe?(fn: (result: unknown) => void): void;
+};
 export const localHost = (): LocalHost | undefined => (window as unknown as { __ssCardHost?: LocalHost }).__ssCardHost;
 
 const CALL_TIMEOUT_MS = 90_000;
@@ -74,7 +77,7 @@ export function createHost(events: HostEvents) {
     if (!c) return;
     if (c.theme === "light" || c.theme === "dark") events.theme(c.theme);
     if (typeof c.displayMode === "string") events.displayMode(c.displayMode);
-    if (c.startView === "3d") events.startIn3d();
+    // hostContext.startView is not read: the card always opens on the lot in the 2D map (only ?view=3d on our own page opts in).
     if (c.ai === "none") events.noAi();
     const i = rec(c.safeAreaInsets);
     if (i) events.insets({ top: Number(i.top) || 0, right: Number(i.right) || 0, bottom: Number(i.bottom) || 0, left: Number(i.left) || 0 });
@@ -145,7 +148,12 @@ export function createHost(events: HostEvents) {
     });
   });
   globals();
-  if (local) void ready.then(() => events.toolResult(local.initialResult));
+  if (local) {
+    void ready.then(() => {
+      events.toolResult(local.initialResult);
+      local.subscribe?.((r) => events.toolResult(r));
+    });
+  }
 
   return {
     ready,

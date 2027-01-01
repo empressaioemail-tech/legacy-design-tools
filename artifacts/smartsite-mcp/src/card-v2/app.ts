@@ -39,7 +39,7 @@ import { MORE_CSS, MORE_ICON, createMore, showsLicensed } from "./more.js";
 import { layers3dHtml } from "./layers3d.js";
 import { createModel3d, modelLegend, type Model3d, type ModelBase, type ModelData, type ModelOver, type ModelProbe } from "./model3d.js";
 import { loadSiteModel } from "./site-model-load.js";
-import { ALL_LOTS_ICON, lotMessage, openMessageParcel, originAllowed, parseBrowse, postTargets, type BrowseInfo, type BrowseMap } from "./browse.js";
+import { ALL_LOTS_ICON, lotMessage, openMessageParcel, originAllowed, parseBrowse, postTargets, SHARED_STUDY_ON_BY_DEFAULT, tapOpens, type BrowseInfo, type BrowseMap } from "./browse.js";
 
 const POLL_MS = 5000;
 const POLL_LIMIT_MS = 6 * 60 * 1000;
@@ -269,8 +269,6 @@ function takeResult(result: unknown) {
   }
 }
 
-/** The host asked for the 3D view first (hostContext.startView). */
-let hostStartIn3d = false;
 const host = createHost({
   toolResult: (result) => {
     if (booted) return takeResult(result);
@@ -283,11 +281,6 @@ const host = createHost({
     fallback.input(args);
   },
   theme: (t) => root.setAttribute("data-theme", t),
-  startIn3d: () => {
-    if (hostStartIn3d) return;
-    hostStartIn3d = true;
-    if (model) open3d(); // the answer came after the property did
-  },
   noAi: () => {
     if (hostNoAi) return;
     hostNoAi = true;
@@ -802,7 +795,7 @@ function load(next: PropertyModel) {
   $("preview").hidden = !next.preview;
   for (const kind of STUDY_KINDS) if (next.studies[kind].state === "preparing") startPoll(kind);
   render();
-  if (next.startIn3d || hostStartIn3d) open3d();
+  if (next.startIn3d) open3d(); // only an explicit ?view=3d payload; every host opens on the 2D map
   if (__SS_BROWSE__ && browse?.info) browse.lotOpened(next);
   fitHost();
 }
@@ -1192,10 +1185,13 @@ function maybeLoadStudyMap() {
       if (owner !== modelKey) return;
       studyMap = layers;
       map.setStudy(layers);
-      layersOn.study = true;
-      layersOn.flood = false;
-      map.setLayer("flood", false);
-      map.setLayer("study", true);
+      // Classic: the study turns on (FEMA off), as on the phone. Shared map: it waits for Layers > Flood study.
+      if (!__SS_BROWSE__ || SHARED_STUDY_ON_BY_DEFAULT) {
+        layersOn.study = true;
+        layersOn.flood = false;
+        map.setLayer("flood", false);
+      }
+      map.setLayer("study", layersOn.study);
       render();
     } catch {
       /* no study drawing; the report still opens */
@@ -1482,6 +1478,15 @@ document.addEventListener("change", (e) => {
   if ((id === "flood" || id === "study") && model) renderLegend();
   map.setLayer(id, box.checked);
   if (id === "lot") map.setLayer("parcels", box.checked);
+  // The study draws alone, as when it first comes on: turning it on turns FEMA off (FEMA's fill under the study's
+  // picture muddied both). FEMA can be turned back on after.
+  if (id === "study" && box.checked && layersOn.flood) {
+    layersOn.flood = false;
+    map.setLayer("flood", false);
+    const fema = document.querySelector<HTMLInputElement>('input[data-layer="flood"]');
+    if (fema) fema.checked = false;
+    if (model) renderLegend();
+  }
 });
 
 // Esc, in full screen: first closes what is open on top, then leaves full screen (the map button's own host request).
@@ -1519,6 +1524,8 @@ const browse = __SS_BROWSE__
       let browseSheet = false;
       /** The latest lot asked for; an older answer, or one that lands after "All lots", is dropped. */
       let browseRun = 0;
+      /** The lot on its way, so a second tap on it does not ask again. */
+      let browsePending: string | null = null;
       const browseMap = () => map as unknown as BrowseMap;
 
       /** First browse payload: the "All lots" button and the parent's smartsite:open. Later ones only refresh the facts. */
@@ -1554,6 +1561,7 @@ const browse = __SS_BROWSE__
       /** No lot open: the map, the hint, Layers and Full screen. `view` null keeps the map where it is. */
       function showBrowse(view: { center: [number, number]; zoom: number } | null) {
         browseRun++;
+        browsePending = null;
         closeReport();
         for (const p of polls.values()) clearTimeout(p.timer);
         polls.clear();
@@ -1592,10 +1600,11 @@ const browse = __SS_BROWSE__
         fitHost();
       }
 
-      /** A tapped lot, or one the parent named: its public card, in this same card and map. */
+      /** A tapped lot, or one the parent named: its public card, in this same card and map (with a lot open, it switches). */
       async function openLot(parcelId: string) {
-        if (!browseInfo || model?.parcel.id === parcelId) return;
+        if (!browseInfo || !tapOpens(parcelId, model?.parcel.id ?? null, browsePending)) return;
         const run = ++browseRun;
+        browsePending = parcelId;
         if (!model) browseMap().browseSay("Opening the lot…");
         try {
           const { data } = toolPayload(await host.callTool("open_lot", { parcelId }));
@@ -1610,6 +1619,8 @@ const browse = __SS_BROWSE__
           fallback.drawn();
         } catch {
           if (run === browseRun && !model) browseMap().browseSay("That lot could not be opened just now.");
+        } finally {
+          if (run === browseRun) browsePending = null;
         }
       }
 

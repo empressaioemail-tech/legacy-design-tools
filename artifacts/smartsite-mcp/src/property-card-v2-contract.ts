@@ -83,6 +83,9 @@ export type CardV2Payload = {
   ai?: "none";
   /** Set only by GET /card/browse (the shared-map card): the lot was opened from "find a lot", which "All lots" goes back to. */
   browse?: CardV2Browse;
+  /** ?gestures=page on a card page (/card/browse, /card/p): the card is the page's main viewer, so inline gestures are full
+   * screen's (a plain wheel zooms, one finger pans). Read by the shared-map card only; unset is the chat's rule. */
+  gestures?: "page";
 };
 
 /** Find a lot (GET /card/browse, SMARTSITE_CARD_SHARED_MAP only): the starting view and who may drive the card. */
@@ -101,6 +104,7 @@ export type CardV2BrowsePayload = {
   browse: CardV2Browse;
   map: { tiles: { aerial: string; parcels: string | null; flood: null }; attribution: string };
   channel: "public";
+  gestures?: "page";
 };
 
 export type CardV2Link = {

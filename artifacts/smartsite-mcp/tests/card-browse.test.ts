@@ -11,13 +11,14 @@ import express from "express";
 import request from "supertest";
 import { describe, expect, it, vi } from "vitest";
 
-import { BROWSE_DEFAULT_CENTER, BROWSE_DEFAULT_ZOOM, browseInfo, browsePayload, parseBrowseQuery } from "../src/card-host/browse.js";
+import { BROWSE_DEFAULT_CENTER, BROWSE_DEFAULT_ZOOM, browseInfo, browsePayload, pageGestures, parseBrowseQuery } from "../src/card-host/browse.js";
 import type { PublicCard } from "../src/card-host/public-card.js";
 import { BROWSE_TOOLS, cardFrameAncestors, DEFAULT_CARD_FRAME_ANCESTORS, registerCardHost, type CardHostDeps } from "../src/card-host/routes.js";
 import {
-  BROWSE_HINT_TAP, BROWSE_HINT_ZOOM_IN, BROWSE_LOTS_FROM_ZOOM, browseHint, featureParcelId, lotMessage, openMessageParcel, originAllowed,
-  parseBrowse, postTargets,
+  BROWSE_CSS, BROWSE_HINT_TAP, BROWSE_HINT_ZOOM_IN, BROWSE_LOTS_FROM_ZOOM, browseHint, featureParcelId, gestureMode, lotMessage, openMessageParcel,
+  originAllowed, parseBrowse, postTargets, SHARED_STUDY_ON_BY_DEFAULT, tapOpens,
 } from "../src/card-v2/browse.js";
+import { TILE_Z_MAX } from "../src/card-v2/geo.js";
 import { parseProperty } from "../src/card-v2/contract.js";
 import { packageRoot } from "../src/property-card-v2/resource.js";
 
@@ -278,6 +279,118 @@ describe("the card's message rules", () => {
   });
 });
 
+describe("tapping a lot while one is open switches to it", () => {
+  it("opens any other lot; not the one open, nor the one already on its way", () => {
+    expect(tapOpens("48021:2", null, null)).toBe(true);
+    expect(tapOpens("48021:2", "48021:1", null)).toBe(true);
+    expect(tapOpens("48021:1", "48021:1", null)).toBe(false);
+    expect(tapOpens("48021:2", "48021:1", "48021:2")).toBe(false);
+    expect(tapOpens("48021:3", "48021:1", "48021:2")).toBe(true);
+    expect(tapOpens(null, "48021:1", null)).toBe(false);
+  });
+  it("the map keeps the tap target on with a lot open (visibility follows onPick, not browsing)", () => {
+    const src = fs.readFileSync(path.join(packageRoot(), "src/card-v2/map-shared.ts"), "utf8");
+    expect(src).toContain('map.setLayoutProperty(BROWSE_HIT_ID, "visibility", onPick ? "visible" : "none")');
+    expect(src).toContain("if (!onPick || !map.getLayer(BROWSE_HIT_ID)) return;");
+    const app = fs.readFileSync(path.join(packageRoot(), "src/card-v2/app.ts"), "utf8");
+    expect(app).toContain("tapOpens(parcelId, model?.parcel.id ?? null, browsePending)");
+  });
+});
+
+describe("?gestures=page", () => {
+  it("only the exact value turns it on", () => {
+    expect(pageGestures({ gestures: "page" })).toEqual({ gestures: "page" });
+    for (const v of [undefined, "", "PAGE", "chat", ["page"], "page "]) expect(pageGestures({ gestures: v })).toEqual({});
+    expect(gestureMode({ gestures: "page" })).toBe("page");
+    expect(gestureMode({ gestures: "chat" })).toBe("chat");
+    expect(gestureMode({})).toBe("chat");
+    expect(gestureMode(null)).toBe("chat");
+  });
+  it("/card/browse and /card/p carry it in the page payload; without it, nothing changes", async () => {
+    const d = deps();
+    expect(pagePayload((await request(app(d)).get("/card/browse?gestures=page")).text).gestures).toBe("page");
+    expect(pagePayload((await request(app(d)).get(`/card/browse?gestures=page&p=${PARCEL}`)).text).gestures).toBe("page");
+    expect(pagePayload((await request(app(d)).get(`/card/p/${PARCEL}?gestures=page`)).text).gestures).toBe("page");
+    expect(pagePayload((await request(app(d)).get(`/card/p/${PARCEL}?in=page&gestures=page`)).text).gestures).toBe("page");
+    expect(pagePayload((await request(app(d)).get("/card/browse")).text).gestures).toBeUndefined();
+    const plain = pagePayload((await request(app(d)).get(`/card/p/${PARCEL}`)).text);
+    expect(plain.gestures).toBeUndefined();
+    expect(pagePayload((await request(app(d)).get(`/card/p/${PARCEL}?gestures=chat`)).text)).toEqual(plain);
+  });
+  it("the shared map reads it from the card page's payload and treats it as full screen; the default is the chat's rule", () => {
+    const src = fs.readFileSync(path.join(packageRoot(), "src/card-v2/map-shared.ts"), "utf8");
+    expect(src).toContain("const full = pageGestures || opts.fullscreen();");
+    expect(src).toMatch(/cooperativeGestures: true/);
+  });
+});
+
+describe("the hint never meets the badge or the buttons", () => {
+  it("sits at the bottom centre, above the Mapbox chip, never at the top", () => {
+    expect(BROWSE_CSS).toMatch(/\.m-hint \{[^}]*bottom: 48px/);
+    expect(BROWSE_CSS).toMatch(/#card\.is-full \.m-hint \{ bottom: 152px; \}/);
+    expect(BROWSE_CSS).not.toMatch(/\.m-hint \{[^}]*top:/);
+  });
+});
+
+describe("zoomed out, the parcel layers stay off the satellite", () => {
+  it("every parcel layer and the tap target start at the lot-line zoom (10), not 0", () => {
+    const src = fs.readFileSync(path.join(packageRoot(), "src/card-v2/map-shared.ts"), "utf8");
+    expect(src).toContain("map.setLayerZoomRange(id, BROWSE_LOTS_FROM_ZOOM, 24)");
+    expect(src).not.toContain("map.setLayerZoomRange(id, 0, 24)");
+    expect(src).toMatch(/id: BROWSE_HIT_ID, type: "fill",[^}]*minzoom: BROWSE_LOTS_FROM_ZOOM/);
+  });
+});
+
+describe("the lot bar always shows the street address", () => {
+  const css = fs.readFileSync(path.join(packageRoot(), "src/card-v2/card.css"), "utf8");
+  it("on one line the address keeps its width and the facts shorten", () => {
+    expect(css).toContain("#card .v2-rail-addr { flex: 0 0 auto; max-width: 62%; }");
+    expect(css).toContain("#card .v2-rail-facts { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }");
+  });
+  it("up to 519 px (390 and 320 phones) the address has its own line and the facts wrap below", () => {
+    const m = /@media \(max-width: 519px\) \{([\s\S]*?)\n\}/.exec(css);
+    expect(m).not.toBeNull();
+    expect(m![1]).toContain("flex-direction: column");
+    expect(m![1]).toMatch(/\.v2-rail-addr \{ display: block; max-width: 100%/);
+    expect(m![1]).toMatch(/\.v2-rail-facts \{[^}]*white-space: normal/);
+  });
+});
+
+describe("the flood study on the shared map", () => {
+  const app = fs.readFileSync(path.join(packageRoot(), "src/card-v2/app.ts"), "utf8");
+  const shared = fs.readFileSync(path.join(packageRoot(), "src/card-v2/map-shared.ts"), "utf8");
+  it("starts off on the shared-map card (one constant); classic keeps turning it on", () => {
+    expect(SHARED_STUDY_ON_BY_DEFAULT).toBe(false);
+    expect(app).toMatch(/if \(!__SS_BROWSE__ \|\| SHARED_STUDY_ON_BY_DEFAULT\) \{\s+layersOn\.study = true;/);
+    // The map is told the study's state either way (map-shared draws a study it is given unless told off).
+    expect(app).toContain('map.setLayer("study", layersOn.study);');
+  });
+  it("Layers > Flood study turns FEMA off, and the legend follows", () => {
+    expect(app).toMatch(/if \(id === "study" && box\.checked && layersOn\.flood\) \{\s+layersOn\.flood = false;\s+map\.setLayer\("flood", false\);/);
+  });
+  it("draws on the same aerial detail as classic (tiles up to 19) and alone (no lot lines under it)", () => {
+    expect(shared).toContain("export const AERIAL_MAX_TILE_ZOOM = TILE_Z_MAX;");
+    expect(TILE_Z_MAX).toBe(19);
+    expect(shared).toMatch(/const on = visible\.parcels && !\(study !== null && studyOn\)/);
+  });
+});
+
+describe("the card opens on the lot, in the 2D map", () => {
+  it("no host can open it in 3D: hostContext.startView is not read; only the payload's ?view=3d opts in", () => {
+    const host = fs.readFileSync(path.join(packageRoot(), "src/card-v2/host.ts"), "utf8");
+    const app = fs.readFileSync(path.join(packageRoot(), "src/card-v2/app.ts"), "utf8");
+    expect(host).not.toMatch(/c\.startView/);
+    expect(app).not.toContain("hostStartIn3d");
+    expect(app).toContain("if (next.startIn3d) open3d();");
+  });
+  it("re-fits to the lot on every resize until the person moves the map, and on a payload that comes late", () => {
+    const src = fs.readFileSync(path.join(packageRoot(), "src/card-v2/map-shared.ts"), "utf8");
+    expect(src).toMatch(/new ResizeObserver\(\(\) => \{\s+syncGestures\(\);\s+if \(moved\) schedule\(\);\s+else fit\(\);/);
+    expect(src).toMatch(/function fit\(\) \{[\s\S]{0,120}map\.resize\(\);/);
+    expect(src).toMatch(/setData\(d: MapData\) \{[\s\S]{0,200}fit\(\);/);
+  });
+});
+
 describe("the builds: browse is in the shared-map page only, and the classic page is unchanged", () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "card-browse-"));
   const build = (args: string[]) => {
@@ -289,12 +402,16 @@ describe("the builds: browse is in the shared-map page only, and the classic pag
   const classic = fs.readFileSync(path.join(tmp, "classic", "index.html"), "utf8");
   const shared = fs.readFileSync(path.join(tmp, "shared", "index.html"), "utf8");
 
+  it("both pages carry the lot bar's address rule (card.css is shared)", () => {
+    for (const page of [classic, shared]) expect(page).toContain("@media (max-width: 519px)");
+  });
+
   it("the shared-map page carries find a lot", () => {
     for (const s of ["open_lot", "smartsite:lot", "smartsite:open", "All lots", "Zoom in to see the lots", "Tap a lot to open it", "ss-browse-hit", "parcel_node_id"]) expect(shared, s).toContain(s);
     expect(shared).not.toContain("__SS_BROWSE__");
   });
 
   it("the classic page has none of it", () => {
-    for (const s of ["open_lot", "smartsite:lot", "smartsite:open", "All lots", "Zoom in to see the lots", "ss-browse-hit", "__SS_BROWSE__", "btn-browse"]) expect(classic, s).not.toContain(s);
+    for (const s of ["open_lot", "smartsite:lot", "smartsite:open", "All lots", "Zoom in to see the lots", "ss-browse-hit", "__SS_BROWSE__", "btn-browse", "m-hint"]) expect(classic, s).not.toContain(s);
   });
 });

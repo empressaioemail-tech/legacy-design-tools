@@ -164,13 +164,20 @@ body::after { content: none; }
 /* The rail shares its width among however many slots there are: Plan is a fifth one when there is a plan. */
 #card .v2-rail-slots { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 
-/* A narrow column (the web shell, 280 to 320 px): in the chat the lot bar grows so the whole address shows, with the facts
-   on their own line. Full screen and anything from 340 px up (the phone's 390) are untouched. */
-@media (max-width: 339px) {
+/* The street address never gives way to the facts (QA 01-01: at 390 px "No zoning (unincorporated) · Flood zone X ·
+   8.66 acres" pushed "305 HOFFMAN RD" out of the lot bar). On one line the address keeps its width and the facts shorten. */
+#card .v2-rail-addr { flex: 0 0 auto; max-width: 62%; }
+#card .v2-rail-facts { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* A phone or narrow column (up to 519 px): in the chat the lot bar grows, the whole address on its own line and the facts
+   wrapping below it. Full screen keeps the one line above. */
+@media (max-width: 519px) {
   #card:not(.is-full) .v2-rail { height: auto; grid-template-rows: auto var(--v2-rail-slot); }
-  #card:not(.is-full) .pe-btn.v2-rail-title { flex-wrap: wrap; height: auto; row-gap: 2px; padding-top: 6px; padding-bottom: 6px; white-space: normal; }
-  #card:not(.is-full) .v2-rail-addr { display: block; overflow: visible; -webkit-line-clamp: none; line-clamp: none; }
-  #card:not(.is-full) .v2-rail-facts { white-space: normal; }
+  #card:not(.is-full) .pe-btn.v2-rail-title { flex-direction: column; align-items: flex-start; height: auto; gap: 2px; padding-top: 6px; padding-bottom: 6px; white-space: normal; }
+  #card:not(.is-full) .v2-rail-addr { display: block; max-width: 100%; overflow: visible; -webkit-line-clamp: none; line-clamp: none; }
+  #card:not(.is-full) .v2-rail-facts { max-width: 100%; white-space: normal; overflow: visible; }
+}
+@media (max-width: 339px) {
   /* the flood legend wraps instead of cutting off its last key */
   #card .v2-legend { flex-wrap: wrap; }
 }

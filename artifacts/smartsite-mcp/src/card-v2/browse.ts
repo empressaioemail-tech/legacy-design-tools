@@ -11,6 +11,9 @@
 export type BrowseInfo = { center: [number, number]; zoom: number; origins: string[] };
 
 /** The parcel tiles hold lot lines from about this zoom (MapLibre, 512 px tiles); below it the hint says zoom in. */
+/** The shared-map card: the flood study drawing starts off (Layers > Flood study turns it on). The one switch. */
+export const SHARED_STUDY_ON_BY_DEFAULT = false;
+
 export const BROWSE_LOTS_FROM_ZOOM = 10;
 
 export const BROWSE_HINT_ZOOM_IN = "Zoom in to see the lots";
@@ -94,6 +97,23 @@ export function browseHint(zoom: number): string {
   return zoom < BROWSE_LOTS_FROM_ZOOM ? BROWSE_HINT_ZOOM_IN : BROWSE_HINT_TAP;
 }
 
+/**
+ * What a tap on a lot does: open it, unless it is the lot already open (or one already on its way). With a lot open, a
+ * tap on another lot switches straight to it, the same as the parent's smartsite:open.
+ */
+export function tapOpens(tapped: string | null, openId: string | null, pendingId: string | null): boolean {
+  return tapped !== null && tapped !== openId && tapped !== pendingId;
+}
+
+/**
+ * The page's gesture mode. "page" (?gestures=page on /card/browse or /card/p, for a page whose main viewer is the card:
+ * /look, a partner's embed): inline gestures are full screen's, a plain wheel zooms and one finger pans. Anything else is
+ * the chat's rule: one finger and a plain wheel scroll the page, ctrl+wheel or two fingers move the map.
+ */
+export function gestureMode(data: unknown): "page" | "chat" {
+  return rec(data)?.gestures === "page" ? "page" : "chat";
+}
+
 /** The parcel id of a tapped tile feature: the baked property, else the promoted feature id. */
 export function featureParcelId(feature: { id?: unknown; properties?: Record<string, unknown> | null } | null | undefined): string | null {
   if (!feature) return null;
@@ -104,8 +124,13 @@ export function featureParcelId(feature: { id?: unknown; properties?: Record<str
 /** "All lots": four small squares, the card's icon weight. */
 export const ALL_LOTS_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg>`;
 
+/**
+ * The hint sits centred at the bottom of the map, just above the Mapbox chip (inline: chip at 12 px, 28 px tall; full
+ * screen: chip at 116 px). The badge and the button stack are at the top, so it never meets them at any width.
+ */
 export const BROWSE_CSS = `
-.m-hint { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 3; max-width: calc(100% - 120px); padding: 6px 12px; border-radius: var(--ss-r-full); background: var(--ss-panel); color: var(--ss-text); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); font: 600 var(--ss-fs-13, 13px)/1.3 var(--ss-font); text-align: center; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.m-hint { position: absolute; left: 50%; bottom: 48px; transform: translateX(-50%); z-index: 11; max-width: calc(100% - 24px); box-sizing: border-box; padding: 6px 12px; border-radius: var(--ss-r-full); background: var(--ss-panel); color: var(--ss-text); border: 1px solid var(--ss-line); box-shadow: var(--ss-sh-2); font: 600 var(--ss-fs-13, 13px)/1.3 var(--ss-font); text-align: center; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#card.is-full .m-hint { bottom: 152px; }
 .m-hint[hidden] { display: none; }
 `;
 

@@ -1,8 +1,12 @@
 /**
  * Evidence for "find a lot" (GET /card/browse, SMARTSITE_CARD_SHARED_MAP): the real card host routes (registerCardHost,
  * browse on) serve the shared-map card in a frame sandboxed to scripts only, under a chat-host CSP with worker-src 'none',
- * screenshotted at 1280 and 390 px: open on Austin at zoom 9, zoomed to the lots, a tapped lot's card, back to browsing
- * (All lots), and the parent page sending smartsite:open for 48021:121413. At 1280 a page on another origin (not on the
+ * screenshotted at 1280, 390 and 320 px: open on Austin at zoom 9, zoomed to the lots, a tapped lot's card, a tap on
+ * another lot switching straight to it, back to browsing (All lots), and the parent page sending smartsite:open for
+ * 48021:121413. Every shot checks that the hint meets neither the badge, the Mapbox chip nor a button. The gesture rule
+ * is measured both ways: the default (chat) and ?gestures=page (plain wheel at 1280, one finger at 390). Zoomed out (z4, z6,
+ * z9) no parcel layer may draw; at z10 the lot lines do. The lot bar must show the whole street address at 390 and 320, in
+ * this card and in the classic card (dist/card-v2) on the same lot. At 1280 a page on another origin (not on the
  * list) also sends smartsite:open, which the card must ignore. Every host the browser asks for is recorded; the run fails
  * if one is Carto, OpenStreetMap or Esri.
  *
@@ -101,9 +105,9 @@ registerCardHost(app, {
 });
 // The parent page: /look's role. It answers the card page's host requests and keeps every smartsite:lot it is told.
 const parentHtml = `<!DOCTYPE html><html><body style="margin:0;background:#141413">
-<iframe id="f" sandbox="allow-scripts" src="/card/browse" style="width:100%;height:760px;border:0;display:block"></iframe>
+<iframe id="f" sandbox="allow-scripts" style="width:100%;height:760px;border:0;display:block"></iframe>
 <script>
-const f=document.getElementById("f");window.__modes=[];window.__lots=[];
+const f=document.getElementById("f");f.src="/card/browse"+(location.search.includes("g=page")?"?gestures=page":"");window.__modes=[];window.__lots=[];
 window.addEventListener("message",(e)=>{if(e.source!==f.contentWindow)return;const d=e.data;
  if(d&&d.type==="smartsite:lot"){window.__lots.push(d);return;}
  if(!d||d.jsonrpc!=="2.0")return;
@@ -165,6 +169,26 @@ const state = (f: Frame) => f.evaluate(() => {
       return [id, !!b && !b.hidden && b.offsetParent !== null];
     })),
     actionRow: document.querySelectorAll(".v2-rail-slot").length,
+    addressShown: (() => {
+      const a = document.querySelector<HTMLElement>(".v2-rail-addr");
+      if (!a || document.getElementById("rail")!.hidden) return null;
+      const r = a.getBoundingClientRect();
+      const bar = document.getElementById("rail")!.getBoundingClientRect();
+      return r.width > 0 && r.left >= bar.left - 1 && r.right <= bar.right + 1 && a.scrollWidth <= a.clientWidth + 1 && a.scrollHeight <= a.clientHeight + 1;
+    })(),
+    hintOverlaps: (() => {
+      const out: string[] = [];
+      if (!hint || hint.hidden) return out;
+      const h = hint.getBoundingClientRect();
+      const others: Array<[string, Element | null]> = [["badge", document.querySelector(".ss-brand")], ["mapbox", document.querySelector("#attr .pe-btn")], ["legend", document.getElementById("legend")]];
+      for (const b of document.querySelectorAll("#controls > button")) others.push([b.id, b]);
+      for (const [name, node] of others) {
+        if (!node || (node as HTMLElement).offsetParent === null) continue;
+        const r = node.getBoundingClientRect();
+        if (r.width && r.height && r.left < h.right && h.left < r.right && r.top < h.bottom && h.top < r.bottom) out.push(name);
+      }
+      return out;
+    })(),
   };
 });
 const jump = (f: Frame, center: [number, number], zoom: number) =>
@@ -188,15 +212,18 @@ function watch(page: Page) {
 }
 
 const widths: Record<string, unknown> = {};
-for (const width of [1280, 390]) {
-  const context = await browser.newContext({ viewport: { width, height: 1000 }, deviceScaleFactor: 1, hasTouch: width === 390 });
+for (const width of [1280, 390, 320]) {
+  const context = await browser.newContext({ viewport: { width, height: 1000 }, deviceScaleFactor: 1, hasTouch: width < 600 });
   const page = await context.newPage();
   watch(page);
   const shots: Record<string, unknown> = {};
   const shot = async (f: Frame, name: string) => {
     const file = path.join(outDir, `${width}-${name}.png`);
     await page.screenshot({ path: file });
-    shots[name] = { file, ...(await state(f)) };
+    const st = await state(f);
+    if (st.addressShown === false) failures.push(`${width} ${name}: the lot bar cuts off the address`);
+    if (st.hintOverlaps.length) failures.push(`${width} ${name}: the hint overlaps ${st.hintOverlaps.join(", ")}`);
+    shots[name] = { file, ...st };
   };
 
   // 1. Opens on Austin at zoom 9: no lot, Layers and Full screen only, "Zoom in to see the lots".
@@ -204,6 +231,26 @@ for (const width of [1280, 390]) {
   const f = await cardFrame(page);
   await settled(f);
   await shot(f, "1-open-austin-z9");
+
+  // Zoomed out, no parcel layer draws over the satellite; from z10 the lot lines do (1280 only).
+  if (width === 1280) {
+    const parcelLayers: Record<string, number> = {};
+    for (const [z, c] of [[4, [-99.3, 31.3]], [6, [-98.5, 30.8]], [9, [-97.7431, 30.2672]], [10, [-97.7431, 30.2672]]] as Array<[number, [number, number]]>) {
+      await jump(f, c, z);
+      await settled(f);
+      parcelLayers[`z${z}`] = await f.evaluate(() => {
+        const map = (document.getElementById("map") as unknown as { __ssMap: MapLike & { getStyle(): { layers: Array<{ id: string }> }; queryRenderedFeatures(o?: unknown): unknown[] } }).__ssMap;
+        const ids = map.getStyle().layers.map((l) => l.id).filter((id) => id.startsWith("hauska-parcel-tiles") || id === "ss-browse-hit");
+        return (map.queryRenderedFeatures as (o: unknown) => unknown[])({ layers: ids }).length;
+      });
+      await shot(f, `0-zoom-${z}-parcel-layers`);
+    }
+    checks.parcelFeaturesDrawnByZoom = parcelLayers;
+    if (parcelLayers.z4 || parcelLayers.z6 || parcelLayers.z9) failures.push("parcel layers draw below zoom 10");
+    if (!parcelLayers.z10) failures.push("no lot lines at zoom 10");
+    await jump(f, [-97.7431, 30.2672], 9);
+    await settled(f);
+  }
 
   // 2. Zoomed to the lots (ctrl+wheel in over the map, as a person does, then placed on a served county).
   const box = (await (await f.$("#map"))!.boundingBox())!;
@@ -244,13 +291,41 @@ for (const width of [1280, 390]) {
   const mapNode = f.locator("#map");
   // The map instance before the tap; the same one must draw the lot (no reload of the map).
   await f.evaluate(() => { (window as unknown as { __mapRef?: unknown }).__mapRef = (document.getElementById("map") as unknown as { __ssMap: unknown }).__ssMap; });
-  if (width === 390) await mapNode.tap({ position: { x: pick.x, y: pick.y } });
+  if (width < 600) await mapNode.tap({ position: { x: pick.x, y: pick.y } });
   else await mapNode.click({ position: { x: pick.x, y: pick.y } });
   await f.waitForFunction(() => !document.getElementById("rail")!.hidden && !!document.querySelector(".v2-rail-addr"), undefined, { timeout: 45_000 }).catch(() => failures.push("the tapped lot did not open"));
   await settled(f);
   await shot(f, "3-tap-lot-card");
   const sameMap = (await f.evaluate(() => (window as unknown as { __mapRef?: unknown }).__mapRef === (document.getElementById("map") as unknown as { __ssMap: unknown }).__ssMap));
   const lotsAfterTap = await page.evaluate(() => (window as unknown as { __lots: unknown[] }).__lots.slice());
+
+  // 3b. With that lot open, a tap on another lot switches straight to it (no All lots first).
+  const pick2 = await f.evaluate((skip) => {
+    const el = document.getElementById("map")!;
+    const map = (el as unknown as { __ssMap: MapLike }).__ssMap;
+    for (let r = 2; r < 20; r++) {
+      for (let k = 0; k < 16; k++) {
+        const a = (k / 16) * 2 * Math.PI;
+        const x = el.clientWidth / 2 + Math.cos(a) * r * 14;
+        const y = el.clientHeight / 2 + Math.sin(a) * r * 14;
+        if (x < 60 || y < 50 || x > el.clientWidth - 70 || y > el.clientHeight - 50) continue;
+        const hit = map.queryRenderedFeatures([x, y], { layers: ["ss-browse-hit"] })[0];
+        const id = (hit?.properties?.parcel_node_id ?? hit?.id) as string | undefined;
+        if (id && !skip.includes(id)) return { x, y, id };
+      }
+    }
+    return null;
+  }, [OPEN_PARCEL, pick.id]);
+  let switched: unknown = null;
+  if (!pick2) failures.push(`${width}: no second lot to tap`);
+  else {
+    if (width < 600) await mapNode.tap({ position: { x: pick2.x, y: pick2.y } });
+    else await mapNode.click({ position: { x: pick2.x, y: pick2.y } });
+    await page.waitForFunction((id) => (window as unknown as { __lots: Array<{ parcelId: string }> }).__lots.some((l) => l.parcelId === id), pick2.id, { timeout: 45_000 }).catch(() => failures.push(`${width}: a tap on another lot did not switch`));
+    await settled(f);
+    await shot(f, "3b-tap-switch-lot");
+    switched = { ...pick2, sameMapInstance: await f.evaluate(() => (window as unknown as { __mapRef?: unknown }).__mapRef === (document.getElementById("map") as unknown as { __ssMap: unknown }).__ssMap), allLotsShown: (await state(f)).buttons["btn-browse"] };
+  }
 
   // 4. All lots: back to browsing where the map is, the lot's buttons gone.
   await f.click("#btn-browse");
@@ -271,7 +346,7 @@ for (const width of [1280, 390]) {
   const signIn = await f.evaluate(() => document.querySelector("#below .cr-confirm, #sheet .cr-confirm")?.textContent?.trim() ?? null);
   await f.click('[data-act="close"]').catch(() => {});
 
-  widths[String(width)] = { shots, tapped: pick, sameMapInstance: sameMap, lotMessagesAfterTap: lotsAfterTap, lotMessages: lots, studySignedOut: signIn };
+  widths[String(width)] = { shots, tapped: pick, sameMapInstance: sameMap, lotMessagesAfterTap: lotsAfterTap, tapSwitch: switched, lotMessages: lots, studySignedOut: signIn };
   await context.close();
 }
 
@@ -291,6 +366,78 @@ for (const width of [1280, 390]) {
   await page.screenshot({ path: path.join(outDir, "1280-6-other-origin-ignored.png") });
   await context.close();
 }
+
+// The classic card (dist/card-v2, map.ts) on the same lot at 390 and 320: the lot bar shows the whole address there too.
+const classicHtml = fs.readFileSync(path.join(pkgRoot, "dist/card-v2/index.html"), "utf8");
+const { hostedCardPage } = await import("../../src/card-host/page.js");
+app.get("/classic/:id", async (req, res) => {
+  const up = await fetch(`${origin}/card/browse/call`, { method: "POST", headers: { "Content-Type": "text/plain" }, body: JSON.stringify({ name: "open_lot", arguments: { parcelId: req.params.id } }) });
+  const { browse: _b, ...payload } = ((await up.json()) as { structuredContent: Record<string, unknown> }).structuredContent;
+  res.setHeader("Content-Security-Policy", CSP);
+  res.type("html").send(hostedCardPage(classicHtml, payload as never, "/card/browse/call")!);
+});
+const classicLotBar: Record<string, unknown> = {};
+for (const width of [390, 320]) {
+  const context = await browser.newContext({ viewport: { width, height: 1000 }, deviceScaleFactor: 1, hasTouch: true });
+  const page = await context.newPage();
+  watch(page);
+  await page.goto(origin + "/");
+  await page.evaluate((id) => { (document.getElementById("f") as HTMLIFrameElement).src = "/classic/" + encodeURIComponent(id); }, OPEN_PARCEL);
+  await page.waitForTimeout(1500);
+  const f = page.frames().find((x) => x.url().includes("/classic/"))!;
+  await f.waitForFunction(() => !!document.querySelector(".v2-rail-addr"), undefined, { timeout: 45_000 });
+  await page.waitForTimeout(3000);
+  classicLotBar[String(width)] = await f.evaluate(() => {
+    const a = document.querySelector<HTMLElement>(".v2-rail-addr")!;
+    const r = a.getBoundingClientRect();
+    const bar = document.getElementById("rail")!.getBoundingClientRect();
+    return { address: a.textContent, facts: document.querySelector(".v2-rail-facts")?.textContent ?? null, shown: r.width > 0 && r.left >= bar.left - 1 && r.right <= bar.right + 1 && a.scrollWidth <= a.clientWidth + 1 && a.scrollHeight <= a.clientHeight + 1 };
+  });
+  if (!(classicLotBar[String(width)] as { shown: boolean }).shown) failures.push(`classic ${width}: the lot bar cuts off the address`);
+  await page.screenshot({ path: path.join(outDir, `${width}-7-classic-lot-bar-48021-121413.png`) });
+  await context.close();
+}
+checks.classicLotBar = classicLotBar;
+
+// The gesture rule, inline: the default (chat) keeps a plain wheel and one finger for the page; ?gestures=page gives them
+// to the map, as full screen does.
+const gestures: Record<string, unknown> = {};
+for (const mode of ["default", "page"] as const) {
+  for (const width of [1280, 390]) {
+    const context = await browser.newContext({ viewport: { width, height: 1000 }, deviceScaleFactor: 1, hasTouch: width === 390 });
+    const page = await context.newPage();
+    watch(page);
+    await page.goto(origin + "/" + (mode === "page" ? "?g=page" : ""));
+    const f = await cardFrame(page);
+    await jump(f, TAP_AT, 14);
+    await settled(f);
+    const b = (await (await f.$("#map"))!.boundingBox())!;
+    const x = b.x + b.width / 2;
+    const y = b.y + b.height / 2;
+    const before = await state(f);
+    const flag = await f.evaluate(() => document.getElementById("map")!.dataset.gestures);
+    if (width === 1280) {
+      await page.mouse.move(x, y);
+      await page.mouse.wheel(0, -300);
+      await page.waitForTimeout(700);
+      const after = await state(f);
+      gestures[`${mode}-1280`] = { mode: flag, plainWheelZoomChange: +(after.zoom - before.zoom).toFixed(2) };
+    } else {
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y, id: 0 }] });
+      for (let i = 1; i <= 8; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + i * 10, y: y + i * 8, id: 0 }] });
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.waitForTimeout(500);
+      const after = await state(f);
+      gestures[`${mode}-390`] = { mode: flag, oneFingerMovedMap: JSON.stringify(after.centre) !== JSON.stringify(before.centre) };
+    }
+    await context.close();
+  }
+}
+checks.gestures = gestures;
+const g = gestures as Record<string, { plainWheelZoomChange?: number; oneFingerMovedMap?: boolean }>;
+if (g["default-1280"]?.plainWheelZoomChange !== 0 || g["default-390"]?.oneFingerMovedMap !== false) failures.push("the default gesture rule changed");
+if (!(g["page-1280"]!.plainWheelZoomChange! > 0) || g["page-390"]?.oneFingerMovedMap !== true) failures.push("?gestures=page did not give the map the plain wheel and one finger");
 
 await browser.close();
 server.close();

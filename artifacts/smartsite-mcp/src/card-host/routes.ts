@@ -11,6 +11,8 @@
  *                                         envelope) it is view-only, channel "envelope". Share gives this same link
  *   GET  /card/k/<key>/report/flood.pdf   the PDF of the flood study, only for a live key that carries it
  *   ?view=3d (on /p or /k): the card opens on its 3D view instead of the map.
+ *   ?gestures=page (on /p, /k or /browse): the card is the page's main viewer (/look, a partner's embed), so the shared-map
+ *   card's inline gestures are full screen's: a plain wheel zooms, one finger pans. Unset, the chat's rule.
  *   ?frame=envelope (on /p or /k): view-only, never the page's lot bar, and NO frame-ancestors. The Naevus envelope page
  *   runs in a CSP sandbox without allow-same-origin, so its origin is opaque and no frame-ancestors value can match it.
  *   These answers carry no sign-in, cookie, form or paid action (Nick ruled 12-27: both /p and /k, as Naevus asked).
@@ -24,6 +26,9 @@
  *                                         names with smartsite:open) opens as the public lot card (the same as /card/p?in=page)
  *                                         in the same map. Only with SMARTSITE_CARD_SHARED_MAP on (deps.browse); else 404
  *   POST /card/browse/call                its tools/call: open_lot {parcelId} (that lot's card payload) and site_model
+ *   ?bridge=parent on /card/p and /card/browse: the card's tools/call goes up to the framing page instead (page.ts), which
+ *                                         runs it in its own signed-in session; a parent that never answers falls back
+ *                                         to the public /call above. This server still holds no sign-in.
  *
  * No sign-in, no cookies, nothing that charges. Framable by the frame-ancestors list only. No owner, value or sale figure in anything
  * served (withheld.ts).
@@ -40,7 +45,7 @@ import type { ToolResult } from "../tools-types.js";
 import { fullValue, withFullRead } from "./full-read.js";
 import { CARD_TEXT_MAX_BYTES, cardFactsText, type StudyHeadline } from "./facts-text.js";
 import { cardKeyUrl, lookupCardKey, type CardKeyStore } from "./keys.js";
-import { browseInfo, browsePayload, parseBrowseQuery } from "./browse.js";
+import { browseInfo, browsePayload, pageGestures, parentBridge, parseBrowseQuery } from "./browse.js";
 import { hostedCardPage } from "./page.js";
 import type { PublicCard, PublicCardRead } from "./public-card.js";
 import { PUBLIC_PARCEL_ID_RE } from "./public-parcel-url.js";
@@ -252,7 +257,9 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, parcelTiles, hostPage, startIn3d: req.query.view === "3d",
         // Smart Site's own page only: "Place a house" (signed out, it asks to sign in). A share link does not offer it.
         sampleHouses: hostPage && !t.keyed, fullRead, link, permitPlansUrl, ...(link ? { shareUrl: cardKeyUrl(ref.ref) } : {}) });
-      const html = hostedCardPage(deps.cardHtml(), payload, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`);
+      // ?bridge=parent (the public lot card only): tool calls go to the framing page's signed-in session.
+      const bridgeOrigins = ref.kind === "p" && !envelope ? parentBridge(req.query as Record<string, unknown>, cardFrameAncestors()) : null;
+      const html = hostedCardPage(deps.cardHtml(), { ...payload, ...pageGestures(req.query as Record<string, unknown>) }, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`, { bridgeOrigins });
       if (!html) return refuse(res, 503, "card_not_built");
       res.setHeader("Cache-Control", cache);
       res.type("text/html; charset=utf-8").send(html);
@@ -340,7 +347,7 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       }
       const parcelTiles = lot ? lot.map.tiles.parcels : deps.parcelTiles ? await deps.parcelTiles().catch(() => null) : null;
       const payload = lot ?? browsePayload(browse, { aerial: deps.aerialTemplate ?? GROUND_TILE_URL_TEMPLATE, parcels: parcelTiles }, MAP_ATTRIBUTION);
-      const html = hostedCardPage(deps.cardHtml(), payload, "/card/browse/call");
+      const html = hostedCardPage(deps.cardHtml(), { ...payload, ...pageGestures(req.query as Record<string, unknown>) }, "/card/browse/call", { bridgeOrigins: parentBridge(req.query as Record<string, unknown>, cardFrameAncestors()) });
       if (!html) return refuse(res, 503, "card_not_built");
       res.setHeader("Cache-Control", "private, max-age=300");
       res.type("text/html; charset=utf-8").send(html);
