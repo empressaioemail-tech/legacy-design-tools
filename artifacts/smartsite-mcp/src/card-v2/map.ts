@@ -3,6 +3,9 @@ import {
   TILE, TILE_Z_MAX, TILE_Z_MIN, type Camera,
   cameraCentre, fitCamera, isRasterTemplate, outlineRings, project, tileUrl, zoomAt,
 } from "./geo.js";
+import { studySvg, type StudyLayers } from "./study-paint.js";
+
+export type { StudyLayers };
 
 export type LayerId = "aerial" | "parcels" | "flood";
 export type MapData = {
@@ -11,17 +14,6 @@ export type MapData = {
   outline: unknown;
   tiles: Record<LayerId, string | null>;
   floodAreas?: { kind: string; geometry: unknown }[];
-};
-
-/** The flood study's drawable layers, as the server's flood_map sends them. */
-export type StudyLayers = {
-  gradient: { png: string; bbox: [number, number, number, number] } | null;
-  zones: { concentration: number; geometry: unknown }[];
-  ponding: { geometry: unknown }[];
-  catchment: { geometry: unknown }[];
-  flowLines: { coordinates: number[][]; accumulation: number }[];
-  flowPaths: { coordinates: number[][]; strength: number }[];
-  exits: [number, number][];
 };
 
 /** A plan on the lot (place_my_plan), all [lng, lat]. handle is the rotate control's place; centre the plan's. */
@@ -78,7 +70,7 @@ export function createMap(
     fsvg.appendChild(p);
     floodPaths[kind] = p;
   }
-  // Flood study (the phone's drawing): the engine's water-depth picture, then zones, ponding, catchment and flow in SVG.
+  // Flood study (the web app's drawing): the water-depth picture, then the catchment edge, flow paths and exits in SVG.
   const NS = "http://www.w3.org/2000/svg";
   const studyImg = document.createElement("img");
   studyImg.className = "m-study-img";
@@ -86,15 +78,6 @@ export function createMap(
   studyImg.hidden = true;
   const ssvg = document.createElementNS(NS, "svg");
   ssvg.setAttribute("class", "m-study");
-  const sp: Record<string, SVGPathElement> = {};
-  for (const k of ["z0", "z1", "z2", "pond", "catch", "flowglow", "flow", "path"]) {
-    const p = document.createElementNS(NS, "path");
-    p.setAttribute("class", "m-s m-s--" + k);
-    ssvg.appendChild(p);
-    sp[k] = p;
-  }
-  const exitsG = document.createElementNS(NS, "g");
-  ssvg.appendChild(exitsG);
   el.append(fsvg, studyImg, ssvg, svg);
   // The plan: drawn over the lot, moved by an HTML grab box (a finger on it moves the plan, not the chat).
   const psvg = document.createElementNS(NS, "svg");
@@ -230,25 +213,12 @@ export function createMap(
         }).join("L") + "Z")
         .join("");
     const on = study !== null && studyOn;
-    const polyline = (coords: number[][]) =>
-      coords.length > 1
-        ? "M" + coords.map(([lon, lat]) => {
-            const p = project(lon!, lat!, cam.z);
-            return `${(p.x - c.x + w / 2).toFixed(1)},${(p.y - c.y + h / 2).toFixed(1)}`;
-          }).join("L")
-        : "";
-    for (const k of [0, 1, 2]) sp["z" + k]!.setAttribute("d", on ? study!.zones.filter((z) => Math.min(2, Math.max(0, z.concentration)) === k).map((z) => path(z.geometry)).join("") : "");
-    sp.pond!.setAttribute("d", on ? study!.ponding.map((z) => path(z.geometry)).join("") : "");
-    sp.catch!.setAttribute("d", on ? study!.catchment.map((z) => path(z.geometry)).join("") : "");
-    const flow = on ? study!.flowLines.map((l) => polyline(l.coordinates)).join("") : "";
-    sp.flowglow!.setAttribute("d", flow);
-    sp.flow!.setAttribute("d", flow);
-    sp.path!.setAttribute("d", on ? study!.flowPaths.map((l) => polyline(l.coordinates)).join("") : "");
-    exitsG.innerHTML = on
-      ? study!.exits.map(([lon, lat]) => {
+    // The web app's line widths are keyed to MapLibre's zoom (512 px tiles): one less than this map's (256 px).
+    ssvg.innerHTML = on
+      ? studySvg(study!, (lon, lat) => {
           const p = project(lon, lat, cam.z);
-          return `<circle class="m-s-exit" r="5" cx="${(p.x - c.x + w / 2).toFixed(1)}" cy="${(p.y - c.y + h / 2).toFixed(1)}"/>`;
-        }).join("")
+          return [p.x - c.x + w / 2, p.y - c.y + h / 2];
+        }, cam.z - 1)
       : "";
     const g = on ? study!.gradient : null;
     studyImg.hidden = !g;

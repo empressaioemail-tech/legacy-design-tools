@@ -19,6 +19,7 @@ import { Protocol } from "pmtiles";
 import { BROWSE_CSS, BROWSE_LOTS_FROM_ZOOM, browseHint, featureParcelId, gestureMode } from "./browse.js";
 import { isRasterTemplate, outlineRings, TILE_Z_MAX } from "./geo.js";
 import type { LayerId, MapData, PlanDrag, PlanLayer, StudyLayers } from "./map.js";
+import { studySvg } from "./study-paint.js";
 import { installMainThreadWorker } from "./maplibre-main-thread.js";
 
 export type { LayerId, MapData, PlanDrag, PlanLayer, StudyLayers };
@@ -99,15 +100,6 @@ export function createMap(
   studyImg.hidden = true;
   const ssvg = document.createElementNS(NS, "svg");
   ssvg.setAttribute("class", "m-study");
-  const sp: Record<string, SVGPathElement> = {};
-  for (const k of ["z0", "z1", "z2", "pond", "catch", "flowglow", "flow", "path"]) {
-    const p = document.createElementNS(NS, "path");
-    p.setAttribute("class", "m-s m-s--" + k);
-    ssvg.appendChild(p);
-    sp[k] = p;
-  }
-  const exitsG = document.createElementNS(NS, "g");
-  ssvg.appendChild(exitsG);
   // The overlays never take a pointer: MapLibre under them gets every gesture except on the plan's grab box and knob.
   for (const o of [fsvg, ssvg, svg]) (o as SVGElement).style.pointerEvents = "none";
   studyImg.style.pointerEvents = "none";
@@ -265,13 +257,11 @@ export function createMap(
     outlineRings(geo)
       .map((ring) => "M" + ring.map(([lon, lat]) => px(lon!, lat!).map((n) => n.toFixed(1)).join(",")).join("L") + "Z")
       .join("");
-  const polyline = (coords: number[][]) =>
-    coords.length > 1 ? "M" + coords.map(([lon, lat]) => px(lon!, lat!).map((n) => n.toFixed(1)).join(",")).join("L") : "";
 
   /** No lot open: nothing of a lot's is drawn over the map. */
   function clearOverlays() {
-    for (const p of [fill, line, ...Object.values(sp), ...Object.values(floodPaths), areaPath, bldPath, housePath, stem]) p.setAttribute("d", "");
-    exitsG.innerHTML = "";
+    for (const p of [fill, line, ...Object.values(floodPaths), areaPath, bldPath, housePath, stem]) p.setAttribute("d", "");
+    ssvg.innerHTML = "";
     marksG.replaceChildren();
     studyImg.hidden = true;
     grab.hidden = knob.hidden = true;
@@ -287,19 +277,7 @@ export function createMap(
     fill.setAttribute("d", zoning ? d : "");
     line.setAttribute("d", lot ? d : "");
     const on = study !== null && studyOn;
-    for (const k of [0, 1, 2]) sp["z" + k]!.setAttribute("d", on ? study!.zones.filter((z) => Math.min(2, Math.max(0, z.concentration)) === k).map((z) => ringPath(z.geometry)).join("") : "");
-    sp.pond!.setAttribute("d", on ? study!.ponding.map((z) => ringPath(z.geometry)).join("") : "");
-    sp.catch!.setAttribute("d", on ? study!.catchment.map((z) => ringPath(z.geometry)).join("") : "");
-    const flow = on ? study!.flowLines.map((l) => polyline(l.coordinates)).join("") : "";
-    sp.flowglow!.setAttribute("d", flow);
-    sp.flow!.setAttribute("d", flow);
-    sp.path!.setAttribute("d", on ? study!.flowPaths.map((l) => polyline(l.coordinates)).join("") : "");
-    exitsG.innerHTML = on
-      ? study!.exits.map(([lon, lat]) => {
-          const [x, y] = px(lon, lat);
-          return `<circle class="m-s-exit" r="5" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}"/>`;
-        }).join("")
-      : "";
+    ssvg.innerHTML = on ? studySvg(study!, px, map.getZoom()) : "";
     const g = on ? study!.gradient : null;
     studyImg.hidden = !g;
     if (g) {
