@@ -10,10 +10,15 @@
  * It is NOT an open Mapbox proxy: z/x/y must be plain integers, z is the card's own
  * published range, and the tile must fall inside Texas (the only place Smart Site
  * draws). Anything else is refused before any upstream request.
+ *
+ * SMARTSITE_CARD_SHARED_MAP (the v2test app only): the shared-map test card zooms from
+ * the whole world to 20, so on that app this route answers zoom 0 to 20 anywhere
+ * (still plain integers, still inside the 2^z grid). Off, the rule above is unchanged.
  */
 import type { Express, Request, Response } from "express";
 import { GROUND_ZOOM_MAX, GROUND_ZOOM_MIN } from "./card/panel-lib.js";
 import { requireMapboxCardToken } from "./mapbox-card-token.js";
+import { sharedMapOn } from "./property-card-v2/shared-map.js";
 
 export const TILE_ROUTE = "/tiles/aerial/:z/:x/:y.jpg";
 /** A tile never changes meaning for a coordinate; a week at the edge, a day in the browser would also do. */
@@ -49,20 +54,27 @@ function tileY(lat: number, z: number): number {
   return Math.floor((0.5 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / (2 * Math.PI)) * Math.pow(2, z));
 }
 
-/** Pure validation, so the route and the tests share one rule. */
+/** The shared-map test's range (SMARTSITE_CARD_SHARED_MAP): the whole world, zoom 0 to 20. */
+export const SHARED_MAP_TILE_ZOOM_MIN = 0;
+export const SHARED_MAP_TILE_ZOOM_MAX = 20;
+
+/** Pure validation, so the route and the tests share one rule. `anywhere` is the shared-map test's wider rule. */
 export function parseTileCoords(
   zRaw: unknown,
   xRaw: unknown,
   yRaw: unknown,
+  opts: { anywhere?: boolean } = {},
 ): { ok: true; z: number; x: number; y: number } | { ok: false; refusal: TileRefusal } {
   const isInt = (v: unknown): v is string => typeof v === "string" && /^[0-9]{1,8}$/.test(v);
   if (!isInt(zRaw) || !isInt(xRaw) || !isInt(yRaw)) return { ok: false, refusal: "tile_not_integer" };
   const z = Number(zRaw);
   const x = Number(xRaw);
   const y = Number(yRaw);
-  if (z < GROUND_ZOOM_MIN || z > GROUND_ZOOM_MAX) return { ok: false, refusal: "tile_zoom_out_of_range" };
+  const [zMin, zMax] = opts.anywhere ? [SHARED_MAP_TILE_ZOOM_MIN, SHARED_MAP_TILE_ZOOM_MAX] : [GROUND_ZOOM_MIN, GROUND_ZOOM_MAX];
+  if (z < zMin || z > zMax) return { ok: false, refusal: "tile_zoom_out_of_range" };
   const side = Math.pow(2, z);
   if (x >= side || y >= side) return { ok: false, refusal: "tile_out_of_range" };
+  if (opts.anywhere) return { ok: true, z, x, y };
   if (
     x < tileX(BOUNDS.lonMin, z) ||
     x > tileX(BOUNDS.lonMax, z) ||
@@ -111,7 +123,11 @@ export async function fetchAerialTile(z: number, x: number, y: number): Promise<
 }
 
 export async function handleTileRequest(req: Request, res: Response): Promise<void> {
-  const parsed = parseTileCoords(req.params.z, req.params.x, req.params.y);
+  const shared = sharedMapOn();
+  // The shared map (MapLibre) fetch()es tiles from a sandboxed frame whose origin is "null", so it needs CORS; the
+  // classic card's <img> tiles never did. Off, no header is added.
+  if (shared) res.setHeader("Access-Control-Allow-Origin", "*");
+  const parsed = parseTileCoords(req.params.z, req.params.x, req.params.y, { anywhere: shared });
   if (!parsed.ok) {
     res.status(400).json({ error: parsed.refusal });
     return;

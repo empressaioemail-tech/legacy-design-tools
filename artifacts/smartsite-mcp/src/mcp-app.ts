@@ -5,6 +5,7 @@ import { mapRenderReportUrl } from "./oauth-metadata.js";
 import { THEME_SCRIPT, buildThemeCss } from "./card-theme.js";
 import { requireMapboxCardToken } from "./mapbox-card-token.js";
 import { requireParcelTilesOrigin } from "./parcel-tiles-origin.js";
+import { sharedMapCspOrigins } from "./property-card-v2/shared-map.js";
 import { loadCardIife } from "./card/load-card-iife.js";
 export * from "./card/panel-lib.js";
 export { envelopeBasisHuman, envelopeHuman } from "@empressaio/atom-contract/display";
@@ -182,12 +183,15 @@ export function probeNetTargets(): Array<{ key: string; url: string }> {
  */
 export function probeCspDomains(): string[] {
   const tilesOrigin = requireParcelTilesOrigin();
-  return [
+  const out = [
     "https://api.mapbox.com",
     tilesOrigin,
     "https://services7.arcgis.com",
     "https://mcp.smartsite.cloud",
   ];
+  // SMARTSITE_CARD_SHARED_MAP (v2test only): the shared map's aerial tiles come from this app's own proxy. Off: nothing added.
+  for (const origin of sharedMapCspOrigins()) if (out.indexOf(origin) < 0) out.push(origin);
+  return out;
 }
 /**
  * Tools whose results bind the MCP App resource. ask_the_map stays off this list

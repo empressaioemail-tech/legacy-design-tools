@@ -7,7 +7,7 @@
 # the live spec before applying this file.
 #
 # Differs from `smartsite-mcp.app.yaml` (production) by: one instance, its own
-# SMARTSITE_MCP_PUBLIC_URL / _RESOURCE, and SMARTSITE_CARD_V2_DEMO_DATA.
+# SMARTSITE_MCP_PUBLIC_URL / _RESOURCE, SMARTSITE_CARD_V2_DEMO_DATA and SMARTSITE_CARD_SHARED_MAP.
 # The app `name:` below is taken from the app's default hostname.
 
 name: smartsite-mcp-v2test
@@ -71,6 +71,10 @@ services:
 
       # v2test ONLY. NEVER set this on the production app: licensed items answer with demo data.
       - { key: SMARTSITE_CARD_V2_DEMO_DATA, scope: RUN_TIME, type: GENERAL, value: "1" }
+
+      # v2test ONLY. TEST of the card's 2D map drawn by MapLibre (the web app's map engine) in place of the
+      # card's own tile map, and this app's tile proxy answering zoom 0-20 anywhere. Not on production.
+      - { key: SMARTSITE_CARD_SHARED_MAP, scope: RUN_TIME, type: GENERAL, value: "1" }
 
       # Optional, not set on the live app: PORT, SS_CARD_FRAME_ANCESTORS,
       # SMARTSITE_PROPERTY_CARD_V2_AUTOSTART.

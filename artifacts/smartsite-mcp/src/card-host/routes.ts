@@ -90,6 +90,8 @@ export type CardHostDeps = {
   keys: CardKeyStore;
   cardHtml(): string;
   aerialTemplate?: string;
+  /** SMARTSITE_CARD_SHARED_MAP only (property-card-v2/shared-map.ts): the parcel PMTiles archive for the lot lines. */
+  parcelTiles?: () => Promise<string | null>;
   /**
    * "Get permit-ready plans" opens this; {medium}, {parcel} and {address} are filled in. Unset: read from
    * SS_PERMIT_PLANS_URL; empty hides the button.
@@ -99,7 +101,7 @@ export type CardHostDeps = {
 
 export function cardPagePayload(
   card: PublicCard,
-  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null; link?: CardV2Link | null; permitPlansUrl?: string | null; shareUrl?: string; startIn3d?: boolean; sampleHouses?: boolean },
+  opts: { channel: "public" | "envelope"; floodAreas: CardV2FloodArea[]; studyShared: boolean; aerialTemplate?: string; parcelTiles?: string | null; hostPage?: boolean; fullRead?: CardV2FactGroup[] | null; link?: CardV2Link | null; permitPlansUrl?: string | null; shareUrl?: string; startIn3d?: boolean; sampleHouses?: boolean },
 ): CardV2Payload {
   return {
     v: 2,
@@ -120,7 +122,7 @@ export function cardPagePayload(
     // A study a share key carries is ready: its panel shows it instead of asking to sign in.
     studies: opts.hostPage ? PAGE_STUDIES.map((s) => (opts.link?.pdf[s.kind] ? { ...s, state: "ready" as const } : s)) : [],
     map: {
-      tiles: { aerial: opts.aerialTemplate ?? GROUND_TILE_URL_TEMPLATE, parcels: null, flood: null },
+      tiles: { aerial: opts.aerialTemplate ?? GROUND_TILE_URL_TEMPLATE, parcels: opts.parcelTiles ?? null, flood: null },
       attribution: MAP_ATTRIBUTION,
       floodAreas: opts.floodAreas,
     },
@@ -237,7 +239,9 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       const permitPlansUrl = hostPage
         ? permitPlansLink(deps.permitPlansUrl ?? process.env.SS_PERMIT_PLANS_URL, { medium: t.keyed ? "share_link" : "lot_view", parcel: t.parcelId, address: card.address })
         : null;
-      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, hostPage, startIn3d: req.query.view === "3d",
+      // SMARTSITE_CARD_SHARED_MAP (v2test only): the shared map's lot-line archive. Off, there is no such dep.
+      const parcelTiles = deps.parcelTiles ? await deps.parcelTiles().catch(() => null) : null;
+      const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, parcelTiles, hostPage, startIn3d: req.query.view === "3d",
         // Smart Site's own page only: "Place a house" (signed out, it asks to sign in). A share link does not offer it.
         sampleHouses: hostPage && !t.keyed, fullRead, link, permitPlansUrl, ...(link ? { shareUrl: cardKeyUrl(ref.ref) } : {}) });
       const html = hostedCardPage(deps.cardHtml(), payload, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`);
