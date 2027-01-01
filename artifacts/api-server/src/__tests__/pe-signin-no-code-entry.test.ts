@@ -3,12 +3,8 @@
  * Nothing a person reads may ask for a typed code: no code-entry wording,
  * no one-time-code field. Scans every person-facing source file of
  * cortex-api (lib, routes) and smartsite-mcp, comments stripped, and the
- * rendered sign-in email, confirm page and help prompt themselves.
- *
- * The ONE allowed file is peLegacyCodeEmail.ts: the pre-link BFF's email,
- * reachable only by a start without an `asker`, kept so the two repos can
- * deploy in either order. Delete it, and its entry here, once the link-era
- * hauska-map BFF is live.
+ * rendered sign-in email, confirm page and help prompt themselves. No file
+ * is exempt.
  */
 
 import { describe, it, expect } from "vitest";
@@ -35,8 +31,6 @@ const CODE_ENTRY_WORDING: readonly RegExp[] = [
   /is your Smart Site sign-in code/i,
   /sign-in code/i,
 ];
-
-const ALLOWED = new Set(["lib/peLegacyCodeEmail.ts"]);
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -70,7 +64,6 @@ describe("no code-entry wording anywhere a person reads", () => {
     const found: string[] = [];
     for (const f of files) {
       const rel = relative(apiSrc, f).replace(/\\/g, "/");
-      if (ALLOWED.has(rel)) continue;
       const h = hits(stripComments(readFileSync(f, "utf8")));
       if (h.length) found.push(`${rel}: ${h.join(", ")}`);
     }
