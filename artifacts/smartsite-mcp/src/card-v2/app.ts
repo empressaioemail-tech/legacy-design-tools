@@ -22,7 +22,7 @@ import { escapeStep, exitFullButton } from "./fullscreen.js";
 import { houseArgs, housesBody, SAMPLE_HOUSES, storiesOf } from "./houses.js";
 import {
   STUDY_KINDS, STUDY_NAMES, type CreditNotice, type FactGroup, type PropertyModel, type StudyKind, type StudyState,
-  cardParts, creditNotice, dateLabel, parseFacts, parseProperty, parseStudies, parseStudy, placeLabel, street, toolPayload, viewOnly,
+  cardParts, creditNotice, dateLabel, httpsUrl, parseFacts, parseProperty, parseStudies, parseStudy, placeLabel, street, toolPayload, viewOnly,
 } from "./contract.js";
 import { copyText } from "./copy.js";
 import { createFallback } from "./fallback.js";
@@ -39,6 +39,7 @@ import { MORE_CSS, MORE_ICON, createMore, showsLicensed } from "./more.js";
 import { layers3dHtml } from "./layers3d.js";
 import { createModel3d, modelLegend, type Model3d, type ModelBase, type ModelData, type ModelOver, type ModelProbe } from "./model3d.js";
 import { loadSiteModel } from "./site-model-load.js";
+import { ALL_LOTS_ICON, lotMessage, openMessageParcel, originAllowed, parseBrowse, postTargets, type BrowseInfo, type BrowseMap } from "./browse.js";
 
 const POLL_MS = 5000;
 const POLL_LIMIT_MS = 6 * 60 * 1000;
@@ -227,6 +228,23 @@ let early: { result: unknown } | null = null;
 function takeResult(result: unknown) {
   const data = toolPayload(result).data;
   const next = parseProperty(data);
+  // Find a lot (the shared-map card on /card/browse only; __SS_BROWSE__ is false in the classic build).
+  if (__SS_BROWSE__) {
+    const b = parseBrowse(data);
+    if (b && browse) {
+      browse.setUp(b, data!, next);
+      if (!next) {
+        try {
+          browse.show({ center: b.center, zoom: b.zoom });
+          fallback.drawn();
+        } catch (err) {
+          console.error("smart site card: draw failed", err);
+          fallback.failed(result);
+        }
+        return;
+      }
+    }
+  }
   const rows = next ? null : parseList(data);
   if (rows) {
     try {
@@ -281,6 +299,7 @@ const host = createHost({
     $("reader-full").textContent = mode === "fullscreen" ? "Exit full screen" : "Full screen";
     try {
       render();
+      if (__SS_BROWSE__ && browse?.info && !model) browse.renderSheet();
       fitHost();
       requestAnimationFrame(() => view?.relayout());
     } catch {
@@ -784,6 +803,7 @@ function load(next: PropertyModel) {
   for (const kind of STUDY_KINDS) if (next.studies[kind].state === "preparing") startPoll(kind);
   render();
   if (next.startIn3d || hostStartIn3d) open3d();
+  if (__SS_BROWSE__ && browse?.info) browse.lotOpened(next);
   fitHost();
 }
 
@@ -1337,6 +1357,7 @@ document.addEventListener("click", (e) => {
   }
   if (el?.dataset.act === "back") return showList();
   if (el && list.handle(el)) return;
+  if (__SS_BROWSE__ && el && !model && browse?.info && browse.click(el)) return;
   if (!el || !model) return;
   if (el.dataset.act === "out") {
     // Framed, the page around the card opens the link; on its own the link opens its new tab itself.
@@ -1465,6 +1486,7 @@ document.addEventListener("change", (e) => {
 
 // Esc, in full screen: first closes what is open on top, then leaves full screen (the map button's own host request).
 document.addEventListener("keydown", (e) => {
+  if (__SS_BROWSE__ && e.key === "Escape" && !e.defaultPrevented && !model && browse?.info) return browse.escape(e);
   if (e.key !== "Escape" || e.defaultPrevented || !model) return;
   // The house picker closes on Esc in the chat column too.
   if (sheet === "houses" && displayMode !== "fullscreen") {
@@ -1485,6 +1507,184 @@ document.addEventListener("keydown", (e) => {
     render();
   }
 });
+
+/* ---------- find a lot (browse): the shared-map card on /card/browse only ---------- */
+// Nothing below runs in the classic build: every caller is behind __SS_BROWSE__, which the build sets false there.
+// The whole of it sits in one expression the classic build folds to null, so none of it is in that page.
+const browse = __SS_BROWSE__
+  ? (() => {
+      let browseInfo: BrowseInfo | null = null;
+      let browseTiles: PropertyModel["tiles"] = { aerial: null, parcels: null, flood: null };
+      let browseAttr = "";
+      let browseSheet = false;
+      /** The latest lot asked for; an older answer, or one that lands after "All lots", is dropped. */
+      let browseRun = 0;
+      const browseMap = () => map as unknown as BrowseMap;
+
+      /** First browse payload: the "All lots" button and the parent's smartsite:open. Later ones only refresh the facts. */
+      function browseSetUp(info: BrowseInfo, data: Record<string, unknown>, lot: PropertyModel | null) {
+        const mapBlock = (data.map ?? {}) as { tiles?: Record<string, unknown>; attribution?: unknown };
+        browseTiles = lot ? lot.tiles : { aerial: httpsUrl(mapBlock.tiles?.aerial), parcels: httpsUrl(mapBlock.tiles?.parcels), flood: null };
+        browseAttr = lot ? lot.attribution : typeof mapBlock.attribution === "string" ? mapBlock.attribution : "";
+        const first = browseInfo === null;
+        browseInfo = info;
+        if (!first) return;
+        const back = document.createElement("button");
+        back.type = "button";
+        back.className = "pe-btn v3d-z";
+        back.dataset.variant = "bare";
+        back.id = "btn-browse";
+        back.setAttribute("aria-label", "All lots");
+        back.title = "All lots";
+        back.innerHTML = ALL_LOTS_ICON;
+        back.hidden = true;
+        back.addEventListener("click", (e) => {
+          e.stopPropagation();
+          showBrowse(null);
+        });
+        $("controls").insertBefore(back, $("btn-locate"));
+        // The page around the card (smartsite.cloud/look, a partner's embed) hands it a lot after an address search.
+        window.addEventListener("message", (e) => {
+          if (e.source !== window.parent || !browseInfo || !originAllowed(e.origin, browseInfo.origins)) return;
+          const id = openMessageParcel(e.data);
+          if (id) void openLot(id);
+        });
+      }
+
+      /** No lot open: the map, the hint, Layers and Full screen. `view` null keeps the map where it is. */
+      function showBrowse(view: { center: [number, number]; zoom: number } | null) {
+        browseRun++;
+        closeReport();
+        for (const p of polls.values()) clearTimeout(p.timer);
+        polls.clear();
+        view3d?.destroy();
+        view3d = null;
+        site3d = null;
+        site3dBusy = null;
+        show3d = false;
+        probe = null;
+        model = null;
+        modelKey = "";
+        sheet = null;
+        plan = null;
+        detailsOpen = askingDetails = false;
+        more.reset();
+        browseSheet = false;
+        card.classList.remove("is-link");
+        $("boot").hidden = true;
+        $("list").hidden = true;
+        $("back").hidden = true;
+        $("ui").hidden = false;
+        $("nomap").hidden = true;
+        $("map").hidden = false;
+        for (const id of ["rail", "housebar", "pub", "morerow", "ask", "below", "morebelow", "details", "cta", "sheet", "v3dbar"]) $(id).innerHTML = "";
+        $("rail").hidden = true;
+        $("legend").hidden = true;
+        $("v3d").hidden = true;
+        $("v3dbar").hidden = true;
+        $("controls").hidden = false;
+        $("preview").hidden = true;
+        // Share, 3D, Place a house and Locate need a lot.
+        for (const id of ["btn-share", "btn-3d", "btn-house", "btn-locate", "v3d-n", "v3d-in", "v3d-out", "btn-browse"]) $(id).hidden = true;
+        $("btn-layers").setAttribute("aria-pressed", "false");
+        renderBrowseAttr();
+        browseMap().browse({ tiles: browseTiles, view, onPick: (id) => void openLot(id) });
+        fitHost();
+      }
+
+      /** A tapped lot, or one the parent named: its public card, in this same card and map. */
+      async function openLot(parcelId: string) {
+        if (!browseInfo || model?.parcel.id === parcelId) return;
+        const run = ++browseRun;
+        if (!model) browseMap().browseSay("Opening the lot…");
+        try {
+          const { data } = toolPayload(await host.callTool("open_lot", { parcelId }));
+          if (run !== browseRun) return;
+          const next = parseProperty(data);
+          if (!next) {
+            if (!model) browseMap().browseSay("That lot could not be opened.");
+            return;
+          }
+          $("back").hidden = true;
+          load(next);
+          fallback.drawn();
+        } catch {
+          if (run === browseRun && !model) browseMap().browseSay("That lot could not be opened just now.");
+        }
+      }
+
+      /** A lot is open (tapped, named by the parent, or ?p=): its buttons back, "All lots" on, and the parent told. */
+      function browseLotOpened(m: PropertyModel) {
+        browseSheet = false;
+        $("btn-3d").hidden = false;
+        $("btn-browse").hidden = false;
+        if (window.parent === window || !browseInfo) return;
+        const ancestors = (location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins;
+        const address = m.parcel.address && m.parcel.address !== m.parcel.id ? m.parcel.address : null;
+        for (const target of postTargets(browseInfo.origins, ancestors?.length ? ancestors[0] : null)) {
+          try {
+            window.parent.postMessage(lotMessage(m.parcel.id, address), target);
+          } catch {
+            /* not a valid target here */
+          }
+        }
+      }
+
+      function browseClick(el: HTMLElement): boolean {
+        switch (el.dataset.act) {
+          case "layers": browseSheet = !browseSheet; renderBrowseSheet(); return true;
+          case "close": browseSheet = false; renderBrowseSheet(); return true;
+          case "expand": void host.requestDisplayMode(displayMode === "fullscreen" ? "inline" : "fullscreen"); return true;
+          case "attr": attrOpen = !attrOpen; renderBrowseAttr(); return true;
+        }
+        return false;
+      }
+
+      function browseEscape(e: KeyboardEvent) {
+        if (displayMode !== "fullscreen" && !browseSheet) return;
+        e.preventDefault();
+        if (browseSheet) {
+          browseSheet = false;
+          renderBrowseSheet();
+        } else void host.requestDisplayMode("inline");
+      }
+
+      /** Browse's Layers: the ground and the lot lines (no lot, so no FEMA areas or study). */
+      function renderBrowseSheet() {
+        const full = displayMode === "fullscreen";
+        const el = full ? $("sheet") : $("below");
+        (full ? $("below") : $("sheet")).innerHTML = "";
+        $("btn-layers").setAttribute("aria-pressed", String(browseSheet));
+        if (!browseSheet) {
+          el.innerHTML = "";
+          fitHost();
+          return;
+        }
+        const check = (id: keyof typeof layersOn, label: string) =>
+          `<label class="cs-check"><input type="checkbox" data-layer="${id}"${layersOn[id] ? " checked" : ""}><span>${label}</span></label>`;
+        el.innerHTML = `<section class="cs cs-layer" data-sheet="layers" aria-label="Layers"><div class="cs-grab"><span class="ss-grab"></span></div><div class="cs-head"><span>Layers</span>${exitFullButton(displayMode)}<button type="button" class="pe-btn cs-x" data-variant="bare" data-act="close" aria-label="Close layers">${ICONS.close}</button></div><div class="cs-body"><div class="cs-layers">${browseTiles.aerial ? check("aerial", "Satellite / aerial") : ""}${check("lot", "GIS Parcel Boundary")}${check("zoning", "Zoning / land use")}</div></div></section>`;
+        fitHost();
+      }
+
+      function renderBrowseAttr() {
+        const el = $("attr");
+        el.hidden = !browseTiles.aerial;
+        el.innerHTML = `<button type="button" class="pe-btn" data-variant="bare" data-act="attr" aria-expanded="${attrOpen}">Mapbox${ICONS.info}</button>${attrOpen ? `<span class="cs-attr">${esc(browseAttr || "© Mapbox © OpenStreetMap")}</span>` : ""}`;
+      }
+
+      return {
+        get info(): BrowseInfo | null {
+          return browseInfo;
+        },
+        setUp: browseSetUp,
+        show: showBrowse,
+        lotOpened: browseLotOpened,
+        click: browseClick,
+        escape: browseEscape,
+        renderSheet: renderBrowseSheet,
+      };
+    })()
+  : null;
 
 window.addEventListener("resize", () => fitHost());
 window.addEventListener("load", () => fitHost());

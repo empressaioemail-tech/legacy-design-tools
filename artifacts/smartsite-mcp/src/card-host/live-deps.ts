@@ -23,7 +23,8 @@ export function liveCardHostDeps(): CardHostDeps {
     keys: dbCardKeyStore(),
     cardHtml: cardV2Html,
     // SMARTSITE_CARD_SHARED_MAP (v2test only): the shared map's own tiles. Off, neither key is set, as before.
-    ...(sharedMapOn() ? { aerialTemplate: sharedMapAerialTemplate(), parcelTiles: () => sharedMapParcelTiles() } : {}),
+    // Find a lot (GET /card/browse) is part of the same test: on only with it.
+    ...(sharedMapOn() ? { aerialTemplate: sharedMapAerialTemplate(), parcelTiles: () => sharedMapParcelTiles(), browse: true } : {}),
   };
 }
 
