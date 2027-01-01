@@ -78,23 +78,6 @@ export function buildMagicLinkEmail(args: {
 }
 
 /**
- * T1-A (2026-10-22): the link-confirm URL. It opens a PAGE
- * (`/auth/email?t=…`, "Finish signing in") whose button POSTs the token; a
- * GET on it never consumes anything, so a mail scanner or link pre-fetcher
- * cannot burn the sign-in. Campaign parameters ride along exactly as on the
- * legacy link.
- */
-export function buildEmailSignInLinkUrl(rawToken: string, campaign?: string): string {
-  const base = `${magicLinkLoginBaseUrl()}/auth/email?t=${encodeURIComponent(rawToken)}`;
-  if (!campaign) return base;
-  const safe = Object.fromEntries(
-    Object.entries(parseCampaignWire(campaign)).filter(([, v]) => /^[A-Za-z0-9 ._~:+-]+$/.test(v)),
-  );
-  const utms = serializeCampaign(safe);
-  return utms ? `${base}&${utms}` : base;
-}
-
-/**
  * 2027-01-01 (Nick: no 6-digit codes, ever): the one-tap link. It opens the
  * BFF's server route `/api/auth/email/confirm?t=…&s=…`, which signs in at
  * once in the browser that asked (its `pe_signin_asker` cookie matches the

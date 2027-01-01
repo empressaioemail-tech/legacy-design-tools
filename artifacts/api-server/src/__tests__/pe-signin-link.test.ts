@@ -12,6 +12,10 @@
  *  - The connector's externalAuthId comes back only to the browser that asked.
  *  - A seal from another link is refused and spends nothing.
  *  - An old code is a 400 codes_retired with the plain words, never a 500.
+ *  - A start without an asker still sends the one-tap link, never a code.
+ *  - Only successful sends count toward the rate limit.
+ *  - A GET on the confirm route never consumes the link; returnTo is
+ *    validated (anything but a same-site relative path is "/").
  *  - Only the newest link works.
  *  - No real email: every Resend call is captured by a fetch mock.
  */
@@ -53,13 +57,18 @@ function exchangeAuth(req: Test): Test {
 
 type Captured = { to: string[]; subject: string; text: string; html: string };
 let sent: Captured[] = [];
+let resendFails = false;
 
 beforeEach(() => {
   process.env["RESEND_API_KEY"] = "test_resend_key";
   sent = [];
+  resendFails = false;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
     if (String(url) !== "https://api.resend.com/emails") {
       throw new Error(`unexpected outbound fetch in test: ${String(url)}`);
+    }
+    if (resendFails) {
+      return new Response(JSON.stringify({ message: "resend down" }), { status: 500 });
     }
     sent.push(JSON.parse(String((init as RequestInit).body)) as Captured);
     return new Response(JSON.stringify({ id: "resend_msg" }), {
@@ -210,6 +219,10 @@ describe("an old code", () => {
       expect(res.status).toBe(400);
       expect(res.body).toEqual({ error: "codes_retired", message: CODES_RETIRED_WORDS });
     }
+    // An address with no row at all (an old email from before the link) gets the same words.
+    const unknown = await verify({ email: "never-linked@example.com", code: "123456" });
+    expect(unknown.status).toBe(400);
+    expect(unknown.body).toEqual({ error: "codes_retired", message: CODES_RETIRED_WORDS });
     expect(CODES_RETIRED_WORDS).toBe(
       "Codes are not used any more. Use the link in your newest email.",
     );
@@ -221,5 +234,114 @@ describe("an old code", () => {
     const { token, seal } = lastLink();
     const ok = await verify({ token, seal, asker: ASKER, sameBrowserOnly: true });
     expect([200, 201]).toContain(ok.status);
+  });
+});
+
+describe("POST /api/auth/email/start: the rest of the contract", () => {
+  it("a start without an asker still sends the one-tap link and no code", async () => {
+    const res = await exchangeAuth(request(getApp()).post("/api/auth/email/start")).send({
+      email: "no-asker@example.com",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ sent: true, link: true });
+    expect(sent).toHaveLength(1);
+    for (const part of [sent[0]!.subject, sent[0]!.text, sent[0]!.html]) {
+      expect(part).not.toMatch(/\b\d{6}\b/);
+      expect(part).not.toMatch(/\bcode\b/i);
+    }
+    // Nothing to seal, so the link carries no `s`.
+    const m = sent[0]!.text.match(/\/api\/auth\/email\/confirm\?t=([^\s&]+)/);
+    expect(m).not.toBeNull();
+    const token = decodeURIComponent(m![1]!);
+    const [row] = await db
+      .select()
+      .from(peMagicLinkTokens)
+      .where(eq(peMagicLinkTokens.email, "no-asker@example.com"));
+    expect(row!.codeHash).toBeNull();
+    // No asker was sealed, so no browser is "the one that asked": the Sign in button signs in.
+    const first = await verify({ token, asker: ASKER, sameBrowserOnly: true });
+    expect(first.status).toBe(409);
+    const button = await verify({ token });
+    expect([200, 201]).toContain(button.status);
+  });
+
+  it("an invalid email shape is a 400 and sends nothing", async () => {
+    const res = await start("not-an-email");
+    expect(res.status).toBe(400);
+    expect(sent).toHaveLength(0);
+  });
+
+  it("failed sends do NOT count toward the rate limit; successful ones do", async () => {
+    resendFails = true;
+    for (let i = 0; i < 4; i++) {
+      const r = await start("flaky@example.com");
+      expect(r.status).toBe(502);
+    }
+    resendFails = false;
+    for (let i = 0; i < 3; i++) {
+      const r = await start("flaky@example.com");
+      expect(r.status).toBe(200);
+    }
+    const limited = await start("flaky@example.com");
+    expect(limited.status).toBe(429);
+    expect(limited.body.error).toBe("rate_limited");
+    expect(limited.body.retryAfterSec).toBeGreaterThan(0);
+  });
+
+  it("an off-site returnTo becomes /", async () => {
+    for (const bad of ["https://evil.example/x", "//evil.example", "/\\evil.example", "/api/auth/logout"]) {
+      sent = [];
+      await db.delete(peMagicLinkTokens);
+      await start("redirect@example.com", { returnTo: bad });
+      const { token, seal } = lastLink();
+      const res = await verify({ token, seal, asker: ASKER, sameBrowserOnly: true });
+      expect(res.body.returnTo).toBe("/");
+    }
+  });
+});
+
+describe("the confirm route: a GET never consumes the link", () => {
+  it("GET the confirm page twice, then POST the token: signs in; a second POST is link_used", async () => {
+    await start("confirm@example.com", { returnTo: "/p/1" });
+    const { token } = lastLink();
+
+    for (let i = 0; i < 2; i++) {
+      const page = await request(getApp()).get(
+        `/api/auth/email/confirm?t=${encodeURIComponent(token)}`,
+      );
+      expect(page.status).toBe(200);
+      expect(page.text).toContain("Finish signing in");
+      expect(page.text).toMatch(/<form method="post" action="\/api\/auth\/email\/verify">/);
+      expect(page.headers["cache-control"]).toContain("no-store");
+    }
+    const status = await request(getApp()).get(
+      `/api/auth/email/confirm?t=${encodeURIComponent(token)}&format=json`,
+    );
+    expect(status.body).toEqual({ status: "valid", returnTo: "/p/1" });
+
+    const ok = await verify({ token });
+    expect([200, 201]).toContain(ok.status);
+    expect(ok.body.returnTo).toBe("/p/1");
+
+    const reuse = await verify({ token });
+    expect(reuse.status).toBe(400);
+    expect(reuse.body.error).toBe("link_used");
+
+    const after = await request(getApp())
+      .get(`/api/auth/email/confirm?t=${encodeURIComponent(token)}`)
+      .redirects(0);
+    expect(after.status).toBe(302);
+    expect(after.headers["location"]).toBe("/?auth_error=link_used&returnTo=%2Fp%2F1");
+  });
+
+  it("an unknown or expired link redirects with auth_error=link_expired", async () => {
+    const res = await request(getApp())
+      .get("/api/auth/email/confirm?t=nope")
+      .redirects(0);
+    expect(res.status).toBe(302);
+    expect(res.headers["location"]).toBe("/?auth_error=link_expired");
+    const post = await verify({ token: "nope" });
+    expect(post.status).toBe(400);
+    expect(post.body.error).toBe("link_expired");
   });
 });

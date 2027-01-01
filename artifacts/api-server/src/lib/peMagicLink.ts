@@ -24,8 +24,8 @@
  * nuisance ceiling an attacker could aim at a stranger's inbox at 12/hour.
  */
 
-import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
-import { and, desc, eq, gt, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+import { and, eq, gt, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import { normalizeMagicLinkEmail } from "./peEmailAddress";
 import { sanitizeReturnTo } from "./peReturnTo";
 import { db, peMagicLinkTokens, type PeMagicLinkToken } from "@workspace/db";
@@ -149,38 +149,16 @@ export async function discardUnsentMagicLinkToken(rowId: string): Promise<void> 
 }
 
 // ---------------------------------------------------------------------------
-// T1-A (2026-10-22): email sign-in with a 6-digit code AND a link, in one
-// email. The link opens a confirm page whose button POSTs; a GET never
-// consumes anything, so mail scanners and link pre-fetchers cannot burn it.
-//
-// 2027-01-01 (Nick: no 6-digit codes, ever): a start with `linkOnly` mints
-// NO code. The row carries only the link token (same 10 minutes, same
-// single-use UPDATE, newest link wins). The BFF that sends the asker hash
-// always asks for linkOnly; a code is minted only for a caller that predates
-// it (the pre-link hauska-map BFF), so either side can deploy first. Once
-// that BFF is gone no code is ever minted, and a code presented against a
-// link-only row is answered `codes_retired`.
+// Email sign-in by one-tap link (Nick, 2027-01-01: no 6-digit codes, ever).
+// The link opens a confirm route whose button POSTs; a GET never consumes
+// anything, so mail scanners and link pre-fetchers cannot burn it. No code
+// is ever minted: `pe_magic_link_tokens.code_hash` stays NULL on every new
+// row (the column is kept, nullable). A code sent by an old email or an old
+// page is answered `codes_retired` by the verify route, without a lookup.
 // ---------------------------------------------------------------------------
 
-/** Code and link share one row and one expiry: 10 minutes. */
-export const EMAIL_CODE_TTL_MS = 10 * 60 * 1000;
-/** Wrong codes allowed per row before it locks. */
-export const EMAIL_CODE_MAX_ATTEMPTS = 5;
-
-function generateEmailCode(): string {
-  return String(randomInt(0, 1_000_000)).padStart(6, "0");
-}
-
-/** Salted with the row id so equal codes on two rows never share a hash. */
-export function hashEmailCode(rowId: string, code: string): string {
-  return createHash("sha256").update(`${rowId}:${code}`, "utf8").digest("hex");
-}
-
-function hashesEqual(a: string, b: string): boolean {
-  const ab = Buffer.from(a, "utf8");
-  const bb = Buffer.from(b, "utf8");
-  return ab.length === bb.length && timingSafeEqual(ab, bb);
-}
+/** One row, one link, one expiry: 10 minutes. */
+export const EMAIL_SIGNIN_TTL_MS = 10 * 60 * 1000;
 
 export type StartEmailSignInResult =
   | {
@@ -188,8 +166,6 @@ export type StartEmailSignInResult =
       rowId: string;
       email: string;
       rawToken: string;
-      /** null for a link-only start: no code exists for the row. */
-      code: string | null;
       expiresAt: Date;
       createdAt: Date;
     }
@@ -197,14 +173,14 @@ export type StartEmailSignInResult =
   | { ok: false; error: "invalid_email" };
 
 /**
- * Mint one row carrying both a link token and a 6-digit code. The caller
- * sends the email, then calls {@link markMagicLinkSent} (success) or
- * {@link discardUnsentMagicLinkToken} (failure). The raw token and code are
- * returned exactly once and never stored or logged.
+ * Mint one row carrying a link token. The caller sends the email, then calls
+ * {@link markMagicLinkSent} (success) or {@link discardUnsentMagicLinkToken}
+ * (failure). The raw token is returned exactly once and never stored or
+ * logged.
  */
 export async function startEmailSignIn(
   rawEmail: string,
-  opts: { returnTo?: unknown; linkOnly?: boolean } = {},
+  opts: { returnTo?: unknown } = {},
   now: Date = new Date(),
 ): Promise<StartEmailSignInResult> {
   const email = normalizeMagicLinkEmail(rawEmail);
@@ -219,24 +195,22 @@ export async function startEmailSignIn(
   }
   const rowId = magicLinkTokenRowId();
   const rawToken = generateRawToken();
-  const code = opts.linkOnly ? null : generateEmailCode();
-  const expiresAt = new Date(now.getTime() + EMAIL_CODE_TTL_MS);
+  const expiresAt = new Date(now.getTime() + EMAIL_SIGNIN_TTL_MS);
   await db.insert(peMagicLinkTokens).values({
     id: rowId,
     email,
     tokenHash: hashMagicLinkToken(rawToken),
-    codeHash: code === null ? null : hashEmailCode(rowId, code),
     expiresAt,
     returnTo: sanitizeReturnTo(opts.returnTo),
     createdAt: now,
   });
-  return { ok: true, rowId, email, rawToken, code, expiresAt, createdAt: now };
+  return { ok: true, rowId, email, rawToken, expiresAt, createdAt: now };
 }
 
 /**
  * After a successful send: expire every OLDER outstanding row for this
- * address, so only the newest code and link work. An older link then reads
- * as expired, never as "used".
+ * address, so only the newest link works. An older link then reads as
+ * expired, never as "used".
  */
 export async function supersedeOlderEmailSignIns(
   email: string,
@@ -259,105 +233,7 @@ export async function supersedeOlderEmailSignIns(
 
 export type EmailSignInVerifyResult =
   | { ok: true; email: string; returnTo: string }
-  | {
-      ok: false;
-      error:
-        | "code_invalid"
-        | "code_expired"
-        | "too_many_attempts"
-        | "codes_retired"
-        | "link_used"
-        | "link_expired";
-    };
-
-/**
- * Verify a 6-digit code against the NEWEST delivered row for this address.
- * Each wrong code burns one of {@link EMAIL_CODE_MAX_ATTEMPTS}, counted by an
- * atomic conditional UPDATE so parallel guesses cannot exceed the cap. A
- * right code consumes the row atomically (exactly one sign-in).
- */
-export async function verifyEmailCode(
-  rawEmail: string,
-  rawCode: string,
-  now: Date = new Date(),
-): Promise<EmailSignInVerifyResult> {
-  const email = normalizeMagicLinkEmail(rawEmail);
-  const code = rawCode.trim();
-  if (!email) return { ok: false, error: "code_invalid" };
-
-  // The newest delivered row decides: a link-only row means this address was
-  // sent a link, so any code is an old one. Never a 500, never an attempt.
-  const [newest] = await db
-    .select({ codeHash: peMagicLinkTokens.codeHash })
-    .from(peMagicLinkTokens)
-    .where(and(eq(peMagicLinkTokens.email, email), isNotNull(peMagicLinkTokens.sentAt)))
-    .orderBy(desc(peMagicLinkTokens.createdAt))
-    .limit(1);
-  if (newest && !newest.codeHash) return { ok: false, error: "codes_retired" };
-  if (!/^[0-9]{6}$/.test(code)) return { ok: false, error: "code_invalid" };
-
-  const [row] = await db
-    .select({
-      id: peMagicLinkTokens.id,
-      expiresAt: peMagicLinkTokens.expiresAt,
-      consumedAt: peMagicLinkTokens.consumedAt,
-      attempts: peMagicLinkTokens.attempts,
-      codeHash: peMagicLinkTokens.codeHash,
-      returnTo: peMagicLinkTokens.returnTo,
-    })
-    .from(peMagicLinkTokens)
-    .where(
-      and(
-        eq(peMagicLinkTokens.email, email),
-        isNotNull(peMagicLinkTokens.codeHash),
-        isNotNull(peMagicLinkTokens.sentAt),
-      ),
-    )
-    .orderBy(desc(peMagicLinkTokens.createdAt))
-    .limit(1);
-
-  if (!row || !row.codeHash) return { ok: false, error: "code_expired" };
-  if (row.consumedAt || row.expiresAt.getTime() <= now.getTime()) {
-    return { ok: false, error: "code_expired" };
-  }
-  if (row.attempts >= EMAIL_CODE_MAX_ATTEMPTS) {
-    return { ok: false, error: "too_many_attempts" };
-  }
-
-  if (!hashesEqual(hashEmailCode(row.id, code), row.codeHash)) {
-    const bumped = await db
-      .update(peMagicLinkTokens)
-      .set({ attempts: sql`${peMagicLinkTokens.attempts} + 1` })
-      .where(
-        and(
-          eq(peMagicLinkTokens.id, row.id),
-          lt(peMagicLinkTokens.attempts, EMAIL_CODE_MAX_ATTEMPTS),
-        ),
-      )
-      .returning({ attempts: peMagicLinkTokens.attempts });
-    const attempts = bumped[0]?.attempts ?? EMAIL_CODE_MAX_ATTEMPTS;
-    return {
-      ok: false,
-      error:
-        attempts >= EMAIL_CODE_MAX_ATTEMPTS ? "too_many_attempts" : "code_invalid",
-    };
-  }
-
-  const consumed = await db
-    .update(peMagicLinkTokens)
-    .set({ consumedAt: now })
-    .where(
-      and(
-        eq(peMagicLinkTokens.id, row.id),
-        isNull(peMagicLinkTokens.consumedAt),
-        gt(peMagicLinkTokens.expiresAt, now),
-        lt(peMagicLinkTokens.attempts, EMAIL_CODE_MAX_ATTEMPTS),
-      ),
-    )
-    .returning({ id: peMagicLinkTokens.id });
-  if (consumed.length === 0) return { ok: false, error: "code_expired" };
-  return { ok: true, email, returnTo: sanitizeReturnTo(row.returnTo) };
-}
+  | { ok: false; error: "link_used" | "link_expired" };
 
 export type EmailLinkStatus = {
   status: "valid" | "used" | "expired";
@@ -388,7 +264,7 @@ export async function peekEmailLinkToken(
   return { status: "valid", returnTo };
 }
 
-/** Redeem a link token (POST only). Same atomic single-use guard as the legacy path. */
+/** Redeem a link token (POST only). Same atomic single-use guard as {@link consumeMagicLinkToken}. */
 export async function consumeEmailLinkToken(
   rawToken: unknown,
   now: Date = new Date(),
