@@ -39,6 +39,7 @@ export {
 export { upsertCadProperties, DEFAULT_BATCH_SIZE } from "./ingest";
 export type { CadIngestDb, UpsertOptions } from "./ingest";
 export {
+  DECLARED_CAD_BACKFILL,
   DECLARED_CAD_VINTAGES,
   VINTAGE_GAP_ABSENCE_BASIS,
   classifyCadPropertyMiss,
@@ -46,9 +47,19 @@ export {
   chooseCadPropIdResolution,
   normalizeCadGisLinkKey,
   resolveDeclaredCadVintage,
+  tryResolveDeclaredCadBackfill,
   tryResolveDeclaredCadVintage,
 } from "./vintage";
+export {
+  CadBackfillError,
+  filterBackfillRecords,
+  loadDeclaredPropIds,
+  newBackfillCounters,
+  readDeclaredPropIdsFromAccountInfo,
+} from "./backfill";
+export type { BackfillCounters } from "./backfill";
 export type {
+  DeclaredCadBackfill,
   DeclaredCadVintage,
   CadVintageMissClass,
   CadPropIdResolution,
