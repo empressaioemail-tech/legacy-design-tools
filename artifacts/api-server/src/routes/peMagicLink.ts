@@ -2,16 +2,31 @@
  * P-112 email leg, extended by T1-A (2026-10-22) — email sign-in for
  * Property Explorer.
  *
- * POST /api/auth/email/start     { email, returnTo?, campaign? }   T1-A
- *        -> 200 {sent:true} for any valid email shape (no account probing),
- *           429 {error:"rate_limited", retryAfterSec}. ONE email carries a
- *           6-digit code (10 min, 5 attempts) AND a link to the confirm
- *           page. Only successful sends count toward the rate limit.
- * POST /api/auth/email/verify    { email, code } | { token }, ...
+ * POST /api/auth/email/start     { email, returnTo?, campaign?, asker?,
+ *                                  externalAuthId? }
+ *        -> 200 {sent:true, link:true} for any valid email shape (no account
+ *           probing), 429 {error:"rate_limited", retryAfterSec}. Only
+ *           successful sends count toward the rate limit.
+ *           2027-01-01 (Nick: no 6-digit codes, ever): with `asker` (the
+ *           BFF's hash of its `pe_signin_asker` cookie) the ONE email carries
+ *           ONE button and no code: a link to the BFF's
+ *           `/api/auth/email/confirm?t=…&s=…`, where `s` seals the asker hash
+ *           and the connector's `externalAuthId` (peSignInLinkSeal.ts). 10
+ *           minutes, single use, newest link wins. Without `asker` (only the
+ *           pre-link BFF) the legacy code + link email goes out, so either
+ *           repo can deploy first; see peLegacyCodeEmail.ts.
+ * POST /api/auth/email/verify    { token, seal?, asker?, sameBrowserOnly? }
+ *                                | { email, code } (legacy)
  *        -> 201 new account / 200 returning, with the session token for the
- *           BFF to set as `pe_session`, plus `user` and `returnTo`.
- *           400 {error: code_invalid|code_expired|too_many_attempts|
- *           link_used|link_expired}.
+ *           BFF to set as `pe_session`, plus `user`, `returnTo`, `sameBrowser`
+ *           and `externalAuthId` (only when the presented asker matches the
+ *           sealed one: only the browser that started a connector sign-in can
+ *           finish it). `sameBrowserOnly` (the BFF's first-tap GET) answers
+ *           409 {error:"other_browser"} and spends nothing when the browser
+ *           is not the one that asked, so the BFF shows its Sign in button.
+ *           400 {error: codes_retired (a code against a link-only address,
+ *           with the plain words)|code_invalid|code_expired|
+ *           too_many_attempts|link_used|link_expired}.
  * GET  /api/auth/email/confirm?t=…                                   T1-A
  *        -> the link-confirm page: a "Finish signing in" button that POSTs
  *           the token. NEVER consumes it (mail scanners pre-fetch links). A
@@ -50,7 +65,16 @@ import {
   supersedeOlderEmailSignIns,
   verifyEmailCode,
 } from "../lib/peMagicLink";
-import { sendEmailSignInEmail, sendMagicLinkEmail } from "../lib/peMagicLinkEmail";
+import { sendMagicLinkEmail, sendSignInLinkEmail } from "../lib/peMagicLinkEmail";
+import { sendLegacyCodeEmail } from "../lib/peLegacyCodeEmail";
+import {
+  ASKER_HASH_RE,
+  CODES_RETIRED_WORDS,
+  EXTERNAL_AUTH_ID_RE,
+  openSignInLinkSeal,
+  sameAsker,
+  sealSignInLink,
+} from "../lib/peSignInLinkSeal";
 import { upsertPeOidcIdentity } from "../lib/peIdentity";
 import { completePeSignIn } from "../lib/peSignInCompletion";
 import { logger } from "../lib/logger";
@@ -135,6 +159,10 @@ const StartBodySchema = z.object({
   returnTo: z.string().max(2048).optional(),
   /** First-touch campaign set; written onto the link (sanitized there). */
   campaign: z.string().max(512).optional(),
+  /** The BFF's hash of the asking browser's `pe_signin_asker` cookie. Present = link only. */
+  asker: z.string().max(128).optional(),
+  /** The AI connector's WorkOS external_auth_id, when its sign-in page asked. */
+  externalAuthId: z.string().max(256).optional(),
 });
 
 router.post("/auth/email/start", async (req: Request, res: Response) => {
@@ -147,8 +175,15 @@ router.post("/auth/email/start", async (req: Request, res: Response) => {
     res.status(400).json({ error: "invalid_email" });
     return;
   }
+  const asker =
+    parsed.data.asker && ASKER_HASH_RE.test(parsed.data.asker) ? parsed.data.asker : null;
+  const externalAuthId =
+    parsed.data.externalAuthId && EXTERNAL_AUTH_ID_RE.test(parsed.data.externalAuthId)
+      ? parsed.data.externalAuthId
+      : undefined;
   const started = await startEmailSignIn(parsed.data.email, {
     returnTo: parsed.data.returnTo,
+    linkOnly: asker !== null,
   });
   if (!started.ok) {
     if (started.error === "invalid_email") {
@@ -162,13 +197,26 @@ router.post("/auth/email/start", async (req: Request, res: Response) => {
     });
     return;
   }
-  const sent = await sendEmailSignInEmail({
-    to: started.email,
-    code: started.code,
-    rawToken: started.rawToken,
-    expiresAt: started.expiresAt,
-    ...(parsed.data.campaign ? { campaign: parsed.data.campaign } : {}),
-  });
+  const campaign = parsed.data.campaign ? { campaign: parsed.data.campaign } : {};
+  const sent =
+    started.code === null
+      ? await sendSignInLinkEmail({
+          to: started.email,
+          rawToken: started.rawToken,
+          seal: sealSignInLink(started.rawToken, {
+            asker: asker ?? undefined,
+            ...(externalAuthId ? { externalAuthId } : {}),
+          }),
+          expiresAt: started.expiresAt,
+          ...campaign,
+        })
+      : await sendLegacyCodeEmail({
+          to: started.email,
+          code: started.code,
+          rawToken: started.rawToken,
+          expiresAt: started.expiresAt,
+          ...campaign,
+        });
   if (!sent.ok) {
     // A provider failure is not account-dependent, so an honest 502 leaks
     // nothing about which addresses have accounts. The row is deleted so the
@@ -189,13 +237,20 @@ router.post("/auth/email/start", async (req: Request, res: Response) => {
     { rowId: started.rowId, createdAt: started.createdAt },
     sentAt,
   );
-  res.status(200).json({ sent: true });
+  // `link: true` tells the BFF this Cortex sent the one-tap link (no code).
+  res.status(200).json(started.code === null ? { sent: true, link: true } : { sent: true });
 });
 
 const VerifyBodySchema = z.object({
   /** Link flow: the raw token from the confirm page's POST. */
   token: z.string().min(1).max(512).optional(),
-  /** Code flow: the address the code was sent to, and the 6-digit code. */
+  /** The link's `s` parameter (peSignInLinkSeal.ts). */
+  seal: z.string().max(1024).optional(),
+  /** The opening browser's asker hash, from its `pe_signin_asker` cookie. */
+  asker: z.string().max(128).optional(),
+  /** The BFF's first-tap GET: spend the link only in the browser that asked. */
+  sameBrowserOnly: z.boolean().optional(),
+  /** LEGACY code flow (pre-link BFF only): the address and the code. */
   email: z.string().min(1).max(254).optional(),
   code: z.string().min(1).max(16).optional(),
   installId: z.string().min(8).max(256).optional(),
@@ -222,7 +277,30 @@ router.post("/auth/email/verify", async (req: Request, res: Response) => {
   const body = parsed.data;
 
   let verified: Awaited<ReturnType<typeof verifyEmailCode>>;
+  let sameBrowser = false;
+  let externalAuthId: string | null = null;
   if (body.token) {
+    let sealed: { asker: string | null; externalAuthId: string | null } | null = null;
+    if (body.seal !== undefined) {
+      const opened = openSignInLinkSeal(body.token, body.seal);
+      // A seal that does not belong to this link: refused, nothing spent.
+      if (!opened.ok) {
+        res.status(400).json({ error: "link_expired" });
+        return;
+      }
+      sealed = opened;
+    }
+    sameBrowser = sealed !== null && sameAsker(sealed.asker, body.asker);
+    if (body.sameBrowserOnly && !sameBrowser) {
+      const peek = await peekEmailLinkToken(body.token);
+      if (peek.status !== "valid") {
+        res.status(400).json({ error: peek.status === "used" ? "link_used" : "link_expired" });
+        return;
+      }
+      res.status(409).json({ error: "other_browser" });
+      return;
+    }
+    if (sameBrowser && sealed) externalAuthId = sealed.externalAuthId;
     verified = await consumeEmailLinkToken(body.token);
   } else if (body.email && body.code) {
     verified = await verifyEmailCode(body.email, body.code);
@@ -231,6 +309,10 @@ router.post("/auth/email/verify", async (req: Request, res: Response) => {
     return;
   }
   if (!verified.ok) {
+    if (verified.error === "codes_retired") {
+      res.status(400).json({ error: "codes_retired", message: CODES_RETIRED_WORDS });
+      return;
+    }
     res.status(400).json({ error: verified.error });
     return;
   }
@@ -252,6 +334,8 @@ router.post("/auth/email/verify", async (req: Request, res: Response) => {
       ...completion,
       user,
       returnTo: verified.returnTo,
+      sameBrowser,
+      externalAuthId,
     });
   } catch (err) {
     logger.error({ err }, "pe email verify: sign-in completion failed");

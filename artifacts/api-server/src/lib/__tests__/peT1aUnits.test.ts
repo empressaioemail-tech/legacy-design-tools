@@ -41,7 +41,8 @@ describe("authErrorRedirectPath", () => {
 describe("Microsoft removed from app sign-in (ruling 2)", () => {
   it("the help assistant no longer offers Microsoft sign-in", () => {
     expect(PE_HELP_WIDGET_SYSTEM_PROMPT).not.toMatch(/Microsoft/);
-    expect(PE_HELP_WIDGET_SYSTEM_PROMPT).toMatch(/email with a 6-digit code/);
+    expect(PE_HELP_WIDGET_SYSTEM_PROMPT).toMatch(/one-tap link sent by email/);
+    expect(PE_HELP_WIDGET_SYSTEM_PROMPT).not.toMatch(/6-digit|six-digit/i);
   });
 });
 

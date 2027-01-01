@@ -152,6 +152,14 @@ export async function discardUnsentMagicLinkToken(rowId: string): Promise<void> 
 // T1-A (2026-10-22): email sign-in with a 6-digit code AND a link, in one
 // email. The link opens a confirm page whose button POSTs; a GET never
 // consumes anything, so mail scanners and link pre-fetchers cannot burn it.
+//
+// 2027-01-01 (Nick: no 6-digit codes, ever): a start with `linkOnly` mints
+// NO code. The row carries only the link token (same 10 minutes, same
+// single-use UPDATE, newest link wins). The BFF that sends the asker hash
+// always asks for linkOnly; a code is minted only for a caller that predates
+// it (the pre-link hauska-map BFF), so either side can deploy first. Once
+// that BFF is gone no code is ever minted, and a code presented against a
+// link-only row is answered `codes_retired`.
 // ---------------------------------------------------------------------------
 
 /** Code and link share one row and one expiry: 10 minutes. */
@@ -180,7 +188,8 @@ export type StartEmailSignInResult =
       rowId: string;
       email: string;
       rawToken: string;
-      code: string;
+      /** null for a link-only start: no code exists for the row. */
+      code: string | null;
       expiresAt: Date;
       createdAt: Date;
     }
@@ -195,7 +204,7 @@ export type StartEmailSignInResult =
  */
 export async function startEmailSignIn(
   rawEmail: string,
-  opts: { returnTo?: unknown } = {},
+  opts: { returnTo?: unknown; linkOnly?: boolean } = {},
   now: Date = new Date(),
 ): Promise<StartEmailSignInResult> {
   const email = normalizeMagicLinkEmail(rawEmail);
@@ -210,13 +219,13 @@ export async function startEmailSignIn(
   }
   const rowId = magicLinkTokenRowId();
   const rawToken = generateRawToken();
-  const code = generateEmailCode();
+  const code = opts.linkOnly ? null : generateEmailCode();
   const expiresAt = new Date(now.getTime() + EMAIL_CODE_TTL_MS);
   await db.insert(peMagicLinkTokens).values({
     id: rowId,
     email,
     tokenHash: hashMagicLinkToken(rawToken),
-    codeHash: hashEmailCode(rowId, code),
+    codeHash: code === null ? null : hashEmailCode(rowId, code),
     expiresAt,
     returnTo: sanitizeReturnTo(opts.returnTo),
     createdAt: now,
@@ -256,6 +265,7 @@ export type EmailSignInVerifyResult =
         | "code_invalid"
         | "code_expired"
         | "too_many_attempts"
+        | "codes_retired"
         | "link_used"
         | "link_expired";
     };
@@ -273,9 +283,18 @@ export async function verifyEmailCode(
 ): Promise<EmailSignInVerifyResult> {
   const email = normalizeMagicLinkEmail(rawEmail);
   const code = rawCode.trim();
-  if (!email || !/^[0-9]{6}$/.test(code)) {
-    return { ok: false, error: "code_invalid" };
-  }
+  if (!email) return { ok: false, error: "code_invalid" };
+
+  // The newest delivered row decides: a link-only row means this address was
+  // sent a link, so any code is an old one. Never a 500, never an attempt.
+  const [newest] = await db
+    .select({ codeHash: peMagicLinkTokens.codeHash })
+    .from(peMagicLinkTokens)
+    .where(and(eq(peMagicLinkTokens.email, email), isNotNull(peMagicLinkTokens.sentAt)))
+    .orderBy(desc(peMagicLinkTokens.createdAt))
+    .limit(1);
+  if (newest && !newest.codeHash) return { ok: false, error: "codes_retired" };
+  if (!/^[0-9]{6}$/.test(code)) return { ok: false, error: "code_invalid" };
 
   const [row] = await db
     .select({

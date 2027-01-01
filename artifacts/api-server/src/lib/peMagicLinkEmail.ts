@@ -94,42 +94,65 @@ export function buildEmailSignInLinkUrl(rawToken: string, campaign?: string): st
   return utms ? `${base}&${utms}` : base;
 }
 
-/** T1-A: one email carrying BOTH the 6-digit code and the confirm link. */
-export function buildEmailSignInEmail(args: {
-  code: string;
+/**
+ * 2027-01-01 (Nick: no 6-digit codes, ever): the one-tap link. It opens the
+ * BFF's server route `/api/auth/email/confirm?t=…&s=…`, which signs in at
+ * once in the browser that asked (its `pe_signin_asker` cookie matches the
+ * sealed hash) and shows one "Sign in" button anywhere else, so a mail
+ * scanner never signs anyone in. Campaign parameters ride along as on the
+ * other links.
+ */
+export function buildSignInLinkUrl(rawToken: string, seal: string | null, campaign?: string): string {
+  let base = `${magicLinkLoginBaseUrl()}/api/auth/email/confirm?t=${encodeURIComponent(rawToken)}`;
+  if (seal) base += `&s=${encodeURIComponent(seal)}`;
+  if (!campaign) return base;
+  const safe = Object.fromEntries(
+    Object.entries(parseCampaignWire(campaign)).filter(([, v]) => /^[A-Za-z0-9 ._~:+-]+$/.test(v)),
+  );
+  const utms = serializeCampaign(safe);
+  return utms ? `${base}&${utms}` : base;
+}
+
+function escapeAttr(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+/** The sign-in email: one button. No code anywhere in it. */
+export function buildSignInLinkEmail(args: {
   rawToken: string;
+  seal: string | null;
   expiresAt: Date;
   campaign?: string;
 }): { subject: string; html: string; text: string } {
-  const link = buildEmailSignInLinkUrl(args.rawToken, args.campaign);
+  const link = buildSignInLinkUrl(args.rawToken, args.seal, args.campaign);
   const minutes = Math.max(
     1,
     Math.round((args.expiresAt.getTime() - Date.now()) / (60 * 1000)),
   );
-  const subject = `${args.code} is your Smart Site sign-in code`;
-  const text = `Your Smart Site sign-in code is ${args.code}\n\nOr finish signing in with this link:\n${link}\n\nThe code and link expire in about ${minutes} minutes and work once. If you didn't request this, you can ignore this email.`;
-  const html = `<p>Your Smart Site sign-in code is</p><p style="font-size:28px;font-weight:600;letter-spacing:6px;margin:8px 0;">${args.code}</p><p>Or <a href="${link}">finish signing in with this link</a>.</p><p style="color:#64748b;font-size:12px;">The code and link expire in about ${minutes} minutes and work once. If you didn't request this, you can ignore this email.</p>`;
+  const href = escapeAttr(link);
+  const subject = "Your Smart Site sign-in link";
+  const text = `Tap the link to sign in to Smart Site:\n\n${link}\n\nIt works once, for ${minutes} minutes. If you did not ask to sign in, ignore this email. Nobody can sign in without this link.`;
+  const html = `<p>Tap the button to sign in to Smart Site. It works once, for ${minutes} minutes.</p><p style="margin:24px 0;"><a href="${href}" style="display:inline-block;padding:14px 24px;border-radius:999px;background:#0B57D0;color:#FFFFFF;font-weight:600;text-decoration:none;">Sign in to Smart Site</a></p><p style="color:#64748b;font-size:12px;">If you did not ask to sign in, ignore this email. Nobody can sign in without this link.</p>`;
   return { subject, html, text };
 }
 
-/**
- * T1-A: send the code + link email. Same Resend call, same never-throws
- * result shape as {@link sendMagicLinkEmail}.
- */
-export async function sendEmailSignInEmail(args: {
+/** Send the one-button sign-in email. Same Resend call and never-throws shape as the others. */
+export async function sendSignInLinkEmail(args: {
   to: string;
-  code: string;
   rawToken: string;
+  seal: string | null;
   expiresAt: Date;
   campaign?: string;
 }): Promise<SendMagicLinkEmailResult> {
-  const mail = buildEmailSignInEmail({
-    code: args.code,
-    rawToken: args.rawToken,
-    expiresAt: args.expiresAt,
-    ...(args.campaign ? { campaign: args.campaign } : {}),
-  });
-  return sendViaResend(args.to, mail);
+  return sendViaResend(
+    args.to,
+    buildSignInLinkEmail({
+      rawToken: args.rawToken,
+      seal: args.seal,
+      expiresAt: args.expiresAt,
+      ...(args.campaign ? { campaign: args.campaign } : {}),
+    }),
+  );
 }
 
 export type SendMagicLinkEmailResult =

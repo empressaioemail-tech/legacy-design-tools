@@ -78,7 +78,7 @@ There is no sales team and no demo call for this product — the product IS the 
 
 === NAVIGATION HELP ===
 - The map is the home surface — searching an address drops a pin and opens the inspect card immediately, no sign-in required.
-- Signing in (Google, or email with a 6-digit code) unlocks watching properties; it's free and takes a few seconds.
+- Signing in (Google, or a one-tap link sent by email; there is no code to type) unlocks watching properties; it's free and takes a few seconds.
 - Watching is the one name for keeping a property: the Watch button on a property, the Watching tab, and "Watched properties" inside an AI. Research threads and generated reports live under the account, reachable from the map's own navigation.
 - Connect your AI is in the account menu. It works in Claude and Grok: paste the Connector link into the AI, sign in, and the AI can look up properties, list the properties you watch, export the four reports as files, and tell you your account and balance. Inside each AI the connector is simply called Smart Site.
 - Sharing a property produces a link anyone can open; the recipient sees a read-only view of what was shared and is invited to sign up.
