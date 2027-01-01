@@ -30,6 +30,7 @@ import { createHost, localHost } from "./host.js";
 import { ICONS } from "./icons.js";
 import { createList, parseList } from "./list.js";
 import { createMap, type PlanDrag, type StudyLayers } from "./map.js";
+import { depthRampCss } from "../flood-study-style.js";
 import {
   checkState, contextText, faceStreet, frameToLngLat, lngLatToFrame, moveTo, parsePlanView, placedParts, planArg, planState,
   PLAN_FIT_NOT_ALLOWED, type PlanState, type Pt,
@@ -881,7 +882,15 @@ function renderLegend() {
   if (studyMap && layersOn.study) {
     const el = $("legend");
     el.hidden = sheet !== null && displayMode === "fullscreen";
-    el.innerHTML = `<span class="v2-legend-t">FLOOD STUDY</span><span class="v2-legend-i"><i class="v2-sw v2-sw--depth"></i><span class="v2-legend-long">Water depth</span><span class="v2-legend-short">Depth</span></span><span class="v2-legend-i"><i class="v2-sw v2-sw--flow"></i>Flow</span>${studyMap.exits.length ? `<span class="v2-legend-i"><i class="v2-sw v2-sw--exit"></i>Exit</span>` : ""}`;
+    // The web app's legend (flood-map-legend.tsx), cut to what the card draws: water, flow paths, the study area's edge.
+    const item = (sw: string, long: string, short: string, cls = "") => `<span class="v2-legend-i${cls}">${sw}<span class="v2-legend-long">${long}</span><span class="v2-legend-short">${short}</span></span>`;
+    const water = studyMap.gradient
+      ? item(`<i class="v2-sw v2-sw--depth" style="background:${depthRampCss()}"></i>`, "Water depth", "Depth")
+      : studyMap.ponding.length ? item(`<i class="v2-sw v2-sw--pond"></i>`, "Modeled ponding", "Ponding") : "";
+    const flows = studyMap.flowPaths.length || studyMap.flowLines.length ? item(`<i class="v2-sw v2-sw--flow"></i>`, "Flow path", "Flow") : "";
+    const area = studyMap.catchment.length ? item(`<i class="v2-sw v2-sw--edge"></i>`, "Study area", "Area", " v2-legend-i--wide") : "";
+    const exits = studyMap.exits.length ? item(`<i class="v2-sw v2-sw--exit"></i>`, "Exit", "Exit") : "";
+    el.innerHTML = `<span class="v2-legend-t">FLOOD STUDY</span>${water}${flows}${area}${exits}`;
     return;
   }
   const kinds = ["floodway", "high", "moderate"].filter((k) => m.floodAreas.some((a) => a.kind === k));

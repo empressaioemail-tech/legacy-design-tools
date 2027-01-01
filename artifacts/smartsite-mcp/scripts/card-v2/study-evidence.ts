@@ -185,8 +185,9 @@ const studyState = (f: Frame) => f.evaluate(() => {
     rendering: cs?.imageRendering ?? null,
     zIndex: cs?.zIndex ?? null,
     natural: img ? [img.naturalWidth, img.naturalHeight] : null,
-    zones: (el.querySelector(".m-s--z2")?.getAttribute("d") ?? "").length + (el.querySelector(".m-s--z1")?.getAttribute("d") ?? "").length,
-    flow: (el.querySelector(".m-s--flow")?.getAttribute("d") ?? "").length,
+    // The study's vector paint (study-paint.ts): catchment edge, flow paths, exits; zones only when there is no picture.
+    vectors: [...el.querySelectorAll(".m-study path")].reduce((n, p) => n + (p.getAttribute("d") ?? "").length, 0),
+    flow: [...el.querySelectorAll(".m-s--flow")].reduce((n, p) => n + (p.getAttribute("d") ?? "").length, 0),
     above,
     legend: legend && !legend.hidden ? legend.textContent : null,
     fema: (el.querySelector(".m-floodv path")?.getAttribute("d") ?? "").length + [...el.querySelectorAll(".m-floodv path")].reduce((n, p) => n + (p.getAttribute("d") ?? "").length, 0),
@@ -210,7 +211,7 @@ for (const width of [1280, 390]) {
     const rec: Record<string, unknown> = { opened: await studyState(f) };
     if (v === "shared") {
       const off = rec.opened as { picture: unknown; zones: number };
-      if (off.picture || off.zones) failures.push(`shared ${width}: the study is drawn before Layers > Flood study`);
+      if (off.picture || off.vectors) failures.push(`shared ${width}: the study is drawn before Layers > Flood study`);
       await page.screenshot({ path: path.join(outDir, `${width}-${v}-study-off-by-default.png`) });
       await f.click("#btn-layers");
       await f.waitForTimeout(300);
@@ -221,7 +222,7 @@ for (const width of [1280, 390]) {
     }
     const on = await studyState(f);
     rec.on = on;
-    if (!on.picture || !on.zones) failures.push(`${v} ${width}: the study is not drawn when on`);
+    if (!on.picture || !on.vectors || !on.flow) failures.push(`${v} ${width}: the study is not drawn when on`);
     if (!String(on.legend ?? "").includes("FLOOD STUDY")) failures.push(`${v} ${width}: the legend does not follow the study`);
     if (on.fema) failures.push(`${v} ${width}: FEMA is drawn under the study`);
     await page.screenshot({ path: path.join(outDir, `${width}-${v}-study-fit.png`) });
