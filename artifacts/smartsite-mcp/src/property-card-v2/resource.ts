@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { sharedMapOn } from "./shared-map.js";
 
 export function packageRoot(from: string = dirname(fileURLToPath(import.meta.url))): string {
   let dir = from;
@@ -18,8 +19,19 @@ export function packageRoot(from: string = dirname(fileURLToPath(import.meta.url
   return from;
 }
 
-export function cardV2Html(): string {
-  const built = process.env.SMARTSITE_CARD_V2_HTML?.trim() || join(packageRoot(), "dist", "card-v2", "index.html");
+/**
+ * Where the card page is read from. SMARTSITE_CARD_SHARED_MAP (the v2test app only) picks the shared-map test build,
+ * dist/card-v2-shared-map/index.html; off, the classic dist/card-v2/index.html as before. SMARTSITE_CARD_V2_HTML
+ * still overrides both.
+ */
+export function cardV2HtmlPath(env: NodeJS.ProcessEnv = process.env, root: string = packageRoot()): string {
+  const override = env.SMARTSITE_CARD_V2_HTML?.trim();
+  if (override) return override;
+  return join(root, "dist", sharedMapOn(env) ? "card-v2-shared-map" : "card-v2", "index.html");
+}
+
+export function cardV2Html(env: NodeJS.ProcessEnv = process.env): string {
+  const built = cardV2HtmlPath(env);
   return existsSync(built) ? readFileSync(built, "utf8") : PLACEHOLDER_HTML;
 }
 

@@ -40,6 +40,7 @@ import { chunkFloodMap, floodMapLayers } from "./flood-map.js";
 import { pickParcel } from "./open-outcome.js";
 import { cardResult, type CardV2Backend } from "./register.js";
 import { paidStudies, READ_TIMEOUT_MS, readRoute } from "./paid-studies.js";
+import { cardMapTiles } from "./shared-map.js";
 import { anchorOf, buildCardPayload, chunkPdf, floodFromValue, fullFacts, rec, study, STUDY_KINDS } from "./shape.js";
 
 export { paidStudies };
@@ -424,10 +425,12 @@ export function sharedFloodReport(parcelId: string): Promise<Buffer | null> {
 async function payloadFor(body: Json, id: string, hit: Json): Promise<CardV2Payload> {
   const auth = requireAuthContext();
   prewarmTerrain(id);
-  const [paid, acct, floodAreas] = await Promise.all([
+  const [paid, acct, floodAreas, tiles] = await Promise.all([
     paidStudies(auth.userId, auth.devRole === true, id),
     account(auth.userId, auth.devRole === true),
     floodAreasNear(((a) => (a ? ([a.lon, a.lat] as [number, number]) : null))(anchorOf(body))),
+    // SMARTSITE_CARD_SHARED_MAP (v2test only) swaps in the shared map's tiles; off, exactly the classic ones.
+    cardMapTiles(GROUND_TILE_URL_TEMPLATE),
   ]);
   return buildCardPayload({
     body,
@@ -436,7 +439,7 @@ async function payloadFor(body: Json, id: string, hit: Json): Promise<CardV2Payl
     // Not paid for: not started for this account. Paid: study_status says where it stands.
     studies: STUDY_KINDS.map((k) => (!paid ? study(k, "unknown") : paid.has(k) ? study(k, "unknown", { paid: true }) : study(k, "not_started"))),
     account: acct,
-    tiles: { aerial: GROUND_TILE_URL_TEMPLATE, parcels: null, flood: null },
+    tiles,
     floodAreas,
     preview: false,
   });

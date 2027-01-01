@@ -1427,6 +1427,9 @@ importers:
         specifier: 'catalog:'
         version: 3.25.76
     devDependencies:
+      '@empressaio/smartsite-map':
+        specifier: 1.0.1
+        version: 1.0.1(@opentelemetry/api@1.10.0)(@types/pg@8.18.0)(pg@8.20.0)(react-dom@19.1.0(react@19.1.0))(react@19.1.0)
       '@types/express':
         specifier: ^4.17.21
         version: 4.17.25
@@ -1442,12 +1445,18 @@ importers:
       esbuild:
         specifier: 0.27.3
         version: 0.27.3
+      maplibre-gl:
+        specifier: 5.24.0
+        version: 5.24.0
       pdfjs-dist:
         specifier: ^4.10.38
         version: 4.10.38
       playwright-core:
         specifier: ^1.58.2
         version: 1.58.2
+      pmtiles:
+        specifier: ^4.4.1
+        version: 4.5.0
       supertest:
         specifier: ^7.2.2
         version: 7.2.2
@@ -2528,6 +2537,17 @@ packages:
   '@empressaio/setback-corpus@1.2.0':
     resolution: {integrity: sha512-EGqPFUhociTX41lhrGECGXFANQGT5CcajRLeY6ahz1Y3dcRIoU/hUycm6P8PEOncDchgIY8mJTd39XuIPQKSTQ==}
     engines: {node: '>=18.18.0'}
+
+  '@empressaio/smartsite-map@1.0.1':
+    resolution: {integrity: sha512-obG15NkvtjW8927uvpkUy2lZqWK0UB3kgZuy+4lyZTG053M50eeQz8x51v8HjKxpdx2niKArl4LXosIhNMUyaQ==}
+    peerDependencies:
+      react: '>=18'
+      react-dom: '>=18'
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
 
   '@esbuild/linux-x64@0.27.3':
     resolution: {integrity: sha512-Czi8yzXUWIQYAtL/2y6vogER8pvcsOsk5cpwL4Gk5nJqH5UZiVByIY8Eorm5R13gq+DQKYg0+JyQoytLQas4dA==}
@@ -4955,6 +4975,9 @@ packages:
     resolution: {integrity: sha512-7yAQpD2UMJzLi1Dqv7qFYnPbaPx7ZfFK6PiIxQ4PfkGPyNyl2Ugx+a/umUonmKqjhM4DnfbMvdX6otXq83soQQ==}
     engines: {node: ^12.20 || >= 14.13}
 
+  fflate@0.8.4:
+    resolution: {integrity: sha512-31zLjOeUJqsPvFbeH42HtJbWsD1yuoqmx8qkBr34rC7FbWbN8R8wdFydoXLcT2zM+LjOdXZxUQ6e7lcub5vuoQ==}
+
   ffmpeg-static@5.3.0:
     resolution: {integrity: sha512-H+K6sW6TiIX6VGend0KQwthe+kaceeH/luE8dIZyOP35ik7ahYojDuqlTV1bOrtEwl01sy2HFNGQfi5IDJvotg==}
     engines: {node: '>=16'}
@@ -6107,6 +6130,9 @@ packages:
     resolution: {integrity: sha512-C8oWjPR3F81yljW9o5OxcWzfh6avkVwDD2VYdwIGqTkl+OGFISgypqzfu7dOe4QNLL2aqcWBmI3PMtLIK233lw==}
     engines: {node: '>=18'}
     hasBin: true
+
+  pmtiles@4.5.0:
+    resolution: {integrity: sha512-CBeD4SoUluFziGdy/8k7FOjQxQy486n+929W/tWophauvMICpkZ26vGBWhDt/6b1FZQWNaf4jFdT/5+q0Wii5w==}
 
   polygon-clipping@0.15.7:
     resolution: {integrity: sha512-nhfdr83ECBg6xtqOAJab1tbksbBAOMUltN60bU+llHVOL0e5Onm1WpAXXWXVB39L8AJFssoIhEVuy/S90MmotA==}
@@ -7434,6 +7460,45 @@ snapshots:
       - sqlite3
 
   '@empressaio/setback-corpus@1.2.0': {}
+
+  '@empressaio/smartsite-map@1.0.1(@opentelemetry/api@1.10.0)(@types/pg@8.18.0)(pg@8.20.0)(react-dom@19.1.0(react@19.1.0))(react@19.1.0)':
+    dependencies:
+      '@hauska/atom-contract': 1.5.0(@opentelemetry/api@1.10.0)(@types/pg@8.18.0)(pg@8.20.0)
+      maplibre-gl: 5.24.0
+      pmtiles: 4.5.0
+    optionalDependencies:
+      react: 19.1.0
+      react-dom: 19.1.0(react@19.1.0)
+    transitivePeerDependencies:
+      - '@aws-sdk/client-rds-data'
+      - '@cloudflare/workers-types'
+      - '@electric-sql/pglite'
+      - '@libsql/client'
+      - '@libsql/client-wasm'
+      - '@neondatabase/serverless'
+      - '@op-engineering/op-sqlite'
+      - '@opentelemetry/api'
+      - '@planetscale/database'
+      - '@prisma/client'
+      - '@tidbcloud/serverless'
+      - '@types/better-sqlite3'
+      - '@types/pg'
+      - '@types/sql.js'
+      - '@upstash/redis'
+      - '@vercel/postgres'
+      - '@xata.io/client'
+      - better-sqlite3
+      - bun-types
+      - expo-sqlite
+      - gel
+      - knex
+      - kysely
+      - mysql2
+      - pg
+      - postgres
+      - prisma
+      - sql.js
+      - sqlite3
 
   '@esbuild/linux-x64@0.27.3':
     optional: true
@@ -10052,6 +10117,8 @@ snapshots:
       node-domexception: 1.0.0
       web-streams-polyfill: 3.3.3
 
+  fflate@0.8.4: {}
+
   ffmpeg-static@5.3.0:
     dependencies:
       '@derhuerst/http-basic': 8.2.4
@@ -11506,6 +11573,10 @@ snapshots:
       playwright-core: 1.59.1
     optionalDependencies:
       fsevents: 2.3.2
+
+  pmtiles@4.5.0:
+    dependencies:
+      fflate: 0.8.4
 
   polygon-clipping@0.15.7:
     dependencies:

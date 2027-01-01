@@ -1,0 +1,435 @@
+/**
+ * Card v2: the SHARED map, a TEST behind SMARTSITE_CARD_SHARED_MAP (the v2test app only).
+ *
+ * The same contract as map.ts (createMap, setData, fit, setPlan, setStudy, setLayer), so app.ts is not changed: the
+ * shared-map build resolves app.ts's "./map.js" to this file (scripts/card-v2/build.mjs). The ground is MapLibre, the
+ * engine of the web app's map (@empressaio/smartsite-map), so it zooms from the whole world to 20 and draws the lot
+ * lines from the web app's parcel tiles with the package's own addParcelTiles paint. Everything the card draws itself
+ * (the lot outline, zoning fill, FEMA areas, the flood study, the plan and its drag and turn handles) is the same SVG
+ * and HTML as map.ts, placed with MapLibre's projection, so it looks the same as today.
+ *
+ * Requests: the aerial tiles through Smart Site's own tile proxy and the parcel PMTiles archive. No style, glyph,
+ * sprite or basemap host: the style is built here, with no Carto, OSM, Esri or Mapbox style in it.
+ */
+import { addParcelTiles, CONTEXT_PARCEL_LINE, PARCEL_TILES_FILL_ID, PARCEL_TILES_GLOW_ID, PARCEL_TILES_LINE_ID, PARCEL_TILES_SELECT_CASING_ID } from "@empressaio/smartsite-map";
+import maplibregl from "maplibre-gl";
+import maplibreCss from "maplibre-gl/dist/maplibre-gl.css";
+import { Protocol } from "pmtiles";
+
+import { isRasterTemplate, outlineRings } from "./geo.js";
+import type { LayerId, MapData, PlanDrag, PlanLayer, StudyLayers } from "./map.js";
+import { installMainThreadWorker } from "./maplibre-main-thread.js";
+
+export type { LayerId, MapData, PlanDrag, PlanLayer, StudyLayers };
+
+/** The web app's parcel layer identity (hauska-map sharedMapDefaults / config.ts). */
+const PARCEL_SOURCE_LAYER = "parcels";
+const PARCEL_PROMOTE_ID = "parcel_node_id";
+const PARCEL_LAYERS = [PARCEL_TILES_GLOW_ID, PARCEL_TILES_SELECT_CASING_ID, PARCEL_TILES_FILL_ID, PARCEL_TILES_LINE_ID];
+/** MapLibre zoom (512 px tiles): 20 is the old map's 21 on 256 px tiles; the aerial proxy serves 0 to 20. */
+export const SHARED_MAP_MAX_ZOOM = 20;
+export const AERIAL_MAX_TILE_ZOOM = 20;
+/** The old map fitted a lot at up to 19.5 on 256 px tiles. */
+const FIT_MAX_ZOOM = 18.5;
+
+const SHARED_CSS = `
+.m-gl { position: absolute; inset: 0; z-index: 0; }
+.m-gl .maplibregl-canvas { outline: none; }
+.m-gl .maplibregl-cooperative-gesture-screen { display: none !important; }
+`;
+
+let setUp = false;
+function setUpOnce(): void {
+  if (setUp) return;
+  setUp = true;
+  installMainThreadWorker();
+  // One worker is enough for one card, and each main-thread worker is a copy of the worker code.
+  maplibregl.setWorkerCount(1);
+  maplibregl.addProtocol("pmtiles", new Protocol().tile);
+  const style = document.createElement("style");
+  style.textContent = maplibreCss + SHARED_CSS;
+  document.head.appendChild(style);
+}
+
+export function createMap(
+  el: HTMLElement,
+  opts: {
+    fullscreen: () => boolean;
+    covered: () => number;
+    onMoved?: (moved: boolean) => void;
+    onPlanDrag?: (d: PlanDrag) => void;
+    onPlanDrop?: () => void;
+    onPlanKey?: (key: string, big: boolean) => void;
+  },
+) {
+  setUpOnce();
+  el.dataset.map = "shared";
+  const glEl = document.createElement("div");
+  glEl.className = "m-gl";
+  el.appendChild(glEl);
+
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("class", "m-lot");
+  const fill = document.createElementNS(NS, "path");
+  fill.setAttribute("class", "m-zoning");
+  const line = document.createElementNS(NS, "path");
+  line.setAttribute("class", "m-outline");
+  svg.append(fill, line);
+  const fsvg = document.createElementNS(NS, "svg");
+  fsvg.setAttribute("class", "m-floodv");
+  const floodPaths: Record<string, SVGPathElement> = {};
+  for (const kind of ["moderate", "high", "floodway"]) {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("class", "m-fz m-fz--" + kind);
+    fsvg.appendChild(p);
+    floodPaths[kind] = p;
+  }
+  const studyImg = document.createElement("img");
+  studyImg.className = "m-study-img";
+  studyImg.alt = "";
+  studyImg.hidden = true;
+  const ssvg = document.createElementNS(NS, "svg");
+  ssvg.setAttribute("class", "m-study");
+  const sp: Record<string, SVGPathElement> = {};
+  for (const k of ["z0", "z1", "z2", "pond", "catch", "flowglow", "flow", "path"]) {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("class", "m-s m-s--" + k);
+    ssvg.appendChild(p);
+    sp[k] = p;
+  }
+  const exitsG = document.createElementNS(NS, "g");
+  ssvg.appendChild(exitsG);
+  // The overlays never take a pointer: MapLibre under them gets every gesture except on the plan's grab box and knob.
+  for (const o of [fsvg, ssvg, svg]) (o as SVGElement).style.pointerEvents = "none";
+  studyImg.style.pointerEvents = "none";
+  el.append(fsvg, studyImg, ssvg, svg);
+
+  const psvg = document.createElementNS(NS, "svg");
+  psvg.setAttribute("class", "m-plan");
+  const planPath = (cls: string) => {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("class", cls);
+    psvg.appendChild(p);
+    return p;
+  };
+  const areaPath = planPath("m-area");
+  const bldPath = planPath("m-bld");
+  const housePath = planPath("m-house");
+  const stem = planPath("m-stem");
+  const marksG = document.createElementNS(NS, "g");
+  marksG.setAttribute("class", "m-marks");
+  psvg.appendChild(marksG);
+  const grab = document.createElement("div");
+  grab.className = "m-grab";
+  grab.tabIndex = 0;
+  grab.setAttribute("role", "button");
+  grab.setAttribute("aria-label", "Your plan. Drag to move it; arrow keys move it one foot, R turns it.");
+  const knob = document.createElement("button");
+  knob.type = "button";
+  knob.className = "m-knob";
+  knob.setAttribute("aria-label", "Turn the plan");
+  knob.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>`;
+  grab.hidden = knob.hidden = true;
+  el.append(psvg, grab, knob);
+  grab.addEventListener("keydown", (e) => {
+    if (!/^(Arrow(Up|Down|Left|Right)|r|R)$/.test(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    opts.onPlanKey?.(e.key, e.shiftKey);
+  });
+
+  let plan: PlanLayer | null = null;
+  let study: StudyLayers | null = null;
+  let studyOn = true;
+  let data: MapData | null = null;
+  let moved = false;
+  const visible: Record<LayerId, boolean> = { aerial: true, parcels: true, flood: false };
+  let zoning = false;
+  let lot = true;
+  let styleLoaded = false;
+  let parcelsUrl: string | null = null;
+  let landUseLine: unknown = null;
+
+  const map = new maplibregl.Map({
+    container: glEl,
+    style: { version: 8, sources: {}, layers: [] },
+    center: [-99.3, 31.3],
+    zoom: 5,
+    minZoom: 0,
+    maxZoom: SHARED_MAP_MAX_ZOOM,
+    maxPitch: 0,
+    dragRotate: false,
+    pitchWithRotate: false,
+    touchPitch: false,
+    attributionControl: false,
+    // In the chat one finger scrolls the page and a wheel scrolls the chat; two fingers, a mouse drag or ctrl+wheel move
+    // the map. Full screen turns this off (syncGestures).
+    cooperativeGestures: true,
+    renderWorldCopies: false,
+    fadeDuration: 0,
+    trackResize: true,
+  });
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+  (el as HTMLElement & { __ssMap?: unknown }).__ssMap = map;
+
+  function syncGestures() {
+    const full = opts.fullscreen();
+    if (full === !map.cooperativeGestures.isEnabled()) return;
+    if (full) map.cooperativeGestures.disable();
+    else map.cooperativeGestures.enable();
+  }
+  // Display mode can change between gestures; read it before MapLibre sees the gesture.
+  for (const type of ["pointerdown", "touchstart", "wheel", "mousedown"] as const) el.addEventListener(type, syncGestures, { capture: true, passive: true });
+
+  function applyBase() {
+    if (!styleLoaded || !data) return;
+    const template = data.tiles.aerial;
+    if (map.getLayer("ss-aerial")) map.removeLayer("ss-aerial");
+    if (map.getSource("ss-aerial")) map.removeSource("ss-aerial");
+    if (isRasterTemplate(template)) {
+      map.addSource("ss-aerial", { type: "raster", tiles: [template], tileSize: 256, minzoom: 0, maxzoom: AERIAL_MAX_TILE_ZOOM });
+      map.addLayer({ id: "ss-aerial", type: "raster", source: "ss-aerial", layout: { visibility: visible.aerial ? "visible" : "none" } }, map.getLayer(PARCEL_TILES_GLOW_ID) ? PARCEL_TILES_GLOW_ID : undefined);
+    }
+    const nextParcels = typeof data.tiles.parcels === "string" && /\.pmtiles(\?|$)/i.test(data.tiles.parcels) ? data.tiles.parcels : null;
+    if (nextParcels && nextParcels !== parcelsUrl) {
+      parcelsUrl = nextParcels;
+      addParcelTiles(map, { url: nextParcels, sourceLayer: PARCEL_SOURCE_LAYER, promoteId: PARCEL_PROMOTE_ID });
+      // The package draws lot lines from zoom 13; the archive has them from 0, so they show at every zoom it holds.
+      for (const id of PARCEL_LAYERS) if (map.getLayer(id)) map.setLayerZoomRange(id, 0, 24);
+      landUseLine = map.getLayer(PARCEL_TILES_LINE_ID) ? map.getPaintProperty(PARCEL_TILES_LINE_ID, "line-color") : null;
+    }
+    applyParcels();
+  }
+  /**
+   * "GIS Parcel Boundary" shows or hides the lot lines. "Zoning / land use" also shows the package's land-use fill and
+   * stroke colours on every lot (the web app's zoning toggle); off, the fill is hidden and the lines are the package's
+   * neutral parcel line. (The package's own setParcelTilesToggles does this but is not exported.)
+   */
+  function applyParcels() {
+    if (!styleLoaded) return;
+    for (const id of PARCEL_LAYERS) {
+      if (!map.getLayer(id)) continue;
+      const on = visible.parcels && (id !== PARCEL_TILES_FILL_ID || zoning);
+      map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+    }
+    if (map.getLayer(PARCEL_TILES_LINE_ID) && landUseLine !== null) {
+      map.setPaintProperty(PARCEL_TILES_LINE_ID, "line-color", zoning ? landUseLine : CONTEXT_PARCEL_LINE);
+    }
+    if (map.getLayer("ss-aerial")) map.setLayoutProperty("ss-aerial", "visibility", visible.aerial ? "visible" : "none");
+  }
+  map.on("load", () => {
+    styleLoaded = true;
+    applyBase();
+    schedule();
+  });
+
+  const size = () => ({ w: el.clientWidth, h: el.clientHeight });
+  const px = (lon: number, lat: number): [number, number] => {
+    const p = map.project([lon, lat]);
+    return [p.x, p.y];
+  };
+  const ringPath = (geo: unknown) =>
+    outlineRings(geo)
+      .map((ring) => "M" + ring.map(([lon, lat]) => px(lon!, lat!).map((n) => n.toFixed(1)).join(",")).join("L") + "Z")
+      .join("");
+  const polyline = (coords: number[][]) =>
+    coords.length > 1 ? "M" + coords.map(([lon, lat]) => px(lon!, lat!).map((n) => n.toFixed(1)).join(",")).join("L") : "";
+
+  function drawLot() {
+    if (!data) return;
+    const d = ringPath(data.outline);
+    fill.setAttribute("d", zoning ? d : "");
+    line.setAttribute("d", lot ? d : "");
+    const on = study !== null && studyOn;
+    for (const k of [0, 1, 2]) sp["z" + k]!.setAttribute("d", on ? study!.zones.filter((z) => Math.min(2, Math.max(0, z.concentration)) === k).map((z) => ringPath(z.geometry)).join("") : "");
+    sp.pond!.setAttribute("d", on ? study!.ponding.map((z) => ringPath(z.geometry)).join("") : "");
+    sp.catch!.setAttribute("d", on ? study!.catchment.map((z) => ringPath(z.geometry)).join("") : "");
+    const flow = on ? study!.flowLines.map((l) => polyline(l.coordinates)).join("") : "";
+    sp.flowglow!.setAttribute("d", flow);
+    sp.flow!.setAttribute("d", flow);
+    sp.path!.setAttribute("d", on ? study!.flowPaths.map((l) => polyline(l.coordinates)).join("") : "");
+    exitsG.innerHTML = on
+      ? study!.exits.map(([lon, lat]) => {
+          const [x, y] = px(lon, lat);
+          return `<circle class="m-s-exit" r="5" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}"/>`;
+        }).join("")
+      : "";
+    const g = on ? study!.gradient : null;
+    studyImg.hidden = !g;
+    if (g) {
+      const [west, south, east, north] = g.bbox;
+      const nw = px(west, north);
+      const se = px(east, south);
+      studyImg.style.left = `${nw[0].toFixed(1)}px`;
+      studyImg.style.top = `${nw[1].toFixed(1)}px`;
+      studyImg.style.width = `${(se[0] - nw[0]).toFixed(1)}px`;
+      studyImg.style.height = `${(se[1] - nw[1]).toFixed(1)}px`;
+    }
+    for (const kind of Object.keys(floodPaths)) {
+      floodPaths[kind]!.setAttribute("d", visible.flood ? (data.floodAreas ?? []).filter((a) => a.kind === kind).map((a) => ringPath(a.geometry)).join("") : "");
+    }
+  }
+
+  function drawPlan() {
+    grab.hidden = knob.hidden = !plan;
+    if (!plan || !data) {
+      for (const p of [areaPath, bldPath, housePath, stem]) p.setAttribute("d", "");
+      marksG.replaceChildren();
+      return;
+    }
+    const at = ([lon, lat]: [number, number]) => px(lon, lat);
+    const shape = (r: [number, number][]) => "M" + r.map((q) => at(q).map((n) => n.toFixed(1)).join(",")).join("L") + "Z";
+    areaPath.setAttribute("d", shape(plan.area));
+    bldPath.setAttribute("d", plan.buildings.map(shape).join(""));
+    housePath.setAttribute("d", plan.parts.map(shape).join(""));
+    psvg.classList.toggle("is-bad", !plan.fits);
+    marksG.replaceChildren(
+      ...(plan.marks ?? []).map((m) => {
+        const [x, y] = at(m.at);
+        const g = document.createElementNS(NS, "g");
+        g.setAttribute("transform", `translate(${x.toFixed(1)},${y.toFixed(1)})`);
+        const dot = document.createElementNS(NS, "circle");
+        dot.setAttribute("r", "10");
+        const label = document.createElementNS(NS, "text");
+        label.textContent = String(m.n);
+        g.append(dot, label);
+        return g;
+      }),
+    );
+    const pts = plan.parts.flat().map(at);
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    const gw = Math.max(48, Math.max(...xs) - Math.min(...xs));
+    const gh = Math.max(48, Math.max(...ys) - Math.min(...ys));
+    grab.style.left = `${(Math.min(...xs) + Math.max(...xs) - gw) / 2}px`;
+    grab.style.top = `${(Math.min(...ys) + Math.max(...ys) - gh) / 2}px`;
+    grab.style.width = `${gw}px`;
+    grab.style.height = `${gh}px`;
+    const centre = at(plan.centre);
+    const edge = at(plan.handle);
+    const len = Math.hypot(edge[0] - centre[0], edge[1] - centre[1]) || 1;
+    const out = Math.max(len + 30, Math.hypot(gw, gh) / 2 + 22);
+    const kx = centre[0] + ((edge[0] - centre[0]) / len) * out;
+    const ky = centre[1] + ((edge[1] - centre[1]) / len) * out;
+    stem.setAttribute("d", `M${edge[0].toFixed(1)},${edge[1].toFixed(1)}L${kx.toFixed(1)},${ky.toFixed(1)}`);
+    knob.style.left = `${kx}px`;
+    knob.style.top = `${ky}px`;
+  }
+
+  let told: boolean | null = null;
+  let frame = 0;
+  function draw() {
+    frame = 0;
+    if (told !== moved) {
+      told = moved;
+      opts.onMoved?.(moved);
+    }
+    if (!data || !el.clientWidth) return;
+    drawLot();
+    drawPlan();
+    el.dataset.zoom = map.getZoom().toFixed(2);
+    const c = map.getCenter();
+    el.dataset.centre = c.lng.toFixed(7) + "," + c.lat.toFixed(7);
+  }
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+  // Overlays follow the map in the same frame it draws, so they never lag a pan or a zoom.
+  map.on("move", () => draw());
+  map.on("resize", () => draw());
+  map.on("movestart", (e) => {
+    if ((e as { originalEvent?: unknown }).originalEvent) moved = true;
+  });
+
+  function fit() {
+    if (!data) return;
+    const { w, h } = size();
+    if (!w) return;
+    map.resize();
+    const covered = opts.covered();
+    const open = Math.max(80, h - covered);
+    const pad = Math.min(56, open * 0.14);
+    const [west, south, east, north] = data.bbox;
+    map.fitBounds(
+      [[west, south], [east, north]],
+      { padding: { top: pad, left: pad, right: pad, bottom: Math.min(h - 40, pad + covered) }, maxZoom: FIT_MAX_ZOOM, animate: false },
+    );
+    moved = false;
+    schedule();
+  }
+
+  /* The plan's grab box and knob: a drag there moves or turns the plan, never the map or the chat. */
+  const at = (e: PointerEvent) => {
+    const r = el.getBoundingClientRect();
+    const ll = map.unproject([e.clientX - r.left, e.clientY - r.top]);
+    return [ll.lng, ll.lat] as [number, number];
+  };
+  let dragging: { id: number; kind: "move" | "turn"; last: [number, number]; moved: boolean } | null = null;
+  const handles: [HTMLElement, "move" | "turn"][] = [[grab, "move"], [knob, "turn"]];
+  for (const [target, kind] of handles) {
+    target.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dragging = { id: e.pointerId, kind, last: at(e), moved: false };
+      try { target.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+    });
+    target.addEventListener("pointermove", (e) => {
+      if (!dragging || dragging.id !== e.pointerId) return;
+      e.stopPropagation();
+      const to = at(e);
+      opts.onPlanDrag?.(dragging.kind === "turn" ? { kind: "turn", to } : { kind: "move", from: dragging.last, to });
+      dragging.last = to;
+      dragging.moved = true;
+    });
+    const drop = (e: PointerEvent) => {
+      if (!dragging || dragging.id !== e.pointerId) return;
+      const was = dragging.moved;
+      dragging = null;
+      if (was) opts.onPlanDrop?.();
+    };
+    target.addEventListener("pointerup", drop);
+    target.addEventListener("pointercancel", drop);
+    // MapLibre listens for mouse and touch too: none of the handle's own presses reach it.
+    for (const type of ["mousedown", "touchstart", "wheel", "dblclick"] as const) target.addEventListener(type, (e) => e.stopPropagation());
+  }
+
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => {
+    syncGestures();
+    if (moved) schedule();
+    else fit();
+  }).observe(el);
+
+  return {
+    setData(d: MapData) {
+      data = d;
+      applyBase();
+      fit();
+    },
+    fit,
+    setPlan(next: PlanLayer | null) {
+      plan = next;
+      schedule();
+    },
+    setStudy(layers: StudyLayers | null) {
+      study = layers;
+      if (layers?.gradient) studyImg.src = "data:image/png;base64," + layers.gradient.png;
+      else studyImg.removeAttribute("src");
+      schedule();
+    },
+    setLayer(id: LayerId | "lot" | "zoning" | "study", on: boolean) {
+      if (id === "study") studyOn = on;
+      else if (id === "lot") lot = on;
+      else if (id === "zoning") {
+        zoning = on;
+        applyParcels();
+      } else {
+        visible[id] = on;
+        applyParcels();
+      }
+      schedule();
+    },
+  };
+}

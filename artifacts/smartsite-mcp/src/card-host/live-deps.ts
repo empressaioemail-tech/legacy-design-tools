@@ -3,6 +3,7 @@
 import { floodAreasNear } from "../property-card-v2/flood-areas.js";
 import { paidStudies, sharedFloodMapChunk, sharedFloodReport, siteModelChunk, studyHeadline } from "../property-card-v2/live.js";
 import { cardV2Html } from "../property-card-v2/resource.js";
+import { sharedMapAerialTemplate, sharedMapOn, sharedMapParcelTiles } from "../property-card-v2/shared-map.js";
 import { isOperatorAccount } from "../identity.js";
 import { fullReadPaid, sharedFullRead } from "./full-read.js";
 import type { CardKeyToolDeps } from "./key-tools.js";
@@ -21,6 +22,8 @@ export function liveCardHostDeps(): CardHostDeps {
     fullRead: (ownerUserId, parcelId) => sharedFullRead(ownerUserId, parcelId, isOperatorAccount),
     keys: dbCardKeyStore(),
     cardHtml: cardV2Html,
+    // SMARTSITE_CARD_SHARED_MAP (v2test only): the shared map's own tiles. Off, neither key is set, as before.
+    ...(sharedMapOn() ? { aerialTemplate: sharedMapAerialTemplate(), parcelTiles: () => sharedMapParcelTiles() } : {}),
   };
 }
 
