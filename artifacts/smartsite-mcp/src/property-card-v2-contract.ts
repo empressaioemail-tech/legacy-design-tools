@@ -81,6 +81,30 @@ export type CardV2Payload = {
   startView?: "3d";
   /** "none": no AI acts for the person, so the card offers the sample houses. Set by /card/p?in=page and the web app. */
   ai?: "none";
+  /** Set only by GET /card/browse (the shared-map card): the lot was opened from "find a lot", which "All lots" goes back to. */
+  browse?: CardV2Browse;
+  /** ?gestures=page on a card page (/card/browse, /card/p): the card is the page's main viewer, so inline gestures are full
+   * screen's (a plain wheel zooms, one finger pans). Read by the shared-map card only; unset is the chat's rule. */
+  gestures?: "page";
+};
+
+/** Find a lot (GET /card/browse, SMARTSITE_CARD_SHARED_MAP only): the starting view and who may drive the card. */
+export type CardV2Browse = {
+  /** [lon, lat] */
+  center: [number, number];
+  zoom: number;
+  /** The parent origins whose smartsite:open the card takes and that it tells smartsite:lot: the frame-ancestors list. */
+  origins: string[];
+};
+
+/** The card on GET /card/browse with no lot chosen yet: the map only. */
+export type CardV2BrowsePayload = {
+  v: 2;
+  view: "browse";
+  browse: CardV2Browse;
+  map: { tiles: { aerial: string; parcels: string | null; flood: null }; attribution: string };
+  channel: "public";
+  gestures?: "page";
 };
 
 export type CardV2Link = {

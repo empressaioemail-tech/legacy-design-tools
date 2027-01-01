@@ -11,6 +11,8 @@
  *                                         envelope) it is view-only, channel "envelope". Share gives this same link
  *   GET  /card/k/<key>/report/flood.pdf   the PDF of the flood study, only for a live key that carries it
  *   ?view=3d (on /p or /k): the card opens on its 3D view instead of the map.
+ *   ?gestures=page (on /p, /k or /browse): the card is the page's main viewer (/look, a partner's embed), so the shared-map
+ *   card's inline gestures are full screen's: a plain wheel zooms, one finger pans. Unset, the chat's rule.
  *   ?frame=envelope (on /p or /k): view-only, never the page's lot bar, and NO frame-ancestors. The Naevus envelope page
  *   runs in a CSP sandbox without allow-same-origin, so its origin is opaque and no frame-ancestors value can match it.
  *   These answers carry no sign-in, cookie, form or paid action (Nick ruled 12-27: both /p and /k, as Naevus asked).
@@ -19,6 +21,14 @@
  *                                         also works. The edge cache (Cloudflare) ignores Vary: Accept, so only
  *                                         ?format=text is shared-cached; negotiated answers are private.
  *   POST (same URLs)/call                 the in-page host's tools/call; site_model, and flood_map on a study key
+ *   GET  /card/browse[?lat=&lng=&z=][&p=<parcelId>]   "find a lot" (browse.ts): the shared-map card with no lot chosen,
+ *                                         for smartsite.cloud/look and a partner's embed. A tapped lot (or one the parent
+ *                                         names with smartsite:open) opens as the public lot card (the same as /card/p?in=page)
+ *                                         in the same map. Only with SMARTSITE_CARD_SHARED_MAP on (deps.browse); else 404
+ *   POST /card/browse/call                its tools/call: open_lot {parcelId} (that lot's card payload) and site_model
+ *   ?bridge=parent on /card/p and /card/browse: the card's tools/call goes up to the framing page instead (page.ts), which
+ *                                         runs it in its own signed-in session; a parent that never answers falls back
+ *                                         to the public /call above. This server still holds no sign-in.
  *
  * No sign-in, no cookies, nothing that charges. Framable by the frame-ancestors list only. No owner, value or sale figure in anything
  * served (withheld.ts).
@@ -28,13 +38,14 @@ import express, { type Express, type Request, type Response } from "express";
 
 import { GROUND_TILE_URL_TEMPLATE } from "../card/panel-lib.js";
 import { PLAN_FIT_ORIGIN } from "../card/answer-first-html.js";
-import type { CardV2FactGroup, CardV2FloodArea, CardV2Link, CardV2Payload, CardV2Study } from "../property-card-v2-contract.js";
+import type { CardV2Browse, CardV2FactGroup, CardV2FloodArea, CardV2Link, CardV2Payload, CardV2Study } from "../property-card-v2-contract.js";
 import { exportFileName, formatsFor } from "../export-formats.js";
 import { MAP_ATTRIBUTION, bboxOf } from "../property-card-v2/shape.js";
 import type { ToolResult } from "../tools-types.js";
 import { fullValue, withFullRead } from "./full-read.js";
 import { CARD_TEXT_MAX_BYTES, cardFactsText, type StudyHeadline } from "./facts-text.js";
 import { cardKeyUrl, lookupCardKey, type CardKeyStore } from "./keys.js";
+import { browseInfo, browsePayload, pageGestures, parentBridge, parseBrowseQuery } from "./browse.js";
 import { hostedCardPage } from "./page.js";
 import type { PublicCard, PublicCardRead } from "./public-card.js";
 import { PUBLIC_PARCEL_ID_RE } from "./public-parcel-url.js";
@@ -92,6 +103,8 @@ export type CardHostDeps = {
   aerialTemplate?: string;
   /** SMARTSITE_CARD_SHARED_MAP only (property-card-v2/shared-map.ts): the parcel PMTiles archive for the lot lines. */
   parcelTiles?: () => Promise<string | null>;
+  /** SMARTSITE_CARD_SHARED_MAP only: GET /card/browse ("find a lot") and its /call. Unset, both answer 404. */
+  browse?: boolean;
   /**
    * "Get permit-ready plans" opens this; {medium}, {parcel} and {address} are filled in. Unset: read from
    * SS_PERMIT_PLANS_URL; empty hides the button.
@@ -244,7 +257,9 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       const payload = cardPagePayload(card, { channel, floodAreas, studyShared: t.overlay, aerialTemplate: deps.aerialTemplate, parcelTiles, hostPage, startIn3d: req.query.view === "3d",
         // Smart Site's own page only: "Place a house" (signed out, it asks to sign in). A share link does not offer it.
         sampleHouses: hostPage && !t.keyed, fullRead, link, permitPlansUrl, ...(link ? { shareUrl: cardKeyUrl(ref.ref) } : {}) });
-      const html = hostedCardPage(deps.cardHtml(), payload, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`);
+      // ?bridge=parent (the public lot card only): tool calls go to the framing page's signed-in session.
+      const bridgeOrigins = ref.kind === "p" && !envelope ? parentBridge(req.query as Record<string, unknown>, cardFrameAncestors()) : null;
+      const html = hostedCardPage(deps.cardHtml(), { ...payload, ...pageGestures(req.query as Record<string, unknown>) }, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`, { bridgeOrigins });
       if (!html) return refuse(res, 503, "card_not_built");
       res.setHeader("Cache-Control", cache);
       res.type("text/html; charset=utf-8").send(html);
@@ -304,5 +319,81 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
     }
   });
 
+  /* ---------- find a lot (GET /card/browse): the shared-map card only ---------- */
+
+  /** A lot opened from browse: the public lot card exactly as /card/p?in=page serves it, plus the browse block. */
+  async function browseLot(parcelId: string, browse: CardV2Browse): Promise<{ ok: true; payload: CardV2Payload } | { ok: false; status: number; error: string }> {
+    const read = await deps.publicCard(parcelId);
+    if (!read.ok) return read.reason === "not_found" ? { ok: false, status: 404, error: "card_not_found" } : { ok: false, status: 503, error: "card_unavailable" };
+    const card = { ...read.card, facts: withoutWithheld(read.card.facts), summary: safeSummary(read.card.summary) };
+    const floodAreas = await deps.floodAreas(card.center).catch(() => []);
+    const parcelTiles = deps.parcelTiles ? await deps.parcelTiles().catch(() => null) : null;
+    const permitPlansUrl = permitPlansLink(deps.permitPlansUrl ?? process.env.SS_PERMIT_PLANS_URL, { medium: "lot_view", parcel: parcelId, address: card.address });
+    const payload = cardPagePayload(card, { channel: "public", floodAreas, studyShared: false, aerialTemplate: deps.aerialTemplate, parcelTiles, hostPage: true, sampleHouses: true, permitPlansUrl });
+    return { ok: true, payload: { ...payload, browse } };
+  }
+
+  router.get("/browse", async (req, res) => {
+    commonHeaders(res);
+    if (!deps.browse) return refuse(res, 404, "not_found");
+    try {
+      const q = parseBrowseQuery(req.query as Record<string, unknown>);
+      const browse = browseInfo(q, cardFrameAncestors());
+      let lot: CardV2Payload | null = null;
+      if (q.parcelId) {
+        // A lot that cannot be read opens browse at the asked view instead of an error page.
+        const got = await browseLot(q.parcelId, browse).catch(() => null);
+        lot = got?.ok ? got.payload : null;
+      }
+      const parcelTiles = lot ? lot.map.tiles.parcels : deps.parcelTiles ? await deps.parcelTiles().catch(() => null) : null;
+      const payload = lot ?? browsePayload(browse, { aerial: deps.aerialTemplate ?? GROUND_TILE_URL_TEMPLATE, parcels: parcelTiles }, MAP_ATTRIBUTION);
+      const html = hostedCardPage(deps.cardHtml(), { ...payload, ...pageGestures(req.query as Record<string, unknown>) }, "/card/browse/call", { bridgeOrigins: parentBridge(req.query as Record<string, unknown>, cardFrameAncestors()) });
+      if (!html) return refuse(res, 503, "card_not_built");
+      res.setHeader("Cache-Control", "private, max-age=300");
+      res.type("text/html; charset=utf-8").send(html);
+    } catch {
+      refuse(res, 503, "card_unavailable");
+    }
+  });
+
+  // Like /card/p's /call: no cookie or credential, any origin (the page may be sandboxed), text/plain (no preflight).
+  router.post("/browse/call", express.text({ type: () => true, limit: "2kb" }), async (req, res) => {
+    commonHeaders(res);
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    res.setHeader("Cache-Control", "no-store");
+    const say = (status: number, message: string) =>
+      res.status(status).json({ content: [{ type: "text", text: message }], isError: true });
+    if (!deps.browse) return void say(404, "not_found");
+    let body: { name?: unknown; arguments?: unknown };
+    try {
+      body = JSON.parse(typeof req.body === "string" ? req.body : JSON.stringify(req.body)) as typeof body;
+    } catch {
+      return void say(400, "bad_request");
+    }
+    const name = typeof body?.name === "string" ? body.name : "";
+    if (!BROWSE_TOOLS.has(name)) return void say(403, "tool_not_offered_on_this_page");
+    const args = (body.arguments ?? {}) as { parcelId?: unknown; offset?: unknown };
+    const parcelId = typeof args.parcelId === "string" ? args.parcelId : "";
+    if (!PUBLIC_PARCEL_ID_RE.test(parcelId)) return void say(404, "card_not_found");
+    try {
+      if (name === "open_lot") {
+        // The view the card was opened at is not known here; the card keeps its own and reads only the origins.
+        const got = await browseLot(parcelId, browseInfo(parseBrowseQuery({}), cardFrameAncestors()));
+        if (!got.ok) return void say(got.status, got.error);
+        return void res.json({ structuredContent: got.payload, content: [{ type: "text", text: got.payload.parcel.address ?? parcelId }] });
+      }
+      const offset = Number.isInteger(args.offset) && (args.offset as number) >= 0 ? (args.offset as number) : 0;
+      // Only a parcel the public card serves (the served-county gate and the page's own 404 apply).
+      const read = await deps.publicCard(parcelId);
+      if (!read.ok) return void say(read.reason === "not_found" ? 404 : 503, "card_unavailable");
+      res.json(await deps.siteModel(parcelId, offset, false));
+    } catch {
+      say(503, "card_unavailable");
+    }
+  });
+
   app.use("/card", router);
 }
+
+/** The browse page's tools: a lot's public card, and its bare-ground terrain. Never a paid action or a study. */
+export const BROWSE_TOOLS: ReadonlySet<string> = new Set(["open_lot", "site_model"]);

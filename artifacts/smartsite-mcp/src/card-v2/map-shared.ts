@@ -11,12 +11,13 @@
  * Requests: the aerial tiles through Smart Site's own tile proxy and the parcel PMTiles archive. No style, glyph,
  * sprite or basemap host: the style is built here, with no Carto, OSM, Esri or Mapbox style in it.
  */
-import { addParcelTiles, CONTEXT_PARCEL_LINE, PARCEL_TILES_FILL_ID, PARCEL_TILES_GLOW_ID, PARCEL_TILES_LINE_ID, PARCEL_TILES_SELECT_CASING_ID } from "@empressaio/smartsite-map";
+import { addParcelTiles, CONTEXT_PARCEL_LINE, PARCEL_TILES_FILL_ID, PARCEL_TILES_GLOW_ID, PARCEL_TILES_LINE_ID, PARCEL_TILES_SELECT_CASING_ID, PARCEL_TILES_SOURCE_ID } from "@empressaio/smartsite-map";
 import maplibregl from "maplibre-gl";
 import maplibreCss from "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
 
-import { isRasterTemplate, outlineRings } from "./geo.js";
+import { BROWSE_CSS, BROWSE_LOTS_FROM_ZOOM, browseHint, featureParcelId, gestureMode } from "./browse.js";
+import { isRasterTemplate, outlineRings, TILE_Z_MAX } from "./geo.js";
 import type { LayerId, MapData, PlanDrag, PlanLayer, StudyLayers } from "./map.js";
 import { installMainThreadWorker } from "./maplibre-main-thread.js";
 
@@ -26,9 +27,16 @@ export type { LayerId, MapData, PlanDrag, PlanLayer, StudyLayers };
 const PARCEL_SOURCE_LAYER = "parcels";
 const PARCEL_PROMOTE_ID = "parcel_node_id";
 const PARCEL_LAYERS = [PARCEL_TILES_GLOW_ID, PARCEL_TILES_SELECT_CASING_ID, PARCEL_TILES_FILL_ID, PARCEL_TILES_LINE_ID];
+/** Browse mode's tap target: every lot, filled but never painted (opacity 0 still answers queryRenderedFeatures). */
+const BROWSE_HIT_ID = "ss-browse-hit";
 /** MapLibre zoom (512 px tiles): 20 is the old map's 21 on 256 px tiles; the aerial proxy serves 0 to 20. */
 export const SHARED_MAP_MAX_ZOOM = 20;
-export const AERIAL_MAX_TILE_ZOOM = 20;
+/**
+ * The deepest aerial tiles asked for: the old map's (TILE_Z_MAX, 19). Past it the imagery is stretched, as the old map
+ * does. At 20 the proxy's tiles are softer than 19 stretched, and the flood study sat on a blurrier picture than in the
+ * old map.
+ */
+export const AERIAL_MAX_TILE_ZOOM = TILE_Z_MAX;
 /** The old map fitted a lot at up to 19.5 on 256 px tiles. */
 const FIT_MAX_ZOOM = 18.5;
 
@@ -47,7 +55,7 @@ function setUpOnce(): void {
   maplibregl.setWorkerCount(1);
   maplibregl.addProtocol("pmtiles", new Protocol().tile);
   const style = document.createElement("style");
-  style.textContent = maplibreCss + SHARED_CSS;
+  style.textContent = maplibreCss + SHARED_CSS + BROWSE_CSS;
   document.head.appendChild(style);
 }
 
@@ -131,7 +139,12 @@ export function createMap(
   knob.setAttribute("aria-label", "Turn the plan");
   knob.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>`;
   grab.hidden = knob.hidden = true;
-  el.append(psvg, grab, knob);
+  // Browse mode's line under the controls ("Zoom in to see the lots" / "Tap a lot to open it").
+  const hint = document.createElement("div");
+  hint.className = "m-hint";
+  hint.setAttribute("role", "status");
+  hint.hidden = true;
+  el.append(psvg, grab, knob, hint);
   grab.addEventListener("keydown", (e) => {
     if (!/^(Arrow(Up|Down|Left|Right)|r|R)$/.test(e.key)) return;
     e.preventDefault();
@@ -150,6 +163,13 @@ export function createMap(
   let styleLoaded = false;
   let parcelsUrl: string | null = null;
   let landUseLine: unknown = null;
+  /** The tiles in use: the lot's (setData) or, with no lot open, the browse page's. */
+  let tiles: MapData["tiles"] | null = null;
+  /** Browse mode (GET /card/browse): no lot open, a tap on a lot names it. */
+  let browsing = false;
+  let onPick: ((parcelId: string) => void) | null = null;
+  /** A line of its own in place of the zoom hint ("Opening the lot…"), until the view moves or a lot opens. */
+  let say: string | null = null;
 
   const map = new maplibregl.Map({
     container: glEl,
@@ -174,31 +194,40 @@ export function createMap(
   map.keyboard.disableRotation();
   (el as HTMLElement & { __ssMap?: unknown }).__ssMap = map;
 
+  // ?gestures=page (the card is the page's main viewer): inline gestures are full screen's. Read once from the card page's
+  // own payload (card-host/page.ts); a chat host has no __ssCardHost and keeps the chat's rule.
+  const pageGestures = gestureMode((window as unknown as { __ssCardHost?: { initialResult?: { structuredContent?: unknown } } }).__ssCardHost?.initialResult?.structuredContent) === "page";
+  el.dataset.gestures = pageGestures ? "page" : "chat";
   function syncGestures() {
-    const full = opts.fullscreen();
+    const full = pageGestures || opts.fullscreen();
     if (full === !map.cooperativeGestures.isEnabled()) return;
     if (full) map.cooperativeGestures.disable();
     else map.cooperativeGestures.enable();
   }
   // Display mode can change between gestures; read it before MapLibre sees the gesture.
   for (const type of ["pointerdown", "touchstart", "wheel", "mousedown"] as const) el.addEventListener(type, syncGestures, { capture: true, passive: true });
+  syncGestures();
 
   function applyBase() {
-    if (!styleLoaded || !data) return;
-    const template = data.tiles.aerial;
+    if (!styleLoaded || !tiles) return;
+    const template = tiles.aerial;
     if (map.getLayer("ss-aerial")) map.removeLayer("ss-aerial");
     if (map.getSource("ss-aerial")) map.removeSource("ss-aerial");
     if (isRasterTemplate(template)) {
       map.addSource("ss-aerial", { type: "raster", tiles: [template], tileSize: 256, minzoom: 0, maxzoom: AERIAL_MAX_TILE_ZOOM });
       map.addLayer({ id: "ss-aerial", type: "raster", source: "ss-aerial", layout: { visibility: visible.aerial ? "visible" : "none" } }, map.getLayer(PARCEL_TILES_GLOW_ID) ? PARCEL_TILES_GLOW_ID : undefined);
     }
-    const nextParcels = typeof data.tiles.parcels === "string" && /\.pmtiles(\?|$)/i.test(data.tiles.parcels) ? data.tiles.parcels : null;
+    const nextParcels = typeof tiles.parcels === "string" && /\.pmtiles(\?|$)/i.test(tiles.parcels) ? tiles.parcels : null;
     if (nextParcels && nextParcels !== parcelsUrl) {
       parcelsUrl = nextParcels;
       addParcelTiles(map, { url: nextParcels, sourceLayer: PARCEL_SOURCE_LAYER, promoteId: PARCEL_PROMOTE_ID });
-      // The package draws lot lines from zoom 13; the archive has them from 0, so they show at every zoom it holds.
-      for (const id of PARCEL_LAYERS) if (map.getLayer(id)) map.setLayerZoomRange(id, 0, 24);
+      // The package draws lot lines from zoom 13; the archive has lot lines from zoom 10. Below that it holds only coarse
+      // coverage shapes, which paint Texas as one grey block over the satellite, so nothing parcel is drawn under zoom 10.
+      for (const id of PARCEL_LAYERS) if (map.getLayer(id)) map.setLayerZoomRange(id, BROWSE_LOTS_FROM_ZOOM, 24);
       landUseLine = map.getLayer(PARCEL_TILES_LINE_ID) ? map.getPaintProperty(PARCEL_TILES_LINE_ID, "line-color") : null;
+      if (!map.getLayer(BROWSE_HIT_ID)) {
+        map.addLayer({ id: BROWSE_HIT_ID, type: "fill", source: PARCEL_TILES_SOURCE_ID, "source-layer": PARCEL_SOURCE_LAYER, minzoom: BROWSE_LOTS_FROM_ZOOM, paint: { "fill-color": "#000000", "fill-opacity": 0 }, layout: { visibility: "none" } }, PARCEL_TILES_GLOW_ID);
+      }
     }
     applyParcels();
   }
@@ -211,13 +240,15 @@ export function createMap(
     if (!styleLoaded) return;
     for (const id of PARCEL_LAYERS) {
       if (!map.getLayer(id)) continue;
-      const on = visible.parcels && (id !== PARCEL_TILES_FILL_ID || zoning);
+      // The flood study draws alone over the aerial, as in the old map (which has no lot lines): none under it.
+      const on = visible.parcels && !(study !== null && studyOn) && (id !== PARCEL_TILES_FILL_ID || zoning);
       map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
     }
     if (map.getLayer(PARCEL_TILES_LINE_ID) && landUseLine !== null) {
       map.setPaintProperty(PARCEL_TILES_LINE_ID, "line-color", zoning ? landUseLine : CONTEXT_PARCEL_LINE);
     }
     if (map.getLayer("ss-aerial")) map.setLayoutProperty("ss-aerial", "visibility", visible.aerial ? "visible" : "none");
+    if (map.getLayer(BROWSE_HIT_ID)) map.setLayoutProperty(BROWSE_HIT_ID, "visibility", onPick ? "visible" : "none");
   }
   map.on("load", () => {
     styleLoaded = true;
@@ -236,6 +267,19 @@ export function createMap(
       .join("");
   const polyline = (coords: number[][]) =>
     coords.length > 1 ? "M" + coords.map(([lon, lat]) => px(lon!, lat!).map((n) => n.toFixed(1)).join(",")).join("L") : "";
+
+  /** No lot open: nothing of a lot's is drawn over the map. */
+  function clearOverlays() {
+    for (const p of [fill, line, ...Object.values(sp), ...Object.values(floodPaths), areaPath, bldPath, housePath, stem]) p.setAttribute("d", "");
+    exitsG.innerHTML = "";
+    marksG.replaceChildren();
+    studyImg.hidden = true;
+    grab.hidden = knob.hidden = true;
+  }
+  function drawHint() {
+    hint.hidden = !browsing;
+    if (browsing) hint.textContent = say ?? browseHint(map.getZoom());
+  }
 
   function drawLot() {
     if (!data) return;
@@ -340,7 +384,25 @@ export function createMap(
   map.on("move", () => draw());
   map.on("resize", () => draw());
   map.on("movestart", (e) => {
-    if ((e as { originalEvent?: unknown }).originalEvent) moved = true;
+    if ((e as { originalEvent?: unknown }).originalEvent) {
+      moved = true;
+      if (browsing && say) say = null;
+    }
+  });
+  map.on("zoom", () => drawHint());
+  // Browse: a tap (MapLibre's click never fires at the end of a drag) on a lot opens it, also with a lot open (the card
+  // switches straight to the tapped lot). Set only by browse(), so a card not opened from /card/browse never picks.
+  map.on("click", (e) => {
+    if (!onPick || !map.getLayer(BROWSE_HIT_ID)) return;
+    const hit = map.queryRenderedFeatures(e.point, { layers: [BROWSE_HIT_ID] });
+    const id = featureParcelId(hit[0] as { id?: unknown; properties?: Record<string, unknown> } | undefined);
+    if (id) onPick(id);
+  });
+  // A pointer over a lot says it can be tapped.
+  map.on("mousemove", (e) => {
+    const over = !!onPick && !!map.getLayer(BROWSE_HIT_ID) && map.queryRenderedFeatures(e.point, { layers: [BROWSE_HIT_ID] }).length > 0;
+    const want = over ? "pointer" : "";
+    if (map.getCanvas().style.cursor !== want) map.getCanvas().style.cursor = want;
   });
 
   function fit() {
@@ -405,8 +467,38 @@ export function createMap(
   return {
     setData(d: MapData) {
       data = d;
+      tiles = d.tiles;
+      browsing = false;
+      say = null;
+      drawHint();
       applyBase();
       fit();
+    },
+    /**
+     * Browse mode (the shared-map card only): no lot open. The map shows the page's tiles, starts at `view` when one is
+     * given (else stays where it is), hints at the zoom, and calls onPick with a tapped lot's parcel id.
+     */
+    browse(o: { tiles: MapData["tiles"]; view: { center: [number, number]; zoom: number } | null; onPick: (parcelId: string) => void }) {
+      browsing = true;
+      onPick = o.onPick;
+      say = null;
+      data = null;
+      plan = null;
+      study = null;
+      studyImg.removeAttribute("src");
+      tiles = o.tiles;
+      clearOverlays();
+      applyBase();
+      map.resize();
+      if (o.view) map.jumpTo({ center: o.view.center, zoom: o.view.zoom });
+      moved = false;
+      drawHint();
+      el.dataset.zoom = map.getZoom().toFixed(2);
+    },
+    /** Browse mode: a line of its own in the hint ("Opening the lot…"), or null for the zoom hint again. */
+    browseSay(text: string | null) {
+      say = text;
+      drawHint();
     },
     fit,
     setPlan(next: PlanLayer | null) {
@@ -417,11 +509,14 @@ export function createMap(
       study = layers;
       if (layers?.gradient) studyImg.src = "data:image/png;base64," + layers.gradient.png;
       else studyImg.removeAttribute("src");
+      applyParcels();
       schedule();
     },
     setLayer(id: LayerId | "lot" | "zoning" | "study", on: boolean) {
-      if (id === "study") studyOn = on;
-      else if (id === "lot") lot = on;
+      if (id === "study") {
+        studyOn = on;
+        applyParcels();
+      } else if (id === "lot") lot = on;
       else if (id === "zoning") {
         zoning = on;
         applyParcels();

@@ -86,7 +86,8 @@ for (const { variant, outDir } of builds) {
     write: false,
     loader: { ".css": "text", ".woff2": "base64" },
     // pdf.js reads import.meta.url only to find files the card never loads.
-    define: { "import.meta.url": '"about:blank"' },
+    // __SS_BROWSE__: find a lot (GET /card/browse) exists in the shared-map page only; false drops it from the classic one.
+    define: { "import.meta.url": '"about:blank"', __SS_BROWSE__: shared ? "true" : "false" },
     plugins: shared ? [sharedMapPlugin()] : [],
     logLevel: "warning",
   });
