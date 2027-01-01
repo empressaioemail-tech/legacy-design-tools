@@ -284,41 +284,6 @@
 .ss-menu-row.accent { color: var(--ss-accent-ink); }
 .ss-menu-row.danger { color: var(--ss-err); }
 
-/* ----------------------------- code entry ---------------------------- */
-
-.ss-code {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 8px;
-}
-.ss-code .box {
-  height: var(--ss-h-primary);
-  border-radius: var(--ss-r-12);
-  background: var(--ss-raised);
-  border: 1px solid var(--ss-line);
-  display: grid;
-  place-items: center;
-  font: 700 var(--ss-fs-22)/1 var(--ss-font-mono);
-  color: var(--ss-text);
-}
-.ss-code .box.cur { border: 2px solid var(--ss-accent); }
-/* The one real input sits over the six boxes, invisible, so the keyboard,
-   paste and the OS one-time-code autofill all work on a single field. */
-.ss-code input {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  border: 0;
-  padding: 0;
-  margin: 0;
-  color: transparent;
-  caret-color: transparent;
-  background: transparent;
-}
-
 .ss-or {
   text-align: center;
   color: var(--ss-text-3);

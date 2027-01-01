@@ -1,5 +1,8 @@
 /**
- * T1-A falsifier — email sign-in with a 6-digit code + a confirm link
+ * LEGACY T1-A falsifier — the pre-link BFF's start (no `asker`): a code + a
+ * confirm link. Kept only while that BFF can still call Cortex (either repo
+ * may deploy first); delete with peLegacyCodeEmail.ts. The link era, where
+ * no code exists, is pe-signin-link.test.ts.
  * (shared API contract; AUTH-2, AUTH-10, AUTH-12).
  *
  *  - POST /api/auth/email/start: 200 {sent:true}; one email with a 6-digit
