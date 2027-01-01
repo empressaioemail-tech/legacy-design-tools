@@ -36,6 +36,7 @@ import {
 } from "./plan.js";
 import { showPdf, type PdfView } from "./viewer.js";
 import { MORE_CSS, MORE_ICON, createMore, showsLicensed } from "./more.js";
+import { layers3dHtml } from "./layers3d.js";
 import { createModel3d, modelLegend, type Model3d, type ModelBase, type ModelData, type ModelOver, type ModelProbe } from "./model3d.js";
 import { loadSiteModel } from "./site-model-load.js";
 
@@ -692,16 +693,6 @@ function render3d() {
   bar.hidden = false;
   v.setPad(bar.offsetHeight + 12);
 }
-function layers3dHtml(): string {
-  const v = view3d!;
-  const radio = (b: ModelBase, label: string) => `<label class="cs-check"><input type="radio" name="base3d" data-base3d="${b}"${v.base === b ? " checked" : ""}><span>${label}</span></label>`;
-  const check = (k: keyof ModelOver, label: string) => `<label class="cs-check"><input type="checkbox" data-over3d="${k}"${v.over[k] ? " checked" : ""}><span>${label}</span></label>`;
-  const ex = (x: number, label: string) => `<label class="cs-check"><input type="radio" name="exag3d" data-exag3d="${x}"${v.exag === x ? " checked" : ""}><span>${label}</span></label>`;
-  return `<div class="cs-l3"><h5>Ground</h5>${radio("elev", "Elevation colours")}${radio("slope", "Slope")}${v.hasAerial ? radio("aerial", "Aerial photo") : ""}${radio("clay", "Plain model")}
-<h5>On top</h5>${check("contours", "Contours, 1 ft (labelled every 5 ft)")}${v.hasWater ? check("water", "Standing water (pick a storm)") : ""}${v.hasPaths ? check("paths", "Flow paths and exits") : ""}${v.hasZones ? check("zones", "Where water gathers") : ""}${v.facts.floorFt !== null ? check("floor", `Suggested floor, ${v.facts.floorFt} ft`) : ""}${check("buildings", "Buildings (blocks)")}${check("lot", "Lot line")}${check("dim", "Shade outside the lot")}${v.hasContext ? check("context", "Surrounding ground and where water comes from") : ""}
-<h5>Height</h5>${ex(1, "True scale")}${ex(2, "Stretched ×2")}${ex(3, "Stretched ×3")}
-${viewOnly(model!.channel) ? "" : `<h5>Take the model</h5><div class="m3-files"><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="glb">GLB · 3D model</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-surface">DXF · surface</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="dxf-contour">DXF · contours</button><button type="button" class="pe-btn m3-file" data-variant="bare" data-act="v3d-file" data-f="ifc">IFC</button></div><p class="m3-note">The same model you see here. Opens in Revit, Rhino, SketchUp, Civil 3D or AutoCAD.</p>`}</div>`;
-}
 function handle3d(el: HTMLElement): boolean {
   switch (el.dataset.act) {
     case "view3d":
@@ -1003,7 +994,7 @@ function renderSheet() {
   } else if (sheet === "layers") {
     const check = (id: keyof typeof layersOn, label: string) =>
       `<label class="cs-check"><input type="checkbox" data-layer="${id}"${layersOn[id] ? " checked" : ""}><span>${label}</span></label>`;
-    body = show3d && view3d ? layers3dHtml() : `<div class="cs-layers">${m.tiles.aerial ? check("aerial", "Satellite / aerial") : ""}${check("lot", "GIS Parcel Boundary")}${studyMap ? check("study", "Flood study") : ""}${hasFlood(m) ? check("flood", "FEMA flood zone") : ""}${check("zoning", "Zoning / land use")}</div>`;
+    body = show3d && view3d ? layers3dHtml(view3d, { files: !viewOnly(model!.channel) }) : `<div class="cs-layers">${m.tiles.aerial ? check("aerial", "Satellite / aerial") : ""}${check("lot", "GIS Parcel Boundary")}${studyMap ? check("study", "Flood study") : ""}${hasFlood(m) ? check("flood", "FEMA flood zone") : ""}${check("zoning", "Zoning / land use")}</div>`;
   } else {
     body = studyBody(sheet);
     if (m.hostPage) {
@@ -1463,7 +1454,6 @@ document.addEventListener("change", (e) => {
   const t = e.target as HTMLInputElement;
   if (view3d && t.dataset.base3d) { view3d.setBase(t.dataset.base3d as ModelBase); render3d(); return; }
   if (view3d && t.dataset.over3d) { view3d.setOver(t.dataset.over3d as keyof ModelOver, t.checked); render3d(); return; }
-  if (view3d && t.dataset.exag3d) { view3d.setExag(Number(t.dataset.exag3d)); render3d(); return; }
   const box = (e.target as Element).closest<HTMLInputElement>("input[data-layer]");
   if (!box) return;
   const id = box.dataset.layer as keyof typeof layersOn;

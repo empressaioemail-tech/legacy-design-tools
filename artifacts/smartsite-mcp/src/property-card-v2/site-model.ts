@@ -8,6 +8,7 @@
  * and the surroundings. Read-only: every part is a read of something already built. Never charges.
  */
 
+import { DEFAULT_BUILDING_HEIGHT_M } from "../card-v2/building-block.js";
 import { buildEngineGateHeaders, loadEngineApiConfig } from "../engine-client.js";
 import { TERRAIN_CREDENTIAL_ID, TERRAIN_PACKAGE_ID } from "../export-link-routes.js";
 import { fetchAerialTile } from "../tile-proxy.js";
@@ -297,7 +298,9 @@ export async function buildSiteModel(
     storms,
     activeStorm: Math.min(Math.max(0, num(wow.activeStormIndex) ?? storms.length - 1), Math.max(0, storms.length - 1)),
     zones, paths, exits, buildings,
-    buildingHeightM: num(rec(s.buildings).blockHeightMeters) ?? 3,
+    // The footprints carry no height. The study's blockHeightMeters is how far it raises the ground to route water
+    // around a building, not how tall the building is, so the card does not draw it.
+    buildingHeightM: DEFAULT_BUILDING_HEIGHT_M,
     facts,
     tiles: lotTiles,
     context: context ? { ...context, tiles: ctxTiles } : null,

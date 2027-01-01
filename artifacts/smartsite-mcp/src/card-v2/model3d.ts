@@ -3,13 +3,14 @@
  * the lot's bounding box, metres, X east, Y north, Z elevation) and draws it as a model, not a map: elevation colours,
  * slope classes, clay or the aerial photo on the ground; 1 ft contours labelled every 5 ft; the flood study's standing
  * water for each storm, flow paths and exits, where water gathers; the study's suggested finished floor as a level plane;
- * building blocks; the lot line. Around it, the surrounding ground from the study's coarser model grid (where the water comes
+ * building blocks; the lot line. Everything is drawn at true scale, with no vertical stretch. Around it, the surrounding ground from the study's coarser model grid (where the water comes
  * from): its own standing water, the catchment edge and the flow paths running in. Tap the ground to read elevation, slope and
  * water there. three.js r128 (vendored, MIT).
  * Renders on demand; no wheel zoom, so the card never steals page scrolling in a chat.
  */
 // @ts-ignore vendored three.js r128 has no types
 import * as THREE_ from "./vendor/three.module.js";
+import { buildingBlock, storyHeightM } from "./building-block.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const THREE: any = THREE_;
@@ -164,7 +165,6 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     base: "elev" as ModelBase,
     over: { contours: true, water: hasWater, paths: d.paths.length > 0, zones: false, floor: false, buildings: true, lot: true, dim: true, context: !!d.context } as ModelOver,
     storm: Math.max(0, Math.min(d.activeStorm, d.storms.length - 1)),
-    exag: 2,
   };
 
   /* ---------- scene ---------- */
@@ -524,18 +524,16 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
   }
   around.add(outPaths);
   world.add(around);
-  // Buildings: the study's footprints as plain blocks, set on the lowest ground under each.
+  // Buildings: the study's footprints as plain blocks at true height, set on the lowest ground under each.
   const blds = new THREE.Group();
   for (const ring of d.buildings) {
-    const shape = new THREE.Shape(ring.map(([x, y]) => new THREE.Vector2(x - cx, y - cy)));
     const base = Math.min(...ring.map(([x, y]) => (inLotBox(x, y) ? zAt(x, y) : (ctxZ(x, y) ?? zAt(x, y))))) - minZ;
-    const g = new THREE.ExtrudeGeometry(shape, { depth: d.buildingHeightM + 0.6, bevelEnabled: false });
-    g.rotateX(-Math.PI / 2);
+    const { geometry: g, y } = buildingBlock(ring, cx, cy, base, d.buildingHeightM);
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: 0xf7f7f5 }));
-    m.position.y = base - 0.3;
+    m.position.y = y;
     blds.add(m);
     const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), new THREE.LineBasicMaterial({ color: 0x6b6b6b }));
-    e.position.y = base - 0.3;
+    e.position.y = y;
     blds.add(e);
   }
   world.add(blds);
@@ -567,12 +565,10 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     };
     draped(p.area.map(local), 0.45, 0xffffff);
     const block = (r: [number, number][], color: number, stories = 1) => {
-      const shape = new THREE.Shape(r.map(([x, y]) => new THREE.Vector2(x - cx, y - cy)));
       const base = Math.min(...r.map(([x, y]) => ground(x, y))) - minZ;
-      const g = new THREE.ExtrudeGeometry(shape, { depth: d.buildingHeightM * stories + 0.6, bevelEnabled: false });
-      g.rotateX(-Math.PI / 2);
+      const { geometry: g, y } = buildingBlock(r, cx, cy, base, storyHeightM(stories, d.buildingHeightM));
       const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color, transparent: true, opacity: 0.85 }));
-      m.position.y = base - 0.3;
+      m.position.y = y;
       planGroup.add(m);
     };
     // The buildings already there, when the model itself carries none: the plan is placed around them.
@@ -595,11 +591,6 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
   const target = new THREE.Vector3(0, (maxZ - minZ) * 0.4, 0);
   const home0 = { th: -0.55, ph: 0.95, R: Math.max(W, H) * 1.85, R0: Math.max(W, H) * 1.85 };
   let th = home0.th, ph = home0.ph, R = home0.R;
-  function applyExag() {
-    world.scale.y = state.exag;
-    target.y = (maxZ - minZ) * 0.4 * state.exag;
-    if (pin.visible) pin.position.y = pin.userData.y * state.exag;
-  }
   let padBottom = 0, lastPad = -1;
   function draw() {
     const w = mount.clientWidth, h = mount.clientHeight;
@@ -661,15 +652,13 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
   function probe(e: PointerEvent) {
     const r = canvas.getBoundingClientRect();
     ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
-    const sy = state.exag;
     const hit = ray.intersectObject(groundMesh)[0];
     const far = !hit && ctxMesh && state.over.context ? ray.intersectObject(ctxMesh)[0] : null;
     if (far) {
       const x = far.point.x + cx, y = cy - far.point.z;
       const z = ctxZ(x, y);
       if (z !== null) {
-        pin.userData.y = z - minZ;
-        pin.position.set(far.point.x, (z - minZ) * sy, far.point.z);
+        pin.position.set(far.point.x, z - minZ, far.point.z);
         pin.visible = true;
         draw();
         opts.onProbe?.({ elevFt: toFt(z), slopePct: null, wet: ctxWetAt(x, y), vsFloorFt: floorFt === null ? null : toFt(z) - floorFt, around: true });
@@ -681,8 +670,7 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
     const z = zAt(x, y);
     const c = Math.round((x - minX) / cell), rr = Math.round((maxY - y) / (H / (NY - 1)));
     const i = Math.min(NY - 1, Math.max(0, rr)) * NX + Math.min(NX - 1, Math.max(0, c));
-    pin.userData.y = z - minZ;
-    pin.position.set(hit.point.x, (z - minZ) * state.exag, hit.point.z);
+    pin.position.set(hit.point.x, z - minZ, hit.point.z);
     pin.visible = true;
     draw();
     opts.onProbe?.({ elevFt: toFt(z), slopePct: slope[i], wet: isWet(state.storm, i), vsFloorFt: floorFt === null ? null : toFt(z) - floorFt, around: false });
@@ -694,14 +682,12 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
   paintOverlay();
   buildWater();
   syncVisibility();
-  applyExag();
   draw();
 
   return {
     get base() { return state.base; },
     get over() { return state.over; },
     get storm() { return state.storm; },
-    get exag() { return state.exag; },
     get storms() { return d.storms; },
     get facts() { return d.facts; },
     get heading() { return th; },
@@ -721,7 +707,6 @@ export function createModel3d(mount: HTMLElement, d: ModelData, opts: { dark: bo
       draw();
     },
     setStorm(i: number) { state.storm = i; buildWater(); draw(); },
-    setExag(x: number) { state.exag = x; applyExag(); draw(); },
     zoom(f: number) { R = Math.min(Rmax, Math.max(25, R * f)); draw(); },
     home() { th = home0.th; ph = home0.ph; R = home0.R; draw(); },
     setPad(px: number) { padBottom = Math.max(0, Math.round(px)); draw(); },
