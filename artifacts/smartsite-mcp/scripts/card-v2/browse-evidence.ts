@@ -4,8 +4,8 @@
  * screenshotted at 1280, 390 and 320 px: open on Austin at zoom 9, zoomed to the lots, a tapped lot's card, a tap on
  * another lot switching straight to it, back to browsing (All lots), and the parent page sending smartsite:open for
  * 48021:121413. Every shot checks that the hint meets neither the badge, the Mapbox chip nor a button. The gesture rule
- * is measured both ways: the default (chat) and ?gestures=page (plain wheel at 1280, one finger at 390). Zoomed out (z4, z6,
- * z9) no parcel layer may draw; at z10 the lot lines do. The lot bar must show the whole street address at 390 and 320, in
+ * is measured both ways: the default (chat) and ?gestures=page (plain wheel at 1280, one finger at 390). Zoomed out (z4, z6, z9,
+ * z12) no parcel layer may draw; at z14 the lot lines do. The lot bar must show the whole street address at 390 and 320, in
  * this card and in the classic card (dist/card-v2) on the same lot. At 1280 a page on another origin (not on the
  * list) also sends smartsite:open, which the card must ignore. Every host the browser asks for is recorded; the run fails
  * if one is Carto, OpenStreetMap or Esri.
@@ -232,10 +232,10 @@ for (const width of [1280, 390, 320]) {
   await settled(f);
   await shot(f, "1-open-austin-z9");
 
-  // Zoomed out, no parcel layer draws over the satellite; from z10 the lot lines do (1280 only).
+  // Zoomed out, no parcel layer draws over the satellite; from z14 the lot lines do (1280 only).
   if (width === 1280) {
     const parcelLayers: Record<string, number> = {};
-    for (const [z, c] of [[4, [-99.3, 31.3]], [6, [-98.5, 30.8]], [9, [-97.7431, 30.2672]], [10, [-97.7431, 30.2672]]] as Array<[number, [number, number]]>) {
+    for (const [z, c] of [[4, [-99.3, 31.3]], [6, [-98.5, 30.8]], [9, [-97.7431, 30.2672]], [12, [-97.7431, 30.2672]], [14, [-97.7431, 30.2672]]] as Array<[number, [number, number]]>) {
       await jump(f, c, z);
       await settled(f);
       parcelLayers[`z${z}`] = await f.evaluate(() => {
@@ -246,8 +246,8 @@ for (const width of [1280, 390, 320]) {
       await shot(f, `0-zoom-${z}-parcel-layers`);
     }
     checks.parcelFeaturesDrawnByZoom = parcelLayers;
-    if (parcelLayers.z4 || parcelLayers.z6 || parcelLayers.z9) failures.push("parcel layers draw below zoom 10");
-    if (!parcelLayers.z10) failures.push("no lot lines at zoom 10");
+    if (parcelLayers.z4 || parcelLayers.z6 || parcelLayers.z9 || parcelLayers.z12) failures.push("parcel layers draw below zoom 14");
+    if (!parcelLayers.z14) failures.push("no lot lines at zoom 14");
     await jump(f, [-97.7431, 30.2672], 9);
     await settled(f);
   }

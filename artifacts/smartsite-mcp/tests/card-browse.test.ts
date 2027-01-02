@@ -265,10 +265,11 @@ describe("the card's message rules", () => {
     expect(parseBrowse({ v: 2, parcel: { id: "48021:1" } })).toBeNull();
   });
   it("the hint: zoom in below the lot-line zoom, tap above it", () => {
-    expect(BROWSE_LOTS_FROM_ZOOM).toBe(10);
+    expect(BROWSE_LOTS_FROM_ZOOM).toBe(14);
     expect(browseHint(9)).toBe(BROWSE_HINT_ZOOM_IN);
-    expect(browseHint(9.99)).toBe("Zoom in to see the lots");
-    expect(browseHint(10)).toBe(BROWSE_HINT_TAP);
+    expect(browseHint(12)).toBe(BROWSE_HINT_ZOOM_IN);
+    expect(browseHint(13.99)).toBe("Zoom in to see the lots");
+    expect(browseHint(14)).toBe(BROWSE_HINT_TAP);
     expect(browseHint(16)).toBe("Tap a lot to open it");
   });
   it("a tapped tile feature's parcel id is its parcel_node_id (else the promoted id)", () => {
@@ -333,7 +334,7 @@ describe("the hint never meets the badge or the buttons", () => {
 });
 
 describe("zoomed out, the parcel layers stay off the satellite", () => {
-  it("every parcel layer and the tap target start at the lot-line zoom (10), not 0", () => {
+  it("every parcel layer and the tap target start at the lot-line zoom (14), not 0", () => {
     const src = fs.readFileSync(path.join(packageRoot(), "src/card-v2/map-shared.ts"), "utf8");
     expect(src).toContain("map.setLayerZoomRange(id, BROWSE_LOTS_FROM_ZOOM, 24)");
     expect(src).not.toContain("map.setLayerZoomRange(id, 0, 24)");

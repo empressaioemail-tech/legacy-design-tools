@@ -18,7 +18,7 @@ import maplibregl from "maplibre-gl";
 import maplibreCss from "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
 
-import { BROWSE_CSS, BROWSE_LOTS_FROM_ZOOM, browseHint, featureParcelId, gestureMode, parcelLayerOn } from "./browse.js";
+import { BROWSE_CSS, BROWSE_LOTS_FROM_ZOOM, browseHint, featureParcelId, gestureMode, PARCEL_LINE_WIDTH, parcelLayerOn } from "./browse.js";
 import { isRasterTemplate, outlineRings, TILE_Z_MAX } from "./geo.js";
 import type { LayerId, MapData, PlanDrag, PlanLayer, StudyLayers } from "./map.js";
 import { studySvg } from "./study-paint.js";
@@ -228,9 +228,11 @@ export function createMap(
     if (nextParcels && nextParcels !== parcelsUrl) {
       parcelsUrl = nextParcels;
       addParcelTiles(map, { url: nextParcels, sourceLayer: PARCEL_SOURCE_LAYER, promoteId: PARCEL_PROMOTE_ID });
-      // The package draws lot lines from zoom 13; the archive has lot lines from zoom 10. Below that it holds only coarse
-      // coverage shapes, which paint Texas as one grey block over the satellite, so nothing parcel is drawn under zoom 10.
+      // Neighbours' lot lines from zoom 14 (BROWSE_LOTS_FROM_ZOOM): below it a town's lots are a solid grey mass over the
+      // streets (and under 10 the archive holds only coarse coverage shapes). The open lot's own outline is the card's SVG
+      // and shows at every zoom. The lines stay 1 px or thinner up to zoom 16.
       for (const id of PARCEL_LAYERS) if (map.getLayer(id)) map.setLayerZoomRange(id, BROWSE_LOTS_FROM_ZOOM, 24);
+      if (map.getLayer(PARCEL_TILES_LINE_ID)) map.setPaintProperty(PARCEL_TILES_LINE_ID, "line-width", PARCEL_LINE_WIDTH as never);
       landUseLine = map.getLayer(PARCEL_TILES_LINE_ID) ? map.getPaintProperty(PARCEL_TILES_LINE_ID, "line-color") : null;
       if (!map.getLayer(BROWSE_HIT_ID)) {
         map.addLayer({ id: BROWSE_HIT_ID, type: "fill", source: PARCEL_TILES_SOURCE_ID, "source-layer": PARCEL_SOURCE_LAYER, minzoom: BROWSE_LOTS_FROM_ZOOM, paint: { "fill-color": "#000000", "fill-opacity": 0 }, layout: { visibility: "none" } }, PARCEL_TILES_GLOW_ID);

@@ -6,9 +6,10 @@
  *    390, at the opening fit and two zoom steps in (shared map). The study's layers come from a RECORDED study in the
  *    repo (hauska-map apps/property-explorer/scripts/fixtures/flood-study-48021-32342.json, path in STUDY_FIXTURE),
  *    turned into the card's layers by floodMapLayers and served in chunks by flood_map, as the live host does. No
- *    study is run. The shared card opens with the study OFF (Layers > Flood study turns it on); the classic card opens
- *    with it on. Measured in both: the study picture's rectangle against the lot outline's, its opacity and smoothing,
- *    and what is stacked above it.
+ *    study is run. Both cards open with the study ON (Nick 01-01). In the classic card the picture is an <img> over the
+ *    map; in the shared card it is a MapLibre layer (ss-study) under the lot lines. Measured in both: the study
+ *    picture's rectangle against the lot outline's, its opacity and smoothing, and (classic) what is stacked above it;
+ *    in the shared card, that the lot lines are drawn with the study on.
  * 3. ?bridge=parent: /card/p/<id>?in=page&bridge=parent under a parent that answers smartsite:session signedIn (and
  *    answers each call with an error), then under one that never answers: a Flood tap asks to sign in only in the second.
  * 2. Opening view: /card/p/<id>?in=page in a frame that starts at 0x0 or 300x150 and grows to 760x560 (and to 390x560)
@@ -167,12 +168,25 @@ const studyState = (f: Frame) => f.evaluate(() => {
   const img = el.querySelector<HTMLImageElement>(".m-study-img");
   const outline = el.querySelector<SVGPathElement>(".m-outline");
   const m = el.getBoundingClientRect();
-  const ir = img && !img.hidden ? img.getBoundingClientRect() : null;
+  // The shared card: the picture is the ss-study map layer; its rectangle is its source's corners, projected.
+  type GL = { getLayer(id: string): unknown; getLayoutProperty(id: string, p: string): unknown; getPaintProperty(id: string, p: string): unknown; getSource(id: string): { coordinates?: number[][] } | undefined; project(ll: [number, number]): { x: number; y: number }; queryRenderedFeatures(o: unknown): unknown[] };
+  const gl = (el as unknown as { __ssMap?: GL }).__ssMap;
+  const layerOn = !!gl && !!gl.getLayer("ss-study") && (gl.getLayoutProperty("ss-study", "visibility") ?? "visible") === "visible";
+  let ir: { left: number; top: number; width: number; height: number } | null = null;
+  if (gl) {
+    const c = layerOn ? gl.getSource("ss-study")?.coordinates : undefined;
+    if (c) {
+      const nw = gl.project(c[0] as [number, number]);
+      const se = gl.project(c[2] as [number, number]);
+      ir = { left: m.left + nw.x, top: m.top + nw.y, width: se.x - nw.x, height: se.y - nw.y };
+    }
+  } else if (img && !img.hidden) ir = img.getBoundingClientRect();
   const or = outline && (outline.getAttribute("d") ?? "").length ? outline.getBoundingClientRect() : null;
   const cs = img ? getComputedStyle(img) : null;
+  const lotLines = gl && gl.getLayer("hauska-parcel-tiles-line") ? gl.queryRenderedFeatures({ layers: ["hauska-parcel-tiles-line"] }).length : null;
   const legend = document.getElementById("legend");
   const above: string[] = [];
-  if (ir) {
+  if (ir && !gl && img) {
     const cx = ir.left + ir.width / 2, cy = ir.top + ir.height / 2;
     for (const n of document.elementsFromPoint(cx, cy)) { if (n === img) break; above.push((n.tagName + "." + (n.getAttribute("class") ?? "")).slice(0, 60)); }
   }
@@ -181,10 +195,12 @@ const studyState = (f: Frame) => f.evaluate(() => {
     map: [Math.round(m.width), Math.round(m.height)],
     picture: ir ? [+(ir.left - m.left).toFixed(1), +(ir.top - m.top).toFixed(1), +ir.width.toFixed(1), +ir.height.toFixed(1)] : null,
     lot: or ? [+(or.left - m.left).toFixed(1), +(or.top - m.top).toFixed(1), +or.width.toFixed(1), +or.height.toFixed(1)] : null,
-    opacity: cs?.opacity ?? null,
-    rendering: cs?.imageRendering ?? null,
-    zIndex: cs?.zIndex ?? null,
+    opacity: gl ? (layerOn ? String(gl.getPaintProperty("ss-study", "raster-opacity")) : null) : (cs?.opacity ?? null),
+    // raster-resampling "linear" is the browser's image-rendering "auto" (smooth).
+    rendering: gl ? (layerOn ? (gl.getPaintProperty("ss-study", "raster-resampling") === "linear" ? "auto" : "pixelated") : null) : (cs?.imageRendering ?? null),
+    zIndex: gl ? null : (cs?.zIndex ?? null),
     natural: img ? [img.naturalWidth, img.naturalHeight] : null,
+    lotLines,
     // The study's vector paint (study-paint.ts): catchment edge, flow paths, exits; zones only when there is no picture.
     vectors: [...el.querySelectorAll(".m-study path")].reduce((n, p) => n + (p.getAttribute("d") ?? "").length, 0),
     flow: [...el.querySelectorAll(".m-s--flow")].reduce((n, p) => n + (p.getAttribute("d") ?? "").length, 0),
@@ -206,21 +222,15 @@ for (const width of [1280, 390]) {
     await page.goto(`${origin}/?w=${width === 390 ? 390 : 760}&h=760&src=${encodeURIComponent(`/card/k/${KEY}`)}`);
     const f = await cardFrame(page, "/card/k/");
     await settled(f);
-    await f.waitForFunction(() => !!document.querySelector<HTMLImageElement>(".m-study-img")?.getAttribute("src"), undefined, { timeout: 20_000 }).catch(() => failures.push(`${v} ${width}: the study layers never arrived`));
-    await f.waitForTimeout(500);
-    const rec: Record<string, unknown> = { opened: await studyState(f) };
-    if (v === "shared") {
-      const off = rec.opened as { picture: unknown; zones: number };
-      if (off.picture || off.vectors) failures.push(`shared ${width}: the study is drawn before Layers > Flood study`);
-      await page.screenshot({ path: path.join(outDir, `${width}-${v}-study-off-by-default.png`) });
-      await f.click("#btn-layers");
-      await f.waitForTimeout(300);
-      await f.click('input[data-layer="study"]');
-      await f.waitForTimeout(300);
-      await f.click("#btn-layers").catch(() => {});
-      await f.waitForTimeout(600);
-    }
+    await f.waitForFunction(() => {
+      const gl = (document.getElementById("map") as unknown as { __ssMap?: { getLayer(id: string): unknown } }).__ssMap;
+      return gl ? !!gl.getLayer("ss-study") : !!document.querySelector<HTMLImageElement>(".m-study-img")?.getAttribute("src");
+    }, undefined, { timeout: 20_000 }).catch(() => failures.push(`${v} ${width}: the study layers never arrived`));
+    await f.waitForTimeout(800);
+    // Both cards open with the study on (no Layers tap).
     const on = await studyState(f);
+    const rec: Record<string, unknown> = {};
+    if (v === "shared" && !on.lotLines) failures.push(`shared ${width}: no lot lines with the study on`);
     rec.on = on;
     if (!on.picture || !on.vectors || !on.flow) failures.push(`${v} ${width}: the study is not drawn when on`);
     if (!String(on.legend ?? "").includes("FLOOD STUDY")) failures.push(`${v} ${width}: the legend does not follow the study`);

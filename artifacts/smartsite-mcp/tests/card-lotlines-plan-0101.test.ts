@@ -19,7 +19,7 @@ import express from "express";
 import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { parcelLayerOn, readyMessage, SHARED_STUDY_ON_BY_DEFAULT } from "../src/card-v2/browse.js";
+import { BROWSE_HINT_ZOOM_IN, BROWSE_LOTS_FROM_ZOOM, browseHint, PARCEL_LINE_WIDTH, parcelLayerOn, readyMessage, SHARED_STUDY_ON_BY_DEFAULT } from "../src/card-v2/browse.js";
 import { TAP_AGAIN, tapAgain } from "../src/card-v2/host.js";
 import { HOUSES_ASK_AI, housesBody, planOffered, railPlanButton } from "../src/card-v2/houses.js";
 import { packageRoot } from "../src/property-card-v2/resource.js";
@@ -281,5 +281,28 @@ describe("6. calls a tap makes keep the tap (Smart Site's page asks for user act
     expect(app).toContain("planNote = tapAgain(err) ?? (hostNoAi");
     expect(app).toMatch(/const again = tapAgain\(err\);\s+if \(again\) \{\s+model!\.studies\[kind\]\.state = before === "failed" \? "not_started" : before;\s+studyTapNote\[kind\] = again;/);
     expect(list).toContain("failed = tapAgain(err) ??");
+  });
+});
+
+describe("7. a clean map zoomed out: neighbours' lines from zoom 14, thin to 16, the open lot always outlined", () => {
+  it("lines start at 14 and the hint says zoom in below it", () => {
+    expect(BROWSE_LOTS_FROM_ZOOM).toBe(14);
+    expect(browseHint(12)).toBe(BROWSE_HINT_ZOOM_IN);
+    expect(browseHint(13.9)).toBe(BROWSE_HINT_ZOOM_IN);
+    expect(shared).toContain("map.setLayerZoomRange(id, BROWSE_LOTS_FROM_ZOOM, 24)");
+  });
+
+  it("the line is 1 px or thinner up to zoom 16", () => {
+    const [kind, , , ...stops] = PARCEL_LINE_WIDTH as [string, unknown, unknown, ...number[]];
+    expect(kind).toBe("interpolate");
+    for (let i = 0; i < stops.length; i += 2) if (stops[i]! <= 16) expect(stops[i + 1]!).toBeLessThanOrEqual(1);
+    expect(stops[0]).toBe(BROWSE_LOTS_FROM_ZOOM);
+    expect(shared).toContain('map.setPaintProperty(PARCEL_TILES_LINE_ID, "line-width", PARCEL_LINE_WIDTH as never);');
+  });
+
+  it("the open lot's outline is the card's own drawing, with no zoom limit", () => {
+    const drawLot = /function drawLot\(\) \{([\s\S]*?)\n  \}/.exec(shared)![1]!;
+    expect(drawLot).toContain('line.setAttribute("d", lot ? d : "");');
+    expect(drawLot).not.toMatch(/getZoom\(\)\s*[<>]/);
   });
 });

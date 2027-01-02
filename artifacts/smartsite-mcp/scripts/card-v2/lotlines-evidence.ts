@@ -252,6 +252,12 @@ for (const width of [1280, 390]) {
     for (const z of [12, 17]) {
       await f.evaluate((zz) => (document.getElementById("map") as unknown as { __ssMap: MapLike }).__ssMap.jumpTo({ zoom: zz }), z);
       await settled(f);
+      const d = await drawn(f);
+      checks[`${width}-shared-streets-z${z}`] = d;
+      // z12: clean streets and satellite, no neighbours' lines (they start at 14); the open lot's outline at every zoom.
+      if (z === 12 && d.lines && d.lines.rendered > 0) failures.push(`${width} z12: neighbours' lot lines drawn below zoom 14`);
+      if (z === 17 && (!d.lines || d.lines.rendered === 0)) failures.push(`${width} z17: no lot lines`);
+      if (!d.outline) failures.push(`${width} z${z}: the open lot's outline is missing`);
       await shot(page, `${width}-shared-streets-z${z}`);
     }
     await context.close();
