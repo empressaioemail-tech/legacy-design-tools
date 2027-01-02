@@ -5,6 +5,7 @@
  */
 
 import { classifyRawSitusAddress, situsCarriesStreetComponent } from "./serveGuards";
+import { correctSitusCity } from "./situsCityCorrections";
 
 const PUNCTUATION_ONLY_RE = /^[\s,.\-;:'"`]+$/;
 
@@ -336,7 +337,8 @@ export function composeDisplaySitusLine(parts: DisplaySitusParts): string | null
 
   const columnCity = tokenFromPart(parts.situsCity);
   const cityRaw = columnCity ?? embedded.city;
-  const cityOut = cityRaw ? titleCaseCityName(cityRaw) : null;
+  // A roll's misspelled city (BASTOP) is corrected, never the raw roll (situsCityCorrections).
+  const cityOut = cityRaw ? titleCaseCityName(correctSitusCity(cityRaw)) : null;
   const state = tokenFromPart(parts.situsState) ?? embedded.state;
   const zip = tokenFromPart(parts.situsZip) ?? embedded.zip;
 
