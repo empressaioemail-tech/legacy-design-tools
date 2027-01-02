@@ -7,7 +7,10 @@ import {
   correctSitusCityInLine,
 } from "./situsCityCorrections";
 import { composeDisplaySitusLine, formatTxgioDisplaySitus } from "./situsCompose";
-import { parseOneDoorRecord } from "./oneDoor/oneDoorReaderClient";
+import { parseOneDoorRecord, type OneDoorRecord } from "./oneDoor/oneDoorReaderClient";
+import { oneDoorShadowDiffRows, oneDoorSitusLabel } from "./oneDoor/oneDoorSurfaces";
+import { composeOneDoorSmartSiteStub } from "./oneDoor/oneDoorStub";
+import { buildSiteFacts } from "./siteFacts/build";
 
 const RAW = "100 SWIFTWATER LOOP, BASTOP, TX 78602";
 const FIXED = "100 SWIFTWATER LOOP, BASTROP, TX 78602";
@@ -45,25 +48,61 @@ describe("cortex read layer", () => {
       formatTxgioDisplaySitus({ situsAddress: "100 SWIFTWATER LOOP", situsCity: "BASTOP", situsState: "TX", situsZip: "78602" }),
     ).toBe("100 SWIFTWATER LOOP, Bastrop, TX 78602");
   });
-  it("the one-door reader's situs facts are corrected as they enter cortex", () => {
-    const fact = (value: unknown) => ({ state: "value", value, words: "", source: { adapter: "cad-roll", vintage: null, asOf: null } });
-    const rec = parseOneDoorRecord(
-      {
-        contract: "one-door-v1",
-        mode: "on",
-        facts: {
-          situsAddress: fact(RAW),
-          situsCity: fact("BASTOP"),
-          situsZip: fact("78602"),
-          zoningDistrict: fact("BASTOP"),
-        },
-      },
-      "48021:8702708",
-    )!;
-    expect(rec.facts.situsAddress!.value).toBe(FIXED);
-    expect(rec.facts.situsCity!.value).toBe("BASTROP");
-    expect(rec.facts.situsCity!.source.adapter).toBe("cad-roll");
-    // Only the situs rails are read as a city.
+  const fact = (value: unknown) => ({ state: "value", value, words: "", source: { adapter: "cad-roll", vintage: null, asOf: null } });
+  const bastop = (facts: Record<string, unknown>): OneDoorRecord =>
+    parseOneDoorRecord({ contract: "one-door-v1", mode: "shadow", facts }, "48021:8702708")!;
+  const RECORD_FACTS = { situsAddress: fact(RAW), situsCity: fact("BASTOP"), situsState: fact("TX"), situsZip: fact("78602") };
+
+  it("the reader's record stays raw: the correction is display-only", () => {
+    const rec = bastop({ ...RECORD_FACTS, zoningDistrict: fact("BASTOP") });
+    expect(rec.facts.situsAddress!.value).toBe(RAW);
+    expect(rec.facts.situsCity!.value).toBe("BASTOP");
     expect(rec.facts.zoningDistrict!.value).toBe("BASTOP");
+  });
+
+  it("every display built from the reader's record says Bastrop", () => {
+    const rec = bastop(RECORD_FACTS);
+    expect(oneDoorSitusLabel(rec)).toBe(FIXED);
+    expect(composeOneDoorSmartSiteStub("48021:8702708", rec).label).toBe("100 SWIFTWATER LOOP, Bastrop, TX 78602");
+    // Site facts are served for an `on` county only.
+    const address = buildSiteFacts({ ...rec, mode: "on" }).facts.address as { value?: { line?: string; city?: string } };
+    expect(address.value?.line).toBe(FIXED);
+    expect(address.value?.city).toBe("BASTROP");
+  });
+
+  it("a BASTOP parcel writes no shadow diff row, whichever spelling the old door shows", () => {
+    const rec = bastop(RECORD_FACTS);
+    for (const situsAddress of [RAW, FIXED]) {
+      for (const situsCity of ["BASTOP", "Bastrop"]) {
+        const rows = oneDoorShadowDiffRows({
+          surface: "cortex-facets",
+          parcelNodeId: "48021:8702708",
+          record: rec,
+          oldBody: { facets: { baseFacts: { situsAddress, situsCity, situsState: "TX", situsZip: "78602" } } },
+        });
+        expect(rows.filter((r) => r.fact === "situsAddress" || r.fact === "situsCity")).toEqual([]);
+      }
+    }
+    for (const label of [RAW, "100 SWIFTWATER LOOP, Bastrop, TX 78602"]) {
+      const rows = oneDoorShadowDiffRows({
+        surface: "cortex-brief",
+        parcelNodeId: "48021:8702708",
+        record: rec,
+        oldBody: { draw: { label } },
+      });
+      expect(rows.filter((r) => r.fact === "situsAddress")).toEqual([]);
+    }
+  });
+
+  it("a real situs difference still writes its row", () => {
+    const rows = oneDoorShadowDiffRows({
+      surface: "cortex-facets",
+      parcelNodeId: "48021:8702708",
+      record: bastop(RECORD_FACTS),
+      oldBody: { facets: { baseFacts: { situsAddress: "100 SWIFTWATER LOOP, ELGIN, TX 78602", situsCity: "ELGIN" } } },
+    });
+    const byFact = Object.fromEntries(rows.map((r) => [r.fact, r]));
+    expect(byFact.situsAddress?.oldShown.differs).toEqual(["value"]);
+    expect(byFact.situsCity?.oldShown.differs).toEqual(["value"]);
   });
 });

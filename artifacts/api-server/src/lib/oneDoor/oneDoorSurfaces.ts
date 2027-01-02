@@ -29,6 +29,7 @@ import {
   type OneDoorState,
 } from "./oneDoorReaderClient";
 import { storedLayerDate } from "../zoningLayerDate";
+import { correctSitusCity, correctSitusCityInLine } from "../situsCityCorrections";
 import type {
   OneDoorShadowDiffRow,
   OneDoorShownAnswer,
@@ -293,7 +294,8 @@ export function composeOneDoorBriefBody(args: {
 /** The draw label in `on` mode: the reader's situs address value, else nothing. */
 export function oneDoorSitusLabel(record: OneDoorRecord): string | null {
   const fact = record.facts.situsAddress;
-  return fact && fact.state === "value" ? str(fact.value) : null;
+  // Display only: a roll's misspelled city (BASTOP) is corrected on the label, never on the reader's record.
+  return fact && fact.state === "value" ? (correctSitusCityInLine(str(fact.value)) ?? null) : null;
 }
 
 /**
@@ -515,6 +517,21 @@ function readerComparable(value: unknown, valueKey: string | undefined): unknown
   return undefined;
 }
 
+/**
+ * The situs rails are compared through the situs city correction on BOTH sides.
+ * The reader's record stays raw (BASTOP), but an old door can show either
+ * spelling: the old brief's draw label is composed by the display composer,
+ * which corrects it. Correcting both sides keeps the compare like-for-like, so
+ * our own spelling fix never reads as a divergence, while any other difference
+ * (a different city, a different street) still does.
+ */
+function situsComparable(rail: string, value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  if (rail === "situsCity") return correctSitusCity(value);
+  if (rail === "situsAddress") return correctSitusCityInLine(value);
+  return value;
+}
+
 function sameScalar(a: unknown, b: unknown): boolean | null {
   if (a === undefined || b === undefined) return null;
   if (asRecord(a) || asRecord(b) || Array.isArray(a) || Array.isArray(b)) return null;
@@ -574,7 +591,10 @@ export function oneDoorShadowDiffRows(args: {
     const differs: OneDoorShadowDiffRow["oldShown"]["differs"] = [];
     if (shown.state !== fact.state) differs.push("state");
     if (shown.state === "value" && fact.state === "value") {
-      const same = sameScalar(shown.value, readerComparable(fact.value, VALUE_KEY_HINT[rail]));
+      const same = sameScalar(
+        situsComparable(rail, shown.value),
+        situsComparable(rail, readerComparable(fact.value, VALUE_KEY_HINT[rail])),
+      );
       if (same === false) differs.push("value");
     }
     if (
