@@ -49,6 +49,16 @@ describe("Data room instructions", () => {
     expect(SMARTSITE_MCP_TOOLS.find((x) => x.name === "export_instrument")!.description).toContain("asking for its PDF reports and the card link");
   });
 
+  it("sharing with a client: build_property_room with share \"link\", and only the viewUrl goes to the client", () => {
+    expect(section).toContain("a request to share the property with a client, give someone a read-only link, or give someone the package is the go-ahead");
+    expect(section).toContain('Call build_property_room with the card link, the PDF of each study already run, and share "link"');
+    expect(section).toContain("Give the user only its viewUrl (the view-only /v/ link) as the link for the client");
+    expect(section).toContain('Never give out the room link (labelled "Open in Naevus (you)", it is for the user alone) or a /mcp/room link');
+    expect(section).not.toMatch(/separate step|approves/i);
+    const keyTools = readFileSync(new URL("../src/card-host/key-tools.ts", import.meta.url), "utf8");
+    expect(keyTools).toContain('call build_property_room with share \\"link\\" and give the user only its viewUrl (the view-only /v/ link), never the room link or a /mcp/room link');
+  });
+
   it("keeps the copy rules and says nothing about market data", () => {
     expect(section).not.toMatch(/\bsend\b|\bagent\b|binder|comps|comparable|\$\d/i);
   });
