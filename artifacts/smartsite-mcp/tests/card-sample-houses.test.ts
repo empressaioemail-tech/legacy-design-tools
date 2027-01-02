@@ -149,12 +149,13 @@ describe("the sheet", () => {
     expect(housesBody(null, "Not on record <yet>")).toContain('role="alert">Not on record &#60;yet&#62;');
   });
 
-  it("is offered only where the host says it has no AI", () => {
+  it("the big button under the map is only where the host says it has no AI (the lot bar's Plan is everywhere)", () => {
     const base = { v: 2, parcel: { id: PARCEL } };
     expect(parseProperty(base)!.noAi).toBe(false);
     expect(parseProperty({ ...base, ai: "none" })!.noAi).toBe(true);
     const app = readFileSync(new URL("../src/card-v2/app.ts", import.meta.url), "utf8");
-    expect(app).toContain("return m.hostPage ? !m.link : m.account.signedIn && !viewOnly(m.channel);");
+    expect(app).toContain("return hostNoAi && planOffered(m);");
+    expect(app).toContain("const can = houseBarShown(m);");
     const host = readFileSync(new URL("../src/card-v2/host.ts", import.meta.url), "utf8");
     expect(host).toContain('if (c.ai === "none") events.noAi();');
   });

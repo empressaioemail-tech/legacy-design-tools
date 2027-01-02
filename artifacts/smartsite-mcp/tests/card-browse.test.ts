@@ -359,8 +359,8 @@ describe("the lot bar always shows the street address", () => {
 describe("the flood study on the shared map", () => {
   const app = fs.readFileSync(path.join(packageRoot(), "src/card-v2/app.ts"), "utf8");
   const shared = fs.readFileSync(path.join(packageRoot(), "src/card-v2/map-shared.ts"), "utf8");
-  it("starts off on the shared-map card (one constant); classic keeps turning it on", () => {
-    expect(SHARED_STUDY_ON_BY_DEFAULT).toBe(false);
+  it("starts ON on the shared-map card too (Nick 01-01, one constant), as classic does", () => {
+    expect(SHARED_STUDY_ON_BY_DEFAULT).toBe(true);
     expect(app).toMatch(/if \(!__SS_BROWSE__ \|\| SHARED_STUDY_ON_BY_DEFAULT\) \{\s+layersOn\.study = true;/);
     // The map is told the study's state either way (map-shared draws a study it is given unless told off).
     expect(app).toContain('map.setLayer("study", layersOn.study);');
@@ -368,10 +368,12 @@ describe("the flood study on the shared map", () => {
   it("Layers > Flood study turns FEMA off, and the legend follows", () => {
     expect(app).toMatch(/if \(id === "study" && box\.checked && layersOn\.flood\) \{\s+layersOn\.flood = false;\s+map\.setLayer\("flood", false\);/);
   });
-  it("draws on the same aerial detail as classic (tiles up to 19) and alone (no lot lines under it)", () => {
+  it("draws on the same aerial detail as classic (tiles up to 19), and never hides the lot lines", () => {
     expect(shared).toContain("export const AERIAL_MAX_TILE_ZOOM = TILE_Z_MAX;");
     expect(TILE_Z_MAX).toBe(19);
-    expect(shared).toMatch(/const on = visible\.parcels && !\(study !== null && studyOn\)/);
+    expect(shared).not.toMatch(/studyOn\)?\s*&&\s*\(id !== PARCEL_TILES_FILL_ID/);
+    expect(shared).not.toContain("!(study !== null && studyOn)");
+    expect(shared).toContain('map.setLayoutProperty(id, "visibility", parcelLayerOn(id === PARCEL_TILES_FILL_ID, { parcels: visible.parcels, zoning }) ? "visible" : "none");');
   });
 });
 

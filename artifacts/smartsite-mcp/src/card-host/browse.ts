@@ -59,9 +59,16 @@ export function pageGestures(query: Record<string, unknown>): { gestures?: "page
 }
 
 /**
- * ?bridge=parent on /card/p and /card/browse: the card's tool calls go to the page that frames it (page.ts), which
- * answers them with its own signed-in session. The parent is trusted only from the frame-ancestors list. Else null.
+ * The only pages trusted as a signed-in bridge parent: Smart Site's own web app. Exact origins, no wildcard. This is NOT
+ * the frame-ancestors list (routes.ts cardFrameAncestors), which stays as it is for embedding: a partner may frame the
+ * card, but a partner page answering as the signed-in session could feed it forged signed-in results.
  */
-export function parentBridge(query: Record<string, unknown>, frameAncestors: string): string[] | null {
-  return query.bridge === "parent" ? frameAncestors.split(/\s+/).filter(Boolean) : null;
+export const BRIDGE_PARENT_ORIGINS: readonly string[] = ["https://smartsite.cloud", "https://www.smartsite.cloud"];
+
+/**
+ * ?bridge=parent on /card/p and /card/browse: the card's tool calls go to the page that frames it (page.ts), which
+ * answers them with its own signed-in session. The parent is trusted only from BRIDGE_PARENT_ORIGINS. Else null.
+ */
+export function parentBridge(query: Record<string, unknown>): string[] | null {
+  return query.bridge === "parent" ? [...BRIDGE_PARENT_ORIGINS] : null;
 }

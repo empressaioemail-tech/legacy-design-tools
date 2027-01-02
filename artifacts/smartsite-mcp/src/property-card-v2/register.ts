@@ -44,10 +44,15 @@ export type CardV2Backend = {
 
 export const PROPERTY_CARD_V2_TOOLS = ["open_property", "property_details", "run_study", "study_status", "get_report", "flood_map", "site_model", "terrain_file", "licensed_item", "climate_facts", "keep_plan"] as const;
 
+/** open_property's description and the card instructions: placing a building, named in one short line (Nick 01-01). */
+export const OPEN_PROPERTY_PLAN_LINE =
+  "When the lot could take a building, add one short line that they can place a building on it (the card's Plan button, or tell you a size; place_my_plan does it). Never offer a read that uses credits.";
+
 export const PROPERTY_CARD_V2_INSTRUCTIONS = `
 
 Property card (open_property)
-- When the user wants to open, see or look at one property, call open_property with the address or parcel id. Lead with one sentence; the card does the rest (map, facts, Site plan, Feasibility, Flood, Details). Do not repeat what the card shows, and do not offer a paid read or study.
+- When the user wants to open, see or look at one property, call open_property with the address or parcel id. Lead with one sentence; the card does the rest (map, facts, Plan, Site plan, Feasibility, Flood, Details). Do not repeat what the card shows, and do not offer a paid read or study.
+- ${OPEN_PROPERTY_PLAN_LINE}
 - open_property's studies list is what the card shows. When a study is ready, say it is ready on the card; never call it not available, even if a fact row says so (the flood study is the Flood and Drainage study, so it covers drainage).
 - open_property's cardPageLink is the same card as a web page. When the user says the card did not show, is stuck on "Opening the property", or asks for a link to it, give them cardPageLink.
 - "Make a data room" from the card: the room gets the live card link and the PDF reports of the studies already run, nothing else. Never JSON, GLB, F32, CSV, GeoJSON, DXF or IFC files unless the user asks for that file by name.`;
@@ -109,7 +114,8 @@ export function registerPropertyCardV2(
       title: "Open a property",
       description:
         `${SMARTSITE_VOICE_LINE} Open one Texas property as a card with a map. Give query: an address or a parcel id. ` +
-        "Lead with one sentence; the card does the rest. When more than one parcel matches, the result lists them and no card is filled; ask which one and call again with its parcel id.",
+        "Lead with one sentence; the card does the rest. When more than one parcel matches, the result lists them and no card is filled; ask which one and call again with its parcel id. " +
+        `${OPEN_PROPERTY_PLAN_LINE}`,
       inputSchema: z.object({ query: z.string().min(1).max(300) }).strict(),
       // Charges what find_parcel charges, and carries the same annotation.
       annotations: { readOnlyHint: !opts.autoStart, destructiveHint: false },

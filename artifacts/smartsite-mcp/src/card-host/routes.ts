@@ -28,7 +28,9 @@
  *   POST /card/browse/call                its tools/call: open_lot {parcelId} (that lot's card payload) and site_model
  *   ?bridge=parent on /card/p and /card/browse: the card's tools/call goes up to the framing page instead (page.ts), which
  *                                         runs it in its own signed-in session; a parent that never answers falls back
- *                                         to the public /call above. This server still holds no sign-in.
+ *                                         to the public /call above. This server still holds no sign-in. The parent is
+ *                                         trusted only from BRIDGE_PARENT_ORIGINS (browse.ts: smartsite.cloud, exact),
+ *                                         never from the wider frame-ancestors list.
  *
  * No sign-in, no cookies, nothing that charges. Framable by the frame-ancestors list only. No owner, value or sale figure in anything
  * served (withheld.ts).
@@ -258,7 +260,7 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
         // Smart Site's own page only: "Place a house" (signed out, it asks to sign in). A share link does not offer it.
         sampleHouses: hostPage && !t.keyed, fullRead, link, permitPlansUrl, ...(link ? { shareUrl: cardKeyUrl(ref.ref) } : {}) });
       // ?bridge=parent (the public lot card only): tool calls go to the framing page's signed-in session.
-      const bridgeOrigins = ref.kind === "p" && !envelope ? parentBridge(req.query as Record<string, unknown>, cardFrameAncestors()) : null;
+      const bridgeOrigins = ref.kind === "p" && !envelope ? parentBridge(req.query as Record<string, unknown>) : null;
       const html = hostedCardPage(deps.cardHtml(), { ...payload, ...pageGestures(req.query as Record<string, unknown>) }, `/card/${ref.kind}/${encodeURIComponent(ref.ref)}/call`, { bridgeOrigins });
       if (!html) return refuse(res, 503, "card_not_built");
       res.setHeader("Cache-Control", cache);
@@ -347,7 +349,7 @@ export function registerCardHost(app: Express, deps: CardHostDeps): void {
       }
       const parcelTiles = lot ? lot.map.tiles.parcels : deps.parcelTiles ? await deps.parcelTiles().catch(() => null) : null;
       const payload = lot ?? browsePayload(browse, { aerial: deps.aerialTemplate ?? GROUND_TILE_URL_TEMPLATE, parcels: parcelTiles }, MAP_ATTRIBUTION);
-      const html = hostedCardPage(deps.cardHtml(), { ...payload, ...pageGestures(req.query as Record<string, unknown>) }, "/card/browse/call", { bridgeOrigins: parentBridge(req.query as Record<string, unknown>, cardFrameAncestors()) });
+      const html = hostedCardPage(deps.cardHtml(), { ...payload, ...pageGestures(req.query as Record<string, unknown>) }, "/card/browse/call", { bridgeOrigins: parentBridge(req.query as Record<string, unknown>) });
       if (!html) return refuse(res, 503, "card_not_built");
       res.setHeader("Cache-Control", "private, max-age=300");
       res.type("text/html; charset=utf-8").send(html);

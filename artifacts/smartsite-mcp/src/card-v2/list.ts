@@ -2,6 +2,7 @@
  * Card v2, the multi-property list (board approved 12-29): one card per property with a picture of the lot, zoning,
  * flood zone and lot size, grouped by county. "Open" shows that property's full card in the same frame.
  */
+import { tapAgain } from "./host.js";
 import type { CardV2List, CardV2ListFact, CardV2ListRow } from "../property-card-v2-contract.js";
 import { creditNotice, httpsUrl, parseProperty, rec, street, titleCase, toolPayload, type PropertyModel } from "./contract.js";
 import { outlineRings, project, TILE, tileUrl, isRasterTemplate } from "./geo.js";
@@ -268,11 +269,11 @@ export function createList(deps: Deps) {
       const c = creditNotice(data, null);
       if (c?.url) credit.set(k, { button: c.button, url: c.url });
       failed = c?.message ?? str(data?.message) ?? "That could not be opened just now.";
-    } catch {
+    } catch (err) {
       if (from !== key) return;
       busy.delete(k);
-      // The host takes no tool calls from a card: the AI is asked instead.
-      failed = (await deps.sendMessage(fallback)) ? "Sent to your AI." : "Ask your AI to open it.";
+      // Smart Site's page wants another tap; otherwise the host takes no tool calls from a card: the AI is asked instead.
+      failed = tapAgain(err) ?? ((await deps.sendMessage(fallback)) ? "Sent to your AI." : "Ask your AI to open it.");
     }
     notes.set(k, failed);
     render();

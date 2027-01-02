@@ -176,6 +176,7 @@ describe("the tile proxy", () => {
     const res = await request(app()).get("/tiles/aerial/3/1/3.jpg");
     expect(res.status).toBe(200);
     expect(res.headers["access-control-allow-origin"]).toBe("*");
-    expect(String(upstream.mock.calls[0]?.[0])).toMatch(/^https:\/\/api\.mapbox\.com\/v4\/mapbox\.satellite\/3\/1\/3\.jpg90\?/);
+    // Street and place names: Mapbox's satellite-streets tiles, through the same route (no new host, token server-side).
+    expect(String(upstream.mock.calls[0]?.[0])).toMatch(/^https:\/\/api\.mapbox\.com\/styles\/v1\/mapbox\/satellite-streets-v12\/tiles\/256\/3\/1\/3\?access_token=/);
   });
 });

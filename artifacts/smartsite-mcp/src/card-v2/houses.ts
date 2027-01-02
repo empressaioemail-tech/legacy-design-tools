@@ -3,6 +3,8 @@
  * footprint, so the card offers these sample houses. Smart Site's public card page lists them too and asks to sign in. Rectangles, width along the front, in feet. Pure: no DOM.
  */
 
+import { viewOnly, type PropertyModel } from "./contract.js";
+
 export type SampleHouse = {
   label: string;
   widthFt: number;
@@ -37,11 +39,35 @@ export const houseArgs = (parcelNodeId: string, h: SampleHouse): Record<string, 
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** The sheet's body. busy: the index being placed. signIn: the signed-out card's sign-in prompt. */
-export function housesBody(busy: number | null, note: string | null, signIn = ""): string {
+/** In an AI chat the sheet also says a size can be asked for in words (place_my_plan takes any footprint). */
+export const HOUSES_ASK_AI = "Or tell your AI the size you have in mind.";
+
+/** The sheet's body. busy: the index being placed. signIn: the signed-out card's sign-in prompt. askAi: an AI chat. */
+export function housesBody(busy: number | null, note: string | null, signIn = "", askAi = false): string {
   const rows = SAMPLE_HOUSES.map(
     (h, i) =>
       `<li><button type="button" class="pe-btn pl-idea" data-variant="bare" data-act="house-pick" data-i="${i}"${busy === null ? "" : " disabled"}><b>${esc(h.label)}</b><span>${esc(busy === i ? "Placing…" : houseSize(h))}</span></button></li>`,
   ).join("");
-  return `<div class="cs-pad pl"><p class="pl-sub">Pick one to see if it fits on this lot. Then drag it, turn it and keep it.</p>${signIn}${note ? `<p class="pl-fit" data-fits="false" role="alert">${esc(note)}</p>` : ""}<ul class="pl-ideas">${rows}</ul></div>`;
+  return `<div class="cs-pad pl"><p class="pl-sub">Pick one to see if it fits on this lot. Then drag it, turn it and keep it.${askAi ? " " + HOUSES_ASK_AI : ""}</p>${signIn}${note ? `<p class="pl-fit" data-fits="false" role="alert">${esc(note)}</p>` : ""}<ul class="pl-ideas">${rows}</ul></div>`;
+}
+
+/**
+ * Whether the card offers to place a building on this lot (the lot bar's Plan button): a lot on the map, in an AI chat,
+ * the signed-in web card, or Smart Site's own public parcel page (signed out: the sheet asks to sign in). Never a shared
+ * card link or an envelope, which are view only.
+ */
+export function planOffered(m: Pick<PropertyModel, "channel" | "hostPage" | "link" | "account"> & { parcel: { center: unknown } }): boolean {
+  if (m.parcel.center === null) return false;
+  return m.hostPage ? !m.link : m.account.signedIn && !viewOnly(m.channel);
+}
+
+/**
+ * The lot bar's first button, "Plan", the same look as the place_my_plan card's. With a plan on the lot it opens the
+ * plan's panel; with none it opens "Place a house" (pick a starter; it is placed with place_my_plan). Empty when neither.
+ */
+export function railPlanButton(hasPlan: boolean, offered: boolean, sheet: string | null, icon: string): string {
+  if (!hasPlan && !offered) return "";
+  const act = hasPlan ? "plan" : "houses";
+  const pressed = hasPlan ? sheet === "plan" : sheet === "houses";
+  return `<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="${act}" aria-pressed="${pressed}"${hasPlan ? "" : ' title="Place a building on this lot"'}><span class="v2-rail-ico">${icon}</span><span>Plan</span></button>`;
 }
