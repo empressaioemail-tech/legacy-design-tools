@@ -5,8 +5,10 @@
  * shared-map build resolves app.ts's "./map.js" to this file (scripts/card-v2/build.mjs). The ground is MapLibre, the
  * engine of the web app's map (@empressaio/smartsite-map), so it zooms from the whole world to 20 and draws the lot
  * lines from the web app's parcel tiles with the package's own addParcelTiles paint. Everything the card draws itself
- * (the lot outline, zoning fill, FEMA areas, the flood study, the plan and its drag and turn handles) is the same SVG
- * and HTML as map.ts, placed with MapLibre's projection, so it looks the same as today.
+ * (the lot outline, zoning fill, FEMA areas, the flood study's lines, the plan and its drag and turn handles) is the same
+ * SVG and HTML as map.ts, placed with MapLibre's projection, so it looks the same as today. The flood study's depth
+ * picture is the one exception: it is a MapLibre layer (STUDY_LAYER_ID) between the aerial and the lot lines, so the
+ * neighbours' lot lines stay on top of the water (an HTML picture over the map covered them).
  *
  * Requests: the aerial tiles through Smart Site's own tile proxy and the parcel PMTiles archive. No style, glyph,
  * sprite or basemap host: the style is built here, with no Carto, OSM, Esri or Mapbox style in it.
@@ -16,7 +18,7 @@ import maplibregl from "maplibre-gl";
 import maplibreCss from "maplibre-gl/dist/maplibre-gl.css";
 import { Protocol } from "pmtiles";
 
-import { BROWSE_CSS, BROWSE_LOTS_FROM_ZOOM, browseHint, featureParcelId, gestureMode } from "./browse.js";
+import { BROWSE_CSS, BROWSE_LOTS_FROM_ZOOM, browseHint, featureParcelId, gestureMode, PARCEL_LINE_WIDTH, parcelLayerOn } from "./browse.js";
 import { isRasterTemplate, outlineRings, TILE_Z_MAX } from "./geo.js";
 import type { LayerId, MapData, PlanDrag, PlanLayer, StudyLayers } from "./map.js";
 import { studySvg } from "./study-paint.js";
@@ -30,6 +32,10 @@ const PARCEL_PROMOTE_ID = "parcel_node_id";
 const PARCEL_LAYERS = [PARCEL_TILES_GLOW_ID, PARCEL_TILES_SELECT_CASING_ID, PARCEL_TILES_FILL_ID, PARCEL_TILES_LINE_ID];
 /** Browse mode's tap target: every lot, filled but never painted (opacity 0 still answers queryRenderedFeatures). */
 const BROWSE_HIT_ID = "ss-browse-hit";
+/** The flood study's depth picture: a canvas source drawn under the lot lines, at the classic picture's opacity (.88). */
+export const STUDY_LAYER_ID = "ss-study";
+export const STUDY_PICTURE_OPACITY = 0.88;
+
 /** MapLibre zoom (512 px tiles): 20 is the old map's 21 on 256 px tiles; the aerial proxy serves 0 to 20. */
 export const SHARED_MAP_MAX_ZOOM = 20;
 /**
@@ -94,16 +100,23 @@ export function createMap(
     fsvg.appendChild(p);
     floodPaths[kind] = p;
   }
-  const studyImg = document.createElement("img");
-  studyImg.className = "m-study-img";
-  studyImg.alt = "";
-  studyImg.hidden = true;
+  // The depth picture is decoded here (img-src data: is in every host's CSP; a fetch of a data: URL is not) and drawn
+  // into a canvas that MapLibre paints as a layer under the lot lines.
+  const studyImg = new Image();
+  const studyCanvas = document.createElement("canvas");
+  let studyPictureReady = false;
+  studyImg.onload = () => {
+    studyCanvas.width = studyImg.naturalWidth;
+    studyCanvas.height = studyImg.naturalHeight;
+    studyCanvas.getContext("2d")?.drawImage(studyImg, 0, 0);
+    studyPictureReady = true;
+    applyStudy();
+  };
   const ssvg = document.createElementNS(NS, "svg");
   ssvg.setAttribute("class", "m-study");
   // The overlays never take a pointer: MapLibre under them gets every gesture except on the plan's grab box and knob.
   for (const o of [fsvg, ssvg, svg]) (o as SVGElement).style.pointerEvents = "none";
-  studyImg.style.pointerEvents = "none";
-  el.append(fsvg, studyImg, ssvg, svg);
+  el.append(fsvg, ssvg, svg);
 
   const psvg = document.createElementNS(NS, "svg");
   psvg.setAttribute("class", "m-plan");
@@ -207,21 +220,52 @@ export function createMap(
     if (map.getSource("ss-aerial")) map.removeSource("ss-aerial");
     if (isRasterTemplate(template)) {
       map.addSource("ss-aerial", { type: "raster", tiles: [template], tileSize: 256, minzoom: 0, maxzoom: AERIAL_MAX_TILE_ZOOM });
-      map.addLayer({ id: "ss-aerial", type: "raster", source: "ss-aerial", layout: { visibility: visible.aerial ? "visible" : "none" } }, map.getLayer(PARCEL_TILES_GLOW_ID) ? PARCEL_TILES_GLOW_ID : undefined);
+      // Under everything: the study's picture, then the lot lines, go over it.
+      const below = [STUDY_LAYER_ID, BROWSE_HIT_ID, PARCEL_TILES_GLOW_ID].find((id) => map.getLayer(id));
+      map.addLayer({ id: "ss-aerial", type: "raster", source: "ss-aerial", layout: { visibility: visible.aerial ? "visible" : "none" } }, below);
     }
     const nextParcels = typeof tiles.parcels === "string" && /\.pmtiles(\?|$)/i.test(tiles.parcels) ? tiles.parcels : null;
     if (nextParcels && nextParcels !== parcelsUrl) {
       parcelsUrl = nextParcels;
       addParcelTiles(map, { url: nextParcels, sourceLayer: PARCEL_SOURCE_LAYER, promoteId: PARCEL_PROMOTE_ID });
-      // The package draws lot lines from zoom 13; the archive has lot lines from zoom 10. Below that it holds only coarse
-      // coverage shapes, which paint Texas as one grey block over the satellite, so nothing parcel is drawn under zoom 10.
+      // Neighbours' lot lines from zoom 14 (BROWSE_LOTS_FROM_ZOOM): below it a town's lots are a solid grey mass over the
+      // streets (and under 10 the archive holds only coarse coverage shapes). The open lot's own outline is the card's SVG
+      // and shows at every zoom. The lines stay 1 px or thinner up to zoom 16.
       for (const id of PARCEL_LAYERS) if (map.getLayer(id)) map.setLayerZoomRange(id, BROWSE_LOTS_FROM_ZOOM, 24);
+      if (map.getLayer(PARCEL_TILES_LINE_ID)) map.setPaintProperty(PARCEL_TILES_LINE_ID, "line-width", PARCEL_LINE_WIDTH as never);
       landUseLine = map.getLayer(PARCEL_TILES_LINE_ID) ? map.getPaintProperty(PARCEL_TILES_LINE_ID, "line-color") : null;
       if (!map.getLayer(BROWSE_HIT_ID)) {
         map.addLayer({ id: BROWSE_HIT_ID, type: "fill", source: PARCEL_TILES_SOURCE_ID, "source-layer": PARCEL_SOURCE_LAYER, minzoom: BROWSE_LOTS_FROM_ZOOM, paint: { "fill-color": "#000000", "fill-opacity": 0 }, layout: { visibility: "none" } }, PARCEL_TILES_GLOW_ID);
       }
     }
     applyParcels();
+    applyStudy();
+  }
+  /**
+   * The study's depth picture as a MapLibre layer: added (or moved) under the lot lines, shown when a study with a
+   * picture is given and Layers > Flood study is on.
+   */
+  function applyStudy() {
+    if (!styleLoaded) return;
+    const g = study?.gradient ?? null;
+    if (!g || !studyPictureReady) {
+      if (map.getLayer(STUDY_LAYER_ID)) map.setLayoutProperty(STUDY_LAYER_ID, "visibility", "none");
+      return;
+    }
+    const [west, south, east, north] = g.bbox;
+    const coordinates: [[number, number], [number, number], [number, number], [number, number]] = [[west, north], [east, north], [east, south], [west, south]];
+    const src = map.getSource(STUDY_LAYER_ID) as (maplibregl.CanvasSource & { setCoordinates(c: typeof coordinates): void }) | undefined;
+    if (src) {
+      src.setCoordinates(coordinates);
+      // A new picture in the same canvas: MapLibre re-reads a non-animated canvas only when told.
+      (src as unknown as { play(): void; pause(): void }).play();
+      (src as unknown as { play(): void; pause(): void }).pause();
+    } else map.addSource(STUDY_LAYER_ID, { type: "canvas", canvas: studyCanvas, coordinates, animate: false });
+    const above = [BROWSE_HIT_ID, PARCEL_TILES_GLOW_ID].find((id) => map.getLayer(id));
+    if (!map.getLayer(STUDY_LAYER_ID)) {
+      map.addLayer({ id: STUDY_LAYER_ID, type: "raster", source: STUDY_LAYER_ID, paint: { "raster-opacity": STUDY_PICTURE_OPACITY, "raster-fade-duration": 0, "raster-resampling": "linear" } }, above);
+    } else if (above) map.moveLayer(STUDY_LAYER_ID, above);
+    map.setLayoutProperty(STUDY_LAYER_ID, "visibility", studyOn ? "visible" : "none");
   }
   /**
    * "GIS Parcel Boundary" shows or hides the lot lines. "Zoning / land use" also shows the package's land-use fill and
@@ -232,9 +276,7 @@ export function createMap(
     if (!styleLoaded) return;
     for (const id of PARCEL_LAYERS) {
       if (!map.getLayer(id)) continue;
-      // The flood study draws alone over the aerial, as in the old map (which has no lot lines): none under it.
-      const on = visible.parcels && !(study !== null && studyOn) && (id !== PARCEL_TILES_FILL_ID || zoning);
-      map.setLayoutProperty(id, "visibility", on ? "visible" : "none");
+      map.setLayoutProperty(id, "visibility", parcelLayerOn(id === PARCEL_TILES_FILL_ID, { parcels: visible.parcels, zoning }) ? "visible" : "none");
     }
     if (map.getLayer(PARCEL_TILES_LINE_ID) && landUseLine !== null) {
       map.setPaintProperty(PARCEL_TILES_LINE_ID, "line-color", zoning ? landUseLine : CONTEXT_PARCEL_LINE);
@@ -263,7 +305,6 @@ export function createMap(
     for (const p of [fill, line, ...Object.values(floodPaths), areaPath, bldPath, housePath, stem]) p.setAttribute("d", "");
     ssvg.innerHTML = "";
     marksG.replaceChildren();
-    studyImg.hidden = true;
     grab.hidden = knob.hidden = true;
   }
   function drawHint() {
@@ -277,18 +318,8 @@ export function createMap(
     fill.setAttribute("d", zoning ? d : "");
     line.setAttribute("d", lot ? d : "");
     const on = study !== null && studyOn;
+    // The picture is the GL layer (applyStudy); only the study's lines are drawn here.
     ssvg.innerHTML = on ? studySvg(study!, px, map.getZoom()) : "";
-    const g = on ? study!.gradient : null;
-    studyImg.hidden = !g;
-    if (g) {
-      const [west, south, east, north] = g.bbox;
-      const nw = px(west, north);
-      const se = px(east, south);
-      studyImg.style.left = `${nw[0].toFixed(1)}px`;
-      studyImg.style.top = `${nw[1].toFixed(1)}px`;
-      studyImg.style.width = `${(se[0] - nw[0]).toFixed(1)}px`;
-      studyImg.style.height = `${(se[1] - nw[1]).toFixed(1)}px`;
-    }
     for (const kind of Object.keys(floodPaths)) {
       floodPaths[kind]!.setAttribute("d", visible.flood ? (data.floodAreas ?? []).filter((a) => a.kind === kind).map((a) => ringPath(a.geometry)).join("") : "");
     }
@@ -463,6 +494,7 @@ export function createMap(
       data = null;
       plan = null;
       study = null;
+      studyPictureReady = false;
       studyImg.removeAttribute("src");
       tiles = o.tiles;
       clearOverlays();
@@ -485,15 +517,16 @@ export function createMap(
     },
     setStudy(layers: StudyLayers | null) {
       study = layers;
+      studyPictureReady = false;
       if (layers?.gradient) studyImg.src = "data:image/png;base64," + layers.gradient.png;
       else studyImg.removeAttribute("src");
-      applyParcels();
+      applyStudy();
       schedule();
     },
     setLayer(id: LayerId | "lot" | "zoning" | "study", on: boolean) {
       if (id === "study") {
         studyOn = on;
-        applyParcels();
+        applyStudy();
       } else if (id === "lot") lot = on;
       else if (id === "zoning") {
         zoning = on;

@@ -23,10 +23,12 @@ export const BRIDGE_TIMEOUT_MESSAGE = "The page did not answer in 60 seconds. Tr
 /**
  * ?bridge=parent (card-host routes): tools/call goes to the page that frames the card, not to /call. The card posts
  * {type:"smartsite:call", id, name, arguments} up and takes {type:"smartsite:result", id, result} or
- * {type:"smartsite:error", id, message} back, only from an origin on the frame-ancestors list. On start it posts
+ * {type:"smartsite:error", id, message} back, only from an exact origin on the bridge list (card-host/browse.ts
+ * BRIDGE_PARENT_ORIGINS: Smart Site's own web app, never a partner on the frame-ancestors list, never "null"). On start it posts
  * {type:"smartsite:hello"}; the parent may answer {type:"smartsite:session", signedIn:true}, and the card is then the
  * signed-in card (no sign-in prompts: channel web, account signed in), its first render waiting up to
- * BRIDGE_SESSION_WAIT_MS for that answer, a later one re-drawing the open lot. A parent that never answers (a partner
+ * BRIDGE_SESSION_WAIT_MS for that answer, a later one re-drawing the open lot. open_lot (find a lot's tap) always takes
+ * the card's own route: it is a public read, and the page's tool list leaves it out. A parent that never answers (a partner
  * embed with no bridge) costs one BRIDGE_FALLBACK_MS wait, then every call takes the public route, signed out.
  */
 function hostScript(payload: CardV2Payload | CardV2BrowsePayload, callPath: string, bridgeOrigins: readonly string[] | null): string {
@@ -36,10 +38,8 @@ var bridge=${forScript(bridgeOrigins ? { origins: bridgeOrigins } : null)};
 var pid=1,pend={},framed=window.parent!==window;
 var B={alive:false,dead:!bridge||!framed,signedIn:false,n:1,waits:{},subs:[],last:payload.parcel?payload:null,hello:null};
 function allowed(o){if(!bridge||typeof o!=="string"||o==="null")return false;var u;try{u=new URL(o);}catch(x){return false;}if(u.origin!==o)return false;
-for(var i=0;i<bridge.origins.length;i++){var a=bridge.origins[i];if(a===o)return true;var m=/^(https?):\\/\\/\\*\\.([a-z0-9.-]+?)(?::(\\d{1,5}))?$/i.exec(a);
-if(!m||u.protocol!==m[1].toLowerCase()+":"||u.port!==(m[3]||""))continue;var h=m[2].toLowerCase(),host=u.hostname.toLowerCase();
-if(host.length>h.length+1&&host.slice(-(h.length+1))==="."+h)return true;}return false;}
-function targets(){var ao=location.ancestorOrigins,a=ao&&ao.length?ao[0]:null;if(a)return allowed(a)?[a]:[];return bridge?bridge.origins.filter(function(o){return o.indexOf("*")<0;}):[];}
+for(var i=0;i<bridge.origins.length;i++){if(bridge.origins[i]===o)return true;}return false;}
+function targets(){var ao=location.ancestorOrigins,a=ao&&ao.length?ao[0]:null;if(a)return allowed(a)?[a]:[];return bridge?bridge.origins.slice():[];}
 function up(msg){var t=targets();for(var i=0;i<t.length;i++)window.parent.postMessage(msg,t[i]);return t.length>0;}
 function signed(sc){if(!B.signedIn||!sc||sc.v!==2||!sc.parcel)return sc;var c={};for(var k in sc)if(k!=="hostPage")c[k]=sc[k];c.channel="web";c.account={signedIn:true,canRun:true,creditsUrl:null};return c;}
 function lot(r){var sc=r&&r.structuredContent;if(!sc||sc.v!==2||!sc.parcel)return r;B.last=sc;var o={};for(var k in r)o[k]=r[k];o.structuredContent=signed(sc);return o;}
@@ -65,7 +65,7 @@ request:function(method,params){
 if(method==="ui/initialize")return sessionWait.then(function(){return init;});
 if(method==="ui/request-display-mode")return ask(method,params,{mode:params.mode});
 if(method==="ui/open-link")return ask(method,params,{});
-if(method==="tools/call")return B.dead?viaFetch(params):viaParent(params);
+if(method==="tools/call")return B.dead||(params&&params.name==="open_lot")?viaFetch(params):viaParent(params);
 return Promise.reject(new Error("not_offered"));
 }};
 })();`;

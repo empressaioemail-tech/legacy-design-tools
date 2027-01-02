@@ -265,10 +265,11 @@ describe("the card's message rules", () => {
     expect(parseBrowse({ v: 2, parcel: { id: "48021:1" } })).toBeNull();
   });
   it("the hint: zoom in below the lot-line zoom, tap above it", () => {
-    expect(BROWSE_LOTS_FROM_ZOOM).toBe(10);
+    expect(BROWSE_LOTS_FROM_ZOOM).toBe(14);
     expect(browseHint(9)).toBe(BROWSE_HINT_ZOOM_IN);
-    expect(browseHint(9.99)).toBe("Zoom in to see the lots");
-    expect(browseHint(10)).toBe(BROWSE_HINT_TAP);
+    expect(browseHint(12)).toBe(BROWSE_HINT_ZOOM_IN);
+    expect(browseHint(13.99)).toBe("Zoom in to see the lots");
+    expect(browseHint(14)).toBe(BROWSE_HINT_TAP);
     expect(browseHint(16)).toBe("Tap a lot to open it");
   });
   it("a tapped tile feature's parcel id is its parcel_node_id (else the promoted id)", () => {
@@ -333,7 +334,7 @@ describe("the hint never meets the badge or the buttons", () => {
 });
 
 describe("zoomed out, the parcel layers stay off the satellite", () => {
-  it("every parcel layer and the tap target start at the lot-line zoom (10), not 0", () => {
+  it("every parcel layer and the tap target start at the lot-line zoom (14), not 0", () => {
     const src = fs.readFileSync(path.join(packageRoot(), "src/card-v2/map-shared.ts"), "utf8");
     expect(src).toContain("map.setLayerZoomRange(id, BROWSE_LOTS_FROM_ZOOM, 24)");
     expect(src).not.toContain("map.setLayerZoomRange(id, 0, 24)");
@@ -359,8 +360,8 @@ describe("the lot bar always shows the street address", () => {
 describe("the flood study on the shared map", () => {
   const app = fs.readFileSync(path.join(packageRoot(), "src/card-v2/app.ts"), "utf8");
   const shared = fs.readFileSync(path.join(packageRoot(), "src/card-v2/map-shared.ts"), "utf8");
-  it("starts off on the shared-map card (one constant); classic keeps turning it on", () => {
-    expect(SHARED_STUDY_ON_BY_DEFAULT).toBe(false);
+  it("starts ON on the shared-map card too (Nick 01-01, one constant), as classic does", () => {
+    expect(SHARED_STUDY_ON_BY_DEFAULT).toBe(true);
     expect(app).toMatch(/if \(!__SS_BROWSE__ \|\| SHARED_STUDY_ON_BY_DEFAULT\) \{\s+layersOn\.study = true;/);
     // The map is told the study's state either way (map-shared draws a study it is given unless told off).
     expect(app).toContain('map.setLayer("study", layersOn.study);');
@@ -368,10 +369,12 @@ describe("the flood study on the shared map", () => {
   it("Layers > Flood study turns FEMA off, and the legend follows", () => {
     expect(app).toMatch(/if \(id === "study" && box\.checked && layersOn\.flood\) \{\s+layersOn\.flood = false;\s+map\.setLayer\("flood", false\);/);
   });
-  it("draws on the same aerial detail as classic (tiles up to 19) and alone (no lot lines under it)", () => {
+  it("draws on the same aerial detail as classic (tiles up to 19), and never hides the lot lines", () => {
     expect(shared).toContain("export const AERIAL_MAX_TILE_ZOOM = TILE_Z_MAX;");
     expect(TILE_Z_MAX).toBe(19);
-    expect(shared).toMatch(/const on = visible\.parcels && !\(study !== null && studyOn\)/);
+    expect(shared).not.toMatch(/studyOn\)?\s*&&\s*\(id !== PARCEL_TILES_FILL_ID/);
+    expect(shared).not.toContain("!(study !== null && studyOn)");
+    expect(shared).toContain('map.setLayoutProperty(id, "visibility", parcelLayerOn(id === PARCEL_TILES_FILL_ID, { parcels: visible.parcels, zoning }) ? "visible" : "none");');
   });
 });
 

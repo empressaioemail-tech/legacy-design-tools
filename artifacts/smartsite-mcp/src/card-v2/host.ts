@@ -4,6 +4,13 @@
  */
 import { httpsUrl, rec } from "./contract.js";
 
+/** What Smart Site's page answers when a call came without the tap's user activation; the card shows it as it is. */
+export const TAP_AGAIN = "Tap the button again to do that.";
+/** The page's "tap again" answer from a failed call, or null for any other failure. */
+export function tapAgain(err: unknown): string | null {
+  return err instanceof Error && err.message.trim() === TAP_AGAIN ? TAP_AGAIN : null;
+}
+
 export type HostEvents = {
   toolResult(result: unknown): void;
   toolInput(args: unknown): void;
@@ -155,13 +162,24 @@ export function createHost(events: HostEvents) {
     });
   }
 
+  let isReady = false;
+  void ready.then(() => (isReady = true));
+  const send = (name: string, args: Record<string, unknown>): Promise<unknown> => {
+    const oa = openai();
+    if (!connected && oa?.callTool) return oa.callTool(name, args);
+    return request("tools/call", { name, arguments: args }, CALL_TIMEOUT_MS);
+  };
+
   return {
     ready,
-    async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
-      await ready;
-      const oa = openai();
-      if (!connected && oa?.callTool) return oa.callTool(name, args);
-      return request("tools/call", { name, arguments: args }, CALL_TIMEOUT_MS);
+    /**
+     * Once the host is ready the call goes out in the same task as the tap that made it (no await, no timer first):
+     * Smart Site's own page (the signed-in bridge) asks for the tap's user activation on property_details, run_study,
+     * open_property, keep_plan and place_my_plan, and Safari keeps it only about a second.
+     */
+    callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+      if (isReady) return send(name, args);
+      return ready.then(() => send(name, args));
     },
     /** Whether openLink reaches a host; without one, a plain link in the card is the better way out. */
     canOpenLinks: (): boolean => connected || !!openai()?.openExternal,

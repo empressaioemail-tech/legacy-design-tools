@@ -10,11 +10,31 @@
 /** What /card/browse puts on the payload: the starting view and the origins that may drive the card. */
 export type BrowseInfo = { center: [number, number]; zoom: number; origins: string[] };
 
-/** The parcel tiles hold lot lines from about this zoom (MapLibre, 512 px tiles); below it the hint says zoom in. */
-/** The shared-map card: the flood study drawing starts off (Layers > Flood study turns it on). The one switch. */
-export const SHARED_STUDY_ON_BY_DEFAULT = false;
+/**
+ * The shared-map card: the flood study drawing starts ON when the lot has a study on record (Nick 01-01), as the classic
+ * card does; Layers > Flood study turns it off. A lot with no study has no Flood study layer, and nothing is ever run for
+ * it. The one switch.
+ */
+export const SHARED_STUDY_ON_BY_DEFAULT = true;
 
-export const BROWSE_LOTS_FROM_ZOOM = 10;
+/**
+ * Neighbours' lot lines are drawn from this zoom (MapLibre, 512 px tiles); below it the hint says zoom in, and only the
+ * open lot's own outline shows. The archive has lines from 10, but at 10 to 13 a town's lots are a solid grey mass that
+ * hides the streets (Nick 01-01 review of the z12 screenshot).
+ */
+export const BROWSE_LOTS_FROM_ZOOM = 14;
+
+/** Lot lines stay thin (1 px or less) up to zoom 16, then widen a little for the close-up (MapLibre line-width). */
+export const PARCEL_LINE_WIDTH: unknown[] = ["interpolate", ["linear"], ["zoom"], 14, 0.6, 16, 1, 18, 1.4];
+
+/**
+ * Whether one of the web app's parcel layers shows on the shared map (map-shared.ts applyParcels). "GIS Parcel
+ * Boundary" alone decides the lot lines; the land-use fill also needs "Zoning / land use". The flood study never hides
+ * them: it did in #1036, and the box stayed ticked over a map with no lot lines.
+ */
+export function parcelLayerOn(isFill: boolean, o: { parcels: boolean; zoning: boolean }): boolean {
+  return o.parcels && (!isFill || o.zoning);
+}
 
 export const BROWSE_HINT_ZOOM_IN = "Zoom in to see the lots";
 export const BROWSE_HINT_TAP = "Tap a lot to open it";
@@ -76,6 +96,11 @@ export function openMessageParcel(data: unknown): string | null {
   if (!d || d.type !== "smartsite:open") return null;
   const id = typeof d.parcelId === "string" ? d.parcelId.trim() : "";
   return parcelIdOk(id) ? id : null;
+}
+
+/** What the card tells its parent once it takes smartsite:open (the page may wait for it before naming a lot). */
+export function readyMessage(): { type: "smartsite:ready" } {
+  return { type: "smartsite:ready" };
 }
 
 /** What the card tells its parent when a lot opens. */

@@ -41,6 +41,14 @@ Data room
 
 Coverage: Texas counties on record; outside that, say Smart Site does not cover the place yet.`;
 
+/**
+ * Placing a building is a capability nobody uses unless it is seen (Nick 01-01): the AI names it in one short line on a
+ * buildable lot's card. Only with the one card (open_property and its Plan button). It is not a read that uses credits,
+ * and the line never turns into offering one.
+ */
+export const PLACE_A_BUILDING_LINE =
+  "- Placing a building on a lot (a house, an ADU, a shop, the user's own plan): place_my_plan. When you show a card for a lot a building could go on, add one short line that they can place a building on it (the card's Plan button, or tell you a size). That line is the only one: never offer the full read or any read that uses credits with it.";
+
 /** The lines that name the old single-property card, and what they say when open_property is the one card (flag on). */
 const ONE_CARD_LINES: ReadonlyArray<readonly [string, string]> = [
   ["The inline card shows the map and the headline facts; do not repeat or describe it.", "When a card is shown, do not repeat or describe it."],
@@ -51,6 +59,10 @@ const ONE_CARD_LINES: ReadonlyArray<readonly [string, string]> = [
   [
     "Several parcel ids to compare: get_smart_site with the list and the full read (depth \"node\"); the card shows them as a grid.",
     "Several parcel ids to compare: compare_parcels with the ids; the card lists them.",
+  ],
+  [
+    "- Neighbours or comparables: find_nearest_parcels (default 8).",
+    `${PLACE_A_BUILDING_LINE}\n- Neighbours or comparables: find_nearest_parcels (default 8).`,
   ],
 ];
 

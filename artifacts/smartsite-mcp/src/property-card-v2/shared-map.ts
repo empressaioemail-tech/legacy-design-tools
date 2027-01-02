@@ -45,8 +45,14 @@ export function sharedMapCspOrigins(env: NodeJS.ProcessEnv = process.env): strin
 /** The web app's parcel tile manifest (hauska-map config.ts TILES_MANIFEST_URL, served at smartsite.cloud/tiles.json). */
 export const DEFAULT_PARCEL_MANIFEST_URL = "https://smartsite.cloud/tiles.json";
 const MANIFEST_TTL_MS = 10 * 60_000;
+/**
+ * A failed read is tried again after this, not after the ten minutes a good one is kept: a slow first read (a cold
+ * start) used to leave every card for ten minutes with no lot lines while "GIS Parcel Boundary" stayed ticked.
+ */
+export const MANIFEST_RETRY_MS = 30_000;
 const MANIFEST_TIMEOUT_MS = 4_000;
-let manifestCache: { at: number; url: string | null } | null = null;
+/** url: the archive to send now; good: whether the last read succeeded (a failed one keeps the last good url). */
+let manifestCache: { at: number; url: string | null; good: boolean } | null = null;
 
 export function _clearSharedMapCacheForTests(): void {
   manifestCache = null;
@@ -72,7 +78,7 @@ export async function sharedMapParcelTiles(
   fetchImpl: typeof fetch = fetch,
 ): Promise<string | null> {
   if (!sharedMapOn(env)) return null;
-  if (manifestCache && Date.now() - manifestCache.at < MANIFEST_TTL_MS) return manifestCache.url;
+  if (manifestCache && Date.now() - manifestCache.at < (manifestCache.good ? MANIFEST_TTL_MS : MANIFEST_RETRY_MS)) return manifestCache.url;
   let origin: string | null = null;
   try {
     origin = parcelTilesOriginFromEnv();
@@ -89,8 +95,9 @@ export async function sharedMapParcelTiles(
   } catch {
     url = null;
   }
-  manifestCache = { at: Date.now(), url };
-  return url;
+  // A failed read keeps serving the last archive that was read (it is still there; the manifest only moves to a new one).
+  manifestCache = url ? { at: Date.now(), url, good: true } : { at: Date.now(), url: manifestCache?.url ?? null, good: false };
+  return manifestCache.url;
 }
 
 /** The card's map tiles: the classic ones with the flag off, the shared map's with it on. */

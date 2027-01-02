@@ -9,7 +9,7 @@ import express from "express";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { parentBridge } from "../src/card-host/browse.js";
+import { BRIDGE_PARENT_ORIGINS, parentBridge } from "../src/card-host/browse.js";
 import { BRIDGE_FALLBACK_MS, BRIDGE_SESSION_WAIT_MS, BRIDGE_TIMEOUT_MESSAGE, BRIDGE_TIMEOUT_MS, hostedCardPage } from "../src/card-host/page.js";
 import type { PublicCard } from "../src/card-host/public-card.js";
 import { cardFrameAncestors, registerCardHost, type CardHostDeps } from "../src/card-host/routes.js";
@@ -94,7 +94,7 @@ describe("parent bridge: the round trip", () => {
   it("a lot the parent returns is the signed-in card too", async () => {
     const b = boot();
     b.send({ type: "smartsite:session", signedIn: true });
-    const out = b.host.request("tools/call", { name: "open_lot", arguments: { parcelId: PARCEL } });
+    const out = b.host.request("tools/call", { name: "open_property", arguments: { query: PARCEL } });
     b.send({ type: "smartsite:result", id: b.calls()[0]!.msg.id, result: PUBLIC_ANSWER });
     const got = (await out) as { structuredContent: Record<string, unknown> };
     expect(got.structuredContent).toMatchObject({ channel: "web", account: { signedIn: true } });
@@ -148,12 +148,60 @@ describe("parent bridge: origins", () => {
     expect(b.fetched).toEqual([{ url: `https://mcp.smartsite.cloud/card/p/${PARCEL}/call`, body: { name: "run_study", arguments: {} } }]);
   });
 
-  it("a subdomain on a wildcard entry is trusted", async () => {
+  it("a wildcard entry matches nothing: the bridge takes exact origins only", async () => {
     const b = boot({ ancestor: "https://app.naevus.io" });
-    expect(b.posted[0]!.target).toBe("https://app.naevus.io");
+    expect(b.posted).toEqual([]);
     const out = b.host.request("tools/call", { name: "site_model", arguments: {} });
-    b.send({ type: "smartsite:result", id: b.calls()[0]!.msg.id, result: { ok: 1 } }, "https://app.naevus.io");
-    await expect(out).resolves.toEqual({ ok: 1 });
+    expect(b.calls()).toEqual([]);
+    b.send({ type: "smartsite:session", signedIn: true }, "https://app.naevus.io");
+    await expect(out).resolves.toEqual(PUBLIC_ANSWER);
+    expect(b.host.initialResult.structuredContent.account).toMatchObject({ signedIn: false });
+  });
+
+  // Security review 01-01: the frame-ancestors list (partners who may embed the card) is not the bridge list.
+  for (const [name, ancestor] of [["a lookalike origin", "https://mcp.smartsite.cloud.evil.com"], ["a partner that may embed but is no bridge", "https://centexblueprint.net"], ["an opaque origin", "null"]] as const) {
+    it(`${name} (${ancestor}) is never a bridge parent, and the card still works signed out`, async () => {
+      const b = boot({ ancestor, bridge: [...BRIDGE_PARENT_ORIGINS] });
+      expect(b.posted.filter((p) => p.target === ancestor)).toEqual([]);
+      b.send({ type: "smartsite:session", signedIn: true }, ancestor);
+      const out = b.host.request("tools/call", { name: "site_model", arguments: {} });
+      b.send({ type: "smartsite:result", id: "b1", result: { structuredContent: { forged: true } } }, ancestor);
+      await vi.advanceTimersByTimeAsync(BRIDGE_FALLBACK_MS + 10);
+      await expect(out).resolves.toEqual(PUBLIC_ANSWER);
+      expect(b.host.initialResult.structuredContent.account).toMatchObject({ signedIn: false });
+      expect(b.fetched.length).toBe(1);
+    });
+  }
+
+  it("open_lot always takes the card's own route, even with a live signed-in parent (the page's tool list leaves it out)", async () => {
+    const b = boot();
+    b.send({ type: "smartsite:session", signedIn: true });
+    await vi.advanceTimersByTimeAsync(0);
+    const out = b.host.request("tools/call", { name: "open_lot", arguments: { parcelId: PARCEL } });
+    expect(b.calls()).toEqual([]);
+    // The public lot, drawn as the signed-in card (the session is the page's).
+    const got = (await out) as { structuredContent: Record<string, unknown> };
+    expect(got.structuredContent).toMatchObject({ channel: "web", account: { signedIn: true } });
+    expect(b.fetched).toEqual([{ url: `https://mcp.smartsite.cloud/card/p/${PARCEL}/call`, body: { name: "open_lot", arguments: { parcelId: PARCEL } } }]);
+  });
+
+  it("a tap's call (place_my_plan, run_study…) is posted to the parent in the same task, with no timer first", async () => {
+    const b = boot();
+    b.send({ type: "smartsite:session", signedIn: true });
+    await vi.advanceTimersByTimeAsync(0);
+    for (const name of ["place_my_plan", "run_study", "property_details", "open_property", "keep_plan"]) {
+      void b.host.request("tools/call", { name, arguments: {} });
+      // No timers advanced and no await: the message is already posted.
+      expect(b.calls().at(-1)!.msg.name).toBe(name);
+    }
+  });
+
+  it("Smart Site's own web app (exact origin) is the bridge parent", async () => {
+    const b = boot({ ancestor: "https://www.smartsite.cloud", bridge: [...BRIDGE_PARENT_ORIGINS] });
+    expect(b.posted[0]).toEqual({ msg: { type: "smartsite:hello" }, target: "https://www.smartsite.cloud" });
+    b.send({ type: "smartsite:session", signedIn: true }, "https://www.smartsite.cloud");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(b.host.initialResult.structuredContent.account).toMatchObject({ signedIn: true });
   });
 
   it("a framing page off the list gets nothing posted, and every call takes the public route at once", async () => {
@@ -207,20 +255,24 @@ describe("parent bridge: routes", () => {
   };
   const bridgeOf = (html: string) => JSON.parse(/var bridge=(null|\{.*?\});/.exec(html)![1]!) as { origins: string[] } | null;
 
-  it("/card/p and /card/browse carry the frame-ancestors list with ?bridge=parent, and nothing without it", async () => {
+  it("/card/p and /card/browse carry the bridge list (smartsite.cloud only, not frame-ancestors) with ?bridge=parent", async () => {
     vi.useRealTimers();
-    const list = cardFrameAncestors().split(/\s+/);
+    const frameList = cardFrameAncestors().split(/\s+/);
+    expect(frameList.length).toBeGreaterThan(BRIDGE_PARENT_ORIGINS.length); // partners still embed the card
     for (const path of [`/card/p/${PARCEL}?in=page&bridge=parent`, "/card/browse?bridge=parent", `/card/browse?p=${PARCEL}&bridge=parent`]) {
-      expect(bridgeOf((await request(app()).get(path)).text), path).toEqual({ origins: list });
+      const res = await request(app()).get(path);
+      expect(bridgeOf(res.text), path).toEqual({ origins: ["https://smartsite.cloud", "https://www.smartsite.cloud"] });
+      expect(String(res.headers["content-security-policy"])).toContain(`frame-ancestors ${cardFrameAncestors()}`);
     }
     for (const path of [`/card/p/${PARCEL}?in=page`, "/card/browse", `/card/p/${PARCEL}?bridge=other`, `/card/p/${PARCEL}?bridge=parent&frame=envelope`]) {
       expect(bridgeOf((await request(app()).get(path)).text), path).toBeNull();
     }
   });
 
-  it("parentBridge reads only bridge=parent", () => {
-    expect(parentBridge({ bridge: "parent" }, "https://a.test  https://*.b.test")).toEqual(["https://a.test", "https://*.b.test"]);
-    expect(parentBridge({ bridge: "PARENT" }, "https://a.test")).toBeNull();
-    expect(parentBridge({}, "https://a.test")).toBeNull();
+  it("parentBridge reads only bridge=parent, and gives only Smart Site's exact origins", () => {
+    expect(parentBridge({ bridge: "parent" })).toEqual(["https://smartsite.cloud", "https://www.smartsite.cloud"]);
+    expect(parentBridge({ bridge: "PARENT" })).toBeNull();
+    expect(parentBridge({})).toBeNull();
+    for (const o of BRIDGE_PARENT_ORIGINS) expect(o).toMatch(/^https:\/\/[a-z.]+$/);
   });
 });

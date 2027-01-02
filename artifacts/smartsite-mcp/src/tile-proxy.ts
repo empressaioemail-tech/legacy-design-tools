@@ -13,7 +13,10 @@
  *
  * SMARTSITE_CARD_SHARED_MAP (the v2test app only): the shared-map test card zooms from
  * the whole world to 20, so on that app this route answers zoom 0 to 20 anywhere
- * (still plain integers, still inside the 2^z grid). Off, the rule above is unchanged.
+ * (still plain integers, still inside the 2^z grid), and serves Mapbox's satellite-streets
+ * tiles (the same imagery with street and place names baked in) in place of bare satellite,
+ * so the shared map shows names with no label layer, no new host and no token in the page.
+ * The 3D model's ground (fetchAerialTile) stays bare satellite. Off, the rule above is unchanged.
  */
 import type { Express, Request, Response } from "express";
 import { GROUND_ZOOM_MAX, GROUND_ZOOM_MIN } from "./card/panel-lib.js";
@@ -24,6 +27,15 @@ export const TILE_ROUTE = "/tiles/aerial/:z/:x/:y.jpg";
 /** A tile never changes meaning for a coordinate; a week at the edge, a day in the browser would also do. */
 export const TILE_CACHE_CONTROL = "public, max-age=604800, immutable";
 const UPSTREAM_BASE = "https://api.mapbox.com/v4/mapbox.satellite";
+/** SMARTSITE_CARD_SHARED_MAP: Mapbox's satellite-streets style as 256 px raster tiles (Static Tiles API). Mapbox only. */
+export const STREETS_UPSTREAM_BASE = "https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/256";
+
+/** The upstream tile URL for the card's route: satellite with street names on the shared map, bare satellite off. */
+export function aerialUpstreamUrl(key: string, token: string, streets: boolean): string {
+  return streets
+    ? `${STREETS_UPSTREAM_BASE}/${key}?access_token=${encodeURIComponent(token)}`
+    : `${UPSTREAM_BASE}/${key}.jpg90?access_token=${encodeURIComponent(token)}`;
+}
 const UPSTREAM_TIMEOUT_MS = 8000;
 
 /** Our own origin: a URL-restricted public token normally allows it, and a server fetch has no Referer of its own. */
@@ -133,18 +145,20 @@ export async function handleTileRequest(req: Request, res: Response): Promise<vo
     return;
   }
   const key = `${parsed.z}/${parsed.x}/${parsed.y}`;
+  // The named tiles are cached apart from the bare ones fetchAerialTile hands the 3D ground.
+  const cacheKey = shared ? `streets/${key}` : key;
   const send = (body: Buffer) => {
-    res.setHeader("Content-Type", "image/jpeg");
+    res.setHeader("Content-Type", body[0] === 0x89 && body[1] === 0x50 ? "image/png" : "image/jpeg");
     res.setHeader("Cache-Control", TILE_CACHE_CONTROL);
     // The widget is a cross-origin sandbox; a host that sets COEP needs this to embed the image.
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.status(200).end(body);
   };
-  const hit = cache.get(key);
+  const hit = cache.get(cacheKey);
   if (hit) {
-    cache.delete(key);
-    cache.set(key, hit);
+    cache.delete(cacheKey);
+    cache.set(cacheKey, hit);
     send(hit);
     return;
   }
@@ -157,7 +171,7 @@ export async function handleTileRequest(req: Request, res: Response): Promise<vo
   }
   try {
     const upstream = await fetch(
-      `${UPSTREAM_BASE}/${key}.jpg90?access_token=${encodeURIComponent(token)}`,
+      aerialUpstreamUrl(key, token, shared),
       {
         signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
         headers: { Referer: tileReferer() + "/", Origin: tileReferer() },
@@ -170,7 +184,7 @@ export async function handleTileRequest(req: Request, res: Response): Promise<vo
       return;
     }
     const body = Buffer.from(await upstream.arrayBuffer());
-    cache.set(key, body);
+    cache.set(cacheKey, body);
     if (cache.size > CACHE_MAX_ENTRIES) {
       const oldest = cache.keys().next().value;
       if (oldest !== undefined) cache.delete(oldest);

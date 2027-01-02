@@ -19,14 +19,14 @@ import inter from "./phone-css/fonts/InterVariable-latin.woff2";
 import { createHeightPoster, frameFit } from "./card-height.js";
 import { assembleReport, decodeBase64, type ReportFile } from "./chunks.js";
 import { escapeStep, exitFullButton } from "./fullscreen.js";
-import { houseArgs, housesBody, SAMPLE_HOUSES, storiesOf } from "./houses.js";
+import { houseArgs, housesBody, planOffered, railPlanButton, SAMPLE_HOUSES, storiesOf } from "./houses.js";
 import {
   STUDY_KINDS, STUDY_NAMES, type CreditNotice, type FactGroup, type PropertyModel, type StudyKind, type StudyState,
   cardParts, creditNotice, dateLabel, httpsUrl, parseFacts, parseProperty, parseStudies, parseStudy, placeLabel, street, toolPayload, viewOnly,
 } from "./contract.js";
 import { copyText } from "./copy.js";
 import { createFallback } from "./fallback.js";
-import { createHost, localHost } from "./host.js";
+import { createHost, localHost, tapAgain } from "./host.js";
 import { ICONS } from "./icons.js";
 import { createList, parseList } from "./list.js";
 import { createMap, type PlanDrag, type StudyLayers } from "./map.js";
@@ -40,7 +40,7 @@ import { MORE_CSS, MORE_ICON, createMore, showsLicensed } from "./more.js";
 import { layers3dHtml } from "./layers3d.js";
 import { createModel3d, modelLegend, type Model3d, type ModelBase, type ModelData, type ModelOver, type ModelProbe } from "./model3d.js";
 import { loadSiteModel } from "./site-model-load.js";
-import { ALL_LOTS_ICON, lotMessage, openMessageParcel, originAllowed, parseBrowse, postTargets, SHARED_STUDY_ON_BY_DEFAULT, tapOpens, type BrowseInfo, type BrowseMap } from "./browse.js";
+import { ALL_LOTS_ICON, lotMessage, openMessageParcel, originAllowed, parseBrowse, postTargets, readyMessage, SHARED_STUDY_ON_BY_DEFAULT, tapOpens, type BrowseInfo, type BrowseMap } from "./browse.js";
 
 const POLL_MS = 5000;
 const POLL_LIMIT_MS = 6 * 60 * 1000;
@@ -409,9 +409,9 @@ async function keepPlan() {
     const ok = data?.kept === true && !isError;
     if (ok && plan.spot === sent) plan = { ...plan, kept: true };
     planNote = ok ? null : typeof data?.message === "string" ? data.message : "That could not be saved just now.";
-  } catch {
+  } catch (err) {
     if (owner !== modelKey) return;
-    planNote = hostNoAi ? "That could not be saved just now." : "That could not be saved from here. Ask your AI to save this property with the plan.";
+    planNote = tapAgain(err) ?? (hostNoAi ? "That could not be saved just now." : "That could not be saved from here. Ask your AI to save this property with the plan.");
   }
   planSaving = false;
   renderSheet();
@@ -450,18 +450,22 @@ ${spots}<p class="pl-sub">${esc(c.checked)}</p>
 <p class="pl-sub">${show3d ? "Switch to the map to drag it." : "Drag the plan on the map to move it."}${street ? "" : " No street front is on record for this lot."}</p>
 ${keep}${planNote ? `<p class="pl-sub" role="alert">${esc(planNote)}</p>` : ""}${canPlaceHouse(model!) ? `<div class="cs-actions">${btn("houses", "Choose another house")}</div>` : ""}${list}</div>`;
 }
-/* ---------- sample houses (a host with no AI) ---------- */
+/* ---------- sample houses ---------- */
 /**
- * A lot on the map, on a host that said it has no AI: the signed-in web card, and Smart Site's own public card page
- * (signed out, picking one asks to sign in). Never a share link or an envelope.
+ * The lot bar's Plan button (place a building): a lot on the map, in an AI chat, the signed-in web card, or Smart Site's
+ * own public card page (signed out, picking one asks to sign in). Never a share link or an envelope. The pick calls
+ * place_my_plan through the host, as the AI would (Nick 01-01: a capability nobody sees is never used).
  */
 function canPlaceHouse(m: PropertyModel): boolean {
-  if (!hostNoAi || m.parcel.center === null) return false;
-  return m.hostPage ? !m.link : m.account.signedIn && !viewOnly(m.channel);
+  return planOffered(m);
+}
+/** The big "Place a house" button under the map: only a host with no AI, where nobody can ask for a plan in words. */
+function houseBarShown(m: PropertyModel): boolean {
+  return hostNoAi && planOffered(m);
 }
 function renderHouseEntry() {
   const m = model!;
-  const can = canPlaceHouse(m);
+  const can = houseBarShown(m);
   const full = displayMode === "fullscreen";
   card.classList.toggle("is-noai", hostNoAi);
   $("btn-house").hidden = !can || full === false;
@@ -502,8 +506,9 @@ async function placeHouse(i: number) {
       const why = data?.reasonDisplayText ?? data?.message;
       if (typeof why === "string" && why) note = why;
     }
-  } catch {
+  } catch (err) {
     if (owner !== modelKey) return;
+    note = tapAgain(err) ?? note;
   }
   houseBusy = null;
   houseNote = note;
@@ -869,7 +874,7 @@ function renderRail() {
   const slot = (k: StudyKind, label: string) =>
     `<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="study" data-kind="${k}" data-state="${m.studies[k].state}"><span class="v2-rail-ico">${ICONS[k]}${badge(k)}</span><span>${label}</span></button>`;
   $("rail").innerHTML = `<div class="v2-rail-line"><button type="button" class="pe-btn v2-rail-title" data-variant="bare" data-act="details" aria-label="${esc(street(m.parcel.address))}. Details"><span class="v2-rail-addr">${esc(street(m.parcel.address))}</span><span class="v2-rail-facts">${esc(facts)}</span></button></div>
-<div class="v2-rail-slots" role="group" aria-label="Reports">${m.plan ? `<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="plan" aria-pressed="${sheet === "plan"}"><span class="v2-rail-ico">${PLAN_ICON}</span><span>Plan</span></button>` : ""}${slot("siteplan", "Site plan")}${slot("feasibility", "Feasibility")}${slot("flood", "Flood")}<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="more" aria-pressed="${more.open || sheet === "account"}">${MORE_ICON}<span>More</span></button></div>`;
+<div class="v2-rail-slots" role="group" aria-label="Reports">${railPlanButton(m.plan !== null, planOffered(m), sheet, PLAN_ICON)}${slot("siteplan", "Site plan")}${slot("feasibility", "Feasibility")}${slot("flood", "Flood")}<button type="button" class="pe-btn v2-rail-slot" data-variant="bare" data-act="more" aria-pressed="${more.open || sheet === "account"}">${MORE_ICON}<span>More</span></button></div>`;
 }
 
 function hasFlood(m: PropertyModel): boolean {
@@ -968,7 +973,7 @@ function studyBody(kind: StudyKind): string {
     below = credit ? "" : question();
   }
   return `<div class="ssw-root cs-reports"><ul class="ssw-list"><li class="ssr-row"><div class="cs-row"><span class="ssr-ico" aria-hidden="true">${ICONS[kind]}</span><span><span class="ssw-addr">${esc(street(m.parcel.address))}</span><span class="ssw-line ssw-tone-ink">${esc(s.label)}</span>${line}</span>${spin}</div></li></ul></div>
-<div class="cs-pad">${credit ? creditBlock(credit) : ""}${below}</div>`;
+<div class="cs-pad">${studyTapNote[kind] ? `<p class="pl-sub" role="alert">${esc(studyTapNote[kind]!)}</p>` : ""}${credit ? creditBlock(credit) : ""}${below}</div>`;
 }
 
 let shareNote: string | null = null;
@@ -1008,7 +1013,7 @@ function renderSheet() {
   if (sheet === "plan") {
     body = planBody();
   } else if (sheet === "houses") {
-    body = housesBody(houseBusy, houseNote, m.hostPage ? signInBlock("Houses are placed in your Smart Site account.", "Sign in to place a house") : "");
+    body = housesBody(houseBusy, houseNote, m.hostPage ? signInBlock("Houses are placed in your Smart Site account.", "Sign in to place a house") : "", m.channel === "chat" && !hostNoAi);
   } else if (sheet === "share") {
     body = shareHtml(m);
   } else if (sheet === "account") {
@@ -1105,8 +1110,11 @@ function startPoll(kind: StudyKind, deadline = Date.now() + POLL_LIMIT_MS) {
   polls.set(kind, { deadline, timer: window.setTimeout(tick, POLL_MS) });
 }
 
+/** Smart Site's page asked for another tap (tapAgain): shown under the study until the next run. */
+const studyTapNote: Partial<Record<StudyKind, string>> = {};
 async function runStudy(kind: StudyKind) {
   const owner = modelKey;
+  delete studyTapNote[kind];
   const s = model!.studies[kind];
   const before = s.state;
   s.state = "preparing";
@@ -1137,9 +1145,15 @@ async function runStudy(kind: StudyKind) {
     } else if (!merge(data, kind) && isError) {
       model!.studies[kind].state = "failed";
     }
-  } catch {
+  } catch (err) {
     // A long run can outlive the host's wait; the status poll says how it ended.
     if (owner !== modelKey) return;
+    // Smart Site's page did not take the call (no tap activation): nothing started; its words show under the study.
+    const again = tapAgain(err);
+    if (again) {
+      model!.studies[kind].state = before === "failed" ? "not_started" : before;
+      studyTapNote[kind] = again;
+    }
   }
   if (model!.studies[kind].state === "preparing") startPoll(kind);
   render();
@@ -1226,9 +1240,9 @@ async function readDetails() {
       if (facts.length && !isError) detailFacts = facts;
       else detailsError = typeof data?.message === "string" ? data.message : "The full record could not be read just now.";
     }
-  } catch {
+  } catch (err) {
     if (owner !== modelKey) return;
-    detailsError = "The full record could not be read just now.";
+    detailsError = tapAgain(err) ?? "The full record could not be read just now.";
   }
   detailsBusy = false;
   render();
@@ -1418,7 +1432,10 @@ document.addEventListener("click", (e) => {
       if (plan) { setPlan({ ...plan, spot: { ...plan.start }, moved: false, kept: plan.view.kept }); tellAi(); }
       break;
     case "plan-keep": void keepPlan(); break;
-    case "houses": openHouses(); break;
+    case "houses":
+      if (sheet === "houses") closeSheet();
+      else openHouses();
+      break;
     case "house-pick": void placeHouse(Number(el.dataset.i)); break;
     case "plan-spot": {
       const at = plan?.view.candidates?.[Number(el.dataset.i)];
@@ -1537,6 +1554,30 @@ const browse = __SS_BROWSE__
       let browsePending: string | null = null;
       const browseMap = () => map as unknown as BrowseMap;
 
+      // The parent's smartsite:open is listened for from start-up, not from the first payload (which waits for the
+      // signed-in handshake): a lot named sooner is kept (the latest one) and opened once the map is set up. The parent
+      // is told smartsite:ready once this listener is on, and may wait for it before it sends smartsite:open.
+      const startInfo = parseBrowse((window as unknown as { __ssCardHost?: { initialResult?: { structuredContent?: unknown } } }).__ssCardHost?.initialResult?.structuredContent);
+      let mapReady = false;
+      let queuedOpen: string | null = null;
+      if (startInfo && window.parent !== window) {
+        window.addEventListener("message", (e) => {
+          if (e.source !== window.parent || !originAllowed(e.origin, (browseInfo ?? startInfo).origins)) return;
+          const id = openMessageParcel(e.data);
+          if (!id) return;
+          if (mapReady) void openLot(id);
+          else queuedOpen = id;
+        });
+        const ancestors = (location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins;
+        for (const target of postTargets(startInfo.origins, ancestors?.length ? ancestors[0] : null)) {
+          try {
+            window.parent.postMessage(readyMessage(), target);
+          } catch {
+            /* not a valid target here */
+          }
+        }
+      }
+
       /** First browse payload: the "All lots" button and the parent's smartsite:open. Later ones only refresh the facts. */
       function browseSetUp(info: BrowseInfo, data: Record<string, unknown>, lot: PropertyModel | null) {
         const mapBlock = (data.map ?? {}) as { tiles?: Record<string, unknown>; attribution?: unknown };
@@ -1559,12 +1600,14 @@ const browse = __SS_BROWSE__
           showBrowse(null);
         });
         $("controls").insertBefore(back, $("btn-locate"));
-        // The page around the card (smartsite.cloud/look, a partner's embed) hands it a lot after an address search.
-        window.addEventListener("message", (e) => {
-          if (e.source !== window.parent || !browseInfo || !originAllowed(e.origin, browseInfo.origins)) return;
-          const id = openMessageParcel(e.data);
+        // The map is drawn by the caller right after this (showBrowse, or the ?p= lot); then a queued smartsite:open
+        // (the page's address search, sent before the card was set up) opens.
+        window.setTimeout(() => {
+          mapReady = true;
+          const id = queuedOpen;
+          queuedOpen = null;
           if (id) void openLot(id);
-        });
+        }, 0);
       }
 
       /** No lot open: the map, the hint, Layers and Full screen. `view` null keeps the map where it is. */

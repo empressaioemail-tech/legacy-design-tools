@@ -14,7 +14,7 @@ describe("hosted card page: the framing page still hears the card", () => {
     // Without ?bridge=parent, tools/call never leaves the page for the parent: it goes to the card host's own /call
     // route (card-bridge.test.ts runs both ways).
     expect(html).toContain("var bridge=null;");
-    expect(html).toContain('if(method==="tools/call")return B.dead?viaFetch(params):viaParent(params);');
+    expect(html).toContain('if(method==="tools/call")return B.dead||(params&&params.name==="open_lot")?viaFetch(params):viaParent(params);');
     expect(html).toContain("dead:!bridge||!framed");
   });
 });
