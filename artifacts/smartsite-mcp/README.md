@@ -153,9 +153,27 @@ The full list of keys on the live apps is in [`infra/do/smartsite-mcp.app.yaml`]
 | `CORTEX_API_BASE_URL` | Workbench backend URL (cortex-api) |
 | `SERVICE_API_KEY` (secret) | Service bearer for cortex property-explorer / brokerage routes |
 | `SMARTSITE_WEB_ASSERTION_SECRET` (secret, optional) | Turns on the web app assertion (above); unset = off |
+| `SMARTSITE_MCP_REGISTRY_PUBKEY` (optional, public) | Base64 Ed25519 **public** key served at `/.well-known/mcp-registry-auth` as `v=MCPv1; k=ed25519; p=<key>` (the official MCP Registry's HTTP domain proof; comma-separated while rotating). Unset or not a 32-byte public key = 404. See "MCP Registry" below |
 | `PORT` | Not set on the live app; the service listens on `8080` |
 
 Operator-owed before live Connect: WorkOS AuthKit project with CIMD, Google + Microsoft on AS, DNS `mcp.smartsite.cloud` → the App Platform app.
+
+## MCP Registry
+
+`server.json` in this folder is the one listing for the official MCP Registry: `cloud.smartsite.mcp/smart-site`, a streamable-http remote at `https://mcp.smartsite.cloud/mcp`, at `SERVER_VERSION`. `tests/mcp-registry.test.ts` holds its version, title, website, icons and remote equal to what the server reports, and fails on a second `server.json`. When `SERVER_VERSION` changes, change `server.json` with it and publish again.
+
+Domain proof is HTTP on `mcp.smartsite.cloud` (no DNS step). It grants `cloud.smartsite.mcp/*` only, no subdomains. The private key is in 1Password (`infra-deploy`, "MCP Registry signing key smartsite", field `value`, 32-byte seed in hex); it never goes in the repo or on the server. Publishing needs Nick's yes.
+
+```sh
+# 1. The deployed app serves the public key (SMARTSITE_MCP_REGISTRY_PUBKEY), then:
+curl -i https://mcp.smartsite.cloud/.well-known/mcp-registry-auth   # 200, text/plain, v=MCPv1; k=ed25519; p=...
+# 2. mcp-publisher from github.com/modelcontextprotocol/registry/releases (check the checksum). Key via env, never argv:
+MCP_PRIVATE_KEY="$(op read 'op://infra-deploy/MCP Registry signing key smartsite/value')" \
+  mcp-publisher login http --domain mcp.smartsite.cloud
+mcp-publisher publish artifacts/smartsite-mcp/server.json && mcp-publisher logout
+# 3. Check
+curl "https://registry.modelcontextprotocol.io/v0/servers?search=cloud.smartsite.mcp"
+```
 
 ## Deploy
 

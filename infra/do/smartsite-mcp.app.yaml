@@ -72,4 +72,5 @@ services:
       - { key: SS_ROOMS_ENABLED, scope: RUN_TIME, type: GENERAL, value: "1" }
 
       # Optional, not set on the live app: PORT, SS_CARD_FRAME_ANCESTORS,
-      # SMARTSITE_PROPERTY_CARD_V2_AUTOSTART.
+      # SMARTSITE_PROPERTY_CARD_V2_AUTOSTART, SMARTSITE_MCP_REGISTRY_PUBKEY (GENERAL, the
+      # MCP Registry public key: PW4YoWrZ4TVm6lnXUPHupzUC8oyX/StRd8FDIv/Lsvw=; see the package README).
