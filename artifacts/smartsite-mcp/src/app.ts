@@ -36,6 +36,7 @@ import {
   mcpResourceUrl,
   oauthProtectedResourceMetadata,
 } from "./oauth-metadata.js";
+import { registerRegistryAuth } from "./registry-auth.js";
 import { registerTools } from "./tools.js";
 import { cardHostEnabled, propertyCardV2Autostart, propertyCardV2Enabled } from "./property-card-v2/flags.js";
 import { registerCardKeyTools } from "./card-host/key-tools.js";
@@ -507,6 +508,9 @@ export function createSmartsiteMcpApp(
       .type("text/plain")
       .send(renderLlmsTxt(mcpResourceUrl().replace(/\/mcp$/, "")));
   });
+
+  // The official MCP Registry's HTTP domain proof (src/registry-auth.ts). 404 until SMARTSITE_MCP_REGISTRY_PUBKEY holds the public key.
+  registerRegistryAuth(app);
 
   app.get("/.well-known/oauth-protected-resource", (_req, res) => {
     res.json(oauthProtectedResourceMetadata());
