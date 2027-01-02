@@ -9,6 +9,7 @@ import { boundaryEdgeFactFromRecord, type BoundaryEdgeItem } from "../boundaryEd
 import { resolveInSfha } from "../floodHazardFactFromParcelRecord";
 import type { ParcelRecordFloodZoneRow } from "../parcelRecordFactRead";
 import type { OneDoorFact, OneDoorRecord } from "../oneDoor/oneDoorReaderClient";
+import { correctSitusCity, correctSitusCityInLine } from "../situsCityCorrections";
 import type { OneDoorGroundElevationResult, OneDoorLiveFactsResult } from "../oneDoor/oneDoorLiveFacts";
 import { SITE_FACTS_CANONICALIZATION, siteFactsSha256 } from "./canonical";
 import { SITE_FACTS_FIELD_NAMES, SITE_FACTS_SCHEMA, type SiteFactsFieldName } from "./fieldList";
@@ -477,9 +478,10 @@ export function buildSiteFacts(record: OneDoorRecord, opts: { now?: () => Date; 
   facts.parcelId = { value: parcelId, status: "on_record", source: DOOR, asOf: record.readAt };
   const line = F.situsAddress;
   if (line && line.state === "value" && strOrNull(line.value)) {
+    // Display only: a roll's misspelled city (BASTOP) is corrected here, never on the reader's record.
     facts.address = onRecord(line, {
-      line: strOrNull(line.value),
-      city: F.situsCity?.state === "value" ? strOrNull(F.situsCity.value) : null,
+      line: correctSitusCityInLine(strOrNull(line.value)),
+      city: F.situsCity?.state === "value" ? correctSitusCity(strOrNull(F.situsCity.value)) : null,
       state: F.situsState?.state === "value" ? strOrNull(F.situsState.value) : null,
       zip: F.situsZip?.state === "value" ? strOrNull(F.situsZip.value) : null,
     });
