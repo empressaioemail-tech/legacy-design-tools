@@ -115,7 +115,17 @@ body::after { content: none; }
 .v2-sw--floodway { background: rgba(11, 61, 145, .6); border: 1px solid #0b3d91; }
 .v2-sw--moderate { background: rgba(249, 171, 0, .4); border: 1px solid #e37400; }
 .v2-legend-short { display: none; }
-@media (max-width: 599px) { .v2-legend { flex-wrap: nowrap; gap: 8px; } .v2-legend-long { display: none; } .v2-legend-short { display: inline; } }
+/* The legend never runs past the map (QA 01-02: on a 340 px card "FEMA Floodway 1% 0.2%" sat beside the Mapbox chip and
+   "0.2%" was cut off). The stage is the size container, so a card narrower than the window (a column on a web page) reads
+   its own width, not the viewport's. Under 600 px the keys take their short names; under 460 px the legend moves up to
+   its own row above the Mapbox chip (the chip stays: attribution is required) and may use the map's full width. It may
+   wrap onto a second line at any width rather than clip. */
+#stage { container: ss-stage / inline-size; }
+@container ss-stage (max-width: 599px) { .v2-legend { gap: 4px 8px; } .v2-legend-long { display: none; } .v2-legend-short { display: inline; } }
+@container ss-stage (max-width: 459px) {
+  .v2-legend { max-width: calc(100% - 24px); }
+  .cs-mapbox:not([hidden]) ~ .v2-legend { left: 12px; right: auto; transform: translateY(-36px); }
+}
 
 /* Flood study, in the web app's style (@hauska/flood-study-style, ported in src/flood-study-style.ts). The water-depth
    picture is a raster at the spec's rasterOpacity (0.88) with linear resampling; its dry cells are transparent. The
@@ -130,7 +140,7 @@ body::after { content: none; }
 .v2-sw--exit { width: 10px; height: 10px; border-radius: 50%; background: #7C3AED; border: 2px solid #fff; box-shadow: 0 0 0 1px #7C3AED; }
 /* On a phone the legend keeps to one line: the study area's edge is named only where there is room. */
 .v2-legend-t { white-space: nowrap; }
-@media (max-width: 599px) { .v2-legend-i--wide { display: none; } }
+@container ss-stage (max-width: 599px) { .v2-legend-i--wide { display: none; } }
 
 /* place_my_plan: the plan on the lot. Lines over imagery stay white and the accent blue in both themes. */
 .m-plan { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
@@ -174,10 +184,6 @@ body::after { content: none; }
   #card:not(.is-full) .pe-btn.v2-rail-title { flex-direction: column; align-items: flex-start; height: auto; gap: 2px; padding-top: 6px; padding-bottom: 6px; white-space: normal; }
   #card:not(.is-full) .v2-rail-addr { display: block; max-width: 100%; overflow: visible; -webkit-line-clamp: none; line-clamp: none; }
   #card:not(.is-full) .v2-rail-facts { max-width: 100%; white-space: normal; overflow: visible; }
-}
-@media (max-width: 339px) {
-  /* the flood legend wraps instead of cutting off its last key */
-  #card .v2-legend { flex-wrap: wrap; }
 }
 
 /* Full screen: every panel header carries the way out (fullscreen.ts). */
