@@ -31,6 +31,7 @@
  */
 
 import { retrievalBaseUrlFromEnv } from "../retrievalEndpoint";
+import { correctSitusCity, correctSitusCityInLine } from "../situsCityCorrections";
 
 // ---------------------------------------------------------------------------
 // Contract types (§2)
@@ -239,7 +240,7 @@ export function parseOneDoorRecord(body: unknown, parcelNodeId: string): OneDoor
   const facts: Record<string, OneDoorFact> = {};
   for (const [rail, raw] of Object.entries(factsRaw)) {
     const fact = parseOneDoorFact(raw);
-    if (fact) facts[rail] = fact;
+    if (fact) facts[rail] = correctSitusCityFact(rail, fact);
   }
   return {
     parcelNodeId: str(rec.parcelNodeId) ?? parcelNodeId,
@@ -248,6 +249,22 @@ export function parseOneDoorRecord(body: unknown, parcelNodeId: string): OneDoor
     readAt: str(rec.readAt),
     facts,
   };
+}
+
+/**
+ * A roll's misspelled situs city (BASTOP) is corrected here, the one place the
+ * reader's facts enter cortex, so every surface names the real place. The
+ * reader's own record is never changed (situsCityCorrections).
+ */
+function correctSitusCityFact(rail: string, fact: OneDoorFact): OneDoorFact {
+  if (fact.state !== "value" || typeof fact.value !== "string") return fact;
+  const fixed =
+    rail === "situsCity"
+      ? correctSitusCity(fact.value)
+      : rail === "situsAddress"
+        ? correctSitusCityInLine(fact.value)
+        : fact.value;
+  return fixed === fact.value ? fact : { ...fact, value: fixed };
 }
 
 /** Drop any gated value the caller is not entitled to (guard; see above). */
